@@ -113,7 +113,11 @@ own password.
    the fresh session cannot be made, the person stays signed in on the recovery
    session and the failure is logged as `recovery_session_not_replaced`; no step
    signs the person out before their next session is in place. The provider's
-   own refusals answer in Core's words. An outcome that is unknown is never
+   own refusals answer in Core's words, each with the reason it has or a neutral
+   one: a check the provider refuses for anything but the password reads that
+   it could not be checked, a save refused for a missing session reads "Sign in
+   again", and a save counts as done only when the provider's answer names the
+   person (N4 1b). An outcome that is unknown is never
    called a failure, and a failure is never called unknown: once the request to
    save has gone to the provider (the route watches its own request leave), any
    answer but a parsed success or a parsed refusal is `502

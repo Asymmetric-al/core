@@ -54,6 +54,12 @@ const REFUSALS = {
     code: "CURRENT_PASSWORD_REFUSED",
     error: "That isn’t your current password.",
   },
+  checkRefused: {
+    status: 403,
+    code: "PASSWORD_CHECK_REFUSED",
+    error:
+      "We couldn’t check your current password, so your password wasn’t changed.",
+  },
   limited: {
     status: 429,
     code: "PASSWORD_CHECK_LIMITED",
@@ -121,7 +127,13 @@ function parsedRefusal({ name, status }: ProviderError): boolean {
 
 function refusalOfSave(error: ProviderError): Refusal {
   if (providerUnavailable(error)) return REFUSALS.unavailable;
-  if (error.status === 401 || error.status === 403) return REFUSALS.signedOut;
+  if (
+    error.status === 401 ||
+    error.status === 403 ||
+    error.name === "AuthSessionMissingError" ||
+    error.code === "session_not_found"
+  )
+    return REFUSALS.signedOut;
   if (error.code === "same_password") return REFUSALS.same;
   return REFUSALS.notAccepted;
 }
@@ -197,7 +209,10 @@ async function checkCurrentPassword(
     return REFUSALS.unavailable;
   }
   if (checked.error) {
-    if (!providerUnavailable(checked.error)) return REFUSALS.currentRefused;
+    if (!providerUnavailable(checked.error))
+      return checked.error.code === "invalid_credentials"
+        ? REFUSALS.currentRefused
+        : REFUSALS.checkRefused;
     await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
   }
@@ -346,13 +361,16 @@ export async function POST(request: Request) {
   const unconfirmed =
     change.current === null ? UNCONFIRMED.recovery : UNCONFIRMED.change;
   try {
-    const { error } = await supabase.auth.updateUser({ password: change.next });
+    const { data, error } = await supabase.auth.updateUser({
+      password: change.next,
+    });
     if (error)
       return refuse(
         witness.sent && !parsedRefusal(error)
           ? unconfirmed
           : refusalOfSave(error),
       );
+    if (data.user?.id !== person.id) return refuse(unconfirmed);
   } catch {
     return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
   }
