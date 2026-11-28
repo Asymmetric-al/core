@@ -28,6 +28,8 @@ address, no organization and no login.
   that is not an address is no key: the sign-in and password routes answer it
   as unavailable (`503`) and call neither the limits nor the provider.
 
+**The provider's own limit.** Supabase Auth also limits password sign-ins by the client address it sees. Core's server makes those calls, so until the forwarded-address Auth setting (`security_sb_forwarded_for_enabled`) is on and Core forwards the visitor's address, the provider counts every sign-in through Core as one client, Core's server, and its limit can refuse everyone at once ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), Consequences). Turning the setting on is an owner's step in each hosted project.
+
 **What a digest is worth.** An unsalted digest hides a key only from a casual
 reader. There are about four billion IPv4 addresses, so a digest of one can be
 reversed by trying them all in minutes; a digest of a sign-in address can be
