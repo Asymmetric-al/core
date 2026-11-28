@@ -859,13 +859,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await listed.json()).toEqual({
         legalEntities: [{ id: TA, name: "A" }],
       });
+      // Issue 2835 item 12 (28 November): no worker, no Party and no audit
+      // row is written by the refusal.
       const workers = async () =>
         (
           await db.query(
-            "select count(*)::int as n from public.missionaries where tenant_id = $1",
+            `select (select count(*) from public.missionaries where tenant_id = $1)::int as workers,
+                    (select count(*) from public.parties where tenant_id = $1)::int as parties,
+                    (select count(*) from public.audit_logs where tenant_id = $1)::int as audits`,
             [TA],
           )
-        ).rows[0].n as number;
+        ).rows[0] as Record<string, number>;
       const before = await workers();
       const refused = await POST_CREATE(
         request(who, "POST", "/api/admin/workers", {
@@ -880,7 +884,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         error: "That legal entity is not this organization's.",
         code: "LEGAL_ENTITY_NOT_FOUND",
       });
-      expect(await workers()).toBe(before);
+      expect(await workers()).toEqual(before);
     });
     async function newWorker(name: string) {
       const party = (
