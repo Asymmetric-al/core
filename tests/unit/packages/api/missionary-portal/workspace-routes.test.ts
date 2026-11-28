@@ -514,24 +514,60 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
-  it("staff still read any worker's gift history by worker or profile id (guard)", async () => {
+  const staffReads = (byId: unknown, byProfile: unknown) => {
     fake.role = "staff";
-    fake.from.mockImplementation((table: string) =>
-      query(
-        table,
-        table === "missionaries"
-          ? { id: OTHER, tenant_id: TENANT, profile_id: null }
-          : [],
-      ),
-    );
+    fake.from.mockImplementation((table: string) => {
+      if (table !== "missionaries") return query(table, []);
+      const asked = fake.filters.filter(([t]) => t === "missionaries").length;
+      return query(table, asked === 0 ? byId : byProfile);
+    });
+  };
+  const missionaryFilters = () =>
+    fake.filters
+      .filter(([t]) => t === "missionaries")
+      .map(([, kind, column, value]) => [kind, column, value]);
+
+  it("staff read a worker's gift history by the worker's id, and never in one read by worker or profile id (C9; red: one .or read, which answers 500 when the id is one worker's id and another person's profile id)", async () => {
+    staffReads({ id: OTHER, tenant_id: TENANT, profile_id: PROFILE }, null);
     expect((await metricsFor(OTHER)).status).toBe(200);
+    expect(missionaryFilters().sort()).toEqual(
+      [
+        ["eq", "id", OTHER],
+        ["eq", "tenant_id", TENANT],
+      ].sort(),
+    );
     expect(fake.filters).toContainEqual([
-      "missionaries",
-      "or",
-      `id.eq.${OTHER},profile_id.eq.${OTHER}`,
-      null,
+      "donations",
+      "eq",
+      "missionary_id",
+      OTHER,
     ]);
     expect(fake.rpc).not.toHaveBeenCalled();
+  });
+
+  it("staff asking by a profile id read that person's worker only where no worker of the organization has that id (C9; red: one .or read)", async () => {
+    staffReads(null, { id: WORKER, tenant_id: TENANT, profile_id: OTHER });
+    expect((await metricsFor(OTHER)).status).toBe(200);
+    expect(missionaryFilters().sort()).toEqual(
+      [
+        ["eq", "id", OTHER],
+        ["eq", "tenant_id", TENANT],
+        ["eq", "profile_id", OTHER],
+        ["eq", "tenant_id", TENANT],
+      ].sort(),
+    );
+    expect(fake.filters).toContainEqual([
+      "donations",
+      "eq",
+      "missionary_id",
+      WORKER,
+    ]);
+  });
+
+  it("staff asking by an id no worker of the organization has, as a worker or a login, are answered 404 (C9)", async () => {
+    staffReads(null, null);
+    expect((await metricsFor(OTHER)).status).toBe(404);
+    expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
   });
 
   it("a profile save asks for the caller's worker once and writes it once, the write's answer being the record it shows (C7; red: the record read three times)", async () => {
