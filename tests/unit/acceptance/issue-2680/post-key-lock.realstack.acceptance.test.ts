@@ -181,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("rollback").catch(() => undefined);
         for (const sql of [
           "delete from public.audit_logs where tenant_id = $1",
+          "delete from public.membership_invitations where tenant_id = $1",
           "delete from public.posts where tenant_id = $1",
           "delete from public.account_links where tenant_id = $1",
           "delete from private.party_restricted where tenant_id = $1",
@@ -250,6 +251,88 @@ describe.skipIf(!ADMIN_URL)(
         await restrictor.query("commit");
         expect(await move).toBe("done");
         await mover.query("commit");
+        expect(await stateOf(observer, post)).toEqual({
+          ministry_assignment_id: f.ministry,
+          worker_withheld: true,
+        });
+        expect(waited).toBe(true);
+      }));
+
+    const INVITE =
+      "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as r";
+    const ACCEPT = "select public.accept_membership_invitation($1, $2)";
+
+    async function invitation(client: pg.Client, f: Fixture) {
+      await signIn(client, f.admin, f.tenant, f.adminAssignment);
+      const { rows } = await client.query(INVITE, [
+        f.tenant,
+        `acc2680-key-${f.author}@example.test`,
+        f.party,
+      ]);
+      await client.query("commit");
+      return rows[0].r as { selector: string; verifier: string };
+    }
+
+    async function asInvited(client: pg.Client, f: Fixture) {
+      await client.query(
+        `begin; set local role authenticated;
+         select set_config('request.jwt.claims', '${JSON.stringify({ sub: f.author, role: "authenticated" })}', true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": f.tenant })}', true);`,
+      );
+    }
+
+    it("pull request 2869's acceptance waiting on a restriction of the Party it links runs after it, and the post it moves to that worker ends withheld (a guard: the two meet first on the organization's row)", () =>
+      withFixture(false, async (f, post, [restrictor, acceptor, observer]) => {
+        const link = await invitation(acceptor, f);
+        const restrictorPid = await backendPid(restrictor);
+        const acceptorPid = await backendPid(acceptor);
+        await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+        await restrictor.query(RESTRICT, [f.tenant, f.party]);
+        await asInvited(acceptor, f);
+        const acceptance = outcome(
+          acceptor.query(ACCEPT, [link.selector, link.verifier]),
+        );
+        const waited = await waitedOn(
+          observer,
+          acceptance,
+          acceptorPid,
+          restrictorPid,
+        );
+        await restrictor.query("commit");
+        expect(await acceptance).toBe("done");
+        await acceptor.query("commit");
+        expect(await stateOf(observer, post)).toEqual({
+          ministry_assignment_id: f.ministry,
+          worker_withheld: true,
+        });
+        expect(waited).toBe(true);
+      }));
+
+    it("a restriction waiting on pull request 2869's acceptance of the Party it restricts runs after it, and the post the acceptance moved ends withheld (a guard)", () =>
+      withFixture(false, async (f, post, [acceptor, restrictor, observer]) => {
+        const link = await invitation(acceptor, f);
+        const acceptorPid = await backendPid(acceptor);
+        const restrictorPid = await backendPid(restrictor);
+        await asInvited(acceptor, f);
+        await acceptor.query(ACCEPT, [link.selector, link.verifier]);
+        expect(await stateOf(acceptor, post)).toEqual({
+          ministry_assignment_id: f.ministry,
+          worker_withheld: false,
+        });
+        await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+        const restriction = outcome(
+          restrictor.query(RESTRICT, [f.tenant, f.party]),
+        );
+        const waited = await waitedOn(
+          observer,
+          restriction,
+          restrictorPid,
+          acceptorPid,
+        );
+        await acceptor.query("commit");
+        expect(await restriction).toBe("done");
+        await restrictor.query("commit");
         expect(await stateOf(observer, post)).toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
