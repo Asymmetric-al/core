@@ -9,8 +9,9 @@ import {
   toApiHttpError,
 } from "../shared/http-errors";
 import {
-  missionaryArgs,
   missionaryScope,
+  resolveWorkspaceWorker,
+  workspaceArgs,
 } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 
@@ -135,7 +136,7 @@ type ShownDonorRow = {
 async function assertDonorShown(input: {
   supabaseAdmin: AdminSupabaseClient;
   donorId: string;
-  profileId: string;
+  workerId: string;
   tenantId: string;
 }) {
   const result = (await input.supabaseAdmin
@@ -143,7 +144,7 @@ async function assertDonorShown(input: {
     .select("id, giving_preferences, donor_is_restricted_party")
     .eq("id", input.donorId)
     .eq("tenant_id", input.tenantId)
-    .eq("missionary_id", input.profileId)
+    .eq("ministry_assignment_id", input.workerId)
     .maybeSingle()) as unknown as {
     data: ShownDonorRow | null;
     error: { code?: string; message: string } | null;
@@ -169,7 +170,7 @@ export async function recordMissionaryDonorActivity(input: {
   supabaseAdmin: AdminSupabaseClient;
   assignmentId: string;
   donorId: string;
-  profileId: string;
+  workerId: string;
   tenantId: string;
   activityType: DonorActivityType;
   note: string;
@@ -177,8 +178,8 @@ export async function recordMissionaryDonorActivity(input: {
 }) {
   await assertDonorShown(input);
   const result = await input.supabaseAdmin
-    .rpc("missionary_activity_create", {
-      ...missionaryArgs(input),
+    .rpc("missionary_workspace_activity_create", {
+      ...workspaceArgs(input),
       p_donor_id: input.donorId,
       p_type: input.activityType,
       p_title: DONOR_ACTIVITY_TITLES[input.activityType],
@@ -193,7 +194,7 @@ export async function recordMissionaryDonorActivity(input: {
 export async function updateMissionaryDonorTags(input: {
   supabaseAdmin: AdminSupabaseClient;
   donorId: string;
-  profileId: string;
+  workerId: string;
   tenantId: string;
   tags: string[];
   now?: Date;
@@ -207,7 +208,7 @@ export async function updateMissionaryDonorTags(input: {
     })
     .eq("id", input.donorId)
     .eq("tenant_id", input.tenantId)
-    .eq("missionary_id", input.profileId)
+    .eq("ministry_assignment_id", input.workerId)
     // Match the row redactor's explicit boolean opt-in at the write boundary.
     .contains("giving_preferences", { defaultAnonymousToRecipient: false })
     .select("id")
@@ -219,7 +220,7 @@ export async function updateMissionaryDonorTags(input: {
 export async function updateMissionaryDonor(input: {
   supabaseAdmin: AdminSupabaseClient;
   donorId: string;
-  profileId: string;
+  workerId: string;
   tenantId: string;
   patch: DonorUpdateInput;
   now?: Date;
@@ -230,7 +231,7 @@ export async function updateMissionaryDonor(input: {
     .update(toDonorUpdatePayload(input.patch, input.now ?? new Date()))
     .eq("id", input.donorId)
     .eq("tenant_id", input.tenantId)
-    .eq("missionary_id", input.profileId)
+    .eq("ministry_assignment_id", input.workerId)
     // Match the row redactor's explicit boolean opt-in at the write boundary.
     .contains("giving_preferences", { defaultAnonymousToRecipient: false })
     .select("id")
@@ -251,12 +252,13 @@ export async function PATCH(
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
       const input = donorPatchSchema.parse(await ensureJsonBody(request));
+      const workerId = await resolveWorkspaceWorker(supabaseAdmin, scope);
 
       if ("tags" in input) {
         await updateMissionaryDonorTags({
           supabaseAdmin,
           donorId,
-          profileId: scope.profileId,
+          workerId,
           tenantId: scope.tenantId,
           tags: input.tags,
         });
@@ -264,7 +266,7 @@ export async function PATCH(
         await updateMissionaryDonor({
           supabaseAdmin,
           donorId,
-          profileId: scope.profileId,
+          workerId,
           tenantId: scope.tenantId,
           patch: input,
         });
@@ -287,11 +289,14 @@ export async function POST_ACTIVITY(
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
       const input = donorActivitySchema.parse(await ensureJsonBody(request));
+      const workerId = await resolveWorkspaceWorker(supabaseAdmin, scope);
 
       await recordMissionaryDonorActivity({
         supabaseAdmin,
         donorId,
-        ...scope,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        workerId,
         activityType: input.activityType,
         note: input.note,
       });

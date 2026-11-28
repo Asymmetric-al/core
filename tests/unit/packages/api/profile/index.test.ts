@@ -49,7 +49,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
         };
       },
       rpc: (name: string, args: Record<string, unknown>) => {
-        if (name === "missionary_own_record") {
+        if (name === "missionary_workspace_record") {
           return {
             select: (columns: string) => {
               state.missionarySelects.push(columns);
@@ -62,7 +62,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
             },
           };
         }
-        if (name === "missionary_own_record_write") {
+        if (name === "missionary_workspace_record_write") {
           const patch = (args.p_patch ?? {}) as Record<string, unknown>;
           state.missionaryPatches.push(patch);
           if (state.missionaryRow) {
@@ -281,7 +281,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(state.profileSelects).toEqual([
       "id, email, first_name, last_name, avatar_url",
     ]);
+    // The workspace's server check before the write, then the read back
+    // (AL-2678, WP5 rest part C).
     expect(state.missionarySelects).toEqual([
+      "id, bio, tagline, location, phone, cover_url, social_links",
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
 

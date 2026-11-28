@@ -319,8 +319,10 @@ describe("#2256 seams, readers and writers", () => {
     expect([...keys].sort().join(" ")).toBe(
       "bio cover_url location mission_field phone social_links tagline",
     );
+    // D-18, AL-2678 (WP5 rest part C): the route writes through the
+    // workspace's entry; the released writer stays for the running build.
     expect(profile).toMatch(
-      /\.rpc\("missionary_own_record_write",\s*\{\s*\.\.\.missionaryArgs\(scope\),\s*p_patch: missionaryUpdate,?\s*\}\)/,
+      /\.rpc\("missionary_workspace_record_write",\s*\{\s*\.\.\.workspaceArgs\(scope\),\s*p_patch: missionaryUpdate,?\s*\}\)/,
     );
     // AL-2675 moves the profile write into SQL. Pin its target columns as well as the route payload.
     const authorityFiles = readdirSync(DIR).filter((name) =>
@@ -336,6 +338,19 @@ describe("#2256 seams, readers and writers", () => {
       /UPDATE public\.missionaries AS missionary\s+SET \(phone, bio, tagline, mission_field, location, cover_url, social_links\) =/i,
     );
     expect(writer).not.toMatch(/\bperson_id\b/i);
+    const workspaceFiles = readdirSync(DIR).filter((name) =>
+      name.endsWith("_wp5_rest2c_workspace.sql"),
+    );
+    expect(workspaceFiles).toHaveLength(1);
+    const workspace = readFileSync(path.join(DIR, workspaceFiles[0]!), "utf8");
+    const workspaceWriter =
+      /CREATE FUNCTION public\.missionary_workspace_record_write\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
+        workspace,
+      )?.[1];
+    expect(workspaceWriter).toMatch(
+      /UPDATE public\.missionaries AS missionary\s+SET \(phone, bio, tagline, mission_field, location, cover_url, social_links\) =/i,
+    );
+    expect(workspaceWriter).not.toMatch(/\bperson_id\b/i);
     const careCommandFiles = readdirSync(DIR).filter((name) =>
       name.endsWith("_member_care_commands.sql"),
     );

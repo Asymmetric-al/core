@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requesterOf } from "./requester";
+import { donorOfRequest, type FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import { runMissionaryPortalOperation } from "../missionary-portal/route-helpers";
 import {
@@ -10,12 +11,11 @@ import {
   toApiHttpError,
 } from "../shared/http-errors";
 import {
-  missionaryArgs,
   missionaryScope,
+  resolveWorkspaceWorker,
+  workspaceArgs,
 } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
-
-import type { FollowerRequestDonor } from "./requester";
 
 type RequestParams = { params: Promise<{ requestId: string }> };
 const decision = z.object({
@@ -38,11 +38,13 @@ function decide(
           ? decision.parse(await ensureJsonBody(request))
           : null;
       const level = input?.access_level;
+      const requestUuid = requireRouteUuid(requestId);
+      await resolveWorkspaceWorker(supabaseAdmin, scope);
       const { data, error } = await supabaseAdmin
-        .rpc("missionary_follower_request_write", {
-          ...missionaryArgs(scope),
+        .rpc("missionary_workspace_follower_request_write", {
+          ...workspaceArgs(scope),
           p_operation: operation,
-          p_id: requireRouteUuid(requestId),
+          p_id: requestUuid,
           p_status: input?.status ?? null,
           p_access_level:
             level === "comment" || level === "view" ? level : null,
@@ -50,20 +52,22 @@ function decide(
         .select(
           operation === "delete"
             ? "id"
-            : `
-      id, donor_id, status, access_level, created_at, updated_at,
-      donor:donors!donor_id(id, name, avatar_url, giving_preferences, donor_is_restricted_party)
-    `,
+            : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_giving_preferences, donor_is_restricted_party",
         )
         .maybeSingle();
       if (error) throw toApiHttpError(error, error.message);
       if (!data) throw new ApiHttpError(404, "Request not found");
       if (operation === "delete") return NextResponse.json({ success: true });
-      const row = data as unknown as {
-        donor_id: string | null;
-        donor: FollowerRequestDonor[] | FollowerRequestDonor | null;
+      const joined = data as unknown as FollowerRequestRow;
+      const row = {
+        id: joined.id,
+        donor_id: joined.donor_id,
+        status: joined.status,
+        access_level: joined.access_level,
+        created_at: joined.created_at,
+        updated_at: joined.updated_at,
       };
-      const requester = requesterOf(row.donor);
+      const requester = requesterOf(donorOfRequest(joined));
       const donor =
         requester.shown && requester.donor
           ? {

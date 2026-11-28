@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { ApiHttpError } from "../shared/api-http-error";
-import { ensureJsonBody } from "../shared/http-errors";
+import {
+  ensureJsonBody,
+  toApiHttpError,
+  WORKER_RECORD_NOT_SET_UP_HINT,
+} from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 const SUBMISSION_KEY =
@@ -75,6 +79,8 @@ export const POST = withOperation(
     });
 
     if (error) {
+      if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
+        throw toApiHttpError(error);
       if (error.code === "23505" && error.hint === KEY_CONFLICT_HINT) {
         throw new ApiHttpError(
           409,

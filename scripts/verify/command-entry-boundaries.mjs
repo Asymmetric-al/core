@@ -88,8 +88,8 @@ export const reviewedOwnMinistryHelpers = Object.freeze({
   }),
   [ownMinistryHelper]: Object.freeze({
     reason:
-      "AL-2680 WP7 PR 1, fix round C3: the lane's ministry. It names the caller's own worker row through account_links and its Party and refuses (42501) when there is none",
-    digest: "25f84905ef294d8a4247a4c70e30b702545bdccd0335f9c84a2e0b6285f35e6b",
+      "AL-2680 WP7 PR 1, fix round C3: the lane's ministry. It names the caller's own worker row through account_links and its Party and refuses (42501) when there is none. AL-2678 WP5 rest part C (D-18, 20261127120100): only when that row's login is the caller's and the login holds no other worker row in the organization, the workspace's placement; the refusal carries HINT worker_record_not_set_up",
+    digest: "e462d7406eeccfd57241e86920cd8d925bc259d2434485fe21d9399b03cf1515",
   }),
 });
 

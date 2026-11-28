@@ -9,7 +9,7 @@ import {
 type DonorRow = {
   id: string;
   tenant_id: string;
-  missionary_id: string;
+  ministry_assignment_id: string;
   giving_preferences: unknown;
   donor_is_restricted_party: unknown;
   name: string;
@@ -23,7 +23,7 @@ function database(preferences: unknown, ...fact: unknown[]) {
   const row: DonorRow = {
     id: "donor-1",
     tenant_id: "tenant-1",
-    missionary_id: "missionary-1",
+    ministry_assignment_id: "worker-1",
     giving_preferences: preferences,
     donor_is_restricted_party: restricted,
     name: "Hidden real name",
@@ -89,7 +89,7 @@ function database(preferences: unknown, ...fact: unknown[]) {
     return query;
   };
   const rpc = (name: string, args: Record<string, unknown>) => {
-    expect(name).toBe("missionary_activity_create");
+    expect(name).toBe("missionary_workspace_activity_create");
     activities.push(args);
     const query = {
       select: () => query,
@@ -127,7 +127,7 @@ const profilePatch = {
 async function save(
   kind: "tags" | "profile" | "activity",
   fixture: ReturnType<typeof database>,
-  ownership = { tenantId: "tenant-1", profileId: "missionary-1" },
+  ownership = { tenantId: "tenant-1", workerId: "worker-1" },
 ) {
   const input = {
     supabaseAdmin: fixture.client as never,
@@ -170,8 +170,8 @@ describe.each(["tags", "profile"] as const)(
       );
     });
     it.each([
-      { tenantId: "other-tenant", profileId: "missionary-1" },
-      { tenantId: "tenant-1", profileId: "other-missionary" },
+      { tenantId: "other-tenant", workerId: "worker-1" },
+      { tenantId: "tenant-1", workerId: "other-worker" },
     ])(
       "preserves tenant and missionary ownership for %j",
       async (ownership) => {
@@ -215,7 +215,7 @@ describe.each(["tags", "profile", "activity"] as const)(
       await expect(
         save(kind, fixture, {
           tenantId: "tenant-1",
-          profileId: "other-missionary",
+          workerId: "other-worker",
         }),
       ).rejects.toMatchObject({
         status: 404,

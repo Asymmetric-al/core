@@ -5,16 +5,18 @@ import {
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import {
+  WORKER_RECORD_NOT_SET_UP,
+  WORKER_RECORD_NOT_SET_UP_MESSAGE,
+} from "@asym/database/worker-record-state";
 import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 
 import {
   commandClient,
-  isWorkerNotLinked,
+  isWorkerRecordNotSetUp,
   UPDATE_NOT_SAVED,
-  WORKER_NOT_LINKED,
-  WORKER_NOT_LINKED_CODE,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT } from "./select";
@@ -25,7 +27,10 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../shared/http-errors";
-import { findProfileByUserId } from "../shared/queries";
+import {
+  missionaryScope,
+  resolveWorkspaceWorker,
+} from "../shared/missionary-authority";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 function revalidatePostTags(postId: string) {
@@ -116,10 +121,13 @@ export async function PATCH(
           { status: 409 },
         );
       }
-      if (isWorkerNotLinked(commandError)) {
+      if (isWorkerRecordNotSetUp(commandError)) {
         return NextResponse.json(
-          { error: WORKER_NOT_LINKED, code: WORKER_NOT_LINKED_CODE },
-          { status: 403 },
+          {
+            error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
+            code: WORKER_RECORD_NOT_SET_UP,
+          },
+          { status: 409 },
         );
       }
       if (commandError.code === "42501") {
@@ -169,18 +177,14 @@ export async function DELETE(
     const ctx = auth as AuthenticatedContext;
     const { postId } = postIdParamSchema.parse(await params);
 
-    const { data: profile } = await findProfileByUserId(
+    const workerId = await resolveWorkspaceWorker(
       supabaseAdmin,
-      ctx.userId,
+      missionaryScope(ctx),
     );
-
-    if (!profile) {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
-    }
 
     const { data: existingPost } = await supabaseAdmin
       .from("posts")
-      .select("missionary_id")
+      .select("ministry_assignment_id")
       .eq("id", postId)
       .eq("tenant_id", ctx.tenantId)
       .single();
@@ -189,7 +193,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    if (existingPost.missionary_id !== profile.id) {
+    if (existingPost.ministry_assignment_id !== workerId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

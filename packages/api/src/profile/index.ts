@@ -16,11 +16,8 @@ import {
   toErrorResponse,
   toApiHttpError,
 } from "../shared/http-errors";
-import {
-  missionaryScope,
-  missionaryArgs,
-} from "../shared/missionary-authority";
-import { findMissionaryByProfileId } from "../shared/queries";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
+import { findWorkspaceRecord } from "../shared/queries";
 
 const profilePatchSchema = z
   .object({
@@ -138,7 +135,7 @@ export async function GET(request: NextRequest) {
     let missionaryRow: OwnMissionaryRow | null = null;
 
     if (scope) {
-      const { data: missionary, error } = await findMissionaryByProfileId(
+      const { data: missionary, error } = await findWorkspaceRecord(
         supabaseAdmin,
         scope,
       );
@@ -171,6 +168,10 @@ export async function PATCH(request: NextRequest) {
       ? missionaryScope(ctx)
       : null;
     const patch = profilePatchSchema.parse(await ensureJsonBody(request));
+    if (scope) {
+      const { error } = await findWorkspaceRecord(supabaseAdmin, scope);
+      if (error) throw toApiHttpError(error, error.message);
+    }
     const [storedAvatar, storedCover] = await Promise.all([
       typeof patch.avatarUrl === "string"
         ? supabaseAdmin
@@ -181,7 +182,7 @@ export async function PATCH(request: NextRequest) {
         : null,
       typeof patch.coverUrl === "string" && scope
         ? supabaseAdmin
-            .rpc("missionary_own_record", missionaryArgs(scope))
+            .rpc("missionary_workspace_record", workspaceArgs(scope))
             .select("cover_url")
             .maybeSingle()
         : null,
@@ -252,8 +253,8 @@ export async function PATCH(request: NextRequest) {
           "Missionary profile fields require missionary access",
         );
       const { data, error } = await supabaseAdmin
-        .rpc("missionary_own_record_write", {
-          ...missionaryArgs(scope),
+        .rpc("missionary_workspace_record_write", {
+          ...workspaceArgs(scope),
           p_patch: missionaryUpdate,
         })
         .select("id")
@@ -288,7 +289,7 @@ export async function PATCH(request: NextRequest) {
     let missionaryRow: OwnMissionaryRow | null = null;
 
     if (scope) {
-      const { data: missionary, error } = await findMissionaryByProfileId(
+      const { data: missionary, error } = await findWorkspaceRecord(
         supabaseAdmin,
         scope,
       );

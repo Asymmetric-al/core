@@ -3,23 +3,14 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { requesterOf } from "./requester";
+import { donorOfRequest, type FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import { toErrorResponse, toApiHttpError } from "../shared/http-errors";
 import {
-  missionaryArgs,
   missionaryScope,
+  resolveWorkspaceWorker,
+  workspaceArgs,
 } from "../shared/missionary-authority";
-
-import type { FollowerRequestDonor } from "./requester";
-
-interface FollowerRequestRow {
-  id: string;
-  donor_id: string;
-  status: string;
-  access_level: string | null;
-  created_at: string;
-  donor: FollowerRequestDonor[] | FollowerRequestDonor | null;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,40 +24,22 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "pending";
+    const scope = missionaryScope(auth);
+    await resolveWorkspaceWorker(supabaseAdmin, scope);
 
     const { data: requests, error } = await supabaseAdmin
-      .rpc(
-        "missionary_follower_requests",
-        missionaryArgs(missionaryScope(auth)),
-      )
+      .rpc("missionary_workspace_follower_requests", workspaceArgs(scope))
       .select(
-        `
-        id,
-        donor_id,
-        status,
-        access_level,
-        created_at,
-        updated_at,
-        donor:donors!donor_id(
-          id,
-          name,
-          avatar_url,
-          status,
-          total_given,
-          last_gift_date,
-          giving_preferences,
-          donor_is_restricted_party
-        )
-      `,
+        "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_giving_preferences, donor_is_restricted_party",
       )
       .eq("status", status)
       .order("created_at", { ascending: false });
 
     if (error) throw toApiHttpError(error, error.message);
 
-    const requestRows = (requests || []) as FollowerRequestRow[];
+    const requestRows = (requests || []) as unknown as FollowerRequestRow[];
     const formattedRequests = requestRows.map((req) => {
-      const requester = requesterOf(req.donor);
+      const requester = requesterOf(donorOfRequest(req));
       const donorName = requester.shown
         ? requester.donor?.name || "Unknown Donor"
         : ANONYMOUS_DONOR_LABEL;

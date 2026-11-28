@@ -29,9 +29,17 @@ function recorder(
       error() ? { data: null, error: error() } : { data: rows(), error: null },
     );
   return {
-    rpc: async (fn: string, args: unknown) => {
+    // A command answers its id; the workspace's resolver (AL-2678) answers
+    // the caller's worker row.
+    rpc: (fn: string, args: unknown) => {
       calls.push(["rpc", fn, args]);
-      return { data: "post-new", error: null };
+      const answer = { data: "post-new", error: null };
+      return {
+        select: () => ({
+          maybeSingle: async () => ({ data: { id: "worker-1" }, error: null }),
+        }),
+        then: (resolve: (value: unknown) => unknown) => resolve(answer),
+      };
     },
     from: (table: string) => {
       calls.push(["from", table]);
@@ -90,6 +98,14 @@ const signedIn = (role: "donor" | "missionary" | "staff") => ({
   profileId: "profile-1",
   tenantId: "tenant-1",
   assignmentId: "assignment-1",
+  // The selected membership the workspace's server check resolves from
+  // (AL-2678, WP5 rest part C).
+  assignment: {
+    assignmentId: "assignment-1",
+    membershipRole: role,
+    tenantId: "tenant-1",
+    userId: "user-1",
+  },
   role,
   isAuthenticated: true,
   memberships: membershipsForRole(role, "tenant-1"),

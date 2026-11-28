@@ -58,7 +58,7 @@ describe("missionary task sort keys (AL-2678, record line 594)", () => {
     const response = await call();
     expect(response.status).toBeLessThan(300);
     expect(fake.rpc).toHaveBeenCalledWith(
-      "missionary_task_write",
+      "missionary_workspace_task_write",
       expect.objectContaining({
         p_patch: expect.objectContaining({ sort_key: 15.5 }),
       }),

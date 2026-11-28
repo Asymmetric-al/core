@@ -14,8 +14,8 @@ function fakeAdmin() {
   return {
     rpc(name: string, args: Row) {
       if (
-        name !== "missionary_own_record" &&
-        name !== "missionary_own_record_write"
+        name !== "missionary_workspace_record" &&
+        name !== "missionary_workspace_record_write"
       )
         throw Error(name);
       return {

@@ -61,10 +61,8 @@ function donorTables(update: ReturnType<typeof createUpdateQuery>) {
 function expectOwnedBy(query: { eq: ReturnType<typeof vi.fn> }) {
   expect(query.eq).toHaveBeenCalledWith("id", "donor-1");
   expect(query.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
-  expect(query.eq).toHaveBeenCalledWith(
-    "missionary_id",
-    "missionary-profile-1",
-  );
+  // The worker's key, never a profile id (AL-2678, WP5 rest part C).
+  expect(query.eq).toHaveBeenCalledWith("ministry_assignment_id", "worker-1");
 }
 
 describe("missionary donor mutations", () => {
@@ -111,23 +109,25 @@ describe("missionary donor mutations", () => {
       supabaseAdmin: supabase as never,
       assignmentId: "assignment-1",
       donorId: "donor-1",
-      profileId: "missionary-profile-1",
+      workerId: "worker-1",
       tenantId: "tenant-1",
       activityType: "call",
       note: "Left voicemail",
       now: new Date("2026-05-21T12:00:00.000Z"),
     });
 
-    expect(supabase.rpc).toHaveBeenCalledWith("missionary_activity_create", {
-      p_tenant_id: "tenant-1",
-      p_profile_id: "missionary-profile-1",
-      p_assignment_id: "assignment-1",
-      p_donor_id: "donor-1",
-      p_type: "call",
-      p_title: "Phone Call",
-      p_note: "Left voicemail",
-      p_date: "2026-05-21T12:00:00.000Z",
-    });
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "missionary_workspace_activity_create",
+      {
+        p_tenant_id: "tenant-1",
+        p_assignment_id: "assignment-1",
+        p_donor_id: "donor-1",
+        p_type: "call",
+        p_title: "Phone Call",
+        p_note: "Left voicemail",
+        p_date: "2026-05-21T12:00:00.000Z",
+      },
+    );
     expectOwnedBy(guardQuery);
   });
 
@@ -142,7 +142,7 @@ describe("missionary donor mutations", () => {
     await updateMissionaryDonorTags({
       supabaseAdmin: supabase as never,
       donorId: "donor-1",
-      profileId: "missionary-profile-1",
+      workerId: "worker-1",
       tenantId: "tenant-1",
       tags: ["monthly-partner", "newsletter"],
       now: new Date("2026-05-21T12:00:00.000Z"),
@@ -169,7 +169,7 @@ describe("missionary donor mutations", () => {
     await updateMissionaryDonor({
       supabaseAdmin: supabase as never,
       donorId: "donor-1",
-      profileId: "missionary-profile-1",
+      workerId: "worker-1",
       tenantId: "tenant-1",
       patch: {
         name: " Ada Lovelace ",
