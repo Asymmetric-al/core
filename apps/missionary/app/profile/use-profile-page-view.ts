@@ -1,6 +1,10 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  answeredCode,
+  isWorkerRecordNotSetUpError,
+} from "@asym/database/worker-record-state";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
 import { useRetainedDraft } from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +15,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import { toast } from "sonner";
 
@@ -98,6 +103,8 @@ type ProfilePageViewModel = {
   isFetching: boolean;
   /** The load failed with nothing loaded, so there is nothing to edit. */
   fetchError: string | null;
+  notSetUp: boolean;
+  notSetUpTakesFocus: boolean;
   /** A refetch failed over a loaded profile, which stays editable. */
   refreshError: string | null;
   /** Requests the saved profile again after a failed load or refetch. */
@@ -186,7 +193,10 @@ export function useProfilePageView(): ProfilePageViewModel {
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) revokeRead();
         const message = asString(payload?.error);
-        throw new Error(message || "Failed to load profile");
+        throw Object.assign(new Error(message || "Failed to load profile"), {
+          status: res.status,
+          code: answeredCode(payload),
+        });
       }
 
       return payload && "profile" in payload
@@ -241,6 +251,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveInFlightRef = useRef(false);
   const saveQueuedRef = useRef(false);
   const saveCancelledRef = useRef(false);
+  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
   useLayoutEffect(() => {
     originalProfileRef.current = originalProfile;
     profileRef.current = profile;
@@ -415,6 +426,11 @@ export function useProfilePageView(): ProfilePageViewModel {
           // Photo auto-save queues a follow-up instead of overlapping PATCHes.
           // If this attempt failed, still flush the latest snapshot so a later
           // cover/avatar upload is not dropped with the failed request.
+          if (isWorkerRecordNotSetUpError(result.error)) {
+            setNotSetUpBySave(true);
+            saveFailed = true;
+            break;
+          }
           if (saveQueuedRef.current) {
             continue;
           }
@@ -486,6 +502,8 @@ export function useProfilePageView(): ProfilePageViewModel {
     isLoading,
     isFetching: profileQuery.isFetching,
     fetchError,
+    notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),
+    notSetUpTakesFocus: notSetUpBySave,
     refreshError,
     refetch: profileQuery.refetch,
     profile,

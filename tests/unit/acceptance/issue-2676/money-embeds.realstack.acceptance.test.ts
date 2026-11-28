@@ -107,16 +107,9 @@ const INVENTORY: InventorySite[] = [
     embed: "missionary:missionaries(",
     note: "PLEDGE_SELECT",
   },
-  {
-    file: "packages/api/src/missionary-portal/donors.ts",
-    root: "donor_pledges",
-    direction: "money->target",
-    embed: "missionary:missionaries!inner(",
-    note: "a partner's pledges, scoped through the missionary's profile",
-  },
 ];
 
-const EXEMPTIONS: Exemption[] = [1, 2].map(() => ({
+const EXEMPTIONS: Exemption[] = [1].map(() => ({
   file: "packages/graphql/handler.ts",
   embed: "missionary:missionaries!missionary_id(",
   parent: "posts",
@@ -784,11 +777,11 @@ describe("positive scanner controls (round O, A)", () => {
     ]);
   });
 
-  it("allows the two posts exemptions when bound to .from('posts') (AL-2680: GraphQL's posts and post share one select, and its fix round removes createPost's)", () => {
+  it("allows the one posts exemption when bound to .from('posts') (AL-2680: GraphQL's posts and post share one select, and its fix round removes createPost's; AL-2678 fix round C2 removes deletePost's)", () => {
     const res = evaluateEmbeds(
       scanText(
         "packages/graphql/handler.ts",
-        [1, 2]
+        [1]
           .map(
             () =>
               `client.from("posts").select("*, missionary:missionaries!missionary_id(*, profile:profiles!profile_id(*))");`,
@@ -798,7 +791,7 @@ describe("positive scanner controls (round O, A)", () => {
       EXEMPTIONS,
     );
     expect(res.violations).toEqual([]);
-    expect(res.usedExemptions).toBe(2);
+    expect(res.usedExemptions).toBe(1);
     expect(res.unusedExemptions).toEqual([]);
   });
 

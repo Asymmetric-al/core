@@ -35,10 +35,6 @@ export const DONORS_EMBED_READ = `donor:${DONORS_EMBED}(`;
 
 /** Files allowed to contain the hint: repo-relative path -> one-line reason. */
 export const DONORS_EMBED_ALLOW_LIST: Readonly<Record<string, string>> = {
-  "packages/api/src/follower-requests/index.ts":
-    "Follower-requests list read embeds the requesting donor via follower_requests.donor_id on purpose (#2269 ruling 6391056825).",
-  "packages/api/src/follower-requests/request.ts":
-    "Follower-request update read-back embeds the requesting donor via follower_requests.donor_id on purpose (#2269 ruling 6391056825).",
   "tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts":
     "The #2269 acceptance test names the string in its C1 check; it is not a read.",
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts":
@@ -46,10 +42,7 @@ export const DONORS_EMBED_ALLOW_LIST: Readonly<Record<string, string>> = {
 };
 
 /** The intentional reads. Each must still hit, so the allow-list can't go stale unnoticed. */
-export const DONORS_EMBED_REQUIRED_SITES: readonly string[] = [
-  "packages/api/src/follower-requests/index.ts",
-  "packages/api/src/follower-requests/request.ts",
-];
+export const DONORS_EMBED_REQUIRED_SITES: readonly string[] = [];
 
 export type Hit = { file: string; line: number; text: string };
 export type ScanMode = "git" | "no-index";
@@ -163,6 +156,7 @@ export function grepRepo(
 export function checkDonorsEmbed(
   root: string = process.cwd(),
   mode: ScanMode = scanMode(root),
+  required: readonly string[] = DONORS_EMBED_REQUIRED_SITES,
 ) {
   const hits = grepRepo(root, DONORS_EMBED, { mode });
   return {
@@ -170,7 +164,7 @@ export function checkDonorsEmbed(
     violations: hits.filter(
       (h) => !Object.hasOwn(DONORS_EMBED_ALLOW_LIST, h.file),
     ),
-    missing: DONORS_EMBED_REQUIRED_SITES.filter(
+    missing: required.filter(
       (f) =>
         !hits.some(
           (h) =>

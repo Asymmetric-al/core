@@ -1,4 +1,4 @@
-import { missionaryArgs, type MissionaryScope } from "./missionary-authority";
+import { workspaceArgs, type MissionaryScope } from "./missionary-authority";
 import { isTenantMemberProfile } from "./tenant-members";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -37,12 +37,12 @@ export async function findProfileById(
   return supabase.from("profiles").select("*").eq("id", profileId).single();
 }
 
-export function findMissionaryByProfileId(
+export function findWorkspaceRecord(
   supabase: AdminSupabaseClient,
-  scope: MissionaryScope,
+  scope: Pick<MissionaryScope, "tenantId" | "assignmentId">,
 ) {
   return supabase
-    .rpc("missionary_own_record", missionaryArgs(scope))
+    .rpc("missionary_workspace_record", workspaceArgs(scope))
     .select("id, bio, tagline, location, phone, cover_url, social_links")
     .maybeSingle();
 }

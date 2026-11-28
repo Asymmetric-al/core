@@ -1,6 +1,7 @@
 "use client";
 
 import { refreshPendingFollowRequestCount } from "@asym/database/hooks";
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { fetchJsonResult, fetchResult } from "@asym/lib/http/fetch-result";
 import { isPostContentEmpty } from "@asym/ui/components/shadcn/rich-text-editor";
 import { useRetainedDraft } from "@asym/ui/hooks";
@@ -77,6 +78,8 @@ type WorkerFeedPageViewModel = {
   hasUnsavedWriting: boolean;
   /** True when follow requests couldn't be loaded. */
   requestsError: boolean;
+  notSetUp: boolean;
+  notSetUpTakesFocus: boolean;
   reloadPosts: () => Promise<void>;
   reloadDrafts: () => Promise<void>;
   reloadRequests: () => Promise<void>;
@@ -153,12 +156,8 @@ const composerFields = new Set<keyof WorkerFeedUiState>([
   "selectedMedia",
 ]);
 
-function refusedAsNotLinked(error: FetchFailure) {
-  return (
-    error.kind === "http" &&
-    error.status === 403 &&
-    (error.payload as { code?: unknown } | null)?.code === "worker_not_linked"
-  );
+function refusedAsNotSetUp(error: FetchFailure) {
+  return error.kind === "http" && isWorkerRecordNotSetUpError(error);
 }
 
 export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
@@ -316,6 +315,12 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const [draftsError, setDraftsError] = useState(false);
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
   const [requestsError, setRequestsError] = useState(false);
+  const [notSetUp, setNotSetUp] = useState(false);
+  const [notSetUpTakesFocus, setNotSetUpTakesFocus] = useState(false);
+  const refusedWrite = useCallback(() => {
+    setNotSetUpTakesFocus(true);
+    setNotSetUp(true);
+  }, []);
   const [pendingEdit, setPendingEdit] = useState<Post | null>(null);
   const [followerRequests, setFollowerRequests] = useState<FollowerRequest[]>(
     [],
@@ -381,9 +386,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (status === "published") {
           setFeedError(publishedFeedErrorMessage(result.error));
         } else {
+          if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
-        toast.error("Could not load feed", { id: "worker-feed-load-error" });
+        if (!refusedAsNotSetUp(result.error))
+          toast.error("Could not load feed", { id: "worker-feed-load-error" });
       }
       if (status === "published") {
         setIsLoading(false);
@@ -470,6 +477,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         "Failed to fetch follower requests:",
         toError(result.error),
       );
+      if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
       setRequestsError(true);
     }
   }, []);
@@ -514,9 +522,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (status === "published") {
           setFeedError(publishedFeedErrorMessage(result.error));
         } else {
+          if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
-        toast.error("Could not load feed", { id: "worker-feed-load-error" });
+        if (!refusedAsNotSetUp(result.error))
+          toast.error("Could not load feed", { id: "worker-feed-load-error" });
       }
       if (status === "published") {
         setIsLoading(false);
@@ -538,9 +548,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           toError(result.error),
         );
         setRequestsError(true);
-        toast.error("Could not load follower requests", {
-          id: "worker-feed-follower-requests-load-error",
-        });
+        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
+        else
+          toast.error("Could not load follower requests", {
+            id: "worker-feed-follower-requests-load-error",
+          });
       }
       setIsLoadingRequests(false);
     };
@@ -671,14 +683,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         finishSave(save, false);
         if (result.error.kind === "http" && result.error.status === 401)
           revokeRead();
-        if (isHeldSave(result.error)) {
+        if (refusedAsNotSetUp(result.error)) {
+          refusedWrite();
+        } else if (isHeldSave(result.error)) {
           toast.error(
             holdsRef.current.get(snapshot.editingPostId ?? "")?.changed
               ? CHANGED_NOTICE
               : HOLD_NOTICE,
           );
-        } else if (refusedAsNotLinked(result.error)) {
-          toast.error(result.error.message);
         } else if (
           result.error.kind === "http" &&
           result.error.status === 403
@@ -701,6 +713,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       editingPostId,
       finishSave,
       prepareSave,
+      refusedWrite,
       resetComposer,
       revisionOf,
       revokeRead,
@@ -749,8 +762,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       finishSave(save, false);
       if (!result.ok && save.isCurrent() && result.error.kind === "http") {
         if (result.error.status === 401) revokeRead();
-        if (result.error.status === 403 && !refusedAsNotLinked(result.error))
-          revokeWrite();
+        if (result.error.status === 403) revokeWrite();
+        if (refusedAsNotSetUp(result.error)) refusedWrite();
       }
       return;
     }
@@ -779,6 +792,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     confirmSaved,
     finishSave,
     prepareSave,
+    refusedWrite,
     revisionOf,
     revokeRead,
     revokeWrite,
@@ -884,6 +898,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     deletionInFlight.current = false;
     setIsDeleting(false);
     if (!result.ok) {
+      if (refusedAsNotSetUp(result.error)) {
+        setPendingDeleteId(null);
+        refusedWrite();
+        return;
+      }
       setDeleteError("Couldn’t delete that update. Try again.");
       return;
     }
@@ -903,7 +922,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         method: "POST",
       });
       if (!result.ok) {
-        toast.error("Couldn’t withdraw that update. Try again.");
+        if (refusedAsNotSetUp(result.error)) refusedWrite();
+        else toast.error("Couldn’t withdraw that update. Try again.");
         return;
       }
       setPosts((prev) =>
@@ -931,7 +951,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     });
     if (!result.ok) {
       if (request) setFollowerRequests((prev) => [request, ...prev]);
-      toast.error("Couldn’t update that request. Try again.");
+      if (refusedAsNotSetUp(result.error)) refusedWrite();
+      else toast.error("Couldn’t update that request. Try again.");
       return;
     }
     void refreshPendingFollowRequestCount();
@@ -972,6 +993,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     isLoadingDrafts,
     hasUnsavedWriting,
     requestsError,
+    notSetUp,
+    notSetUpTakesFocus,
     reloadPosts,
     reloadDrafts,
     reloadRequests,

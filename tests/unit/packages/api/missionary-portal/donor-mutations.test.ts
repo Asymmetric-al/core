@@ -10,61 +10,25 @@ import {
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
-type QueryResult<T> = {
-  data: T | null;
-  error: { code?: string; message: string } | null;
+const TARGET = {
+  tenantId: "tenant-1",
+  assignmentId: "assignment-1",
+  donorId: "donor-1",
 };
 
-function createSelectQuery<T>(result: QueryResult<T>) {
-  const query = {
-    select: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    single: vi.fn(() => Promise.resolve(result)),
+function entryClient(answer: unknown) {
+  const activity = {
+    select: vi.fn(() => activity),
+    single: vi.fn(() => Promise.resolve({ data: answer, error: null })),
   };
-  return query;
-}
-
-const SHOWN_DONOR = {
-  id: "donor-1",
-  giving_preferences: { defaultAnonymousToRecipient: false },
-  donor_is_restricted_party: false,
-};
-
-function createGuardQuery() {
-  const query = {
-    select: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() =>
-      Promise.resolve({ data: SHOWN_DONOR, error: null }),
+  return {
+    rpc: vi.fn((name: string) =>
+      name === "missionary_workspace_activity_create"
+        ? activity
+        : Promise.resolve({ data: answer, error: null }),
     ),
+    from: vi.fn(),
   };
-  return query;
-}
-
-function createUpdateQuery<T>(result: QueryResult<T>) {
-  const query = {
-    update: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    contains: vi.fn(() => query),
-    select: vi.fn(() => query),
-    single: vi.fn(() => Promise.resolve(result)),
-  };
-  return query;
-}
-
-function donorTables(update: ReturnType<typeof createUpdateQuery>) {
-  const guard = createGuardQuery();
-  const from = vi.fn().mockReturnValueOnce(guard).mockReturnValueOnce(update);
-  return { guard, from };
-}
-
-function expectOwnedBy(query: { eq: ReturnType<typeof vi.fn> }) {
-  expect(query.eq).toHaveBeenCalledWith("id", "donor-1");
-  expect(query.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
-  expect(query.eq).toHaveBeenCalledWith(
-    "missionary_id",
-    "missionary-profile-1",
-  );
 }
 
 describe("missionary donor mutations", () => {
@@ -96,81 +60,59 @@ describe("missionary donor mutations", () => {
     expect(apiError.message).not.toBe("Invalid input");
   });
 
-  it("records donor activity only after proving missionary-owned donor access (D-18, AL-2678 WP5 part 2-r2s: the stub also answers the guard read on donors, scoped by donor, tenant and missionary)", async () => {
-    const accessQuery = createSelectQuery({
-      data: { id: "donor-1" },
-      error: null,
-    });
-    const guardQuery = createGuardQuery();
-    const supabase = {
-      rpc: vi.fn(() => accessQuery),
-      from: vi.fn(() => guardQuery),
-    };
+  it("records donor activity through the workspace entry alone, which decides whether the partner is shown where it writes (D-18, AL-2678 WP5 rest part C, fix round C2: no guard read before it)", async () => {
+    const supabase = entryClient({ id: "activity-1" });
 
     await recordMissionaryDonorActivity({
       supabaseAdmin: supabase as never,
-      assignmentId: "assignment-1",
-      donorId: "donor-1",
-      profileId: "missionary-profile-1",
-      tenantId: "tenant-1",
+      ...TARGET,
       activityType: "call",
       note: "Left voicemail",
       now: new Date("2026-05-21T12:00:00.000Z"),
     });
 
-    expect(supabase.rpc).toHaveBeenCalledWith("missionary_activity_create", {
-      p_tenant_id: "tenant-1",
-      p_profile_id: "missionary-profile-1",
-      p_assignment_id: "assignment-1",
-      p_donor_id: "donor-1",
-      p_type: "call",
-      p_title: "Phone Call",
-      p_note: "Left voicemail",
-      p_date: "2026-05-21T12:00:00.000Z",
-    });
-    expectOwnedBy(guardQuery);
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "missionary_workspace_activity_create",
+      {
+        p_tenant_id: "tenant-1",
+        p_assignment_id: "assignment-1",
+        p_donor_id: "donor-1",
+        p_type: "call",
+        p_title: "Phone Call",
+        p_note: "Left voicemail",
+        p_date: "2026-05-21T12:00:00.000Z",
+      },
+    );
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("scopes donor tag updates by donor, tenant, and missionary (D-18, AL-2678 WP5 part 2-r2s: the guard read and the UPDATE each have their own builder, and the UPDATE's carries the three filters)", async () => {
-    const updateQuery = createUpdateQuery({
-      data: { id: "donor-1" },
-      error: null,
-    });
-    const { guard, from } = donorTables(updateQuery);
-    const supabase = { from };
+  it("writes donor tags through missionary_workspace_donor_write, the organization and membership naming the worker (D-18, fix round C2: no donor read or update by the route)", async () => {
+    const supabase = entryClient("donor-1");
 
     await updateMissionaryDonorTags({
       supabaseAdmin: supabase as never,
-      donorId: "donor-1",
-      profileId: "missionary-profile-1",
-      tenantId: "tenant-1",
+      ...TARGET,
       tags: ["monthly-partner", "newsletter"],
-      now: new Date("2026-05-21T12:00:00.000Z"),
     });
 
-    expect(supabase.from).toHaveBeenNthCalledWith(1, "donors");
-    expect(supabase.from).toHaveBeenNthCalledWith(2, "donors");
-    expect(updateQuery.update).toHaveBeenCalledWith({
-      tags: ["monthly-partner", "newsletter"],
-      updated_at: "2026-05-21T12:00:00.000Z",
-    });
-    expectOwnedBy(updateQuery);
-    expectOwnedBy(guard);
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "missionary_workspace_donor_write",
+      {
+        p_tenant_id: "tenant-1",
+        p_assignment_id: "assignment-1",
+        p_donor_id: "donor-1",
+        p_patch: { tags: ["monthly-partner", "newsletter"] },
+      },
+    );
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
-  it("builds donor profile updates server-side and ignores client-supplied timestamps, with no e-mail (AL-2678 WP5 part 2-r2s: the UPDATE, on its own builder, is scoped by donor, tenant and missionary; fix round F17 case 1: the edit never writes donors.email; red: the builder reads an e-mail)", async () => {
-    const updateQuery = createUpdateQuery({
-      data: { id: "donor-1" },
-      error: null,
-    });
-    const { guard, from } = donorTables(updateQuery);
-    const supabase = { from };
+  it("builds donor profile updates server-side, with no e-mail and no timestamp from the client (fix round F17 case 1; fix round C2: the entry stamps updated_at)", async () => {
+    const supabase = entryClient("donor-1");
 
     await updateMissionaryDonor({
       supabaseAdmin: supabase as never,
-      donorId: "donor-1",
-      profileId: "missionary-profile-1",
-      tenantId: "tenant-1",
+      ...TARGET,
       patch: {
         name: " Ada Lovelace ",
         phone: "",
@@ -194,26 +136,39 @@ describe("missionary donor mutations", () => {
         state: "",
         zip: "",
       },
-      now: new Date("2026-05-21T12:00:00.000Z"),
     });
 
-    expect(updateQuery.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "Ada Lovelace",
-        phone: null,
-        mobile: "555-0101",
-        updated_at: "2026-05-21T12:00:00.000Z",
-        address: {
-          street: "1 Analytical Engine Way",
-          street2: "",
-          city: "London",
-          state: "",
-          zip: "",
-          country: "USA",
-        },
-      }),
-    );
-    expectOwnedBy(updateQuery);
-    expectOwnedBy(guard);
+    const [, args] = supabase.rpc.mock.calls[0] as [
+      string,
+      { p_patch: Record<string, unknown> },
+    ];
+    expect(args.p_patch).toEqual({
+      name: "Ada Lovelace",
+      phone: null,
+      mobile: "555-0101",
+      work_phone: null,
+      preferred_contact: "email",
+      type: "Individual",
+      status: "Active",
+      frequency: "Monthly",
+      location: null,
+      website: null,
+      organization: null,
+      title: null,
+      spouse: null,
+      birthday: null,
+      anniversary: null,
+      notes: null,
+      address: {
+        street: "1 Analytical Engine Way",
+        street2: "",
+        city: "London",
+        state: "",
+        zip: "",
+        country: "USA",
+      },
+    });
+    expect(args.p_patch).not.toHaveProperty("email");
+    expect(args.p_patch).not.toHaveProperty("updated_at");
   });
 });

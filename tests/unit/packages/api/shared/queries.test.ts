@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  findMissionaryByProfileId,
+  findWorkspaceRecord,
   findOwnDonor,
   findProfileById,
   findProfileByUserId,
@@ -177,20 +177,18 @@ describe("api/shared/queries", () => {
     ).rejects.toThrow("donors down");
   });
 
-  it("queries missionary by profile id", async () => {
+  it("reads the caller's worker row through the workspace's entry, by organization and membership (AL-2678, WP5 rest part C)", async () => {
     const result = { data: { id: "missionary-1" }, error: null };
     const mock = createSingleChainMock(result);
 
     mock.rpc.mockReturnValue({ ...mock.query, maybeSingle: mock.single });
-    const response = await findMissionaryByProfileId(mock.supabase, {
-      profileId: "profile-1",
+    const response = await findWorkspaceRecord(mock.supabase, {
       tenantId: "tenant-1",
       assignmentId: "assignment-1",
     });
 
     expect(response).toEqual(result);
-    expect(mock.rpc).toHaveBeenCalledWith("missionary_own_record", {
-      p_profile_id: "profile-1",
+    expect(mock.rpc).toHaveBeenCalledWith("missionary_workspace_record", {
       p_tenant_id: "tenant-1",
       p_assignment_id: "assignment-1",
     });

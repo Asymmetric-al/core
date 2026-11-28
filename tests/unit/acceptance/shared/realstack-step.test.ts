@@ -388,6 +388,8 @@ const REAL_DATABASE_FILES = [
     "issue-2678/worker-names.realstack",
     "issue-2678/worker-record.realstack",
     "issue-2678/worker-safety.realstack",
+    "issue-2678/workspace-assignment.realstack",
+    "issue-2678/workspace-command-placement.realstack",
     "issue-2677/member-care-commands.realstack",
     "issue-2679/media-custody.realstack",
     "issue-2679/cms-clean-baseline.realstack",
@@ -608,6 +610,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     "issue-2677/member-care",
     "issue-2679/media-storage",
     "issue-2680/review-routes",
+    "issue-2678/workspace",
   ])(
     "runs %s in a blocking step (AL-2680 fix round T7 adds the review routes)",
     (suite) => {

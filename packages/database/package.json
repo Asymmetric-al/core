@@ -68,6 +68,10 @@
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
     },
+    "./worker-record-state": {
+      "types": "./worker-record-state.ts",
+      "default": "./worker-record-state.ts"
+    },
     "./document-reload": {
       "types": "./document-reload.ts",
       "default": "./document-reload.ts"

@@ -13,7 +13,7 @@ import {
 } from "./model";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import {
-  missionaryArgs,
+  workspaceArgs,
   type MissionaryScope,
 } from "../shared/missionary-authority";
 
@@ -191,7 +191,7 @@ export async function resolveMissionaryPortalContext(
 
   const missionary = assertResult(
     (await input.supabaseAdmin
-      .rpc("missionary_own_record", missionaryArgs(input))
+      .rpc("missionary_workspace_record", workspaceArgs(input))
       .select(MISSIONARY_SELECT)
       .single()) as SupabaseResult<MissionaryPortalMissionaryRow>,
     "Missionary record not found",
@@ -220,7 +220,7 @@ export async function getMissionaryPortalSnapshot(
         .from("donors")
         .select(DONOR_RELATIONSHIP_SELECT)
         .eq("tenant_id", input.tenantId)
-        .eq("missionary_id", input.profileId)
+        .eq("ministry_assignment_id", missionary.id)
         .order("last_gift_date", { ascending: false, nullsFirst: false })
         .limit(250) as unknown as Promise<
         SupabaseResult<MissionaryPortalDonorRow[]>
@@ -232,7 +232,7 @@ export async function getMissionaryPortalSnapshot(
         .from("posts")
         .select(POST_SELECT)
         .eq("tenant_id", input.tenantId)
-        .eq("missionary_id", input.profileId)
+        .eq("ministry_assignment_id", missionary.id)
         .order("created_at", { ascending: false })
         .limit(10) as unknown as Promise<
         SupabaseResult<MissionaryPortalPostRow[]>
@@ -298,7 +298,7 @@ export async function getMissionaryPortalSnapshot(
 
 function taskList(input: ScopedClient) {
   return input.supabaseAdmin
-    .rpc("missionary_owned_tasks", missionaryArgs(input))
+    .rpc("missionary_workspace_tasks", workspaceArgs(input))
     .select(TASK_SELECT)
     .order("sort_key", { ascending: true })
     .order("created_at", { ascending: false });
@@ -331,8 +331,8 @@ export async function writeMissionaryTask(
 ) {
   const row = assertResult(
     (await input.supabaseAdmin
-      .rpc("missionary_task_write", {
-        ...missionaryArgs(input),
+      .rpc("missionary_workspace_task_write", {
+        ...workspaceArgs(input),
         p_operation: operation,
         p_id: id,
         p_patch: patch,

@@ -14,16 +14,11 @@ function fakeDatabase(
   afterRead?: (table: string, rows: Row[]) => void,
 ) {
   return {
-    rpc(name: string, args: { p_tenant_id: string; p_profile_id: string }) {
-      if (name === "missionary_own_record")
-        return this.from("missionaries")
-          .eq("tenant_id", args.p_tenant_id)
-          .eq("profile_id", args.p_profile_id);
-      if (name === "missionary_owned_tasks")
-        return this.from("missionary_tasks").eq(
-          "missionary_id",
-          args.p_profile_id,
-        );
+    rpc(name: string, args: { p_tenant_id: string; p_assignment_id: string }) {
+      if (name === "missionary_workspace_record")
+        return this.from("missionaries").eq("tenant_id", args.p_tenant_id);
+      if (name === "missionary_workspace_tasks")
+        return this.from("missionary_tasks").eq("tenant_id", args.p_tenant_id);
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
@@ -104,6 +99,7 @@ const donor = (id: string) => ({
   id,
   tenant_id: TENANT,
   missionary_id: PROFILE,
+  ministry_assignment_id: MISSIONARY,
   name: id,
   status: "active",
   total_given: 0,

@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
@@ -71,6 +72,7 @@ interface UseTasksReturn {
   tasks: Task[];
   loading: boolean;
   error: string | null;
+  notSetUp: boolean;
   filters: TaskFilters;
   setFilters: (filters: TaskFilters) => void;
   filteredTasks: Task[];
@@ -130,6 +132,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notSetUp, setNotSetUp] = useState(false);
   const [filters, setFilters] = useState<TaskFilters>({
     status: "all",
     priority: "all",
@@ -174,8 +177,10 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     if (!result.ok) {
       setError(result.error.message);
+      setNotSetUp(isWorkerRecordNotSetUpError(result.error));
       console.error("Tasks fetch error:", result.error);
     } else {
+      setNotSetUp(false);
       setTasks(result.data.tasks);
       initialFetchDone.current = true;
     }
@@ -531,6 +536,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     tasks,
     loading,
     error,
+    notSetUp,
     filters,
     setFilters,
     filteredTasks,
