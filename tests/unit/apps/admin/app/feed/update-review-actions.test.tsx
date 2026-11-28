@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client";
 
 const identity = vi.hoisted(() => ({
@@ -59,6 +60,11 @@ const HELD = {
 
 type Sent = { url: string; method: string; body: unknown };
 
+/** What one review answer does: "fail" changes nothing and answers 500; "lost" commits and loses the answer. */
+type Fault = "fail" | "lost";
+
+const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
+
 function stubServer(
   answers: {
     review?: () => Response;
@@ -67,28 +73,65 @@ function stubServer(
   } = {},
 ) {
   const sent: Sent[] = [];
-  const queue = { waiting: { ...WAITING } };
-  const decide = (url: string, body: unknown) => {
-    const { decision, version } = (body ?? {}) as {
-      decision?: string;
+  const queue = {
+    waiting: { ...WAITING },
+    live: { ...LIVE },
+    held: { ...HELD },
+  };
+  const faults: Fault[] = [];
+  const stored = () => [queue.waiting, queue.live, queue.held];
+  const refuse = (status: number, error: string) =>
+    Response.json({ error }, { status });
+  // The route's checks in the route's order, then the command's; a decision
+  // that passes them moves the update's review state, as the command does.
+  const decide = (url: string, body: unknown): Response | "commit" => {
+    const { decision, version, reason } = (body ?? {}) as {
+      decision?: "approve" | "reject" | "withdraw";
       version?: number;
+      reason?: string;
     };
-    return url.includes(`/${queue.waiting.id}/review`) &&
-      decision !== "withdraw" &&
-      version !== queue.waiting.content_version
-      ? Response.json(
-          { error: "The update changed since it was read" },
-          { status: 409 },
-        )
-      : Response.json({ success: true });
+    if (
+      decision !== "approve" &&
+      (reason === undefined || normalizesToNothing(reason))
+    )
+      return refuse(400, "Give a reason.");
+    if (decision !== "withdraw" && version === undefined)
+      return refuse(400, "Reload the update before you review it.");
+    const post = stored().find((item) => url.includes(`/${item.id}/review`));
+    if (!post) return refuse(403, "You can’t review this update.");
+    if (decision === "approve" && post.review_state !== "submitted")
+      return refuse(409, "Only a submitted update can be approved");
+    if (decision === "reject" && post.review_state !== "submitted")
+      return refuse(409, "Only a submitted update can be rejected");
+    if (decision === "withdraw" && post.review_state === "withdrawn")
+      return refuse(409, "The update is already withdrawn");
+    if (decision !== "withdraw" && version !== post.content_version)
+      return refuse(409, "The update changed since it was read");
+    Object.assign(post, {
+      review_state:
+        decision === "approve"
+          ? "approved"
+          : decision === "reject"
+            ? "rejected"
+            : "withdrawn",
+      review_reason: decision === "approve" ? null : reason,
+    });
+    return "commit";
   };
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (method !== "GET") {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       sent.push({ url, method, body });
-      if (url.includes("/review"))
-        return answers.review?.() ?? decide(url, body);
+      if (url.includes("/review")) {
+        if (answers.review) return answers.review();
+        const fault = faults.shift();
+        if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+        const answer = decide(url, body);
+        if (answer !== "commit") return answer;
+        if (fault === "lost") throw new TypeError("Failed to fetch");
+        return Response.json({ success: true });
+      }
       return answers.policy?.() ?? Response.json({ success: true });
     }
     if (url.includes("comments"))
@@ -106,20 +149,24 @@ function stubServer(
           },
         ],
       });
+    const waiting = stored().filter(
+      (post) =>
+        post.status === "published" && post.review_state === "submitted",
+    );
     if (url.includes("reviewState=submitted"))
       return Response.json({
-        posts: [queue.waiting],
-        total: 1,
-        stats: { total: 2, flagged: 0, hidden: 0, waiting: 1 },
+        posts: waiting,
+        total: waiting.length,
+        stats: { total: 3, flagged: 0, hidden: 0, waiting: waiting.length },
       });
     return Response.json({
-      posts: [queue.waiting, LIVE, HELD],
+      posts: stored(),
       total: 3,
-      stats: { total: 3, flagged: 0, hidden: 0, waiting: 1 },
+      stats: { total: 3, flagged: 0, hidden: 0, waiting: waiting.length },
     });
   });
   vi.stubGlobal("fetch", fetcher);
-  return { fetcher, sent, queue };
+  return { fetcher, sent, queue, faults };
 }
 
 function mount() {
