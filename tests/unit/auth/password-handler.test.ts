@@ -122,7 +122,10 @@ function fakeProvider(
       | "502 after saving"
       | "500 after saving"
       | "dropped after saving"
-      | "unreadable after saving";
+      | "unreadable after saving"
+      | "session not found"
+      | "no user after saving";
+    checkRefusal?: "email_not_confirmed" | "user_banned";
     userReadsAnswered?: number;
   } = {},
 ) {
@@ -144,6 +147,18 @@ function fakeProvider(
     calls.push(call);
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(call.body) as { email: string; password: string };
+      if (options.checkRefusal)
+        return Response.json(
+          {
+            code: 400,
+            error_code: options.checkRefusal,
+            msg:
+              options.checkRefusal === "user_banned"
+                ? "User is banned"
+                : "Email not confirmed",
+          },
+          { status: 400 },
+        );
       const fresh = stored !== CURRENT;
       if (
         body.email.toLowerCase() === USER.email &&
@@ -225,6 +240,15 @@ function fakeProvider(
           },
           { status: 422 },
         );
+      if (options.saveAnswer === "session not found")
+        return Response.json(
+          {
+            code: 403,
+            error_code: "session_not_found",
+            msg: "Session from session_id claim in JWT does not exist",
+          },
+          { status: 403 },
+        );
       if (options.saveAnswer === "429")
         return Response.json(
           {
@@ -246,6 +270,8 @@ function fakeProvider(
         throw new TypeError("fetch failed");
       if (options.saveAnswer === "unreadable after saving")
         return new Response("<html>", { status: 200 });
+      if (options.saveAnswer === "no user after saving")
+        return Response.json({});
       return Response.json(USER);
     }
     if (url.endsWith("/auth/v1/user")) {
@@ -596,6 +622,70 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       expect(JSON.stringify(logged)).toContain(
         "recovery_fresh_session_not_ended",
       );
+    });
+  });
+
+  describe("each refusal says the reason it has, or a neutral one (N4 1b, issue 2877 items 3 and 4)", () => {
+    function answering(options: Parameters<typeof fakeProvider>[0]) {
+      provider = fakeProvider(options);
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each(["email_not_confirmed", "user_banned"] as const)(
+      "a current-password check the provider refuses for a reason that is not the password (%s) says it could not check, never that the password is wrong",
+      async (checkRefusal) => {
+        answering({ checkRefusal });
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          ok: false,
+          code: "PASSWORD_CHECK_REFUSED",
+          error:
+            "We couldn’t check your current password, so your password wasn’t changed.",
+        });
+        expect(updates()).toEqual([]);
+      },
+    );
+
+    it("a wrong current password is still named as wrong (guard)", async () => {
+      withSession("password");
+      const response = await change({
+        currentPassword: "not the current phrase",
+        newPassword: NEXT,
+      });
+      expect(await response.json()).toMatchObject({
+        code: "CURRENT_PASSWORD_REFUSED",
+      });
+    });
+
+    it("a save the provider refuses because the session is gone says to sign in again, never that the password can't be used", async () => {
+      answering({ saveAnswer: "session not found" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_SIGNED_OUT",
+      });
+    });
+
+    it("a save the provider answers 200 naming no user is unconfirmed, never a success", async () => {
+      answering({ saveAnswer: "no user after saving" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNCONFIRMED",
+      });
     });
   });
 
