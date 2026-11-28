@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { signInClientAddress } from "../../../packages/api/src/auth/sign-in-answers";
 
@@ -58,4 +58,53 @@ describe("one client address, one key (N4 closing round, J4)", () => {
   ])("%s is not an address, so it is no key", (forwarded) => {
     expect(keyOf(forwarded)).toBeNull();
   });
+});
+
+describe("the visitor the front's stamp carried, on a dashboard (N4 1b, issue 2877 item 2)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const keyFrom = (headers: Record<string, string>) =>
+    signInClientAddress(
+      new Request("http://localhost:3000/api/auth/sign-in", { headers }),
+    );
+
+  it.each(["/admin", "/missionary"])(
+    "on, under %s, reads the visitor the stamp carried and never x-forwarded-for, which is the front's own",
+    (base) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      expect(
+        keyFrom({
+          "x-asym-front-visitor": "198.51.100.7",
+          "x-forwarded-for": "10.0.0.1",
+        }),
+      ).toBe("198.51.100.7");
+    },
+  );
+
+  it("on, a request that reached the dashboard directly (the operations address) has no stamped visitor and keeps the platform's x-forwarded-for (guard)", () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    expect(keyFrom({ "x-forwarded-for": "198.51.100.9" })).toBe("198.51.100.9");
+  });
+
+  it.each([
+    ["on, on the donor app", "1", ""],
+    ["off", "", ""],
+    ["off, under a base path", "0", "/admin"],
+  ])(
+    "%s, an x-asym-front-visitor header is ignored: the platform's x-forwarded-for decides (guard)",
+    (_label, on, base) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", on);
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      expect(
+        keyFrom({
+          "x-asym-front-visitor": "203.0.113.66",
+          "x-forwarded-for": "198.51.100.9",
+        }),
+      ).toBe("198.51.100.9");
+    },
+  );
 });

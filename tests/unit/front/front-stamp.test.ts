@@ -28,7 +28,7 @@ describe("front stamp signing and verification", () => {
     const key = freshKey(32);
     const stamp = await signFrontStamp(ORIGIN, "/admin", key, NOW);
 
-    expect(stamp).toMatch(/^v1\.\d+\.[A-Za-z0-9_-]{43}$/);
+    expect(stamp).toMatch(/^v2\.\d+\.[A-Za-z0-9_-]{43}$/);
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW),
     ).resolves.toBe(true);
@@ -53,6 +53,52 @@ describe("front stamp signing and verification", () => {
     ).resolves.toBe(false);
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key: missionaryKey }, NOW),
+    ).resolves.toBe(false);
+  });
+
+  it("binds the visitor's address: a stamp signed for one visitor verifies only for that visitor (N4 1b, issue 2877 item 2)", async () => {
+    const key = freshKey(32);
+    const stamp = await signFrontStamp(
+      ORIGIN,
+      "/admin",
+      key,
+      NOW,
+      "198.51.100.7",
+    );
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),
+    ).resolves.toBe(true);
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "203.0.113.9"),
+    ).resolves.toBe(false);
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW),
+    ).resolves.toBe(false);
+  });
+
+  it("still verifies a version 1 stamp, which names no visitor, for one release, and never as one naming a visitor", async () => {
+    const key = freshKey(32);
+    const issuedAt = Math.floor(NOW / 1000);
+    const hmac = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(key),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const signature = Buffer.from(
+      await crypto.subtle.sign(
+        "HMAC",
+        hmac,
+        new TextEncoder().encode(`v1\n${ORIGIN}\n/admin\n${issuedAt}`),
+      ),
+    ).toString("base64url");
+    const stamp = `v1.${issuedAt}.${signature}`;
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW),
+    ).resolves.toBe(true);
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),
     ).resolves.toBe(false);
   });
 
