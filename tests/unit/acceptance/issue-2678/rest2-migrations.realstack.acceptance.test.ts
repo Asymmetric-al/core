@@ -34,10 +34,20 @@ const FUNCTIONS = [
   "tenant_guard.invite_worker(uuid,text,uuid,text,text,text,text,uuid,text)",
   "public.invite_worker(uuid,text,uuid,text,text,text,text,uuid,text)",
   "public.member_care_directory_rows(uuid,uuid,integer)",
+  "authz.workspace_assignment(uuid,uuid)",
+  "public.missionary_workspace_record(uuid,uuid)",
+  "public.missionary_workspace_record_write(uuid,uuid,jsonb)",
+  "public.missionary_workspace_tasks(uuid,uuid)",
+  "public.missionary_workspace_task_write(uuid,uuid,text,uuid,jsonb)",
+  "public.missionary_workspace_activities(uuid,uuid,uuid[])",
+  "public.missionary_workspace_activity_create(uuid,uuid,uuid,text,text,text,timestamptz)",
+  "public.missionary_workspace_follower_requests(uuid,uuid)",
+  "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)",
+  "tenant_guard.own_ministry(tenant_guard.command_context)",
 ];
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2678 WP5 rest 2a, fix round F6 of pull request 2859, and WP5 rest 2b (D-18: part B's files join the cycle): on a scratch database built to just before 20261127060000, each file's committed check is valid and false before the file, true after it; its Down restores every function, comment and grant the file changed, changes only the rows the file changed, and leaves the check false; and the file applies again",
+  "AL-2678 WP5 rest 2a, fix round F6 of pull request 2859, WP5 rest 2b and 2c (D-18: parts B's and C's files join the cycle): on a scratch database built to just before 20261127060000, each file's committed check is valid and false before the file, true after it; its Down restores every function, comment and grant the file changed, changes only the rows the file changed, and leaves the check false; and the file applies again",
   () => {
     const name = `acc2678rest2_${randomUUID().replaceAll("-", "")}`;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
@@ -288,6 +298,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("20261127090400 (part B, Care's worker names): the check, the file, the Down (the reader's text and comment restored) and the file again", async () => {
       await upAndDown("_wp5_rest2b_care_worker_names");
+    }, 300_000);
+
+    it("20261127120000 (part C, the workspace entries): the check, the file, the Down (the resolver and the eight entries dropped) and the file again", async () => {
+      await upAndDown("_wp5_rest2c_workspace");
+    }, 300_000);
+
+    it("20261127120100 (part C, the commands' placement): the check, the file, the Down (own_ministry's and add_partner's texts and comments restored) and the file again", async () => {
+      await upAndDown("_wp5_rest2c_command_placement");
     }, 300_000);
   },
 );
