@@ -264,8 +264,16 @@ type SessionEnder = {
 };
 
 function alreadyEnded(error: unknown): boolean {
-  const { status, code } = error as { status?: unknown; code?: unknown };
-  return status === 404 || code === "session_not_found";
+  const { name, status, code } = error as {
+    name?: unknown;
+    status?: unknown;
+    code?: unknown;
+  };
+  return (
+    name === "AuthSessionMissingError" ||
+    status === 404 ||
+    code === "session_not_found"
+  );
 }
 
 async function endSession(

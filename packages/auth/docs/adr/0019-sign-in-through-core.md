@@ -94,7 +94,8 @@ own password.
    and only then changes the password on the person's session. Every session
    Core makes and ends (the check's, and recovery's below) is ended by a logout
    request carrying that session's own token, sent again if the provider does
-   not confirm it; after two failures the code is logged
+   not confirm it; an answer that the session no longer exists counts as
+   ended; after two failures the code is logged
    (`password_check_session_not_ended`, `recovery_session_not_revoked`,
    `recovery_fresh_session_not_ended`). The client's own sign-out is not used
    for this: it forgets the session before it reports the failure, so a second
