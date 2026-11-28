@@ -112,6 +112,12 @@ describe.skipIf(!configured)(
             "with entity as (insert into public.legal_entities(id,tenant_id,name,country_code,currency,legal_name) values ($2,$2,'Fixture','US','usd','Fixture') returning id), party as (insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture') returning id) insert into public.missionaries(id,tenant_id,profile_id,legal_entity_id,party_id) select $1,$2,$3,entity.id,party.id from entity, party",
             [org.missionary, org.tenant, person],
           );
+          // D-18, AL-2678 (WP5 rest part C): the routes find the worker
+          // through the login's account link, so the fixture links it.
+          await db.query(
+            "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($2,$3,$1,'invitation')",
+            [org.missionary, org.tenant, person],
+          );
           await db.query(
             "insert into public.donors(id,tenant_id,party_id,missionary_id,name,giving_preferences) values($1,$2,public.donor_party_for_insert($2,null,$4,null),$3,$4,$5)",
             [
@@ -155,6 +161,10 @@ describe.skipIf(!configured)(
           await db.query("delete from public.donors where id=any($1::uuid[])", [
             orgs.map((org) => org.donor),
           ]);
+          await db.query(
+            "delete from public.account_links where tenant_id=any($1::uuid[])",
+            [orgs.map((org) => org.tenant)],
+          );
           await db.query("delete from auth.users where id=$1", [person]);
           for (const table of ["missionaries", "parties", "legal_entities"])
             await db.query(
