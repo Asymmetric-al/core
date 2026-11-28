@@ -107,13 +107,6 @@ const INVENTORY: InventorySite[] = [
     embed: "missionary:missionaries(",
     note: "PLEDGE_SELECT",
   },
-  {
-    file: "packages/api/src/missionary-portal/donors.ts",
-    root: "donor_pledges",
-    direction: "money->target",
-    embed: "missionary:missionaries!inner(",
-    note: "a partner's pledges, scoped through the missionary's profile",
-  },
 ];
 
 const EXEMPTIONS: Exemption[] = [1, 2].map(() => ({
