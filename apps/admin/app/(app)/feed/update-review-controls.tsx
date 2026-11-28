@@ -166,6 +166,7 @@ function ReasonDialog({
 type BoundVersion = {
   version: ModerationPost["content_version"];
   content: string;
+  name: string;
   changed: boolean;
 };
 
@@ -174,31 +175,34 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
   const [bound, setBound] = useState<BoundVersion>({
     version: post.content_version,
     content: post.content,
+    name,
     changed: false,
   });
   return (
     <ReasonDialog
       trigger="Don’t approve"
       triggerLabel={`Don’t approve ${name}`}
-      title={`Don’t approve “${name}”`}
+      title={`Don’t approve “${bound.name}”`}
       description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
       submitLabel="Don’t approve"
       onOpen={() =>
         setBound({
           version: post.content_version,
           content: post.content,
+          name,
           changed: false,
         })
       }
       onSubmit={async (reason) => {
         const { error, changedTo } = await reject(
-          { id: post.id, content_version: bound.version, name },
+          { id: post.id, content_version: bound.version, name: bound.name },
           reason,
         );
         if (changedTo)
           setBound({
             version: changedTo.content_version,
             content: changedTo.content,
+            name: changedTo.title || bound.name,
             changed: true,
           });
         return error;
@@ -288,12 +292,15 @@ export function PublicationPolicyDialog({
       submitLabel="Save policy"
       onOpen={() => setChoice(mode)}
       onSubmit={(reason) =>
-        setPolicy({
-          ministryAssignmentId,
-          path: "update",
-          mode: choice,
-          reason,
-        })
+        setPolicy(
+          {
+            ministryAssignmentId,
+            path: "update",
+            mode: choice,
+            reason,
+          },
+          author,
+        )
       }
     >
       <RadioGroup

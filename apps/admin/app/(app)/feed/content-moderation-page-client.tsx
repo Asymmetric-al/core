@@ -45,7 +45,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   PublicationPolicyDialog,
@@ -398,27 +398,40 @@ function Posts({
 }
 
 export default function ContentModerationPage() {
-  const [notice, setNotice] = useState<string | null>(null);
+  const id = useId();
+  const [notices, setNotices] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [actions] = useState(() => ({
+    announce: (key: string, notice: string) =>
+      setNotices((current) => new Map(current).set(key, notice)),
+    settle: (key: string) =>
+      setNotices((current) => {
+        if (!current.has(key)) return current;
+        const next = new Map(current);
+        next.delete(key);
+        return next;
+      }),
+  }));
   return (
-    <ModerationNotice value={setNotice}>
+    <ModerationNotice value={actions}>
       <ModerationQueuePage
-        notice={
-          notice ? (
-            <Alert variant="warning">
-              <AlertTitle>A decision could not be confirmed</AlertTitle>
-              <AlertDescription>
-                <p>{notice}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setNotice(null)}
-                >
-                  Dismiss
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null
-        }
+        notice={[...notices].map(([key, notice], index) => (
+          <Alert key={key} variant="warning">
+            <AlertTitle>Not confirmed</AlertTitle>
+            <AlertDescription>
+              <p id={`${id}-notice-${index}`}>{notice}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={() => actions.settle(key)}
+              >
+                Dismiss
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ))}
       />
     </ModerationNotice>
   );
