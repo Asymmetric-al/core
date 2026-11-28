@@ -4,6 +4,7 @@ import {
   type ChildProcess,
   type SpawnOptions,
 } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -214,6 +215,7 @@ export function serverEnvironment(
     GIVING_PROOF_ACCOUNT_A1: settings.accounts.A1,
     GIVING_PROOF_ACCOUNT_A2: settings.accounts.A2,
     GIVING_PROOF_ACCOUNT_B1: settings.accounts.B1,
+    PAYLOAD_SECRET: randomBytes(32).toString("hex"),
   };
   delete env.CORE_SERVE_UNDER_PATHS;
   return env;
@@ -586,7 +588,12 @@ export async function main(
   });
 
   const webhookSecret = d.signingSecret(settings.secretKey);
-  const redact = redactor([settings.secretKey, webhookSecret]);
+  const servers = serverEnvironment(settings, webhookSecret, env);
+  const redact = redactor([
+    settings.secretKey,
+    webhookSecret,
+    servers.PAYLOAD_SECRET ?? "",
+  ]);
   const listenerLog: string[] = [];
   const proofLog: string[] = [];
   const interrupts = d.interrupts();
@@ -611,7 +618,7 @@ export async function main(
       d.spawn,
       argv,
       {
-        ...serverEnvironment(settings, webhookSecret, env),
+        ...servers,
         ...stackEnvironment(stack),
       },
       redact,
