@@ -72,8 +72,17 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+function resolve(_name: string, args: { p_tenant_id: string }) {
+  const row =
+    TABLES.missionaries!.find((r) => r.tenant_id === args.p_tenant_id) ?? null;
+  return {
+    select: () => ({
+      maybeSingle: async () => ({ data: row, error: null }),
+    }),
+  };
+}
 vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: { from: read }, error: null }),
+  getAdminClient: () => ({ client: { from: read, rpc: resolve }, error: null }),
 }));
 vi.mock("@asym/env", () => ({
   serverEnv: {
@@ -116,7 +125,7 @@ beforeEach(() => {
 });
 
 describe("the missionary metrics route for a person with a missionary record in two organizations", () => {
-  it("finds the record of the resolved organization, by profile, instead of answering 500", async () => {
+  it("finds the record of the resolved organization, through the workspace's resolver, instead of answering 500", async () => {
     const response = await GET(
       new NextRequest(`http://localhost/api/missionaries/${PROFILE}/metrics`),
       { params: Promise.resolve({ id: PROFILE }) },

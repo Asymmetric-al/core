@@ -309,6 +309,39 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
+  it("requires the missionary workspace's proof through PostgREST after the review routes' proof, started by its suite and fixture (AL-2678, WP5 rest part C)", () => {
+    const suite =
+      "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts";
+    const marker = "bunx vitest run --maxWorkers=1 " + suite;
+    const run = step(
+      "Verify the missionary workspace by assignment through PostgREST (AL-2678)",
+    );
+    expect(run).toBeDefined();
+    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    for (const variable of [
+      "WP5_IDENTITY_IT_URL",
+      "WP5_IDENTITY_IT_DATABASE_URL",
+      "WP5_IDENTITY_IT_ANON_KEY",
+      "WP5_IDENTITY_IT_SERVICE_KEY",
+    ])
+      expect(run).toContain(variable);
+    expect(
+      run!.split("\n").map((line) => line.trim()),
+      "the Vitest run is a command of its own, so its exit status fails the step",
+    ).toContain(marker);
+    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
+    expect(at(marker)).toBeGreaterThan(
+      at(
+        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
+      ),
+    );
+    for (const file of [
+      suite,
+      "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
+    ])
+      expect(workflow).toContain(`      - ${file}\n`);
+  });
+
   it("requires the worker-record proof through PostgREST after the supporter-name proof, started by its suite, the module and routes it drives and the screens and journey over them (AL-2678 r2b1)", () => {
     const suite =
       "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts";
@@ -345,6 +378,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
     const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
     expect(config).toContain('"**/auth-worker-record.spec.ts"');
+  });
+
+  it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    expect(config).toContain('"**/auth-worker-not-set-up.spec.ts"');
+    for (const file of [
+      "tests/e2e/auth-worker-not-set-up.spec.ts",
+      "packages/missionary/components/worker-record-not-set-up.tsx",
+      "packages/database/worker-record-state.ts",
+    ])
+      expect(workflow).toContain(`      - ${file}\n`);
   });
 
   it("runs the Add Partner journey through both of the Partners page's buttons with the auth round trips, started by the journey, the dialog, the command's route and the page (AL-2678 WP5 rest)", () => {

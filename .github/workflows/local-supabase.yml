@@ -102,6 +102,10 @@ on:
       - tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts
       - tests/unit/acceptance/issue-2678/worker-record.postgrest-fixture.ts
       - packages/api/src/admin/workers/**
+      # The missionary workspace by assignment through its routes on real
+      # tokens (AL-2678, WP5 rest part C).
+      - tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts
+      - tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts
       # An update under review through the routes on real tokens (AL-2680,
       # WP7 pull request 1, fix round T7).
       - tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts
@@ -129,6 +133,16 @@ on:
       # missionary's token (AL-2678, WP5 rest).
       - tests/e2e/auth-add-partner.spec.ts
       - packages/missionary/components/add-partner-*
+      # The one "not set up" state on every workspace page (AL-2678, WP5 rest
+      # part C).
+      - tests/e2e/auth-worker-not-set-up.spec.ts
+      - packages/missionary/components/worker-record-not-set-up.tsx
+      - packages/database/worker-record-state.ts
+      - packages/missionary/components/dashboard-home.tsx
+      - apps/missionary/app/analytics/**
+      - apps/missionary/app/tasks/**
+      - apps/missionary/app/feed/**
+      - apps/missionary/app/profile/**
       - apps/missionary/app/donors/**
       - apps/missionary/app/api/missionary/donors/**
       - packages/database/collections/schemas/giving.ts
@@ -449,6 +463,17 @@ jobs:
           WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts
+      - name: Verify the missionary workspace by assignment through PostgREST (AL-2678)
+        shell: bash
+        env:
+          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
+          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          status="$(bun run supabase -- status -o json)"
+          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
+          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
+          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
+          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts
       - name: Verify a signed-in person's own donor through account link and Party
         shell: bash
         env:

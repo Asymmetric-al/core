@@ -10,6 +10,10 @@ import {
   TaskRow,
   type TaskCompletionControl,
 } from "@asym/missionary/components/task-row";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "@asym/missionary/components/worker-record-not-set-up";
 import { BoneyardSkeleton } from "@asym/ui/components/boneyard-skeleton";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
@@ -717,6 +721,7 @@ function useTasksPageController() {
     tasks,
     loading,
     error,
+    notSetUp,
     filteredTasks,
     stats,
     completeTask,
@@ -1153,11 +1158,13 @@ function useTasksPageController() {
     resolveDeleteFinalFocus,
     handleDeleteOpenChange,
     handleDeleteConfirm,
+    notSetUp,
   };
 }
 
 function TasksPageView() {
   const {
+    notSetUp,
     viewMode,
     loading,
     refresh,
@@ -1201,8 +1208,21 @@ function TasksPageView() {
     handleDeleteOpenChange,
     handleDeleteConfirm,
   } = useTasksPageController();
+  if (notSetUp) {
+    return (
+      <div className="flex flex-col gap-6 pb-20">
+        <WorkerRecordStatus notSetUp />
+        <PageHeader
+          title="Tasks"
+          description="Calls, emails and thank-yous that keep you close to your partners."
+        />
+        <WorkerRecordNotSetUp />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-6 pb-20">
+      <WorkerRecordStatus notSetUp={false} />
       <PageHeader
         title="Tasks"
         description="Calls, emails and thank-yous that keep you close to your partners."

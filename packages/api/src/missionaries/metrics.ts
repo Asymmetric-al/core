@@ -19,6 +19,8 @@ import {
 } from "../missionary-portal/currency";
 import { isAnonymousToRecipient } from "../missionary-portal/redaction";
 import { SETTLED_DONATION_STATUS_SET } from "../reads/settled-donation-statuses";
+import { toApiHttpError } from "../shared/http-errors";
+import { resolveWorkspaceWorker } from "../shared/missionary-authority";
 import { createBearerSessionClient } from "../shared/request-session-client";
 
 export function projectMetricsMoney<
@@ -240,6 +242,42 @@ type MetricsReader =
   | NonNullable<ReturnType<typeof getAdminClient>["client"]>
   | ReturnType<typeof createSessionReader>;
 
+type StaffWorkerRow = {
+  id: string;
+  tenant_id: string | null;
+  profile_id: string | null;
+};
+
+async function staffWorkerFor(
+  dataReader: MetricsReader,
+  tenantId: string,
+  id: string,
+): Promise<{
+  data: StaffWorkerRow | null;
+  error: PermissionErrorLike | null;
+}> {
+  const byWorker = await dataReader
+    .from("missionaries")
+    .select("id, tenant_id, profile_id")
+    .eq("tenant_id", tenantId)
+    .eq("id", id)
+    .maybeSingle();
+  if (byWorker.error || byWorker.data)
+    return {
+      data: byWorker.data as StaffWorkerRow | null,
+      error: byWorker.error,
+    };
+  const byLogin = await dataReader
+    .from("missionaries")
+    .select("id, tenant_id, profile_id")
+    .eq("tenant_id", tenantId)
+    .eq("profile_id", id)
+    .limit(2);
+  if (byLogin.error) return { data: null, error: byLogin.error };
+  const rows = (byLogin.data ?? []) as StaffWorkerRow[];
+  return { data: rows.length === 1 ? (rows[0] ?? null) : null, error: null };
+}
+
 /**
  * PostgREST answers at most `max_rows` (1,000, supabase/config.toml) rows per
  * request, and the analytics window can hold more gifts than that.
@@ -341,8 +379,9 @@ export async function GET(
     // caller's own session, under the row the resolver selected: the bearer
     // token first, as `getAuthContext` authenticated it, otherwise the
     // cookies, which this route refreshes itself (JB13).
+    const serviceClient = getAdminClient().client;
     const dataReader =
-      getAdminClient().client ??
+      serviceClient ??
       createBearerSessionClient(request, requestScopeOf(auth)) ??
       createSessionReader(
         request,
@@ -352,14 +391,62 @@ export async function GET(
         pendingHeaders,
       );
 
-    const { data: missionary, error: missionaryError } = await dataReader
-      .from("missionaries")
-      .select("id, tenant_id, profile_id")
-      .or(`id.eq.${missionaryId},profile_id.eq.${missionaryId}`)
-      // The resolved tenant's record only, before one row is taken: a person
-      // with a missionary record in two organizations has two (JB14).
-      .eq("tenant_id", auth.tenantId)
-      .maybeSingle();
+    if (
+      hasContextRoleClass(auth, "missionary") &&
+      !hasContextRoleClass(auth, "staff")
+    ) {
+      if (!serviceClient || !auth.assignment) {
+        return jsonWithCookies(
+          { error: "Supabase client unavailable." },
+          { status: 503 },
+          pendingCookies,
+          pendingHeaders,
+        );
+      }
+      let workerId: string;
+      try {
+        workerId = await resolveWorkspaceWorker(serviceClient, {
+          tenantId: auth.tenantId,
+          assignmentId: auth.assignment.assignmentId,
+        });
+      } catch (refusal) {
+        const answer = toApiHttpError(refusal);
+        return jsonWithCookies(
+          answer.code
+            ? { error: answer.message, code: answer.code }
+            : {
+                error:
+                  answer.status >= 500
+                    ? "Internal server error"
+                    : answer.message,
+              },
+          { status: answer.status },
+          pendingCookies,
+          pendingHeaders,
+        );
+      }
+      if (missionaryId !== workerId && missionaryId !== auth.profileId) {
+        return jsonWithCookies(
+          { error: "Missionary not found" },
+          { status: 404 },
+          pendingCookies,
+          pendingHeaders,
+        );
+      }
+      return giftHistoryAnswer(
+        request,
+        serviceClient,
+        workerId,
+        pendingCookies,
+        pendingHeaders,
+      );
+    }
+
+    const { data: missionary, error: missionaryError } = await staffWorkerFor(
+      dataReader,
+      auth.tenantId,
+      missionaryId,
+    );
 
     if (missionaryError) {
       const status = isPermissionError(missionaryError) ? 403 : 500;
@@ -389,19 +476,32 @@ export async function GET(
       );
     }
 
-    if (
-      hasContextRoleClass(auth, "missionary") &&
-      !hasContextRoleClass(auth, "staff") &&
-      missionary.profile_id !== auth.profileId
-    ) {
-      return jsonWithCookies(
-        { error: "Missionary not found" },
-        { status: 404 },
-        pendingCookies,
-        pendingHeaders,
-      );
-    }
+    return giftHistoryAnswer(
+      request,
+      dataReader,
+      missionary.id,
+      pendingCookies,
+      pendingHeaders,
+    );
+  } catch (e) {
+    console.error("API error:", e);
+    return jsonWithCookies(
+      { error: "Internal server error" },
+      { status: 500 },
+      pendingCookies,
+      pendingHeaders,
+    );
+  }
+}
 
+async function giftHistoryAnswer(
+  request: NextRequest,
+  dataReader: MetricsReader,
+  workerId: string,
+  pendingCookies: PendingCookie[],
+  pendingHeaders: Headers,
+) {
+  try {
     // 13 months feeds the dashboard; analytics asks for 25 so it can
     // compare a full year with the one before. Bounded so the window can't
     // be used to pull an unbounded history.
@@ -411,7 +511,7 @@ export async function GET(
 
     const { data, error } = await readMissionaryGiftHistory(
       dataReader,
-      missionary.id,
+      workerId,
       windowStart.toISOString(),
     );
 

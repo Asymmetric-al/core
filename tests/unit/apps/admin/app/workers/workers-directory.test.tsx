@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,8 +18,17 @@ import {
 
 const state = vi.hoisted(() => ({ search: "", caps: [] as string[] }));
 
+const ORGANIZATION = "00000000-0000-4000-8000-0000000000f1";
+
 vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ capabilities: state.caps }),
+  useMC: () => ({
+    capabilities: state.caps,
+    tenant: {
+      id: "00000000-0000-4000-8000-0000000000f1",
+      name: "Give Hope",
+      slug: "give-hope",
+    },
+  }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -388,5 +398,331 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       within(dialog).getByText("That legal entity is not this organization's."),
     ).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  async function openAddWorker(entitiesReply: () => Promise<unknown>) {
+    state.caps = ["safety.restrict_publication"];
+    const posted: unknown[] = [];
+    let entityReads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return reply(201, { worker: worker(A) });
+      }
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+        entityReads += 1;
+        return entitiesReply();
+      }
+      return reply(200, { workers: [] });
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Display name"), {
+      target: { value: "Worker Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Legal name"), {
+      target: { value: "Legal Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "New field worker" },
+    });
+    return { dialog, posted, reads: () => entityReads };
+  }
+  const refetchEntities = () =>
+    act(() =>
+      client.refetchQueries({ queryKey: ["admin", "worker-legal-entities"] }),
+    );
+
+  it("issue 2835 item 1 (28 November): while the legal-entity list is loading Add worker says so and sends nothing; when the read failed it says so, offers Try again and sends nothing; Try again loads the list (red: the picker is hidden and the worker is sent with no entity)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    let next: () => Promise<unknown> = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    const { dialog, posted } = await openAddWorker(() => next());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    expect(
+      await within(dialog).findByText("Loading the legal entities…"),
+    ).toBeTruthy();
+    expect(posted).toEqual([]);
+    await act(async () => answer(reply(500, { error: "down" })));
+    expect(
+      await within(dialog).findByText(
+        "The legal entities could not be loaded.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    await act(async () => undefined);
+    expect(posted).toEqual([]);
+    next = async () => reply(200, { legalEntities: [ENTITY_ONE, ENTITY_TWO] });
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Load the legal entities again",
+      }),
+    );
+    expect(
+      await within(dialog).findByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeTruthy();
+  });
+
+  it("issue 2835 item 1: a list that loaded and then failed to refresh shows no earlier list and sends nothing; a refusal naming the legal entity reads the list again (red: the stale list stays, and the refusal reads nothing)", async () => {
+    let next: () => Promise<unknown> = async () =>
+      reply(200, { legalEntities: [ENTITY_ONE, ENTITY_TWO] });
+    const { dialog, posted } = await openAddWorker(() => next());
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
+    );
+    next = async () => reply(500, { error: "down" });
+    await refetchEntities();
+    expect(
+      await within(dialog).findByText(
+        "The legal entities could not be loaded.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    await act(async () => undefined);
+    expect(posted).toEqual([]);
+  });
+
+  it("issue 2835 item 1: the server's refusal naming the legal entity reads the list again and, once the form is enabled, focuses the field (items 1 and 7; red: no read, and focus is lost while the controls are disabled)", async () => {
+    state.caps = ["safety.restrict_publication"];
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        return reply(422, {
+          error: "Choose the legal entity this worker serves under.",
+          code: "LEGAL_ENTITY_REQUIRED",
+        });
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+        reads += 1;
+        return reply(200, {
+          legalEntities: reads === 1 ? [ENTITY_ONE] : [ENTITY_ONE, ENTITY_TWO],
+        });
+      }
+      return reply(200, { workers: [] });
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(reads).toBe(1));
+    fireEvent.change(within(dialog).getByLabelText("Display name"), {
+      target: { value: "Worker Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Legal name"), {
+      target: { value: "Legal Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "New field worker" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    await waitFor(() => expect(reads).toBe(2));
+    const first = await within(dialog).findByRole("radio", {
+      name: "Give Hope US",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(first));
+  });
+
+  it("issue 2835 items 2 and 4: after a refetch the choice is the current list's: a chosen entity that is gone is no longer selected, a notice says so and nothing is sent; a refetch that leaves only the chosen entity still sends it (red: the old id is sent, and the survivor is assigned without the choice being sent)", async () => {
+    const entities = [ENTITY_ONE, ENTITY_TWO];
+    const gone = await openAddWorker(async () =>
+      reply(200, { legalEntities: [...entities] }),
+    );
+    fireEvent.click(
+      await within(gone.dialog).findByRole("radio", { name: "Give Hope UK" }),
+    );
+    entities.splice(1, 1);
+    await refetchEntities();
+    expect(
+      await within(gone.dialog).findByText(
+        "The legal entity you chose is no longer listed. Choose one again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(gone.dialog)
+        .getByRole("radio", { name: "Give Hope US" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    fireEvent.click(
+      within(gone.dialog).getByRole("button", { name: "Add worker" }),
+    );
+    await act(async () => undefined);
+    expect(gone.posted).toEqual([]);
+    cleanup();
+    client.clear();
+
+    const kept = [ENTITY_ONE, ENTITY_TWO];
+    const survivor = await openAddWorker(async () =>
+      reply(200, { legalEntities: [...kept] }),
+    );
+    fireEvent.click(
+      await within(survivor.dialog).findByRole("radio", {
+        name: "Give Hope UK",
+      }),
+    );
+    kept.splice(0, 1);
+    await refetchEntities();
+    fireEvent.click(
+      within(survivor.dialog).getByRole("button", { name: "Add worker" }),
+    );
+    await waitFor(() => expect(survivor.posted).toHaveLength(1));
+    expect(survivor.posted[0]).toMatchObject({
+      legalEntityId: ENTITY_TWO.id,
+    });
+  });
+
+  it("issue 2835 item 2: the legal-entity list is cached per organization (red: one key for every organization)", async () => {
+    const { dialog } = await openAddWorker(async () =>
+      reply(200, { legalEntities: [ENTITY_ONE] }),
+    );
+    await waitFor(() =>
+      expect(
+        client.getQueryCache().findAll({
+          queryKey: ["admin", "worker-legal-entities"],
+        }),
+      ).toHaveLength(1),
+    );
+    const [query] = client
+      .getQueryCache()
+      .findAll({ queryKey: ["admin", "worker-legal-entities"] });
+    expect(query!.queryKey).toContain(ORGANIZATION);
+    expect(dialog).toBeTruthy();
+  });
+
+  it("issue 2835 item 7: the required fields say so: Display name and Legal name are required inputs and the Legal entity group is marked required (red: none is marked)", async () => {
+    const { dialog } = await openAddWorker(async () =>
+      reply(200, { legalEntities: [ENTITY_ONE, ENTITY_TWO] }),
+    );
+    expect(
+      (within(dialog).getByLabelText("Display name") as HTMLInputElement)
+        .required,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByLabelText("Legal name") as HTMLInputElement)
+        .required,
+    ).toBe(true);
+    expect(
+      (
+        await within(dialog).findByRole("radiogroup", { name: "Legal entity" })
+      ).getAttribute("aria-required"),
+    ).toBe("true");
+  });
+
+  const RETRY = "Load the legal entities again";
+  const NOT_HERS = "That legal entity is not this organization's.";
+
+  function refusingAddWorker(lists: Array<unknown>) {
+    state.caps = ["safety.restrict_publication"];
+    const posted: unknown[] = [];
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return reply(404, { error: NOT_HERS, code: "LEGAL_ENTITY_NOT_FOUND" });
+      }
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+        const answer = lists[Math.min(reads, lists.length - 1)];
+        reads += 1;
+        return answer === "fail"
+          ? reply(500, { error: "down" })
+          : reply(200, { legalEntities: answer });
+      }
+      return reply(200, { workers: [] });
+    });
+    return { posted, reads: () => reads };
+  }
+
+  async function fillAddWorker() {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Display name"), {
+      target: { value: "Worker Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Legal name"), {
+      target: { value: "Legal Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "New field worker" },
+    });
+    return dialog;
+  }
+
+  it("fix round C4: a submit while the legal-entity list has failed shows the field's message beside Load the legal entities again, focuses that button and sends nothing (red: the message is set and nothing shows it)", async () => {
+    const { posted } = refusingAddWorker(["fail"]);
+    const dialog = await fillAddWorker();
+    await within(dialog).findByText("The legal entities could not be loaded.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    expect(
+      await within(dialog).findByText(
+        "Load the legal entities again before adding the worker.",
+      ),
+    ).toBeTruthy();
+    const retry = within(dialog).getByRole("button", { name: RETRY });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+    expect(posted).toEqual([]);
+  });
+
+  it("fix round C4: a refusal of the chosen legal entity, after which the list holds one, keeps the choice on screen with the refusal and focuses that one entity (red: the choice unmounts, the refusal's sentence goes and focus is lost)", async () => {
+    const { reads } = refusingAddWorker([
+      [ENTITY_ONE, ENTITY_TWO],
+      [ENTITY_ONE],
+    ]);
+    const dialog = await fillAddWorker();
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(await within(dialog).findByText(NOT_HERS)).toBeTruthy();
+    const only = await within(dialog).findByRole("radio", {
+      name: "Give Hope US",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(only));
+  });
+
+  it("fix round C4: a refusal after which the list fails to load shows the refusal beside Load the legal entities again and focuses that button (red: no refusal shown, focus sent to an entity no longer on screen)", async () => {
+    const { reads } = refusingAddWorker([[ENTITY_ONE, ENTITY_TWO], "fail"]);
+    const dialog = await fillAddWorker();
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    await waitFor(() => expect(reads()).toBe(2));
+    await within(dialog).findByText("The legal entities could not be loaded.");
+    expect(within(dialog).getByText(NOT_HERS)).toBeTruthy();
+    const retry = within(dialog).getByRole("button", { name: RETRY });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+  });
+
+  it("fix round C4: a list that comes back with no legal entity says so beside Load the legal entities again, never an empty choice; a submit marks it, focuses that button and sends nothing (red: an empty radio group)", async () => {
+    const lists: unknown[] = [[ENTITY_ONE, ENTITY_TWO]];
+    const { posted } = refusingAddWorker(lists);
+    const dialog = await fillAddWorker();
+    fireEvent.click(
+      await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
+    );
+    lists[0] = [];
+    await refetchEntities();
+    expect(
+      await within(dialog).findByText(
+        "No legal entity is listed for this organization.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+    expect(
+      await within(dialog).findByText(
+        "A worker needs a legal entity. Load the legal entities again once one is listed.",
+      ),
+    ).toBeTruthy();
+    const retry = within(dialog).getByRole("button", { name: RETRY });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+    expect(posted).toEqual([]);
   });
 });

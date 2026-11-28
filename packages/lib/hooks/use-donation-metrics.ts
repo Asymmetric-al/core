@@ -1,6 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import { answeredCode } from "@asym/database/worker-record-state";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 export interface ChartDataPoint {
@@ -290,7 +291,14 @@ export function useDonationMetrics(
         if (!isMounted) return;
 
         if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
+          const refusal: unknown =
+            response.status === 409
+              ? await response.json().catch(() => null)
+              : null;
+          throw Object.assign(
+            new Error(`HTTP error! status: ${response.status}`),
+            { status: response.status, code: answeredCode(refusal) },
+          );
         }
 
         const result = await response.json();

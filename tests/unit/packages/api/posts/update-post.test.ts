@@ -144,7 +144,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     );
   });
 
-  it("answers 409 for a stale write, 404 for an update that is not the caller's own, and 403 with words the missionary can act on when their worker record is not linked", async () => {
+  it("answers 409 for a stale write, 404 for an update that is not the caller's own, and the workspace's one 409 WORKER_RECORD_NOT_SET_UP when the lane cannot place the caller (D-18, AL-2678 WP5 rest part C)", async () => {
     s.rpc.mockResolvedValue({
       data: null,
       error: { code: "40001", message: "Post changed since it was loaded" },
@@ -171,11 +171,11 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       },
     });
     const unlinked = await PATCH(request(body), params);
-    expect(unlinked.status).toBe(403);
+    expect(unlinked.status).toBe(409);
     expect(await unlinked.json()).toEqual({
       error:
-        "Your worker record is not linked to your sign-in yet: ask your organization’s staff.",
-      code: "worker_not_linked",
+        "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
+      code: "WORKER_RECORD_NOT_SET_UP",
     });
   });
 

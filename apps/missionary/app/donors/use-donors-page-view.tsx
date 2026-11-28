@@ -2,6 +2,7 @@
 
 import { useMissionaryDonorRows } from "@asym/database/hooks";
 import { invalidateSupabaseTableQuery } from "@asym/database/query-keys";
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -40,6 +41,7 @@ type DonorsPageViewModel = {
   status: {
     isLoading: boolean;
     error: string | null;
+    notSetUp: boolean;
   };
   summary: DonorsPageSummary;
   tabs: {
@@ -428,6 +430,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
+      notSetUp: isWorkerRecordNotSetUpError(donorsQuery.error),
     },
     summary,
     tabs: {

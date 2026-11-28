@@ -110,7 +110,15 @@ function postsClient() {
   });
   query.then = (resolve: (value: unknown) => unknown) =>
     resolve({ data: [], error: null });
-  return { from: vi.fn(() => query) };
+  const placed = {
+    select: () => ({
+      maybeSingle: async () => ({
+        data: { id: "worker-missionary" },
+        error: null,
+      }),
+    }),
+  };
+  return { from: vi.fn(() => query), rpc: vi.fn(() => placed) };
 }
 
 function watchedRequest(url: string, method = "POST") {

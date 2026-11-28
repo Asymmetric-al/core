@@ -305,6 +305,36 @@ describe("useProfilePageView", () => {
     consoleError.mockRestore();
   });
 
+  it("fix round C5: a save answered not set up turns the page to the one notice with no toast, keeping what was typed (red: an error toast and the editor left open)", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error:
+            "Your sign-in isn’t connected to a worker record in this organization yet.",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        }),
+      );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.notSetUp).toBe(false);
+
+    act(() => {
+      result.current.updateProfile("location", "Paris");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.profile.location).toBe("Paris");
+  });
+
   it("persists a cover photo that is saved in the same tick as the upload", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, apiProfile));
 

@@ -33,7 +33,7 @@ patterns grow.
 
 1. Add read models under `packages/api/src/reads/`:
    - `dashboard-stats.ts`
-   - `missionary-metrics.ts`
+   - `missionary-metrics.ts` (removed in AL-2678's fix round C7: nothing called it, and it read a worker's gifts by profile id)
    - `donor-history.ts`
    - `types.ts` (internal pagination primitives)
 2. Use Next.js Cache Components APIs in read models:

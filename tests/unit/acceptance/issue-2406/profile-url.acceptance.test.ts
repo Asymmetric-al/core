@@ -98,8 +98,8 @@ function fakeAdmin() {
           error: null,
         });
       if (
-        name !== "missionary_own_record" &&
-        name !== "missionary_own_record_write"
+        name !== "missionary_workspace_record" &&
+        name !== "missionary_workspace_record_write"
       )
         throw new Error("Unexpected profile RPC: " + name);
       return {
@@ -108,10 +108,10 @@ function fakeAdmin() {
             const record = m.tables.missionaries!.find(
               (candidate) =>
                 args.p_assignment_id === A.M.assignmentId &&
-                candidate.profile_id === args.p_profile_id &&
+                candidate.profile_id === PROFILE.M &&
                 candidate.tenant_id === args.p_tenant_id,
             );
-            if (record && name === "missionary_own_record_write") {
+            if (record && name === "missionary_workspace_record_write") {
               m.writes.push({
                 table: "missionaries",
                 op: "update",

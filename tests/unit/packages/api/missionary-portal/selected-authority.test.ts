@@ -78,6 +78,7 @@ function query(data: unknown, error: unknown = null) {
     eq: () => chain,
     not: () => chain,
     or: () => chain,
+    gt: () => chain,
     order: () => chain,
     range: () => chain,
     limit: () => chain,
@@ -102,56 +103,60 @@ function request(method: string, body?: unknown) {
 }
 const args = { params: Promise.resolve({ taskId: id, requestId: id }) };
 const routes = [
-  ["portal", "missionary_own_record", () => portal.GET(request("GET"))],
-  ["donors", "missionary_activities", () => donors.GET(request("GET"))],
+  ["portal", "missionary_workspace_record", () => portal.GET(request("GET"))],
+  [
+    "donors",
+    "missionary_workspace_activities",
+    () => donors.GET(request("GET")),
+  ],
   ["directory", "missionary_directory", () => directory.GET(request("GET"))],
   [
     "activity create",
-    "missionary_activity_create",
+    "missionary_workspace_activity_create",
     () =>
       POST_ACTIVITY(request("POST", { activityType: "note", note: "called" }), {
         params: Promise.resolve({ donorId: id }),
       }),
   ],
-  ["task list", "missionary_owned_tasks", () => tasks.GET(request("GET"))],
+  ["task list", "missionary_workspace_tasks", () => tasks.GET(request("GET"))],
   [
     "task create",
-    "missionary_task_write",
+    "missionary_workspace_task_write",
     () => tasks.POST(request("POST", { title: "call", donor_id: id })),
   ],
   [
     "task update",
-    "missionary_task_write",
+    "missionary_workspace_task_write",
     () => task.PATCH(request("PATCH", { title: "call" }), args),
   ],
   [
     "task delete",
-    "missionary_task_write",
+    "missionary_workspace_task_write",
     () => task.DELETE(request("DELETE"), args),
   ],
   [
     "follower list",
-    "missionary_follower_requests",
+    "missionary_workspace_follower_requests",
     () => followers.GET(request("GET")),
   ],
   [
     "follower update",
-    "missionary_follower_request_write",
+    "missionary_workspace_follower_request_write",
     () => follower.PATCH(request("PATCH", { status: "approved" }), args),
   ],
   [
     "follower delete",
-    "missionary_follower_request_write",
+    "missionary_workspace_follower_request_write",
     () => follower.DELETE(request("DELETE"), args),
   ],
   [
     "missionary profile",
-    "missionary_own_record",
+    "missionary_workspace_record",
     () => profile.GET(request("GET")),
   ],
   [
     "missionary profile update",
-    "missionary_own_record_write",
+    "missionary_workspace_record_write",
     () => profile.PATCH(request("PATCH", { bio: "changed" })),
   ],
 ] as const;
@@ -218,7 +223,9 @@ beforeEach(() => {
   fake.assigned = true;
   fake.from.mockImplementation((table: string) => {
     if (table === "donors") {
-      const donors = query([{ id, missionary_id: id }]);
+      const donors = query([
+        { id, missionary_id: id, ministry_assignment_id: id },
+      ]);
       donors.maybeSingle = async () => ({
         data: {
           id,
@@ -231,16 +238,19 @@ beforeEach(() => {
       return donors;
     }
     if (table === "donor_pledges") return query([]);
+    if (table === "donations" || table === "posts") return query([]);
     if (table !== "profiles") throw Error("unscoped access");
     return query({ id, ...expectedProfile });
   });
   fake.rpc.mockImplementation((fn: string) =>
     query(
-      fn === "missionary_owned_tasks" ||
-        fn === "missionary_follower_requests" ||
-        fn === "missionary_directory"
-        ? []
-        : null,
+      fn === "missionary_workspace_record"
+        ? { id }
+        : fn === "missionary_workspace_tasks" ||
+            fn === "missionary_workspace_follower_requests" ||
+            fn === "missionary_directory"
+          ? []
+          : null,
     ),
   );
 });
@@ -258,8 +268,7 @@ describe("missionary handler delegation", () => {
           ? await tasks.POST(request(method, body))
           : await task.PATCH(request(method, body), args);
       expect(response.status).toBe(status);
-      expect(fake.rpc).toHaveBeenCalledWith("missionary_task_write", {
-        p_profile_id: id,
+      expect(fake.rpc).toHaveBeenCalledWith("missionary_workspace_task_write", {
         p_tenant_id: tenant,
         p_assignment_id: assignment,
         p_operation: operation,
@@ -270,38 +279,48 @@ describe("missionary handler delegation", () => {
   );
 
   it.each(routes)(
-    "%s sends the resolved tenant, profile and exact assignment",
+    "%s sends the resolved tenant and exact assignment, never a profile id (D-18, AL-2678 WP5 rest part C: the workspace's entries; fix round C7: the profile save shows the record it read, its write answering no row here)",
     async (_name, fn, invoke) => {
       const response = await invoke();
       expect(fake.rpc).toHaveBeenCalledWith(
         fn,
         expect.objectContaining({
-          p_profile_id: id,
           p_tenant_id: tenant,
           p_assignment_id: assignment,
         }),
       );
+      for (const [called, args] of fake.rpc.mock.calls)
+        if (String(called).startsWith("missionary_workspace_"))
+          expect(args).not.toHaveProperty("p_profile_id");
       const bodies: Record<string, unknown> = {
         directory: { missionaries: [] },
         donors: { donors: [{ id }], hasMore: false },
         "task list": { tasks: [] },
         "follower list": { requests: [] },
-        "missionary profile": { profile: expectedProfile },
+        "missionary profile": {
+          profile: { ...expectedProfile, missionary: expectedMissionary },
+        },
+        "missionary profile update": {
+          profile: { ...expectedProfile, missionary: expectedMissionary },
+        },
+        portal: { portal: { publicPage: { missionaryId: id } } },
       };
       const payload = await response.json();
       expect(payload).toMatchObject(
         bodies[_name] ?? { error: expect.any(String) },
       );
       if (_name === "missionary profile") {
-        expectProjectedProfile(payload, false);
+        expectProjectedProfile(payload, true);
       }
       expect(response.status).toBe(
         [
+          "portal",
           "directory",
           "donors",
           "task list",
           "follower list",
           "missionary profile",
+          "missionary profile update",
         ].includes(_name)
           ? 200
           : 404,
@@ -442,7 +461,7 @@ describe("missionary handler delegation", () => {
       query(name === "profiles" ? { id, email: "person@example.test" } : []),
     );
     fake.rpc.mockImplementation((fn: string) =>
-      query(fn === "missionary_own_record" ? { id } : []),
+      query(fn === "missionary_workspace_record" ? { id } : []),
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
@@ -483,8 +502,16 @@ describe("missionary handler delegation", () => {
     }
   });
   it.each([false, true])(
-    "missing missionary record, missionary-only field %s",
+    "a profile save whose worker record the workspace refuses writes nothing, its profile fields included, missionary-only field %s (D-18, fix round C7: the entry answers a row or refuses, so the save's 404 for a missing record is gone)",
     async (missionaryField) => {
+      fake.rpc.mockReturnValue(
+        query(null, {
+          code: "55000",
+          message:
+            "Your sign-in isn't connected to a worker record in this organization yet.",
+          hint: "worker_record_not_set_up",
+        }),
+      );
       const response = await profile.PATCH(
         request("PATCH", {
           firstName: "Jo",
@@ -492,8 +519,8 @@ describe("missionary handler delegation", () => {
           ...(missionaryField && { bio: "new" }),
         }),
       );
-      expect(response.status).toBe(missionaryField ? 404 : 200);
-      expect(fake.update).toHaveBeenCalledTimes(missionaryField ? 0 : 1);
+      expect(response.status).toBe(409);
+      expect(fake.update).not.toHaveBeenCalled();
     },
   );
   it.each(["POST", "PATCH"])(
@@ -505,7 +532,7 @@ describe("missionary handler delegation", () => {
         method === "POST" ? await tasks.POST(req) : await task.PATCH(req, args);
       expect(response.status).toBe(method === "POST" ? 201 : 200);
       expect(fake.rpc).toHaveBeenCalledWith(
-        "missionary_task_write",
+        "missionary_workspace_task_write",
         expect.objectContaining({
           p_patch: expect.objectContaining({ sort_key: 15.5 }),
         }),
@@ -521,7 +548,7 @@ describe("missionary handler delegation", () => {
       task: { id, ...patch, donor: null },
     });
     expect(fake.rpc).toHaveBeenCalledWith(
-      "missionary_task_write",
+      "missionary_workspace_task_write",
       expect.objectContaining({
         p_operation: "update",
         p_id: id,

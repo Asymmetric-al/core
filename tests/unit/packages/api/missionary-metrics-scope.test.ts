@@ -40,18 +40,13 @@ vi.mock("@supabase/ssr", () => ({
     options: { global?: { headers?: Record<string, string> } },
   ) => {
     h.clientOptions.push(options);
-    return {
-      from: () => ({
-        select: () => ({
-          or: () => ({
-            // The lookup is filtered by the resolved tenant (JB14).
-            eq: () => ({
-              maybeSingle: async () => ({ data: null, error: null }),
-            }),
-          }),
-        }),
-      }),
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      eq: () => chain,
+      limit: async () => ({ data: [], error: null }),
+      maybeSingle: async () => ({ data: null, error: null }),
     };
+    return { from: () => chain };
   },
 }));
 

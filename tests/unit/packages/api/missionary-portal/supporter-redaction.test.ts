@@ -39,7 +39,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
       rpc: (name: string) =>
         chain(() => ({
           data:
-            name === "missionary_follower_request_write" ? fake.row : fake.rows,
+            name === "missionary_workspace_record"
+              ? { id: caller }
+              : name === "missionary_workspace_follower_request_write"
+                ? fake.row
+                : fake.rows,
           error: null,
         })),
     },
@@ -93,6 +97,7 @@ const notShown = (value: unknown) => {
 const rookDonor = {
   id: ROOK,
   missionary_id: caller,
+  ministry_assignment_id: caller,
   name: "Donor Rook",
   email: "rook@example.test",
   phone: "+1-555-0177",
@@ -187,7 +192,7 @@ const pledges = [
 describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is an anonymous partner", () => {
   const build = (donor: Record<string, unknown>) =>
     buildMissionaryDonorRows({
-      missionaryProfileId: caller,
+      workerId: caller,
       donors: [donor as never, sageDonor as never],
       activities,
       pledges,
@@ -473,8 +478,19 @@ const followerRow = (
   access_level: "view",
   created_at: "2026-11-04",
   updated_at: "2026-11-04",
-  donor: wrap ? [followerEmbed(donor)] : followerEmbed(donor),
+  ...joinedDonor(followerEmbed(donor), wrap),
 });
+function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
+  return {
+    donor_name: embed.name,
+    donor_avatar_url: embed.avatar_url,
+    donor_total_given: embed.total_given,
+    donor_giving_preferences: embed.giving_preferences,
+    ...("donor_is_restricted_party" in embed
+      ? { donor_is_restricted_party: embed.donor_is_restricted_party }
+      : {}),
+  };
+}
 const get = () =>
   followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending"),
@@ -532,11 +548,11 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
 
   it("GET hides a donor whose embed lacks the fact", async () => {
     const row = followerRow("req-sage", sageDonor, false);
-    const { donor_is_restricted_party: _gone, ...embed } = row.donor as Record<
+    const { donor_is_restricted_party: _gone, ...joined } = row as Record<
       string,
       unknown
     >;
-    fake.rows = [{ ...row, donor: embed }];
+    fake.rows = [joined];
     const body = (await (await get()).json()) as {
       requests: Record<string, unknown>[];
     };
