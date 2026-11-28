@@ -54,17 +54,36 @@ function landing(destination: string): string {
   return destination.replace(/^\/:prefix(?=\/)/, `/${T}`);
 }
 
-function unseenSubtreeForwards(rows: readonly Forward[]): string[] {
+function withOrganization(path: string): string {
+  return path
+    .replace(/^\/:prefix\(.*\)(?=\/|$)/, `/${T}`)
+    .replace(/^\/:prefix(?=\/|$)/, `/${T}`);
+}
+
+function landingOf(destination: string, page: string): string {
+  const subtree = WHOLE_SUBTREE.exec(destination)?.[1];
+  return withOrganization(
+    subtree === undefined ? destination : `${subtree}/${page}`,
+  );
+}
+
+function unseenSubtreeForwards(
+  rows: readonly Forward[],
+  base: string = "",
+): string[] {
   const unseen: string[] = [];
   for (const row of rows) {
-    const source = WHOLE_SUBTREE.exec(row.source)?.[1];
-    const destination = WHOLE_SUBTREE.exec(row.destination)?.[1];
-    if (source === undefined || destination === undefined) continue;
+    const prefix = WHOLE_SUBTREE.exec(row.source)?.[1];
+    if (prefix === undefined) continue;
+    const source = withOrganization(prefix);
     for (const page of REFUSED_PAGES) {
-      if (safeNextParam(`${destination}/${page}`) !== null) continue;
-      for (const spelling of [source, source.toUpperCase()])
-        if (safeNextParam(`${spelling}/${page}`) !== null)
-          unseen.push(`${spelling}/${page} lands on ${destination}/${page}`);
+      const landed = landingOf(row.destination, page);
+      if (safeNextParam(landed) !== null) continue;
+      for (const spelling of [source, source.toUpperCase()]) {
+        const asked = `${base}${spelling}/${page}`;
+        if (safeNextParam(asked) !== null)
+          unseen.push(`${asked} lands on ${landed}`);
+      }
     }
   }
   return unseen;
@@ -115,18 +134,23 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     },
   );
 
-  it("on, the staff dashboard's subtree forwards are checked under its base path too", () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    for (const row of staffForwards) {
-      const source = WHOLE_SUBTREE.exec(row.source)?.[1];
-      if (source === undefined) continue;
-      for (const page of ["login", "auth/callback?code=x", "api/x"])
-        expect(
-          safeNextParam(`/admin${source.toUpperCase()}/${page}`),
-        ).toBeNull();
-    }
-  });
+  it.each([
+    ["staff", "/admin", staffForwards],
+    ["missionary", "/missionary", workspaceForwards],
+  ] as const)(
+    "on, the %s dashboard's subtree forwards are checked under its own base path too (N4 1b, issue 2877 item 7: both dashboards)",
+    (_app, base, rows) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      expect(unseenSubtreeForwards(rows, base)).toEqual([]);
+      expect(
+        unseenSubtreeForwards(
+          [{ source: "/old/:path*", destination: "/:path*" }],
+          base,
+        ),
+      ).not.toEqual([]);
+    },
+  );
 
   it("every other forward is an exact alias reviewed by name, and lands on a page next may name", async () => {
     for (const [app, rows] of Object.entries(await tables()))
