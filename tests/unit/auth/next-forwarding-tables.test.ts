@@ -54,6 +54,22 @@ function landing(destination: string): string {
   return destination.replace(/^\/:prefix(?=\/)/, `/${T}`);
 }
 
+function unseenSubtreeForwards(rows: readonly Forward[]): string[] {
+  const unseen: string[] = [];
+  for (const row of rows) {
+    const source = WHOLE_SUBTREE.exec(row.source)?.[1];
+    const destination = WHOLE_SUBTREE.exec(row.destination)?.[1];
+    if (source === undefined || destination === undefined) continue;
+    for (const page of REFUSED_PAGES) {
+      if (safeNextParam(`${destination}/${page}`) !== null) continue;
+      for (const spelling of [source, source.toUpperCase()])
+        if (safeNextParam(`${spelling}/${page}`) !== null)
+          unseen.push(`${spelling}/${page} lands on ${destination}/${page}`);
+    }
+  }
+  return unseen;
+}
+
 async function tables(): Promise<Record<string, readonly Forward[]>> {
   return {
     staff: staffForwards,
@@ -69,26 +85,35 @@ afterEach(() => {
 
 describe("next and the apps' own forwarding tables (N4 closing round, J1)", () => {
   it("every source that forwards a whole subtree is a form of next: what is refused where it lands is refused at the source, in any letter case", async () => {
-    const subtrees = Object.entries(await tables()).flatMap(([app, rows]) =>
-      rows.flatMap((row) => {
-        const source = WHOLE_SUBTREE.exec(row.source)?.[1];
-        const destination = WHOLE_SUBTREE.exec(row.destination)?.[1];
-        return source !== undefined && destination !== undefined
-          ? [{ app, source, destination }]
-          : [];
-      }),
-    );
-    expect(subtrees.length).toBeGreaterThan(0);
-    for (const { app, source, destination } of subtrees)
-      for (const page of REFUSED_PAGES) {
-        if (safeNextParam(`${destination}/${page}`) !== null) continue;
-        for (const spelling of [source, source.toUpperCase()])
-          expect(
-            safeNextParam(`${spelling}/${page}`),
-            `${app}: ${spelling}/${page} lands on ${destination}/${page}`,
-          ).toBeNull();
-      }
+    const all = await tables();
+    expect(
+      Object.values(all).some((rows) =>
+        rows.some((row) => WHOLE_SUBTREE.test(row.source)),
+      ),
+    ).toBe(true);
+    for (const [app, rows] of Object.entries(all))
+      expect(unseenSubtreeForwards(rows), app).toEqual([]);
   });
+
+  it.each([
+    [
+      "whose destination is itself a refused page",
+      { source: "/old/:path*", destination: "/login" },
+    ],
+    [
+      "under a parameterised organization prefix",
+      {
+        source:
+          "/:prefix([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:~[a-z_]+)?)/old/:path*",
+        destination: "/:prefix/:path*",
+      },
+    ],
+  ] as const)(
+    "the guard catches a new subtree forward %s, which the return-address check does not see through (N4 1b, issue 2877 item 7)",
+    (_shape, forward) => {
+      expect(unseenSubtreeForwards([forward])).not.toEqual([]);
+    },
+  );
 
   it("on, the staff dashboard's subtree forwards are checked under its base path too", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
