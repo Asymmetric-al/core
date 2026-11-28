@@ -1,6 +1,8 @@
 "use client";
 
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
+import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
+import { useMC } from "@asym/lib/mission-control/context";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -25,7 +27,7 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
   DO_NOT_PUBLISH_NOTE,
@@ -69,6 +71,18 @@ const ENTITY_REFUSALS = new Set([
   "LEGAL_ENTITY_NOT_FOUND",
 ]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ENTITIES_LOADING = "Loading the legal entities…";
+const ENTITIES_LOADING_PROBLEM = "Wait until the legal entities have loaded.";
+const ENTITIES_FAILED = "The legal entities could not be loaded.";
+const ENTITIES_FAILED_PROBLEM =
+  "Load the legal entities again before adding the worker.";
+const ENTITIES_RETRY = "Load the legal entities again";
+const ENTITY_GONE =
+  "The legal entity you chose is no longer listed. Choose one again.";
+const COPY_FAILED =
+  "The link could not be copied. Select it and copy it yourself.";
+const PATH_ONLY_NOTE =
+  "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.";
 
 type FieldName =
   | "reason"
@@ -179,6 +193,7 @@ function TextField({
   description,
   error,
   type = "text",
+  required = false,
 }: {
   id: string;
   label: string;
@@ -189,6 +204,7 @@ function TextField({
   description?: string;
   error?: string;
   type?: "text" | "email";
+  required?: boolean;
 }) {
   const describedBy = [
     description ? `${id}-help` : null,
@@ -205,6 +221,7 @@ function TextField({
         value={value}
         maxLength={maxLength}
         autoComplete="off"
+        required={required}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy || undefined}
@@ -643,6 +660,11 @@ export function LiftDialog({ worker }: { worker: Worker }) {
                 ? true
                 : undefined
             }
+            aria-describedby={
+              levels.length === 0 && dialog.fields.errors.level
+                ? `${id}-clear-error`
+                : undefined
+            }
             onCheckedChange={(checked) => {
               setClear(checked === true);
               dialog.fields.clear("level");
@@ -653,7 +675,9 @@ export function LiftDialog({ worker }: { worker: Worker }) {
               Clear do not publish
             </FieldLabel>
             {levels.length === 0 && dialog.fields.errors.level ? (
-              <FieldError>{dialog.fields.errors.level}</FieldError>
+              <FieldError id={`${id}-clear-error`}>
+                {dialog.fields.errors.level}
+              </FieldError>
             ) : null}
           </FieldContent>
         </Field>
@@ -776,6 +800,7 @@ function EntityChoice({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
         disabled={disabled}
+        aria-required="true"
         value={value ?? ""}
         onValueChange={(next) => {
           const entity = entities.find((candidate) => candidate.id === next);
@@ -813,22 +838,40 @@ export function CreateWorkerDialog() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(NEW_WORKER);
   const [level, setLevel] = useState<SecurityLevel | null>(null);
-  const [entity, setEntity] = useState<string | null>(null);
+  const [chosenEntity, setChosenEntity] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
   const create = useCreateWorker();
-  const entitiesQuery = useWorkerLegalEntities(open);
-  const entities = entitiesQuery.data ?? [];
-  const choosesEntity = entities.length > 1;
+  const { tenant } = useMC();
+  const entitiesQuery = useWorkerLegalEntities(open, tenant?.id ?? null);
+  const listFailed = entitiesQuery.isError;
+  const listLoading = !listFailed && entitiesQuery.data === undefined;
+  const entities = listFailed ? [] : (entitiesQuery.data ?? []);
+  const entity =
+    chosenEntity !== null &&
+    entities.some((candidate) => candidate.id === chosenEntity)
+      ? chosenEntity
+      : null;
+  const entityGone =
+    chosenEntity !== null && entity === null && !listLoading && !listFailed;
+  const choosesEntity = entities.length > 1 || chosenEntity !== null;
   const firstEntity = entities[0];
   const entityFocus = firstEntity
     ? `${id}-entity-${firstEntity.id}`
-    : `${id}-reason`;
+    : listFailed
+      ? `${id}-entities-retry`
+      : `${id}-reason`;
+  const focusAfterPending = useRef<string | null>(null);
+  useEffect(() => {
+    if (latch.pending || !focusAfterPending.current) return;
+    document.getElementById(focusAfterPending.current)?.focus();
+    focusAfterPending.current = null;
+  }, [latch.pending]);
   const reset = () => {
     setForm(NEW_WORKER);
     setLevel(null);
-    setEntity(null);
+    setChosenEntity(null);
     setReason("");
     latch.setError(null);
     fields.reset();
@@ -884,15 +927,31 @@ export function CreateWorkerDialog() {
                 },
               ]
             : []),
-          ...(choosesEntity && entity === null
+          ...(listLoading
             ? [
                 {
                   field: "legalEntity" as const,
-                  message: ENTITY_MISSING,
-                  focus: entityFocus,
+                  message: ENTITIES_LOADING_PROBLEM,
+                  focus: `${id}-reason`,
                 },
               ]
-            : []),
+            : listFailed
+              ? [
+                  {
+                    field: "legalEntity" as const,
+                    message: ENTITIES_FAILED_PROBLEM,
+                    focus: `${id}-entities-retry`,
+                  },
+                ]
+              : choosesEntity && entity === null
+                ? [
+                    {
+                      field: "legalEntity" as const,
+                      message: entityGone ? ENTITY_GONE : ENTITY_MISSING,
+                      focus: entityFocus,
+                    },
+                  ]
+                : []),
           ...reasonProblem(reason, `${id}-reason`),
         ];
         if (!fields.check(problems)) return;
@@ -907,9 +966,7 @@ export function CreateWorkerDialog() {
             : {}),
           ...(level ? { level } : {}),
           ...(filled(form.alias) ? { alias: form.alias } : {}),
-          ...(choosesEntity && entity !== null
-            ? { legalEntityId: entity }
-            : {}),
+          ...(entity !== null ? { legalEntityId: entity } : {}),
           reason,
         };
         void latch.run(async () => {
@@ -917,16 +974,21 @@ export function CreateWorkerDialog() {
             await create.mutateAsync(body);
           } catch (caught) {
             if (
-              choosesEntity &&
               caught instanceof WorkerRequestError &&
               caught.code !== null &&
               ENTITY_REFUSALS.has(caught.code)
             ) {
+              setChosenEntity(null);
+              const reread = await entitiesQuery.refetch();
+              const shown = reread.data?.[0];
+              focusAfterPending.current = shown
+                ? `${id}-entity-${shown.id}`
+                : entityFocus;
               fields.check([
                 {
                   field: "legalEntity",
                   message: caught.message,
-                  focus: entityFocus,
+                  focus: focusAfterPending.current,
                 },
               ]);
               return;
@@ -947,6 +1009,7 @@ export function CreateWorkerDialog() {
         maxLength={NAME_MAX}
         description="The name staff see in Mission Control."
         error={fields.errors.displayName}
+        required
       />
       <div data-sentry-block className="flex flex-col gap-4">
         <TextField
@@ -958,6 +1021,7 @@ export function CreateWorkerDialog() {
           maxLength={NAME_MAX}
           description="Shown again only through Show legal name, which is recorded."
           error={fields.errors.legalName}
+          required
         />
         <TextField
           id={`${id}-country`}
@@ -976,17 +1040,45 @@ export function CreateWorkerDialog() {
           maxLength={REASON_MAX}
         />
       </div>
-      {choosesEntity ? (
+      {listLoading ? (
+        <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
+          <p role="status" className="text-sm text-muted-foreground">
+            {ENTITIES_LOADING}
+          </p>
+          {fields.errors.legalEntity ? (
+            <FieldError>{fields.errors.legalEntity}</FieldError>
+          ) : null}
+        </Field>
+      ) : listFailed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{ENTITIES_FAILED}</span>
+          <Button
+            id={`${id}-entities-retry`}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={entitiesQuery.isFetching}
+            onClick={() => {
+              fields.clear("legalEntity");
+              void entitiesQuery.refetch();
+            }}
+          >
+            {ENTITIES_RETRY}
+          </Button>
+        </div>
+      ) : choosesEntity ? (
         <EntityChoice
           id={`${id}-entity`}
           entities={entities}
           value={entity}
           onChange={(next) => {
-            setEntity(next);
+            setChosenEntity(next);
             fields.clear("legalEntity");
           }}
           disabled={latch.pending}
-          error={fields.errors.legalEntity}
+          error={
+            fields.errors.legalEntity ?? (entityGone ? ENTITY_GONE : undefined)
+          }
         />
       ) : null}
       <LevelChoice
@@ -1030,15 +1122,18 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const generation = useRef(0);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
+  const pathOnly = !isServeUnderPathsEnabled();
   const close = () => {
+    generation.current += 1;
     setEmail("");
     setReason("");
     setCreated(null);
-    setCopied(false);
+    setCopy("idle");
     latch.setError(null);
     fields.reset();
     setOpen(false);
@@ -1049,12 +1144,13 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         typeof window !== "undefined" ? window.location.origin : "",
       )
     : "";
-  const copy = async () => {
+  const copyLink = async () => {
+    const mine = generation.current;
     try {
       await navigator.clipboard.writeText(address);
-      setCopied(true);
+      if (generation.current === mine) setCopy("copied");
     } catch {
-      setCopied(false);
+      if (generation.current === mine) setCopy("failed");
     }
   };
   return (
@@ -1079,8 +1175,12 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       footer={
         created ? (
           <>
-            <Button type="button" variant="outline" onClick={() => void copy()}>
-              {copied ? "Copied" : "Copy"}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void copyLink()}
+            >
+              {copy === "copied" ? "Copied" : "Copy"}
             </Button>
             <Button type="button" onClick={close}>
               Done
@@ -1122,6 +1222,10 @@ export function InviteDialog({ worker }: { worker: Worker }) {
               data-sentry-mask="true"
               onFocus={(event) => event.currentTarget.select()}
             />
+            {copy === "failed" ? <FieldError>{COPY_FAILED}</FieldError> : null}
+            {pathOnly ? (
+              <FieldDescription>{PATH_ONLY_NOTE}</FieldDescription>
+            ) : null}
           </Field>
         </div>
       ) : (
