@@ -15,6 +15,7 @@ import {
   clearSignInAccount,
   releaseSignInAttempt,
   takeSignInAttempt,
+  type SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
@@ -102,11 +103,11 @@ async function readChange(request: Request): Promise<PasswordChange | Refusal> {
 }
 
 async function giveBack(
-  key: { account: string; address: string },
+  reservation: SignInReservation,
   outcome: { cleared: boolean },
 ): Promise<void> {
   try {
-    await releaseSignInAttempt(key, outcome);
+    await releaseSignInAttempt(reservation, outcome);
   } catch {
     console.error("[auth] sign_in_release_failed");
   }
@@ -121,16 +122,18 @@ async function checkCurrentPassword(
   const address = signInClientAddress(request);
   if (!address) return REFUSALS.unavailable;
   const key = { account: signInAccountKey(email), address };
+  let reservation: SignInReservation | null;
   try {
-    if (!(await takeSignInAttempt(key))) return REFUSALS.limited;
+    reservation = await takeSignInAttempt(key);
   } catch {
     console.error("[auth] Core's sign-in limits are unavailable.");
     return REFUSALS.unavailable;
   }
+  if (!reservation) return REFUSALS.limited;
 
   const verifier = createAnonymousClient();
   if (!verifier) {
-    await giveBack(key, { cleared: false });
+    await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
   }
   let checked;
@@ -140,15 +143,15 @@ async function checkCurrentPassword(
       password: current,
     });
   } catch {
-    await giveBack(key, { cleared: false });
+    await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
   }
   if (checked.error) {
     if (!providerUnavailable(checked.error)) return REFUSALS.currentRefused;
-    await giveBack(key, { cleared: false });
+    await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
   }
-  await giveBack(key, { cleared: true });
+  await giveBack(reservation, { cleared: true });
 
   await endSession(
     verifier,

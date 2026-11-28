@@ -115,13 +115,17 @@ async function answer(response: Response) {
   };
 }
 
+const WINDOW = "2026-11-28T12:00:00+00:00";
+
 let provider: ReturnType<typeof fakeInstalledPasswordGrant>;
 const logged: unknown[][] = [];
 
 beforeEach(() => {
   fixture.cookies.clear();
   fixture.writes.length = 0;
-  fixture.take.mockReset().mockResolvedValue(true);
+  fixture.take
+    .mockReset()
+    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
   fixture.release.mockReset().mockResolvedValue(undefined);
   provider = fakeInstalledPasswordGrant();
   vi.stubGlobal("fetch", provider);
@@ -148,7 +152,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     const unconfirmed = await answer(
       await signIn({ email: "unconfirmed@example.test", password: RIGHT }),
     );
-    fixture.take.mockResolvedValueOnce(false);
+    fixture.take.mockResolvedValueOnce(null);
     const limited = await answer(
       await signIn({ email: USER.email, password: RIGHT }),
     );
@@ -181,7 +185,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     expect(fixture.release).not.toHaveBeenCalled();
 
     provider.mockClear();
-    fixture.take.mockResolvedValueOnce(false);
+    fixture.take.mockResolvedValueOnce(null);
     await signIn({ email: USER.email, password: RIGHT });
     expect(provider).not.toHaveBeenCalled();
     expect(fixture.release).not.toHaveBeenCalled();
@@ -190,14 +194,14 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
   it("gives back a reservation the provider answered for itself: a success clears the account, an unavailable provider does not", async () => {
     await signIn({ email: USER.email, password: RIGHT });
     expect(fixture.release).toHaveBeenLastCalledWith(
-      { account: USER.email, address: "198.51.100.7" },
+      { account: USER.email, address: "198.51.100.7", window: WINDOW },
       { cleared: true },
     );
     provider = fakeInstalledPasswordGrant({ down: true });
     vi.stubGlobal("fetch", provider);
     await signIn({ email: USER.email, password: RIGHT });
     expect(fixture.release).toHaveBeenLastCalledWith(
-      { account: USER.email, address: "198.51.100.7" },
+      { account: USER.email, address: "198.51.100.7", window: WINDOW },
       { cleared: false },
     );
     expect(fixture.release).toHaveBeenCalledTimes(2);

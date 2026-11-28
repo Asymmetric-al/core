@@ -31,22 +31,31 @@ async function callLimits(
   }
 }
 
-export async function takeSignInAttempt(key: SignInLimitKey): Promise<boolean> {
-  const allowed = await callLimits("take_sign_in_attempt", {
+export interface SignInReservation extends SignInLimitKey {
+  window: string;
+}
+
+export async function takeSignInAttempt(
+  key: SignInLimitKey,
+): Promise<SignInReservation | null> {
+  const window = await callLimits("take_sign_in_attempt", {
     p_account: key.account,
     p_address: key.address,
   });
-  if (typeof allowed !== "boolean") throw new SignInLimitsUnavailableError();
-  return allowed;
+  if (window === null) return null;
+  if (typeof window !== "string" || !window)
+    throw new SignInLimitsUnavailableError();
+  return { account: key.account, address: key.address, window };
 }
 
 export async function releaseSignInAttempt(
-  key: SignInLimitKey,
+  reservation: SignInReservation,
   outcome: { cleared: boolean },
 ): Promise<void> {
   await callLimits("release_sign_in_attempt", {
-    p_account: key.account,
-    p_address: key.address,
+    p_account: reservation.account,
+    p_address: reservation.address,
+    p_window: reservation.window,
     p_cleared: outcome.cleared,
   });
 }

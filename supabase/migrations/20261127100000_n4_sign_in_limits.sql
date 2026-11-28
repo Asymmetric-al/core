@@ -11,19 +11,22 @@
 -- address counted by its /64.
 --
 -- public.take_sign_in_attempt(account, address) reserves the attempt in both
--- counts in one statement, under the rows' own locks, and answers whether it
--- may go to the provider: not past 10 for the account nor past 30 for the
--- address in the window. A refused attempt takes no reservation. So a burst of
--- parallel attempts never sends more than the limit to the provider.
--- public.release_sign_in_attempt(account, address, cleared) gives a
--- reservation back when the provider accepted the password (cleared: the
--- account's count goes to zero) or failed itself (cleared false); a refused
--- password keeps its reservation, which is its count.
+-- counts in one statement, under the rows' own locks, and answers the window
+-- it was reserved in when it may go to the provider (not past 10 for the
+-- account nor past 30 for the address in the window), or NULL. A refused
+-- attempt takes no reservation. So a burst of parallel attempts never sends
+-- more than the limit to the provider.
+-- public.release_sign_in_attempt(account, address, window, cleared) gives a
+-- reservation back to the window it was taken in, never another, when the
+-- provider accepted the password (cleared: the account's count in that window
+-- goes to zero) or failed itself (cleared false); a refused password keeps its
+-- reservation, which is its count. Every function that takes both rows takes
+-- the account's before the address's.
 -- public.clear_sign_in_account(account) clears an account's count after a
 -- password is saved through recovery. A limit ends with its window; recovery
--- never consults either count. public.trim_sign_in_windows() removes every row
--- of an ended window; the half-hourly dispatch recovery scan calls it, so no
--- row outlives its window by more than one tick.
+-- never consults either count. public.trim_sign_in_windows() removes the rows
+-- of ended windows that no call holds, never waiting for one; the half-hourly
+-- dispatch recovery scan calls it.
 --
 -- All four are SECURITY DEFINER, owned by postgres, with an empty search
 -- path; they name nothing in `auth` and take no organization. EXECUTE goes to
@@ -43,7 +46,7 @@
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DROP FUNCTION public.trim_sign_in_windows(),
 -- public.clear_sign_in_account(text),
--- public.release_sign_in_attempt(text, text, boolean),
+-- public.release_sign_in_attempt(text, text, timestamptz, boolean),
 -- public.take_sign_in_attempt(text, text); DROP TABLE private.sign_in_windows;
 -- then NOTIFY pgrst, 'reload schema';
 
@@ -68,7 +71,7 @@ ALTER TABLE private.sign_in_windows FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.sign_in_windows FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION public.take_sign_in_attempt(p_account TEXT, p_address TEXT)
-RETURNS BOOLEAN
+RETURNS TIMESTAMPTZ
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -128,23 +131,27 @@ BEGIN
     FROM reserved AS r;
 
   IF v_account_hits <= 10 AND v_address_hits <= 30 THEN
-    RETURN TRUE;
+    RETURN v_window;
   END IF;
 
   UPDATE private.sign_in_windows AS w
      SET hits = w.hits - 1
-   WHERE w.window_start = v_window
-     AND ((w.kind = 'account' AND w.key_digest = v_account_digest)
-       OR (w.kind = 'address' AND w.key_digest = v_address_digest));
-  RETURN FALSE;
+   WHERE w.kind = 'account' AND w.key_digest = v_account_digest
+     AND w.window_start = v_window;
+  UPDATE private.sign_in_windows AS w
+     SET hits = w.hits - 1
+   WHERE w.kind = 'address' AND w.key_digest = v_address_digest
+     AND w.window_start = v_window;
+  RETURN NULL;
 END;
 $$;
 
 COMMENT ON FUNCTION public.take_sign_in_attempt(TEXT, TEXT) IS
   'Core''s sign-in limits (AL-2671 N4 PR 1): reserves one password attempt '
-  'against the account and the client address under the rows'' locks and '
-  'answers whether it may go to the provider: not past 10 for the account nor '
-  '30 for the address in a fifteen-minute window. A refusal reserves nothing.';
+  'against the account and the client address under the rows'' locks, account '
+  'first, and answers the window it was reserved in when it may go to the '
+  'provider (not past 10 for the account nor 30 for the address in a '
+  'fifteen-minute window), or NULL. A refusal reserves nothing.';
 
 ALTER FUNCTION public.take_sign_in_attempt(TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.take_sign_in_attempt(TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
@@ -153,6 +160,7 @@ GRANT EXECUTE ON FUNCTION public.take_sign_in_attempt(TEXT, TEXT) TO service_rol
 CREATE FUNCTION public.release_sign_in_attempt(
   p_account TEXT,
   p_address TEXT,
+  p_window TIMESTAMPTZ,
   p_cleared BOOLEAN
 )
 RETURNS VOID
@@ -164,7 +172,6 @@ AS $$
 DECLARE
   v_account TEXT;
   v_address TEXT;
-  v_window TIMESTAMPTZ;
 BEGIN
   v_account := pg_catalog.btrim(p_account);
   IF (v_account <> '' AND pg_catalog.char_length(v_account) <= 320) IS NOT TRUE THEN
@@ -178,37 +185,32 @@ BEGIN
       USING ERRCODE = '22023',
             DETAIL = 'The limit counts by the client address the host platform sets.';
   END IF;
-  IF p_cleared IS NULL THEN
-    RAISE EXCEPTION 'sign_in_release_outcome_required' USING ERRCODE = '22023';
+  IF p_window IS NULL OR p_cleared IS NULL THEN
+    RAISE EXCEPTION 'sign_in_release_reservation_required' USING ERRCODE = '22023';
   END IF;
 
-  v_window := pg_catalog.date_bin(
-    INTERVAL '15 minutes',
-    pg_catalog.now(),
-    TIMESTAMPTZ '2000-01-01 00:00:00+00'
-  );
-
   UPDATE private.sign_in_windows AS w
-     SET hits = CASE
-                  WHEN w.kind = 'account' AND p_cleared THEN 0
-                  ELSE GREATEST(w.hits - 1, 0)
-                END
-   WHERE w.window_start = v_window
-     AND ((w.kind = 'account'
-           AND w.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_account, 'UTF8')), 'hex'))
-       OR (w.kind = 'address'
-           AND w.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_address, 'UTF8')), 'hex')));
+     SET hits = CASE WHEN p_cleared THEN 0 ELSE GREATEST(w.hits - 1, 0) END
+   WHERE w.kind = 'account'
+     AND w.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_account, 'UTF8')), 'hex')
+     AND w.window_start = p_window;
+  UPDATE private.sign_in_windows AS w
+     SET hits = GREATEST(w.hits - 1, 0)
+   WHERE w.kind = 'address'
+     AND w.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_address, 'UTF8')), 'hex')
+     AND w.window_start = p_window;
 END;
 $$;
 
-COMMENT ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, BOOLEAN) IS
+COMMENT ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, TIMESTAMPTZ, BOOLEAN) IS
   'Core''s sign-in limits (AL-2671 N4 PR 1): gives back the reservation of an '
-  'attempt the provider answered without refusing the password; cleared sets '
-  'the account''s count to zero (the password was accepted). Digests only.';
+  'attempt the provider answered without refusing the password, in the window '
+  'it was taken in and no other, account first; cleared sets the account''s '
+  'count in that window to zero (the password was accepted). Digests only.';
 
-ALTER FUNCTION public.release_sign_in_attempt(TEXT, TEXT, BOOLEAN) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, BOOLEAN) TO service_role;
+ALTER FUNCTION public.release_sign_in_attempt(TEXT, TEXT, TIMESTAMPTZ, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, TIMESTAMPTZ, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.release_sign_in_attempt(TEXT, TEXT, TIMESTAMPTZ, BOOLEAN) TO service_role;
 
 CREATE FUNCTION public.clear_sign_in_account(p_account TEXT)
 RETURNS VOID
@@ -258,10 +260,15 @@ DECLARE
   v_removed INTEGER;
 BEGIN
   DELETE FROM private.sign_in_windows AS w
-   WHERE w.window_start < pg_catalog.date_bin(
-           INTERVAL '15 minutes',
-           pg_catalog.now(),
-           TIMESTAMPTZ '2000-01-01 00:00:00+00'
+   WHERE (w.kind, w.key_digest, w.window_start) IN (
+           SELECT o.kind, o.key_digest, o.window_start
+             FROM private.sign_in_windows AS o
+            WHERE o.window_start < pg_catalog.date_bin(
+                    INTERVAL '15 minutes',
+                    pg_catalog.now(),
+                    TIMESTAMPTZ '2000-01-01 00:00:00+00'
+                  )
+              FOR UPDATE SKIP LOCKED
          );
   GET DIAGNOSTICS v_removed = ROW_COUNT;
   RETURN v_removed;
@@ -269,8 +276,9 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.trim_sign_in_windows() IS
-  'Core''s sign-in limits (AL-2671 N4 PR 1): removes every row of an ended '
-  'window; the half-hourly dispatch recovery scan calls it.';
+  'Core''s sign-in limits (AL-2671 N4 PR 1): removes the rows of ended windows '
+  'that no call holds, never waiting for one; the half-hourly dispatch '
+  'recovery scan calls it.';
 
 ALTER FUNCTION public.trim_sign_in_windows() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.trim_sign_in_windows() FROM PUBLIC, anon, authenticated, service_role;

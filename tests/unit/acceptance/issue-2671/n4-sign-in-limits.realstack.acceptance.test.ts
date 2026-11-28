@@ -61,13 +61,17 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-    const release = (account: string, address: string, cleared: boolean) =>
+    const release = (
+      account: string,
+      address: string,
+      cleared: boolean,
+      takenMinutesBack = 0,
+    ) =>
       asService(async () => {
-        await db.query("SELECT public.release_sign_in_attempt($1, $2, $3)", [
-          account,
-          address,
-          cleared,
-        ]);
+        await db.query(
+          "SELECT public.release_sign_in_attempt($1, $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') - make_interval(mins => $4), $3)",
+          [account, address, cleared, takenMinutesBack],
+        );
       });
 
     const clear = (account: string) =>
@@ -257,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
                   ('address', $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 5)`,
           [digest(account), digest(address)],
         );
-        await release(account, address, true);
+        await release(account, address, true, 15);
         expect(await hitsInWindow("account", account, 0)).toBe(3);
         expect(await hitsInWindow("address", address, 0)).toBe(5);
         expect(await hitsInWindow("account", account, 15)).toBe(0);
@@ -332,7 +336,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a release takes the account's row before the address's, as a take does, so the two never hold one row each (N4 closing round, J3)", async () => {
       expect(
         await addressRowFreeWhileWaitingOnAccount(
-          "SELECT public.release_sign_in_attempt($1, $2, false)",
+          "SELECT public.release_sign_in_attempt($1, $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), false)",
         ),
       ).toBeNull();
     });
@@ -394,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `SELECT r,
                     has_function_privilege(r, 'public.take_sign_in_attempt(text, text)', 'EXECUTE') AS take,
-                    has_function_privilege(r, 'public.release_sign_in_attempt(text, text, boolean)', 'EXECUTE') AS release,
+                    has_function_privilege(r, 'public.release_sign_in_attempt(text, text, timestamptz, boolean)', 'EXECUTE') AS release,
                     has_function_privilege(r, 'public.clear_sign_in_account(text)', 'EXECUTE') AS clear,
                     has_function_privilege(r, 'public.trim_sign_in_windows()', 'EXECUTE') AS trim
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
@@ -433,7 +437,12 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [
             "authenticated",
-            "SELECT public.release_sign_in_attempt($1, $2, true)",
+            "SELECT public.release_sign_in_attempt($1, $2, now(), true)",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.release_sign_in_attempt($1, $2, NULL, true)",
             ["a@example.test", "198.51.100.5"],
           ],
           [

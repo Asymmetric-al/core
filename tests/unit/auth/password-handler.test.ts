@@ -226,6 +226,8 @@ function change(
   );
 }
 
+const WINDOW = "2026-11-28T12:00:00+00:00";
+
 let provider: ReturnType<typeof fakeProvider>;
 const logged: unknown[][] = [];
 const updates = () =>
@@ -237,7 +239,9 @@ const verifications = () =>
 
 beforeEach(() => {
   fixture.cookies.clear();
-  fixture.take.mockReset().mockResolvedValue(true);
+  fixture.take
+    .mockReset()
+    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
   fixture.release.mockReset().mockResolvedValue(undefined);
   fixture.clear.mockReset().mockResolvedValue(undefined);
   provider = fakeProvider();
@@ -311,7 +315,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     ]);
     expect(JSON.parse(updates()[0]!.body)).toMatchObject({ password: NEXT });
     expect(fixture.release).toHaveBeenCalledWith(
-      { account: USER.email, address: "198.51.100.9" },
+      { account: USER.email, address: "198.51.100.9", window: WINDOW },
       { cleared: true },
     );
   });
@@ -332,7 +336,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
   it("a limited check never reaches the provider and changes nothing", async () => {
     withSession("password");
-    fixture.take.mockResolvedValueOnce(false);
+    fixture.take.mockResolvedValueOnce(null);
     const response = await change({
       currentPassword: CURRENT,
       newPassword: NEXT,

@@ -43,11 +43,15 @@ own password.
    locks, and refuses past 10 for the account or 30 for the address in a fixed
    fifteen-minute window; a refused attempt takes no reservation, so a burst of
    parallel guesses never sends more than the limit to the provider. A refused
-   password keeps its reservation, which is its count. A success gives the
-   reservation back and clears the account's count
+   password keeps its reservation, which is its count. The take answers the
+   window it reserved in, and every give-back names that window and changes no
+   other, however late it comes. A success gives the reservation back and
+   clears the account's count in that window
    (`release_sign_in_attempt(…, cleared => true)`); an answer that was the
    provider's own failure (a 429 or 5xx) gives it back without clearing; a
    password saved through recovery clears the account (`clear_sign_in_account`).
+   Every function that holds both rows takes the account's first, and the trim
+   skips a row another call holds, so no two calls wait on each other.
    A reservation that cannot be given back stays counted until its window ends
    and is logged as `sign_in_release_failed`. Recovery never consults the
    limits. The adapter is `packages/api/src/identity/sign-in-limits.ts`; the

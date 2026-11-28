@@ -20,7 +20,9 @@ import {
   takeSignInAttempt,
 } from "../../../packages/api/src/identity/sign-in-limits";
 
-function databaseRpcRefusingBlankKeys(answer: boolean) {
+const WINDOW = "2026-11-28T12:00:00+00:00";
+
+function databaseRpcRefusingBlankKeys(answer: string | null) {
   return async (name: string, args: Record<string, unknown>) => {
     const account = String(args.p_account ?? "").trim();
     const address = String(args.p_address ?? "").trim();
@@ -58,40 +60,50 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
   });
 
   it("asks the database whether an attempt may go to the provider, by account and client address", async () => {
-    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(true));
+    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
     await expect(
       takeSignInAttempt({
         account: "known@example.test",
         address: "198.51.100.7",
       }),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({
+      account: "known@example.test",
+      address: "198.51.100.7",
+      window: WINDOW,
+    });
     expect(admin.rpc).toHaveBeenCalledWith("take_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
     });
 
-    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(false));
+    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(null));
     await expect(
       takeSignInAttempt({
         account: "known@example.test",
         address: "198.51.100.7",
       }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
   it("gives a reservation back, clearing the account when the password was accepted", async () => {
-    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(true));
-    const key = { account: "known@example.test", address: "198.51.100.7" };
-    await releaseSignInAttempt(key, { cleared: true });
+    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
+    const reservation = {
+      account: "known@example.test",
+      address: "198.51.100.7",
+      window: WINDOW,
+    };
+    await releaseSignInAttempt(reservation, { cleared: true });
     expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
+      p_window: WINDOW,
       p_cleared: true,
     });
-    await releaseSignInAttempt(key, { cleared: false });
+    await releaseSignInAttempt(reservation, { cleared: false });
     expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
+      p_window: WINDOW,
       p_cleared: false,
     });
   });
@@ -122,21 +134,21 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
   });
 
   it("clears an account after a recovery", async () => {
-    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(true));
+    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
     await clearSignInAccount("known@example.test");
     expect(admin.rpc).toHaveBeenLastCalledWith("clear_sign_in_account", {
       p_account: "known@example.test",
     });
   });
 
-  it("fails closed: a database refusal, an error or no service client is unavailable, never a pass", async () => {
-    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(true));
+  it("fails closed: a database refusal, an error, an answer that is not a window or no service client is unavailable, never a pass; no window is no reservation", async () => {
+    admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
     await expect(
       takeSignInAttempt({ account: " ", address: "198.51.100.7" }),
     ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
     await expect(
       releaseSignInAttempt(
-        { account: "known@example.test", address: "" },
+        { account: "known@example.test", address: "", window: WINDOW },
         { cleared: true },
       ),
     ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
@@ -147,7 +159,17 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
         account: "known@example.test",
         address: "198.51.100.7",
       }),
-    ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
+    ).resolves.toBeNull();
+
+    for (const data of [true, "", 1])
+      admin.rpc.mockResolvedValueOnce({ data, error: null });
+    for (let i = 0; i < 3; i += 1)
+      await expect(
+        takeSignInAttempt({
+          account: "known@example.test",
+          address: "198.51.100.7",
+        }),
+      ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
 
     admin.rpc.mockRejectedValue(new TypeError("fetch failed"));
     await expect(

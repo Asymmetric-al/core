@@ -12,7 +12,7 @@ import {
 import {
   releaseSignInAttempt,
   takeSignInAttempt,
-  type SignInLimitKey,
+  type SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
@@ -57,11 +57,11 @@ async function readCredentials(
 }
 
 async function giveBack(
-  key: SignInLimitKey,
+  reservation: SignInReservation,
   outcome: { cleared: boolean },
 ): Promise<void> {
   try {
-    await releaseSignInAttempt(key, outcome);
+    await releaseSignInAttempt(reservation, outcome);
   } catch {
     console.error("[auth] sign_in_release_failed");
   }
@@ -81,30 +81,30 @@ export async function POST(request: Request) {
   if (!address) return unavailable();
   const key = { account: signInAccountKey(credentials.email), address };
 
-  let allowed: boolean;
+  let reservation: SignInReservation | null;
   try {
-    allowed = await takeSignInAttempt(key);
+    reservation = await takeSignInAttempt(key);
   } catch {
     console.error("[auth] Core's sign-in limits are unavailable.");
     return unavailable();
   }
-  if (!allowed) return refused();
+  if (!reservation) return refused();
 
   let error: { status?: number; name?: string } | null;
   try {
     const supabase = await createClient(null);
     ({ error } = await supabase.auth.signInWithPassword(credentials));
   } catch {
-    await giveBack(key, { cleared: false });
+    await giveBack(reservation, { cleared: false });
     return unavailable();
   }
 
   if (error) {
     if (!providerUnavailable(error)) return refused();
-    await giveBack(key, { cleared: false });
+    await giveBack(reservation, { cleared: false });
     return unavailable();
   }
 
-  await giveBack(key, { cleared: true });
+  await giveBack(reservation, { cleared: true });
   return markSharedOriginSessionChange(noStoreJson({ ok: true }));
 }
