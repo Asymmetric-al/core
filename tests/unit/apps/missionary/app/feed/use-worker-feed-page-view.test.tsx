@@ -1070,47 +1070,132 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
 describe("a save whose read-back failed (WP7 1b, item 4)", () => {
   const R1 = "2026-11-27T10:00:00.000Z";
   const R2 = "2026-11-27T10:01:00.000Z";
-  function server() {
-    const stored = {
-      id: "draft-1",
-      post_type: "Update",
-      title: "Clinic",
-      content: "<p>One</p>",
-      created_at: R1,
-      updated_at: R1,
-      visibility: "public",
-      status: "draft",
-      media: [],
-    };
+  const CHANGED =
+    "This update changed while you were editing. Reload it before saving again.";
+  type Row = {
+    id: string;
+    post_type: string;
+    title: string | null;
+    content: string;
+    created_at: string;
+    updated_at: string;
+    visibility: string;
+    status: string;
+    media: unknown[];
+    review_state?: string;
+  };
+  function server({
+    rows = [
+      {
+        id: "draft-1",
+        post_type: "Update",
+        title: "Clinic",
+        content: "<p>One</p>",
+        created_at: R1,
+        updated_at: R1,
+        visibility: "public",
+        status: "draft",
+        media: [],
+      },
+    ] as Row[],
+    bare = [1],
+  } = {}) {
+    const stored = new Map(rows.map((row) => [row.id, { ...row }]));
     const sent: unknown[] = [];
+    let clock = 0;
+    const next = () =>
+      `2026-11-27T10:${String(++clock).padStart(2, "0")}:00.000Z`;
     let saves = 0;
+    const deferred: Array<{ status: string; release: () => void }> = [];
+    const deferStatuses: string[] = [];
+    const heldAnswers: Array<() => void> = [];
+    let holdNextAnswer = false;
+    let afterBareSave: (() => void) | null = null;
+    const list = (params: URLSearchParams) => {
+      const status = params.get("status") ?? "published";
+      const id = params.get("id");
+      const limit = Number(params.get("limit") ?? "10");
+      const offset = Number(params.get("offset") ?? "0");
+      return [...stored.values()]
+        .filter((row) => row.status === status && (!id || row.id === id))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(offset, offset + limit)
+        .map((row) => ({ ...row }));
+    };
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url === "/api/posts/draft-1" && init?.method === "PATCH") {
+      const patched = /^\/api\/posts\/([^/?]+)$/.exec(url);
+      if (patched && init?.method === "PATCH") {
+        const row = stored.get(patched[1]!)!;
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         sent.push(body.expected_updated_at);
-        if (body.expected_updated_at !== stored.updated_at)
-          return jsonResponse(409, {
-            error:
-              "This update changed while you were editing. Reload it before saving again.",
-          });
+        if (
+          body.expected_updated_at != null &&
+          body.expected_updated_at !== row.updated_at
+        )
+          return jsonResponse(409, { error: CHANGED });
+        if (body.autosave === true && row.status !== "draft")
+          return jsonResponse(409, { error: CHANGED });
         saves += 1;
-        Object.assign(stored, {
+        Object.assign(row, {
+          title: String(body.title ?? "").trim() || null,
           content: body.content,
-          updated_at: `2026-11-27T10:0${saves}:00.000Z`,
+          post_type: body.post_type,
+          visibility:
+            body.visibility === "partners" ? "partners_only" : body.visibility,
+          status: body.status,
+          media: body.media ?? row.media,
+          updated_at: next(),
+          ...(body.status === "published" ? { review_state: "submitted" } : {}),
         });
-        return saves === 1
-          ? jsonResponse(200, { post: { id: stored.id } })
-          : jsonResponse(200, { post: { ...stored } });
+        const answer = bare.includes(saves)
+          ? jsonResponse(200, { post: { id: row.id } })
+          : jsonResponse(200, { post: { ...row } });
+        if (bare.includes(saves)) afterBareSave?.();
+        if (!holdNextAnswer) return answer;
+        holdNextAnswer = false;
+        return new Promise<Response>((resolve) =>
+          heldAnswers.push(() => resolve(answer)),
+        );
       }
-      if (url.startsWith("/api/posts?status=draft"))
-        return jsonResponse(200, { posts: [{ ...stored }] });
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
+      if (withdrawn) {
+        Object.assign(stored.get(withdrawn[1]!)!, {
+          review_state: "withdrawn",
+        });
+        return jsonResponse(200, { success: true });
+      }
+      if (url.startsWith("/api/posts?")) {
+        const params = new URLSearchParams(url.slice("/api/posts?".length));
+        const answer = jsonResponse(200, { posts: list(params) });
+        const status = params.get("status") ?? "published";
+        const at = deferStatuses.indexOf(status);
+        if (at === -1) return answer;
+        deferStatuses.splice(at, 1);
+        return new Promise<Response>((resolve) =>
+          deferred.push({ status, release: () => resolve(answer) }),
+        );
+      }
       if (url.startsWith("/api/follower-requests"))
         return jsonResponse(200, { requests: [] });
       throw new Error(`unexpected fetch ${url}`);
     });
-    return { sent };
+    return {
+      sent,
+      stored,
+      deferred,
+      heldAnswers,
+      deferNextRead: (status: string) => deferStatuses.push(status),
+      holdNextAnswer: () => {
+        holdNextAnswer = true;
+      },
+      afterBareSave: (run: () => void) => {
+        afterBareSave = run;
+      },
+      otherTab: (id: string, changes: Partial<Row>) =>
+        Object.assign(stored.get(id)!, changes, { updated_at: next() }),
+      add: (row: Row) => stored.set(row.id, { ...row }),
+    };
   }
 
   afterEach(() => {
