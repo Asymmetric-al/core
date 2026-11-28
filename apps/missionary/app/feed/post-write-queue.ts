@@ -1,14 +1,22 @@
 import { fetchJsonResult } from "@asym/lib/http/fetch-result";
 
-import type { Post } from "./feed-model";
+import { answeredWithRow, type Post, type SavedWords } from "./feed-model";
 
-type PostWrite = Pick<
-  Post,
-  "title" | "content" | "post_type" | "visibility" | "status" | "media"
-> & {
+import type { FetchFailure } from "@asym/lib/http/fetch-result";
+
+type PostWrite = SavedWords & {
   autosave?: true;
 };
-type PendingWrite = { tail: Promise<unknown>; revision: string | null };
+type PendingWrite = {
+  tail: Promise<unknown>;
+  revision: string | null | undefined;
+};
+
+export class HeldSave extends Error {}
+
+export function isHeldSave(error: FetchFailure) {
+  return error.kind === "network" && error.cause instanceof HeldSave;
+}
 
 // Shared across composer mounts so an old autosave cannot race a new editor.
 const pendingWrites = new Map<string, PendingWrite>();
@@ -18,6 +26,7 @@ export function writeExistingPost(
   updates: PostWrite,
   revision: string | null,
   canDispatch: () => boolean,
+  confirm: (postId: string, saved: SavedWords) => Promise<string | null>,
 ) {
   const pending = pendingWrites.get(postId) ?? {
     tail: Promise.resolve(),
@@ -34,6 +43,15 @@ export function writeExistingPost(
           message: "The editor no longer permits this save.",
         },
       };
+    if (pending.revision === undefined)
+      return {
+        ok: false as const,
+        error: {
+          kind: "network" as const,
+          cause: new HeldSave(),
+          message: "This update must be refreshed before it is saved again.",
+        },
+      };
     const result = await fetchJsonResult<{ post: Post }>(
       `/api/posts/${postId}`,
       {
@@ -45,7 +63,10 @@ export function writeExistingPost(
         }),
       },
     );
-    if (result.ok) pending.revision = result.data.post.updated_at ?? null;
+    if (result.ok)
+      pending.revision = answeredWithRow(result.data.post)
+        ? (result.data.post.updated_at ?? null)
+        : ((await confirm(postId, updates)) ?? undefined);
     return result;
   };
   const request = pending.tail.then(write, write);
