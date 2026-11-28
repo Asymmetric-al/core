@@ -76,6 +76,7 @@ type Outcome = {
   signIn?: boolean;
   signInOnly?: boolean;
   cancelled?: boolean;
+  key?: string;
 };
 
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
@@ -231,15 +232,28 @@ function GiveForm(props: {
     sourceSiteId: props.sourceSiteId,
   });
 
-  const settle = (payment: HeldPayment, key: string) => {
+  const settle = (payment: HeldPayment, key: string, replayed = false) => {
     const result = outcomeOf(payment);
-    if (result.final || payment.status === "canceled")
+    if (payment.status === "canceled") {
       forgetGiftKey(safeStorage("local"), key);
-    if (payment.status === "canceled") forgetPayment(safeStorage("session"));
-    setOutcome(result);
+      forgetPayment(safeStorage("session"));
+    }
+    setOutcome(
+      replayed && payment.status === "succeeded"
+        ? {
+            ...result,
+            key,
+            notice: { tone: "success", text: CHECKOUT_WORDS.alreadyReceived },
+          }
+        : { ...result, key },
+    );
   };
 
-  const confirmWith = async (clientSecret: string, key: string) => {
+  const confirmWith = async (
+    clientSecret: string,
+    key: string,
+    replayed = false,
+  ) => {
     if (!stripe || !elements) return setOutcome(LOST);
     const confirmed = (await stripe.confirmPayment({
       elements,
@@ -266,7 +280,8 @@ function GiveForm(props: {
     if (type === "validation_error")
       return setOutcome(say(message ?? CHECKOUT_WORDS.notStarted));
     const current = await retrieve(stripe, clientSecret).catch(() => null);
-    if (current && paymentOver(current.status)) return settle(current, key);
+    if (current && paymentOver(current.status))
+      return settle(current, key, replayed);
     setOutcome(LOST);
   };
 
@@ -344,9 +359,9 @@ function GiveForm(props: {
           return;
         }
         const completed = refusal.error === "gift_already_completed";
-        if (refusal.error === "gift_closed" || completed)
-          forgetGiftKey(shared, key);
+        if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
         setOutcome({
+          key,
           notice: {
             tone: completed ? "success" : "error",
             text: intakeRefusalWords(
@@ -386,11 +401,11 @@ function GiveForm(props: {
           target: props.client.link.target,
         }).catch(() => null);
         if (!replayed) setOutcome(LOST);
-        else if (paymentOver(replayed.status)) settle(replayed, key);
+        else if (paymentOver(replayed.status)) settle(replayed, key, true);
         else setOutcome(say(CHECKOUT_WORDS.accountChanged));
         return;
       }
-      await confirmWith(clientSecret, key);
+      await confirmWith(clientSecret, key, reused);
     } catch {
       setOutcome(LOST);
     } finally {
@@ -405,6 +420,7 @@ function GiveForm(props: {
         wayBackHost={props.config.wayBackHost}
         onAgain={() => {
           forgetPayment(safeStorage("session"));
+          if (shown.key) forgetGiftKey(safeStorage("local"), shown.key);
           setTouched(true);
           setOutcome(null);
         }}
@@ -472,6 +488,7 @@ function GiveForm(props: {
       )}
       <PaymentElement
         options={{
+          layout: { type: "tabs", defaultCollapsed: false },
           wallets: { applePay: "never", googlePay: "never", link: "never" },
           fields: { billingDetails: { email: "never" } },
         }}
@@ -557,11 +574,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         if (!active) return;
         setHeldReading(false);
         if (!payment) return setHeld(LOST);
-        if (paymentOver(payment.status))
+        if (payment.status === "canceled") {
           forgetGiftKey(safeStorage("local"), stored.key);
-        if (payment.status === "canceled")
           forgetPayment(safeStorage("session"));
-        setHeld(outcomeOf(payment));
+        }
+        setHeld({ ...outcomeOf(payment), key: stored.key });
       })
       .catch(() => {
         if (!active) return;
@@ -675,6 +692,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       : CHECKOUT_WORDS.unavailable;
   const startAgain = () => {
     forgetPayment(safeStorage("session"));
+    if (held?.key) forgetGiftKey(safeStorage("local"), held.key);
     setHeld(null);
   };
 

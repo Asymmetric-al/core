@@ -34,6 +34,8 @@ export const CHECKOUT_WORDS = {
   giftClosed:
     "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.",
   received: "Your gift was received.",
+  alreadyReceived:
+    "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
   targetNotFound:
     "This ministry can't accept that designation. You haven't been charged.",
   addressBucket:
@@ -137,7 +139,7 @@ export function intakeRefusalWords(
     return CHECKOUT_WORDS.actorRefused;
   if (error === "idempotency_key_reused") return CHECKOUT_WORDS.keyReused;
   if (error === "gift_closed") return CHECKOUT_WORDS.giftClosed;
-  if (error === "gift_already_completed") return CHECKOUT_WORDS.received;
+  if (error === "gift_already_completed") return CHECKOUT_WORDS.alreadyReceived;
   if (
     error === "amount_out_of_range" &&
     typeof refusal.minCents === "number" &&
