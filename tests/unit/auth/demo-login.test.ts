@@ -226,3 +226,61 @@ describe("auth/demo-login: next is checked on the path it would be served at (N4
     expect(safeNextParam(next)).toBe(next);
   });
 });
+
+describe("auth/demo-login: next is checked through every address an app forwards (N4 closing round, J1)", () => {
+  const T = "00000000-0000-0000-0000-000000000001";
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    "/mc/invite/sel?v=secret",
+    "/mc/auth/callback?code=x",
+    "/mc/login",
+    "/MC/Login",
+    "/mc/register",
+    "/mc/forgot-password/reset",
+    "/mc/api/x",
+    `/mc/${T}/forgot-password`,
+    "/Mc/%6Cogin",
+  ])(
+    "refuses %s: the staff app forwards /mc/* to /* with its query",
+    (next) => {
+      expect(safeNextParam(next)).toBeNull();
+    },
+  );
+
+  it.each([
+    "/web-studio/api/users/me",
+    "/Web-Studio/API/users/me",
+    "/web-studio/api",
+    "/eve/v1/health",
+    "/EVE/v1/session",
+    "/mc/eve/v1/health",
+  ])("refuses %s, an API path that answers JSON", (next) => {
+    expect(safeNextParam(next)).toBeNull();
+  });
+
+  it.each([
+    "/admin/MC/login",
+    "/admin/mc/auth/callback?code=x",
+    "/admin/eve/v1/health",
+  ])("on, the staff dashboard under /admin refuses %s", (next) => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    expect(safeNextParam(next)).toBeNull();
+  });
+
+  it.each([
+    "/mc?tab=users",
+    "/mc/donors",
+    "/MC/donors?tab=all",
+    "/web-studio",
+    "/web-studio/organization/x",
+    "/settings/eve",
+    "/mcdonald",
+  ])("still accepts %s (its twin: a page the forward lands on)", (next) => {
+    expect(safeNextParam(next)).toBe(next);
+  });
+});
