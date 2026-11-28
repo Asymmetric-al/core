@@ -12,6 +12,7 @@ const fake = vi.hoisted(() => ({
   placed: true,
   role: "missionary" as string,
   changed: false,
+  answer: null as string | null,
   rpc: vi.fn(),
   from: vi.fn(),
   update: vi.fn(),
@@ -173,6 +174,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.placed = true;
   fake.changed = false;
+  fake.answer = ID;
   fake.role = "missionary";
   fake.filters.length = 0;
   fake.rpc.mockImplementation((fn: string) => {
@@ -196,6 +198,11 @@ beforeEach(() => {
     if (!fake.placed) return query(fn, null, NOT_SET_UP_ERROR);
     if (fake.changed && fn.endsWith("_write"))
       return query(fn, null, CHANGED_ERROR);
+    if (
+      fn === "missionary_workspace_post_delete" ||
+      fn === "missionary_workspace_donor_write"
+    )
+      return query(fn, fake.answer, null, true);
     if (fn === "missionary_workspace_record") return query(fn, RECORD);
     if (fn === "missionary_workspace_record_write") return query(fn, RECORD);
     if (fn.endsWith("_write") || fn.endsWith("_create"))
@@ -389,16 +396,100 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
 
-  it("partner edits write only a donor carrying the worker's key (never-1)", async () => {
-    expect(
-      (await patchDonor(request("PATCH", "/x", { tags: ["a"] }), params))
-        .status,
-    ).toBe(200);
-    const donorFilters = fake.filters
-      .filter(([t, kind]) => t === "donors" && kind === "eq")
-      .map(([, , column, value]) => [column, value]);
-    expect(donorFilters).toContainEqual(["ministry_assignment_id", WORKER]);
-    expect(donorFilters).not.toContainEqual(["missionary_id", PROFILE]);
+  const PARTNER_FIELDS = {
+    name: " Pat Doe ",
+    phone: "",
+    mobile: "555",
+    work_phone: "",
+    preferred_contact: null,
+    type: "Individual",
+    status: "Active",
+    frequency: " Monthly ",
+    location: "",
+    website: "",
+    organization: "",
+    title: "",
+    spouse: "",
+    birthday: "",
+    anniversary: "",
+    notes: "Met at church",
+    street: "1 Main",
+    street2: "",
+    city: "Gulu",
+    state: "",
+    zip: "",
+  };
+  it.each([
+    ["tags", { tags: ["a"] }, { tags: ["a"] }],
+    [
+      "fields",
+      PARTNER_FIELDS,
+      {
+        name: "Pat Doe",
+        phone: null,
+        mobile: "555",
+        work_phone: null,
+        type: "Individual",
+        status: "Active",
+        frequency: "Monthly",
+        location: null,
+        website: null,
+        organization: null,
+        title: null,
+        spouse: null,
+        birthday: null,
+        anniversary: null,
+        notes: "Met at church",
+        address: {
+          street: "1 Main",
+          street2: "",
+          city: "Gulu",
+          state: "",
+          zip: "",
+          country: "USA",
+        },
+      },
+    ],
+  ] as const)(
+    "a partner edit (%s) is one call to missionary_workspace_donor_write, which decides placement, the key, anonymity and the restricted-person rule where it writes; the route reads and updates no donor itself (C2; red: a read, then an update by key)",
+    async (_name, body, patch) => {
+      const response = await patchDonor(request("PATCH", "/x", body), params);
+      expect(response.status).toBe(200);
+      expect(fake.rpc.mock.calls).toEqual([
+        [
+          "missionary_workspace_donor_write",
+          {
+            p_tenant_id: TENANT,
+            p_assignment_id: MEMBERSHIP,
+            p_donor_id: ID,
+            p_patch: patch,
+          },
+        ],
+      ]);
+      expect(fake.from).not.toHaveBeenCalledWith("donors");
+      expect(fake.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a partner edit the entry answers with nothing (not the worker's, anonymous or a restricted person) is 404 (C2)", async () => {
+    fake.answer = null;
+    const response = await patchDonor(
+      request("PATCH", "/x", { tags: ["a"] }),
+      params,
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it("a partner activity is one call to missionary_workspace_activity_create, which decides whether the partner is shown where it writes; the route reads no donor (C2; red: a read first)", async () => {
+    const response = await POST_ACTIVITY(
+      request("POST", "/x", { activityType: "note", note: "Met" }),
+      params,
+    );
+    expect(response.status).toBe(201);
+    expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "missionary_workspace_activity_create",
+    ]);
+    expect(fake.from).not.toHaveBeenCalledWith("donors");
   });
 
   it.each([
@@ -443,46 +534,64 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(fake.rpc).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["task create", () => tasks.POST(request("POST", "/x", { title: "Call" }))],
-    [
-      "task edit",
-      () => task.PATCH(request("PATCH", "/x", { title: "Call" }), params),
-    ],
-    [
-      "follower decision",
-      () =>
-        follower.PATCH(request("PATCH", "/x", { status: "approved" }), params),
-    ],
-    [
-      "own record write",
-      () => profile.PATCH(request("PATCH", "/x", { bio: "Changed" })),
-    ],
-  ] as const)(
-    "%s whose worker record was re-linked while it ran answers 409 WORKER_RECORD_CHANGED (never-3)",
-    async (_name, invoke) => {
-      fake.changed = true;
-      const response = await invoke();
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
-        code: WORKER_RECORD_CHANGED,
-      });
-    },
-  );
-
-  it("an update's owner is the worker's key: one carrying another worker's key is not deleted, whatever its profile id (never-1)", async () => {
-    fake.from.mockImplementation((table: string) =>
-      query(
-        table,
-        table === "posts"
-          ? { ministry_assignment_id: OTHER, missionary_id: PROFILE }
-          : [],
-      ),
+  it("the own record write, whose worker row a re-link changed while it ran, answers 409 WORKER_RECORD_CHANGED; the other writers lock the login's key first, so they meet the unplaced answer instead (never-3; C6)", async () => {
+    fake.changed = true;
+    const response = await profile.PATCH(
+      request("PATCH", "/x", { bio: "Changed" }),
     );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: WORKER_RECORD_CHANGED,
+    });
+  });
+
+  it("an update delete is one call to missionary_workspace_post_delete with the request's address and agent; the route reads no post and never calls atomic_delete_post_with_audit (C2; red: a read, then the unchecked delete)", async () => {
+    const response = await post.DELETE(
+      new NextRequest("https://app.test/x", {
+        method: "DELETE",
+        headers: {
+          authorization: "Bearer caller-token",
+          "sec-fetch-site": "same-origin",
+          "x-forwarded-for": "203.0.113.9",
+          "user-agent": "vitest",
+        },
+      }),
+      params,
+    );
+    expect(response.status).toBe(200);
+    expect(fake.rpc.mock.calls).toEqual([
+      [
+        "missionary_workspace_post_delete",
+        {
+          p_tenant_id: TENANT,
+          p_assignment_id: MEMBERSHIP,
+          p_post_id: ID,
+          p_ip_address: "203.0.113.9",
+          p_user_agent: "vitest",
+        },
+      ],
+    ]);
+    expect(fake.from).not.toHaveBeenCalledWith("posts");
+  });
+
+  it("an update delete the entry answers with nothing (not the caller's under the worker's key) is 404 (C2, C3)", async () => {
+    fake.answer = null;
     const response = await post.DELETE(request("DELETE"), params);
-    expect(response.status).toBe(403);
-    expect(fake.rpc.mock.calls.map(([fn]) => fn)).not.toContain(
-      "atomic_delete_post_with_audit",
+    expect(response.status).toBe(404);
+  });
+
+  it("the own lane lists exactly what its writers accept: the organization's updates under the worker's key that the caller authored (C3; red: by author only)", async () => {
+    const response = await posts.GET(request("GET", "/api/posts?status=draft"));
+    expect(response.status).toBe(200);
+    const by = fake.filters
+      .filter(([t, kind]) => t === "posts" && kind === "eq")
+      .map(([, , column, value]) => [column, value]);
+    expect(by).toEqual(
+      expect.arrayContaining([
+        ["tenant_id", TENANT],
+        ["ministry_assignment_id", WORKER],
+        ["author_user_id", PROFILE],
+      ]),
     );
   });
 
