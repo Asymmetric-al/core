@@ -73,8 +73,58 @@ const REFUSALS = {
   },
 } satisfies Record<string, Refusal>;
 
+const UNCONFIRMED = {
+  change: {
+    status: 502,
+    code: "PASSWORD_UNCONFIRMED",
+    error:
+      "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.",
+  },
+  recovery: {
+    status: 502,
+    code: "PASSWORD_UNCONFIRMED",
+    error:
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.",
+  },
+} satisfies Record<string, Refusal>;
+
 const refuse = ({ status, code, error }: Refusal) =>
   noStoreJson({ ok: false, code, error }, status);
+
+const PASSWORD_SAVE_PATH = /\/auth\/v1\/user(?:[?#]|$)/;
+
+function passwordSaveWitness() {
+  const witness = {
+    sent: false,
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : null;
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+      const url = request ? request.url : String(input);
+      if (method === "PUT" && PASSWORD_SAVE_PATH.test(url)) witness.sent = true;
+      return fetch(input, init);
+    }) as typeof fetch,
+  };
+  return witness;
+}
+
+type ProviderError = { name?: string; status?: number; code?: string };
+
+function parsedRefusal({ name, status }: ProviderError): boolean {
+  return (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    name !== "AuthRetryableFetchError" &&
+    name !== "AuthUnknownError"
+  );
+}
+
+function refusalOfSave(error: ProviderError): Refusal {
+  if (providerUnavailable(error)) return REFUSALS.unavailable;
+  if (error.status === 401 || error.status === 403) return REFUSALS.signedOut;
+  if (error.code === "same_password") return REFUSALS.same;
+  return REFUSALS.notAccepted;
+}
 
 type PasswordChange = { current: string | null; next: string };
 
@@ -247,10 +297,11 @@ export async function POST(request: Request) {
   const change = await readChange(request);
   if ("status" in change) return refuse(change);
 
+  const witness = passwordSaveWitness();
   let supabase;
   let person;
   try {
-    supabase = await createClient(null);
+    supabase = await createClient(null, { fetch: witness.fetch });
     const { data, error } = await supabase.auth.getUser();
     if (error && error.name !== "AuthSessionMissingError")
       return refuse(
@@ -284,17 +335,18 @@ export async function POST(request: Request) {
     if (refusal) return refuse(refusal);
   }
 
+  const unconfirmed =
+    change.current === null ? UNCONFIRMED.recovery : UNCONFIRMED.change;
   try {
     const { error } = await supabase.auth.updateUser({ password: change.next });
-    if (error) {
-      if (providerUnavailable(error)) return refuse(REFUSALS.unavailable);
-      if (error.status === 401 || error.status === 403)
-        return refuse(REFUSALS.signedOut);
-      if (error.code === "same_password") return refuse(REFUSALS.same);
-      return refuse(REFUSALS.notAccepted);
-    }
+    if (error)
+      return refuse(
+        witness.sent && !parsedRefusal(error)
+          ? unconfirmed
+          : refusalOfSave(error),
+      );
   } catch {
-    return refuse(REFUSALS.unavailable);
+    return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
   }
   if (change.current === null) {
     await clearAfterRecovery(person.email);

@@ -38,6 +38,9 @@ function validate(values: Record<Field, string>): Errors {
 const SAVE_FALLBACK =
   "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
 
+const NOT_CHANGED =
+  "Your password wasn’t changed. Reload the page and try again.";
+
 const FIELD_REFUSALS: Record<string, Field> = {
   CURRENT_PASSWORD_REFUSED: "current",
   CURRENT_PASSWORD_REQUIRED: "current",
@@ -60,21 +63,25 @@ async function changePasswordThroughCore(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ currentPassword, newPassword }),
     });
-    const { ok, body } = await readJsonBody<{
+    const { ok, status, body } = await readJsonBody<{
       ok?: boolean;
       code?: unknown;
       error?: unknown;
     }>(response);
     if (ok && body?.ok === true) return { kind: "saved" };
-    const message =
-      typeof body?.error === "string" && body.error.trim()
-        ? body.error
-        : SAVE_FALLBACK;
-    const field =
-      typeof body?.code === "string" ? FIELD_REFUSALS[body.code] : undefined;
+    if (
+      typeof body?.code !== "string" ||
+      typeof body.error !== "string" ||
+      !body.error.trim()
+    )
+      return {
+        kind: "form",
+        message: status >= 400 && status < 500 ? NOT_CHANGED : SAVE_FALLBACK,
+      };
+    const field = FIELD_REFUSALS[body.code];
     return field
-      ? { kind: "field", field, message }
-      : { kind: "form", message };
+      ? { kind: "field", field, message: body.error }
+      : { kind: "form", message: body.error };
   } catch {
     return { kind: "form", message: SAVE_FALLBACK };
   }
