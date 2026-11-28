@@ -19,8 +19,12 @@ address, no organization and no login.
   address first.
 - **The address key** is the first `x-forwarded-for` entry, which is the
   visitor's own only where the host platform overwrites that header (Vercel
-  does). An IPv6 client is counted by its /64; an IPv4-mapped IPv6 address is
-  counted as the IPv4 address.
+  does). Every spelling of one address gives one key: brackets, a port and an
+  IPv6 zone are dropped, and an IPv4-mapped IPv6 address, dotted or in hex, is
+  counted as the IPv4 address. An IPv6 client is counted by its /64, so two
+  clients share a key only by sharing an IPv4 address or an IPv6 /64. An entry
+  that is not an address is no key: the sign-in and password routes answer it
+  as unavailable (`503`) and call neither the limits nor the provider.
 
 **What a digest is worth.** An unsalted digest hides a key only from a casual
 reader. There are about four billion IPv4 addresses, so a digest of one can be

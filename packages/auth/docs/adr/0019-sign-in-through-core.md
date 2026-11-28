@@ -78,8 +78,10 @@ own password.
    provider also stores addresses in lower case and accepts any ASCII
    capitalisation; a test against the local stack pins each. The client address
    is the first `x-forwarded-for` entry, which is the visitor's own only where
-   the host platform overwrites that header; an IPv6 client is counted by its
-   /64. With the serve-under-paths switch on, the front's rewrite to the two
+   the host platform overwrites that header; every spelling of one address
+   gives one key (brackets, port and zone dropped, an IPv4-mapped address
+   counted as the IPv4 address), an IPv6 client is counted by its /64, and an
+   entry that is not an address answers `503`, before the limits. With the serve-under-paths switch on, the front's rewrite to the two
    dashboards does not carry the visitor's address, so every staff and
    missionary sign-in would share one address count: that is a condition of
    switching on (the switch-on checklist in `docs/ops/environments.md`), and
