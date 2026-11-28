@@ -138,6 +138,11 @@ on:
       - tests/e2e/auth-worker-not-set-up.spec.ts
       - packages/missionary/components/worker-record-not-set-up.tsx
       - packages/database/worker-record-state.ts
+      - packages/missionary/components/dashboard-home.tsx
+      - apps/missionary/app/analytics/**
+      - apps/missionary/app/tasks/**
+      - apps/missionary/app/feed/**
+      - apps/missionary/app/profile/**
       - apps/missionary/app/donors/**
       - apps/missionary/app/api/missionary/donors/**
       - packages/database/collections/schemas/giving.ts
