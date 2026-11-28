@@ -1,5 +1,16 @@
-import { readdirSync, readFileSync } from "node:fs";
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -10,14 +21,18 @@ import {
   GUEST_GIVING_PORTS,
   PROOF_FLAG,
   TURNSTILE_TEST_KEYS,
+  compareReadbacks,
   evidencePath,
   main,
   paymentIntentsSince,
+  portAnswering,
   readProofSettings,
+  readStack,
   redactor,
   serverEnvironment,
   stripeGetter,
   verifyTestAccounts,
+  type ProofDeps,
 } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
 
 const TEST_SECRET = ["sk", "test", "proofkey0000000000000000"].join("_");
@@ -235,5 +250,376 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
       'test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1"',
     );
     expect(level2).toContain("@level2");
+  });
+});
+
+type FakeChild = EventEmitter & {
+  stdout: PassThrough;
+  stderr: PassThrough;
+  kill: ReturnType<typeof vi.fn>;
+};
+
+function fakeChild(): FakeChild {
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: vi.fn(),
+  }) as FakeChild;
+  child.kill.mockImplementation((signal: string = "SIGTERM") => {
+    queueMicrotask(() => {
+      child.emit("exit", null, signal);
+      child.emit("close", null, signal);
+    });
+    return true;
+  });
+  return child;
+}
+
+const READY_LINE =
+  "> Ready! You are using Stripe API Version [2026-01-28]. Your webhook signing secret is whsec_listen123 (^C to quit)\n";
+
+type ListenerPlan = "ready" | "dead" | "enoent" | "silent";
+type ProofPlan = "pass" | "hang";
+
+function harness(
+  listenerPlan: ListenerPlan,
+  proofPlan: ProofPlan,
+  readback: { db?: unknown; intents?: Record<string, unknown[]> } = {},
+) {
+  const order: string[] = [];
+  const children: { listener?: FakeChild; proof?: FakeChild } = {};
+  const spawn = vi.fn(
+    (
+      command: string,
+      _args: readonly string[],
+      options: { env?: NodeJS.ProcessEnv },
+    ) => {
+      const child = fakeChild();
+      if (command === "stripe") {
+        children.listener = child;
+        order.push("listener");
+        queueMicrotask(() => {
+          if (listenerPlan === "ready") {
+            order.push("ready");
+            child.stderr.write(READY_LINE);
+          }
+          if (listenerPlan === "dead") {
+            child.emit("exit", 1, null);
+            child.emit("close", 1, null);
+          }
+          if (listenerPlan === "enoent")
+            child.emit("error", new Error("spawn stripe ENOENT"));
+        });
+        return child as unknown as ChildProcess;
+      }
+      children.proof = child;
+      order.push("proof");
+      const evidence = options.env?.GIVING_PROOF_EVIDENCE_DIR ?? "";
+      if (proofPlan === "pass")
+        setTimeout(() => {
+          if (readback.db !== undefined)
+            writeFileSync(
+              path.join(evidence, "db-readback.json"),
+              JSON.stringify(readback.db),
+            );
+          child.emit("close", 0, null);
+        }, 5);
+      return child as unknown as ChildProcess;
+    },
+  );
+  const intents = readback.intents ?? {};
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
+    const account = new Headers(init.headers).get("stripe-account") ?? "";
+    return answer({ data: intents[account] ?? [] });
+  });
+  let interrupt: (signal: NodeJS.Signals) => void = () => undefined;
+  let received: NodeJS.Signals | null = null;
+  const signalled = new Promise<NodeJS.Signals>((resolve) => {
+    interrupt = (signal) => {
+      received = signal;
+      resolve(signal);
+    };
+  });
+  const requireDisposable = vi.fn();
+  const evidenceRoot = mkdtempSync(path.join(os.tmpdir(), "giving-proof-"));
+  const deps = {
+    fetch,
+    spawn: spawn as unknown as ProofDeps["spawn"],
+    readStack: () => ({
+      apiUrl: "http://127.0.0.1:1",
+      anonKey: "anon",
+      serviceKey: "service",
+      dbUrl: "postgresql://postgres:postgres@127.0.0.1:1/postgres",
+    }),
+    signingSecret: () => RUN_SIGNING,
+    requireDisposable,
+    portAnswering: async () => false,
+    waitForQuiet: async () => undefined,
+    interrupts: () => ({
+      signal: () => received,
+      wait: () => signalled,
+      release: () => undefined,
+    }),
+    readyTimeoutMs: 2_000,
+    evidenceRoot,
+  } satisfies Partial<ProofDeps>;
+  const runDir = () => {
+    const base = path.join(evidenceRoot, ".e2e-logs", "giving-stripe-test");
+    return path.join(base, readdirSync(base)[0]!);
+  };
+  return {
+    deps,
+    spawn,
+    fetch,
+    order,
+    children,
+    interrupt,
+    requireDisposable,
+    runDir,
+  };
+}
+
+const DONATION = "11111111-1111-4111-8111-111111111111";
+const PI = "pi_3Proof0001";
+const paidRow = (over: Record<string, unknown> = {}) => ({
+  donation_id: DONATION,
+  status: "completed",
+  provider_account_ref: "acct_1ProofA1",
+  livemode: false,
+  stripe_payment_intent_id: PI,
+  paid_on: "acct_1ProofA1",
+  ...over,
+});
+const succeeded = (over: Record<string, unknown> = {}) => ({
+  id: PI,
+  livemode: false,
+  payment_method_types: ["card"],
+  status: "succeeded",
+  metadata: { asym_intake: DONATION, asym_operation: "op-1" },
+  ...over,
+});
+const ACCOUNTS = {
+  A1: "acct_1ProofA1",
+  A2: "acct_1ProofA2",
+  B1: "acct_1ProofB1",
+};
+
+describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () => {
+  it("a port that already answers stops the run with a sentence naming it, before any Stripe call or child", async () => {
+    const h = harness("ready", "pass");
+    await expect(
+      main([], opted(), {
+        ...h.deps,
+        portAnswering: async (port) => port === GUEST_GIVING_PORTS.admin,
+      }),
+    ).rejects.toThrow(
+      new RegExp(`port ${GUEST_GIVING_PORTS.admin} already answers`),
+    );
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.spawn).not.toHaveBeenCalled();
+  });
+
+  it("finds a port that answers on this machine, and none once it is closed", async () => {
+    const server = net.createServer();
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const port = (server.address() as net.AddressInfo).port;
+    expect(await portAnswering(port, ["127.0.0.1"])).toBe(true);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(await portAnswering(port, ["127.0.0.1"])).toBe(false);
+  });
+
+  it("at Level 2 both servers are built and started by the run and never reused, even when reuse is asked for", async () => {
+    vi.resetModules();
+    vi.stubEnv("GIVING_STRIPE_TEST_PROOF", "1");
+    vi.stubEnv("PLAYWRIGHT_REUSE_EXISTING_SERVER", "1");
+    vi.stubEnv("CI", "");
+    try {
+      const config = (await import("../../../playwright.guest-giving.config"))
+        .default;
+      const servers = config.webServer as Array<{
+        command: string;
+        reuseExistingServer: boolean;
+      }>;
+      expect(servers).toHaveLength(2);
+      expect(servers.map((server) => server.command)).toEqual([
+        expect.stringMatching(
+          /^bun run --cwd apps\/donor build && bun run --cwd apps\/donor start -- /,
+        ),
+        expect.stringMatching(
+          /^bun run --cwd apps\/admin build && bun run --cwd apps\/admin start -- /,
+        ),
+      ]);
+      expect(servers.map((server) => server.reuseExistingServer)).toEqual([
+        false,
+        false,
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
+
+describe("AL-2681 L3: the event listener is ready before the browser starts, and a dead listener fails the run", () => {
+  it("waits for the listener's ready line before it starts the browser", async () => {
+    const h = harness("ready", "pass", {
+      db: [paidRow()],
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    expect(await main([], opted(), h.deps)).toBe(0);
+    expect(h.order).toEqual(["listener", "ready", "proof"]);
+  });
+
+  it("a listener that cannot start fails the run, starts no browser and still writes the evidence", async () => {
+    const h = harness("enoent", "pass");
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      /Stripe CLI listener could not start/,
+    );
+    expect(h.order).toEqual(["listener"]);
+    const manifest = JSON.parse(
+      readFileSync(path.join(h.runDir(), "manifest.json"), "utf8"),
+    ) as { failure?: string };
+    expect(manifest.failure).toMatch(/could not start/);
+  });
+
+  it("a listener that exits before its ready line fails the run and starts no browser", async () => {
+    const h = harness("dead", "pass");
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      /stopped before it was ready/,
+    );
+    expect(h.order).toEqual(["listener"]);
+    expect(existsSync(path.join(h.runDir(), "stripe-listen.log"))).toBe(true);
+  });
+
+  it("a listener that prints no ready line in time fails the run and starts no browser", async () => {
+    const h = harness("silent", "pass");
+    await expect(
+      main([], opted(), { ...h.deps, readyTimeoutMs: 20 }),
+    ).rejects.toThrow(/no ready line/);
+    expect(h.order).toEqual(["listener"]);
+    expect(h.children.listener?.kill).toHaveBeenCalled();
+  });
+
+  it("a listener that stops during the run stops the browser and fails the run", async () => {
+    const h = harness("ready", "hang");
+    const run = main([], opted(), h.deps);
+    await vi.waitFor(() => expect(h.order).toContain("proof"));
+    h.children.listener!.emit("exit", 1, null);
+    await expect(run).rejects.toThrow(/listener stopped during the run/);
+    expect(h.children.proof?.kill).toHaveBeenCalled();
+  });
+
+  it("a SIGTERM during the run stops the browser and the listener and still writes the evidence", async () => {
+    const h = harness("ready", "hang");
+    const run = main([], opted(), h.deps);
+    await vi.waitFor(() => expect(h.order).toContain("proof"));
+    h.interrupt("SIGTERM");
+    expect(await run).toBe(130);
+    expect(h.children.proof?.kill).toHaveBeenCalled();
+    expect(h.children.listener?.kill).toHaveBeenCalled();
+    for (const file of ["manifest.json", "stripe-listen.log", "playwright.log"])
+      expect(existsSync(path.join(h.runDir(), file)), file).toBe(true);
+  });
+});
+
+describe("AL-2681 L3: a green proof means Core recorded every payment, on its account", () => {
+  it("a run whose every paid gift Core recorded as paid, by its PaymentIntent on its account, passes", () => {
+    expect(
+      compareReadbacks(
+        [paidRow()],
+        { A1: [succeeded()], A2: [], B1: [] },
+        ACCOUNTS,
+      ),
+    ).toEqual([]);
+  });
+
+  it("a payment that succeeded on Stripe and that Core did not record fails the proof", () => {
+    expect(
+      compareReadbacks(
+        [paidRow({ status: "pending", paid_on: null })],
+        { A1: [succeeded()], A2: [], B1: [] },
+        ACCOUNTS,
+      ),
+    ).toEqual([
+      expect.stringMatching(/pi_3Proof0001 succeeded on acct_1ProofA1/),
+      expect.stringMatching(/recorded no gift as paid/),
+    ]);
+  });
+
+  it("a gift recorded on another account than the one its payment succeeded on fails the proof", () => {
+    const problems = compareReadbacks(
+      [
+        paidRow({
+          provider_account_ref: "acct_1ProofA2",
+          paid_on: "acct_1ProofA2",
+        }),
+      ],
+      { A1: [succeeded()], A2: [], B1: [] },
+      ACCOUNTS,
+    );
+    expect(problems.join("\n")).toMatch(/not show succeeded on that account/);
+  });
+
+  it("a gift completed without its success observed fails the proof, and so does a missing database readback", () => {
+    expect(
+      compareReadbacks(
+        [paidRow({ paid_on: null })],
+        { A1: [succeeded()], A2: [], B1: [] },
+        ACCOUNTS,
+      ).join("\n"),
+    ).toMatch(/its success observed on no account/);
+    expect(
+      compareReadbacks(null, { A1: [], A2: [], B1: [] }, ACCOUNTS),
+    ).toEqual([expect.stringMatching(/db-readback\.json is missing/)]);
+  });
+
+  it("a green browser run whose payment Core did not record ends in failure, with the comparison written", async () => {
+    const h = harness("ready", "pass", {
+      db: [paidRow({ status: "pending", paid_on: null })],
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    expect(await main([], opted(), h.deps)).toBe(1);
+    const comparison = JSON.parse(
+      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf8"),
+    ) as { problems: string[] };
+    expect(comparison.problems.join("\n")).toMatch(
+      /succeeded on acct_1ProofA1/,
+    );
+  });
+});
+
+describe("AL-2681 L4: the runner's smaller things", () => {
+  it("takes psql from PSQL_BIN when it is set, and psql otherwise", async () => {
+    const withBin = harness("ready", "pass", {
+      db: [paidRow()],
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    await main([], opted({ PSQL_BIN: "/opt/pg/bin/psql" }), withBin.deps);
+    expect(withBin.requireDisposable).toHaveBeenCalledWith(
+      expect.objectContaining({ psqlBin: "/opt/pg/bin/psql" }),
+    );
+    const plain = harness("ready", "pass", {
+      db: [paidRow()],
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    await main([], opted(), plain.deps);
+    expect(plain.requireDisposable).toHaveBeenCalledWith(
+      expect.objectContaining({ psqlBin: "psql" }),
+    );
+  });
+
+  it("a stack that reports nothing names the variable this runner reads, and its work directory is passed on", () => {
+    const run = vi.fn(() => ({ stdout: "" }));
+    expect(() =>
+      readStack({ GIVING_PROOF_SUPABASE_WORKDIR: "/scratch/stack" }, run),
+    ).toThrow(/GIVING_PROOF_SUPABASE_WORKDIR/);
+    expect(() => readStack({}, run)).not.toThrow(/N2_ON_SUPABASE_WORKDIR/);
+    expect(run).toHaveBeenCalledWith(
+      process.execPath,
+      expect.arrayContaining(["--workdir", "/scratch/stack"]),
+    );
   });
 });
