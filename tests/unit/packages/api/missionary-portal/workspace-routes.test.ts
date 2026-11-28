@@ -534,6 +534,43 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(fake.rpc).not.toHaveBeenCalled();
   });
 
+  it("a profile save asks for the caller's worker once and writes it once, the write's answer being the record it shows (C7; red: the record read three times)", async () => {
+    const response = await profile.PATCH(
+      request("PATCH", "/x", { bio: "Changed" }),
+    );
+    expect(response.status).toBe(200);
+    expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "missionary_workspace_record",
+      "missionary_workspace_record_write",
+    ]);
+  });
+
+  it.each([
+    [
+      "follower requests",
+      () => followers.GET(request("GET")),
+      "missionary_workspace_follower_requests",
+    ],
+    [
+      "follower decision",
+      () =>
+        follower.PATCH(request("PATCH", "/x", { status: "approved" }), params),
+      "missionary_workspace_follower_request_write",
+    ],
+    [
+      "follower delete",
+      () => follower.DELETE(request("DELETE"), params),
+      "missionary_workspace_follower_request_write",
+    ],
+  ] as const)(
+    "%s asks the database once: its entry is the check (C7; red: the record read first)",
+    async (_name, invoke, entry) => {
+      const response = await invoke();
+      expect(response.status).toBeLessThan(300);
+      expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([entry]);
+    },
+  );
+
   it("the own record write, whose worker row a re-link changed while it ran, answers 409 WORKER_RECORD_CHANGED; the other writers lock the login's key first, so they meet the unplaced answer instead (never-3; C6)", async () => {
     fake.changed = true;
     const response = await profile.PATCH(
