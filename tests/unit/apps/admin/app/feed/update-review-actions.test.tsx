@@ -302,6 +302,141 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  describe("a rejection is bound to one version at a time, the one its dialog shows (WP7 1b fix round, V2)", () => {
+    const CHANGED = "This update changed after you opened it. Its words now:";
+
+    async function openRejection() {
+      const server = stubServer();
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: "Names a partner church" } },
+      );
+      const authorEdits = async (words: string, version: number) => {
+        server.queue.waiting = {
+          ...server.queue.waiting,
+          content: `<p>${words}</p>`,
+          content_version: version,
+        };
+        await getQueryClient().invalidateQueries({ queryKey: ["moderation"] });
+        await screen.findAllByText(words);
+      };
+      const versions = () =>
+        server.sent.map((call) => (call.body as { version?: number }).version);
+      const send = async (expected: (number | undefined)[]) => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Don’t approve" }),
+        );
+        await waitFor(() => expect(versions()).toEqual(expected));
+        await waitFor(() =>
+          expect(
+            within(dialog).queryByRole("button", { name: "Cancel" }),
+          ).toHaveProperty("disabled", false),
+        );
+      };
+      const sendLast = async (expected: (number | undefined)[]) => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Don’t approve" }),
+        );
+        await waitFor(() => expect(versions()).toEqual(expected));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      };
+      return { ...server, dialog, authorEdits, send, sendLast };
+    }
+
+    it("moves from 2 to 3 only when 2 is refused, and stays on 3 when the update reaches 4 while it is open: the click after 4 arrives is refused and 4 is shown", async () => {
+      const { dialog, authorEdits, send, sendLast } = await openRejection();
+      await authorEdits("Waiting update, revised", 3);
+      await send([2]);
+      expect(within(dialog).getByText(CHANGED)).toBeTruthy();
+      expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
+      await authorEdits("Waiting update, revised again", 4);
+      expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
+      expect(
+        within(dialog).queryByText("Waiting update, revised again"),
+      ).toBeNull();
+      await send([2, 3]);
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(
+        "The update changed since it was read",
+      );
+      expect(
+        await within(dialog).findByText("Waiting update, revised again"),
+      ).toBeTruthy();
+      await sendLast([2, 3, 4]);
+    });
+
+    it("keeps the version it opened on after a failure that is not a refusal as changed, even when a refresh then brings newer words: the next click sends that version and is refused", async () => {
+      const { dialog, authorEdits, send, sendLast, faults } =
+        await openRejection();
+      faults.push("fail");
+      await send([2]);
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(
+        NOTHING_CHANGED,
+      );
+      await authorEdits("Waiting update, revised", 3);
+      expect(within(dialog).queryByText(CHANGED)).toBeNull();
+      await send([2, 2]);
+      expect(await within(dialog).findByText(CHANGED)).toBeTruthy();
+      expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
+      await sendLast([2, 2, 3]);
+    });
+
+    it("keeps 3 after a retry at 3 fails, and sends 3 again", async () => {
+      const { dialog, authorEdits, send, sendLast, faults } =
+        await openRejection();
+      await authorEdits("Waiting update, revised", 3);
+      await send([2]);
+      faults.push("fail");
+      await send([2, 3]);
+      expect(within(dialog).getByText(CHANGED)).toBeTruthy();
+      expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
+      await sendLast([2, 3, 3]);
+    });
+
+    it("scrolls inside the viewport, so long changed words leave the reason and the buttons reachable", async () => {
+      const { dialog } = await openRejection();
+      expect(dialog.className).toContain("overflow-y-auto");
+    });
+  });
+
+  it("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
+    const { faults, queue } = stubServer();
+    faults.push("lost");
+    mount();
+    await screen.findByText("Waiting update");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Names a partner church" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Don’t approve" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(queue.waiting.review_state).toBe("rejected");
+    // The emptied queue gives way to All posts, where a rejected update has no review controls.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Don’t approve Clinic opens" }),
+      ).toBeNull(),
+    );
+    const notice = await screen.findByText(
+      "Couldn’t confirm whether your decision on “Clinic opens” went through. The list has been refreshed: check the update before you try again.",
+    );
+    expect(notice.closest("[role='alert']")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(
+      screen.queryByText(/Couldn’t confirm whether your decision/),
+    ).toBeNull();
+  });
+
   it("says a decision whose answer was lost could not be confirmed, never that nothing was changed, and refreshes the list (WP7 1b, item 3)", async () => {
     const { fetcher, sent } = stubServer({
       review: () => {
