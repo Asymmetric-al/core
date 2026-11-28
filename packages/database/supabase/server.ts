@@ -29,7 +29,10 @@ export type { RequestScope };
  * server-side auth APIs. The `setAll` bridge ensures those cookies are written
  * through when mutation is allowed in the execution context.
  */
-export async function createClient(scope: RequestScope | null) {
+export async function createClient(
+  scope: RequestScope | null,
+  transport: { fetch?: typeof fetch } = {},
+) {
   const cookieStore = await cookies();
   const { url, key } = getSupabasePublicConfig();
 
@@ -61,7 +64,10 @@ export async function createClient(scope: RequestScope | null) {
         }
       },
     },
-    global: { headers: requestScopeHeaders(scope) },
+    global: {
+      headers: requestScopeHeaders(scope),
+      ...(transport.fetch ? { fetch: transport.fetch } : {}),
+    },
   });
 }
 
