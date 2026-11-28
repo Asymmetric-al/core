@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOrSettles,
+} from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -21,6 +26,8 @@ const KEYS = [
   ...["pdXA", "pdXB", "pdY", "dXA", "dXB", "dY"],
   ...["tXA", "tXB", "tY", "tNull", "tCross"],
   ...["frXA", "frXB", "frY", "aXA", "aXB", "aY"],
+  ...["postXA", "postXPred", "postXOther", "postY"],
+  ...["dXA2", "dXAanon", "dXArestr", "pdXA2", "pdXAanon", "pdXAr"],
 ] as const;
 type Key = (typeof KEYS)[number];
 const LOGINS = [
@@ -42,8 +49,10 @@ const CHANGED = { code: "40001", hint: "worker_record_changed" };
 
 const GRANTS = `
   grant select, insert, update, delete on public.missionary_tasks, public.donor_activities, public.follower_requests to service_role;
-  grant select, update on public.missionaries to service_role;
-  grant select on public.donors, public.account_links, public.parties to service_role`;
+  grant select, update on public.missionaries, public.donors to service_role;
+  grant select, delete on public.posts to service_role;
+  grant insert on public.audit_logs to service_role;
+  grant select on public.account_links, public.parties to service_role`;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: the workspace by assignment, on the migrated database (the resolver's five conditions; the entries' refusal, scope, key check and grants)",
@@ -170,7 +179,20 @@ describe.skipIf(!ADMIN_URL)(
           insert into public.donor_activities (id, tenant_id, donor_id, type, title) values
             (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
             (${q("aXB")}, ${q("TB")}, ${q("dXB")}, 'note', 'X in B'),
-            (${q("aY")}, ${q("TA")}, ${q("dY")}, 'note', 'Y');`);
+            (${q("aY")}, ${q("TA")}, ${q("dY")}, 'note', 'Y');
+          insert into public.parties (id, tenant_id, display_name, security_level, public_alias) values
+            (${q("pdXA2")}, ${q("TA")}, 'Shown partner of X', 'standard', null),
+            (${q("pdXAanon")}, ${q("TA")}, 'Anonymous partner of X', 'standard', null),
+            (${q("pdXAr")}, ${q("TA")}, 'Restricted partner of X', 'restricted', 'R. Partner');
+          insert into public.donors (id, tenant_id, party_id, missionary_id, name, giving_preferences) values
+            (${q("dXA2")}, ${q("TA")}, ${q("pdXA2")}, ${q("X")}, 'Shown partner of X', '{"defaultAnonymousToRecipient": false}'),
+            (${q("dXAanon")}, ${q("TA")}, ${q("pdXAanon")}, ${q("X")}, 'Anonymous partner of X', '{}'),
+            (${q("dXArestr")}, ${q("TA")}, ${q("pdXAr")}, ${q("X")}, 'Restricted partner of X', '{"defaultAnonymousToRecipient": false}');
+          insert into public.posts (id, tenant_id, missionary_id, author_user_id, title, content, status) values
+            (${q("postXA")}, ${q("TA")}, ${q("X")}, ${q("X")}, 'X''s own', '<p>x</p>', 'draft'),
+            (${q("postXPred")}, ${q("TA")}, ${q("X")}, ${q("Y")}, 'A predecessor''s', '<p>p</p>', 'draft'),
+            (${q("postXOther")}, ${q("TA")}, ${q("Y")}, ${q("X")}, 'X''s under Y''s key', '<p>o</p>', 'draft'),
+            (${q("postY")}, ${q("TA")}, ${q("Y")}, ${q("Y")}, 'Y''s own', '<p>y</p>', 'draft');`);
         await admin.query("set local session_replication_role = replica");
         await admin.query(
           "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",
@@ -205,6 +227,8 @@ describe.skipIf(!ADMIN_URL)(
           "donor_activities",
           "follower_requests",
           "missionary_tasks",
+          "audit_logs",
+          "posts",
           "donors",
           "account_links",
           "missionaries",
@@ -292,6 +316,14 @@ describe.skipIf(!ADMIN_URL)(
           [
             "select * from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', null)",
             [id.frXA],
+          ],
+          [
+            "select * from public.missionary_workspace_post_delete($1, $2, $3, null, null)",
+            [id.postXA],
+          ],
+          [
+            "select * from public.missionary_workspace_donor_write($1, $2, $3, $4)",
+            [id.dXA2, { name: "dark" }],
           ],
         ];
         for (const [sql, rest] of calls) {
@@ -482,9 +514,112 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(written)).toEqual([wY()]);
     });
 
-    it("the nine functions are owned by postgres, run as their caller and are executable by service_role only", async () => {
+    it("the post delete entry removes only a post the caller authored under their worker's key, and writes its audit row; a predecessor's post under the key, the caller's post under another worker's key and Y's are not theirs (C2, C3; red: the entry does not exist)", async () => {
+      const remove = (membership: Key, post: Key) =>
+        asService<{ id: string | null }>(
+          "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
+          [id.TA, id[membership], id[post]],
+        );
+      for (const [membership, post] of [
+        ["mYA", "postXA"],
+        ["mXA", "postXPred"],
+        ["mXA", "postXOther"],
+        ["mXA", "postY"],
+      ] as [Key, Key][])
+        expect(
+          rowsOf(await remove(membership, post)),
+          `${membership} ${post}`,
+        ).toEqual([{ id: null }]);
+      const removed = await asService<{ id: string | null }>(
+        "select public.missionary_workspace_post_delete($1, $2, $3, '203.0.113.9', 'vitest') as id",
+        [id.TA, id.mXA, id.postXA],
+        async (client) => {
+          const left = await client.query(
+            "select count(*)::int as n from public.posts where id = $1",
+            [id.postXA],
+          );
+          expect(left.rows[0].n).toBe(0);
+          const audit = await client.query(
+            "select user_id, action, resource_type, resource_id, ip_address, user_agent from public.audit_logs where tenant_id = $1 and resource_id = $2",
+            [id.TA, id.postXA],
+          );
+          expect(audit.rows).toEqual([
+            {
+              user_id: id.X,
+              action: "post_deleted",
+              resource_type: "post",
+              resource_id: id.postXA,
+              ip_address: "203.0.113.9",
+              user_agent: "vitest",
+            },
+          ]);
+        },
+      );
+      expect(rowsOf(removed)).toEqual([{ id: id.postXA }]);
+    });
+
+    it("the partner edit entry writes only a partner of the caller's worker that is shown (explicitly not anonymous, no restricted person) in the statement that writes, and only the edit's columns (C2; red: the entry does not exist)", async () => {
+      const write = (membership: Key, donor: Key, patch: unknown) =>
+        asService<{ id: string | null }>(
+          "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
+          [id.TA, id[membership], id[donor], patch],
+        );
+      for (const [membership, donor] of [
+        ["mYA", "dXA2"],
+        ["mXA", "dXAanon"],
+        ["mXA", "dXArestr"],
+        ["mXA", "dY"],
+        ["mXA", "dXB"],
+      ] as [Key, Key][])
+        expect(
+          rowsOf(await write(membership, donor, { name: "Taken" })),
+          `${membership} ${donor}`,
+        ).toEqual([{ id: null }]);
+      const edited = await asService<{ id: string | null }>(
+        "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
+        [
+          id.TA,
+          id.mXA,
+          id.dXA2,
+          {
+            name: "Edited Pat",
+            phone: "555",
+            tags: ["kept"],
+            address: { city: "Kampala", country: "USA" },
+            missionary_id: id.Y,
+            ministry_assignment_id: id.wZ,
+            giving_preferences: {},
+            tenant_id: id.TB,
+          },
+        ],
+        async (client) => {
+          const donor = await client.query(
+            "select name, phone, tags, address, missionary_id, ministry_assignment_id, giving_preferences, tenant_id from public.donors where id = $1",
+            [id.dXA2],
+          );
+          expect(donor.rows).toEqual([
+            {
+              name: "Edited Pat",
+              phone: "555",
+              tags: ["kept"],
+              address: { city: "Kampala", country: "USA" },
+              missionary_id: id.X,
+              ministry_assignment_id: id.wXA,
+              giving_preferences: { defaultAnonymousToRecipient: false },
+              tenant_id: id.TA,
+            },
+          ]);
+        },
+      );
+      expect(rowsOf(edited)).toEqual([{ id: id.dXA2 }]);
+    });
+
+    it("the twelve functions are owned by postgres, run as their caller and are executable by service_role only", async () => {
       const names = [
         "authz.workspace_assignment(uuid,uuid)",
+        "authz.workspace_place_for_write(uuid,uuid)",
+        "public.missionary_workspace_post_delete(uuid,uuid,uuid,text,text)",
+        "public.missionary_workspace_donor_write(uuid,uuid,uuid,jsonb)",
         "public.missionary_workspace_record(uuid,uuid)",
         "public.missionary_workspace_record_write(uuid,uuid,jsonb)",
         "public.missionary_workspace_tasks(uuid,uuid)",
@@ -511,86 +646,131 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(Object.fromEntries(names.map((name) => [name, true])));
     });
 
-    it("two sessions: a task X creates while a re-link of X's worker in A commits is refused with 40001 worker_record_changed and nothing is written; the re-link is not undone (never-3; red: the entry does not exist)", async () => {
-      const pid1 = await backendPid(s1);
-      const pid2 = await backendPid(s2);
-      const title = `Raced ${randomUUID()}`;
-      await s1.query("begin");
-      await s1.query(
-        "grant select, insert on public.missionary_tasks to service_role",
-      );
-      await s1.query("set local role service_role");
-      await s2.query("begin");
-      try {
-        await s2.query(
-          "update public.missionaries set profile_id = null where id = $1",
-          [id.wXA],
-        );
-        const create = s1
-          .query(
-            "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
-            [id.TA, id.mXA, { title }],
-          )
-          .then(
-            () => ({ code: "answered", hint: null }) as Failure,
-            (error: Failure) => error,
-          );
-        await waitsOn(admin, pid1, pid2);
-        await s2.query("commit");
-        const outcome = await create;
-        expect({ code: outcome.code, hint: outcome.hint }).toEqual(CHANGED);
-      } finally {
-        await s1.query("rollback");
-        await s2.query("rollback").catch(() => undefined);
-        await admin.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [id.wXA, id.X],
-        );
-      }
-      const written = await admin.query(
-        "select count(*)::int as n from public.missionary_tasks where title = $1",
-        [title],
-      );
-      expect(written.rows[0].n).toBe(0);
-      const keys = await admin.query(
-        "select ministry_assignment_id as key from public.missionary_tasks where id = $1",
-        [id.tXA],
-      );
-      expect(keys.rows[0].key).toBe(id.wXA);
-    });
+    type Race = {
+      sql: string;
+      params: () => unknown[];
+      seen: string;
+      seenParams: () => unknown[];
+      outcome: { code: string; hint: string | null };
+      left: unknown[];
+    };
+    const UNLINK_XA =
+      "update public.missionaries set profile_id = null where id = $1";
+    const RACES: Record<string, Race> = {
+      "a task X creates": {
+        sql: "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
+        params: () => [id.TA, id.mXA, { title: "Raced create" }],
+        seen: "select count(*)::int as n from public.missionary_tasks where title = 'Raced create'",
+        seenParams: () => [],
+        outcome: NOT_SET_UP,
+        left: [{ n: 0 }],
+      },
+      "an edit X makes to a task": {
+        sql: "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
+        params: () => [id.TA, id.mXA, id.tXA, { title: "Raced edit" }],
+        seen: "select title from public.missionary_tasks where id = $1",
+        seenParams: () => [id.tXA],
+        outcome: NOT_SET_UP,
+        left: [{ title: "X in A" }],
+      },
+      "X deleting a task": {
+        sql: "select id from public.missionary_workspace_task_write($1, $2, 'delete', $3, '{}')",
+        params: () => [id.TA, id.mXA, id.tXA],
+        seen: "select count(*)::int as n from public.missionary_tasks where id = $1",
+        seenParams: () => [id.tXA],
+        outcome: NOT_SET_UP,
+        left: [{ n: 1 }],
+      },
+      "X deciding a follower request": {
+        sql: "select id from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', null)",
+        params: () => [id.TA, id.mXA, id.frXA],
+        seen: "select status from public.follower_requests where id = $1",
+        seenParams: () => [id.frXA],
+        outcome: NOT_SET_UP,
+        left: [{ status: "pending" }],
+      },
+      "an activity X logs on a partner": {
+        sql: "select id from public.missionary_workspace_activity_create($1, $2, $3, 'note', 'Raced activity', 'Raced', now())",
+        params: () => [id.TA, id.mXA, id.dXA2],
+        seen: "select count(*)::int as n from public.donor_activities where title = 'Raced activity'",
+        seenParams: () => [],
+        outcome: NOT_SET_UP,
+        left: [{ n: 0 }],
+      },
+      "X deleting their update": {
+        sql: "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
+        params: () => [id.TA, id.mXA, id.postXA],
+        seen: "select count(*)::int as n from public.posts where id = $1",
+        seenParams: () => [id.postXA],
+        outcome: NOT_SET_UP,
+        left: [{ n: 1 }],
+      },
+      "X editing a partner": {
+        sql: "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
+        params: () => [id.TA, id.mXA, id.dXA2, { name: "Raced partner" }],
+        seen: "select name from public.donors where id = $1",
+        seenParams: () => [id.dXA2],
+        outcome: NOT_SET_UP,
+        left: [{ name: "Shown partner of X" }],
+      },
+      "X writing their record (it holds the worker row, as the re-link does)": {
+        sql: "select id from public.missionary_workspace_record_write($1, $2, $3)",
+        params: () => [id.TA, id.mXA, { bio: "Raced bio" }],
+        seen: "select bio from public.missionaries where id = $1",
+        seenParams: () => [id.wXA],
+        outcome: CHANGED,
+        left: [{ bio: null }],
+      },
+    };
 
-    it("two sessions: an activity X logs on a partner while a re-link of X's worker in A commits writes nothing (never-3)", async () => {
-      const pid1 = await backendPid(s1);
-      const pid2 = await backendPid(s2);
-      const title = `Raced ${randomUUID()}`;
-      await s1.query("begin");
-      await s1.query(
-        "grant select, insert on public.donor_activities to service_role; grant select on public.donors to service_role",
-      );
-      await s1.query("set local role service_role");
-      await s2.query("begin");
-      let answered: unknown[] | null = null;
-      try {
-        await s2.query(
-          "update public.missionaries set profile_id = null where id = $1",
-          [id.wXA],
+    it.each(Object.keys(RACES))(
+      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; red: answered with nothing, or the entry does not exist)",
+      async (label) => {
+        const race = RACES[label]!;
+        const pid1 = await backendPid(s1);
+        const pid2 = await backendPid(s2);
+        let outcome: Promise<{ code: string; hint: string | null }> | null =
+          null;
+        await s1.query("begin");
+        await s1.query(GRANTS);
+        await s1.query("set local role service_role");
+        await s1.query("savepoint raced");
+        await s2.query("begin");
+        try {
+          await s2.query(UNLINK_XA, [id.wXA]);
+          outcome = s1.query(race.sql, race.params()).then(
+            () => ({ code: "answered", hint: null }),
+            (e: { code?: string; hint?: string }) => ({
+              code: e.code ?? "?",
+              hint: e.hint ?? null,
+            }),
+          );
+          await waitsOrSettles(admin, outcome, pid1, pid2);
+          await s2.query("commit");
+          const got = await outcome;
+          if (got.code !== "answered")
+            await s1.query("rollback to savepoint raced");
+          await s1.query("reset role");
+          const left = await s1.query(race.seen, race.seenParams());
+          expect({ outcome: got, left: left.rows }).toEqual({
+            outcome: race.outcome,
+            left: race.left,
+          });
+        } finally {
+          await s2.query("rollback").catch(() => undefined);
+          if (outcome) await outcome;
+          await s1.query("rollback").catch(() => undefined);
+          await admin.query(
+            "update public.missionaries set profile_id = $2 where id = $1",
+            [id.wXA, id.X],
+          );
+        }
+        const keys = await admin.query(
+          "select ministry_assignment_id as key from public.missionary_tasks where id = $1",
+          [id.tXA],
         );
-        const log = s1.query(
-          "select id from public.missionary_workspace_activity_create($1, $2, $3, 'note', $4, 'Raced', now())",
-          [id.TA, id.mXA, id.dXA, title],
-        );
-        await waitsOn(admin, pid1, pid2);
-        await s2.query("commit");
-        answered = (await log).rows;
-      } finally {
-        await s1.query("rollback");
-        await s2.query("rollback").catch(() => undefined);
-        await admin.query(
-          "update public.missionaries set profile_id = $2 where id = $1",
-          [id.wXA, id.X],
-        );
-      }
-      expect(answered).toEqual([]);
-    });
+        expect(keys.rows[0].key).toBe(id.wXA);
+      },
+    );
   },
 );
