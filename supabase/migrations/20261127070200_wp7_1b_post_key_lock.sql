@@ -39,27 +39,54 @@
 --   row, the login's key, the posts' rows, then this share lock on the same
 --   Party, which it already holds: it never waits here;
 -- - private.repair_ministry_assignment_ids() (owner only): the rows of
---   posts it corrects, FOR UPDATE, then for each row its key and this lock;
+--   donors it corrects FOR UPDATE and writes them, then the rows of posts it
+--   corrects FOR UPDATE, then for each post it moves its key and this lock;
 -- - an owner's write of a worker row (public.missionaries): that row, the
---   keys of its old and new login, the rows of the posts it re-derives, then
---   for each moved row this lock;
--- - an owner's UPDATE of a post's missionary_id or tenant_id: the row, its
---   key, this lock.
--- Against them, a restriction, a lift, set_worker_identity and the confirm
--- of a level (tenant_guard): the organization's row FOR SHARE, the caller's
--- membership row FOR SHARE, the Party FOR UPDATE, then the worker's posts;
--- an owner's UPDATE of public.parties: the Party, then the posts. An
--- acceptance and these commands meet first on the organization's row, so
--- they never wait on each other in a cycle. A repair or an owner's worker
--- write that, in one statement, moves one post off a Party's worker and
--- another onto it can meet a restriction of that Party in a cycle: it holds
--- the first row and waits for the Party, the restriction holds the Party and
--- waits for that row. PostgreSQL then aborts one of the two with 40P01 (the
--- one whose deadlock check runs first once the cycle closes); nothing is
--- written wrongly. The worker routes answer 40P01 as "Mission Control is
--- busy. Try again." (503, RETRY); an owner runs the statement again. The six
--- reaction functions (public.atomic_like_post and the five others) change
--- counts, never the key, so they take no Party lock and never wait here.
+--   keys of its old and new login in ascending order, the rows of the donors
+--   it re-derives, then the rows of the posts, then for each moved post this
+--   lock;
+-- - an owner's UPDATE of public.posts that changes missionary_id or
+--   tenant_id: each row in the statement's order, its key, this lock, so a
+--   statement that moves several posts holds the rows it has written while
+--   it waits on a later post's Party.
+-- Against them, the commands that hold the Party first (tenant_guard):
+-- restrict_worker_publication and lift_worker_restriction take the
+-- organization's row FOR SHARE, the caller's membership row FOR SHARE, the
+-- Party FOR UPDATE, then update public.parties, whose AFTER UPDATE trigger
+-- (private.parties_withhold_posts) writes the worker's posts;
+-- set_worker_identity takes the same rows, the Party FOR UPDATE and its
+-- private.party_restricted row FOR UPDATE, and writes the posts only when it
+-- sets a fresh worker's first level; the confirm of a level takes the same
+-- rows and the Party. An owner's UPDATE of public.parties takes the Party,
+-- then the posts through the same trigger. An acceptance and these commands
+-- meet first on the organization's row, so they never wait on each other.
+--
+-- The cycles this lock makes possible, each between an owner-run statement
+-- and a request or between two owner-run statements; none between two
+-- requests:
+-- - an acceptance and an owner's write of that worker's row (one worker,
+--   one post suffice): the acceptance holds the Party FOR UPDATE and waits
+--   for the worker row; the owner's write holds the worker row and, moving a
+--   post onto that worker, waits here for the Party;
+-- - an acceptance and the repair: the repair holds a post's row and waits
+--   here for the Party (or, as before this file, for the login's key) while
+--   the acceptance holds the Party and the key and waits for that post's
+--   row;
+-- - the repair, an owner's worker write or an owner's UPDATE of several
+--   posts that moves one post off a Party's worker and another onto it, and
+--   a restriction, a lift, a first set_worker_identity or an owner's UPDATE
+--   of that Party: the statement holds the first post's row and waits here
+--   for the Party; the other holds the Party and its trigger waits for that
+--   post's row.
+-- In each, PostgreSQL aborts one of the two with 40P01 (the one whose
+-- deadlock check runs first once the cycle closes); nothing is written
+-- wrongly and the other commits. What a person reads: an acceptance answers
+-- 503, "This organization is busy right now. Try again." (pull request
+-- 2869); the worker routes answer 503, "Mission Control is busy. Try again."
+-- (RETRY); an owner runs the statement again. The six reaction functions
+-- (public.atomic_like_post and the five others), an edit, a review decision
+-- and parties_withhold_posts change counts, words or the withheld flag,
+-- never the key, so they take no Party lock and never wait here.
 --
 -- Locks at migration time: the object lock on the replaced function only; no
 -- table lock. lock_timeout stops a run rather than queue it.
@@ -75,7 +102,7 @@
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261127110000.
+-- 20261127070200.
 --
 -- Down (one transaction; after the build that ships 2869 is rolled back):
 -- the function's text from 20261127070000.
