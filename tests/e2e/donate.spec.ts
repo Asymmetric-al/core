@@ -86,7 +86,9 @@ test.describe("Donation flow", () => {
     await expect(page).toHaveURL(/\/checkout/);
     expect((await configAnswer).status()).toBe(503);
     await expect(
-      page.getByText(/We can't take this gift online right now/),
+      page.getByText(
+        "Giving here is unavailable right now. Nothing was charged.",
+      ),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
     expect(donatePosts).toHaveLength(0);

@@ -33,6 +33,8 @@ const EVIDENCE = process.env.GIVING_PROOF_EVIDENCE_DIR ?? "";
 const WORDS = {
   notStarted:
     "Your payment didn't start, and your card wasn't charged. Please try again.",
+  unconfirmed:
+    "We could not confirm what happened to your payment. Check your card or bank statement before you give again.",
   oneEntity:
     "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
   received: "Your gift was received.",
@@ -282,7 +284,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toEqual([]);
   });
 
-  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key", async ({
+  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, the key now held, says it could not confirm", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -302,7 +304,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
-    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
     expect(posts[1]?.key).toBe(posts[0]?.key);
     expect(posts[0]).toMatchObject({
       paymentMethod: "card",
@@ -340,7 +342,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.notStarted)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(second.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(second.getByText(WORDS.unconfirmed)).toBeVisible();
     expect(firstPosts).toHaveLength(1);
     expect(secondPosts).toHaveLength(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
