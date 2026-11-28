@@ -243,6 +243,22 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     ).toBe(true);
   });
 
+  it.each(["unknown", "[2001:db8::1", "198.51.100.256"])(
+    "answers a client address that is not an address (%s) as unavailable, before the limits and the provider (N4 closing round, J4)",
+    async (forwarded) => {
+      const response = await signIn(
+        { email: USER.email, password: RIGHT },
+        { "x-forwarded-for": forwarded },
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "SIGN_IN_UNAVAILABLE",
+      });
+      expect(fixture.take).not.toHaveBeenCalled();
+      expect(provider).not.toHaveBeenCalled();
+    },
+  );
+
   it("is unavailable, never a pass, without a client address or without its limits; the provider is not called", async () => {
     const noAddress = await signIn({ email: USER.email, password: RIGHT }, {});
     expect(noAddress.status).toBe(503);
