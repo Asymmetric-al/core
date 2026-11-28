@@ -1,0 +1,388 @@
+import { createClient } from "@supabase/supabase-js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  anon,
+  database,
+  required,
+  service,
+  url,
+} from "./identity-keys.postgrest-fixture";
+import { workspaceFixture, type Person } from "./workspace.postgrest-fixture";
+import * as followers from "../../../../packages/api/src/follower-requests";
+import * as follower from "../../../../packages/api/src/follower-requests/request";
+import * as metrics from "../../../../packages/api/src/missionaries/metrics";
+import * as portal from "../../../../packages/api/src/missionary-portal";
+import {
+  PATCH as patchDonor,
+  POST_ACTIVITY,
+} from "../../../../packages/api/src/missionary-portal/donor";
+import * as partners from "../../../../packages/api/src/missionary-portal/donors";
+import * as task from "../../../../packages/api/src/missionary-portal/task";
+import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
+import * as posts from "../../../../packages/api/src/posts";
+import * as post from "../../../../packages/api/src/posts/post";
+import * as profile from "../../../../packages/api/src/profile";
+
+import type * as AuthModule from "../../../../packages/auth/context";
+import type * as EnvModule from "../../../../packages/env";
+
+const s = vi.hoisted(() => ({ auth: null as unknown }));
+vi.mock("@asym/auth/context", async (orig) => ({
+  ...(await orig<typeof AuthModule>()),
+  getAuthContext: async () => s.auth,
+}));
+vi.mock("@asym/database/supabase/admin", () => {
+  let client: ReturnType<typeof createClient> | undefined;
+  return {
+    getAdminClient: () => {
+      client ??= createClient(
+        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+        { auth: { persistSession: false, autoRefreshToken: false } },
+      );
+      return { client, error: null };
+    },
+  };
+});
+vi.mock("@asym/env", async (orig) => {
+  const real = await orig<typeof EnvModule>();
+  return {
+    ...real,
+    serverEnv: new Proxy(real.serverEnv, {
+      get: (target, key) =>
+        key === "NEXT_PUBLIC_SUPABASE_URL"
+          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
+          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
+            : Reflect.get(target, key),
+    }),
+  };
+});
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  cacheLife: vi.fn(),
+  cacheTag: vi.fn(),
+}));
+
+const NOT_SET_UP = "WORKER_RECORD_NOT_SET_UP";
+
+describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
+  "AL-2678 WP5 rest part C: the missionary workspace by assignment, through the routes, on real tokens and the local stack (two organizations; a second worker whose worker id is the first person's profile id; a caller with no worker record)",
+  () => {
+    const f = workspaceFixture();
+    const { id } = f;
+    beforeAll(() => f.provision(), 120_000);
+    afterAll(() => f.cleanup(), 120_000);
+
+    const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
+      s.auth = f.auth(who, tenant);
+      return {
+        get: (path: string) => f.request(who, "GET", path),
+        send: (method: string, path: string, body?: unknown) =>
+          f.request(who, method, path, body),
+      };
+    };
+    const route = (key: string) => ({
+      params: Promise.resolve({
+        taskId: key,
+        requestId: key,
+        donorId: key,
+        postId: key,
+        id: key,
+      }),
+    });
+    const json = async (response: Response) => {
+      const body = await response.clone().json();
+      return { status: response.status, body };
+    };
+    const rowCount = async (sql: string, params: unknown[]) =>
+      Number((await f.db.query(sql, params)).rows[0].n);
+
+    async function workspace(who: Person, tenant: "TA" | "TB") {
+      const c = as(who, tenant);
+      const snapshot = await json(
+        await portal.GET(c.get("/api/missionary/portal")),
+      );
+      expect(snapshot.status, JSON.stringify(snapshot.body)).toBe(200);
+      const roster = await json(
+        await partners.GET(c.get("/api/missionary/donors")),
+      );
+      const list = await json(await tasks.GET(c.get("/api/missionary/tasks")));
+      const requests = await json(
+        await followers.GET(c.get("/api/follower-requests?status=pending")),
+      );
+      const own = await json(await posts.GET(c.get("/api/posts?status=draft")));
+      const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+      return {
+        worker: snapshot.body.portal.publicPage.missionaryId as string,
+        partners: ids(snapshot.body.portal.donorRelationships),
+        gifts: ids(snapshot.body.portal.recentGifts),
+        updates: ids(snapshot.body.portal.ministryUpdates),
+        dashboardTasks: ids(snapshot.body.portal.tasks),
+        roster: ids(roster.body.donors),
+        tasks: ids(list.body.tasks),
+        requests: ids(requests.body.requests),
+        own: ids(own.body.posts),
+      };
+    }
+
+    it("X loads the dashboard figures, partners, tasks, own updates and follower requests of A in A and of B in B, by the worker record of each; the task with no key is not shown (invariant 2, ruling 3, never-1)", async () => {
+      const inA = await workspace("X", "TA");
+      expect(inA).toEqual({
+        worker: id.wXA,
+        partners: [id.dXA, id.dAnon].sort(),
+        gifts: [id.gXA],
+        updates: [id.postXA],
+        dashboardTasks: [id.tXA],
+        roster: [id.dXA, id.dAnon].sort(),
+        tasks: [id.tXA],
+        requests: [id.frXA, id.frAnon].sort(),
+        own: [id.postXA],
+      });
+      const inB = await workspace("X", "TB");
+      expect(inB).toEqual({
+        worker: id.wXB,
+        partners: [id.dXB],
+        gifts: [id.gXB],
+        updates: [id.postXB],
+        dashboardTasks: [id.tXB],
+        roster: [id.dXB],
+        tasks: [id.tXB],
+        requests: [id.frXB],
+        own: [id.postXB],
+      });
+    });
+
+    it("Y, whose worker id is X's profile id, sees only Y's rows, and X's rows are none of Y's (never-1)", async () => {
+      expect(await workspace("Y", "TA")).toEqual({
+        worker: f.wY(),
+        partners: [id.dY],
+        gifts: [id.gY],
+        updates: [id.postY],
+        dashboardTasks: [id.tY],
+        roster: [id.dY],
+        tasks: [id.tY],
+        requests: [id.frY],
+        own: [id.postY],
+      });
+    });
+
+    it("the gift history: X asked by X's own profile id gets X's gifts in A, never Y's, whose worker id it equals; Y asked by its worker id gets Y's; another worker's id is not found (ruling 2, never-1, never-2; red: X's analytics answers 500 here)", async () => {
+      const giftsOf = async (who: Person, asked: string) => {
+        const c = as(who, "TA");
+        const answer = await json(
+          await metrics.GET(
+            c.get(`/api/missionaries/${asked}/metrics`),
+            route(asked),
+          ),
+        );
+        return answer.status === 200
+          ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
+          : answer.status;
+      };
+      expect(await giftsOf("X", f.user.X)).toEqual([id.gXA]);
+      expect(await giftsOf("X", id.wXA)).toEqual([id.gXA]);
+      expect(await giftsOf("Y", f.wY())).toEqual([id.gY]);
+      expect(await giftsOf("Y", id.wXA)).toBe(404);
+      expect(await giftsOf("X", id.wXB)).toBe(404);
+    });
+
+    it("writes work in each organization and land on the caller's worker key: a task, an activity, a follower decision, a partner's tags, the own record (invariant 2, never-3)", async () => {
+      for (const tenant of ["TA", "TB"] as const) {
+        const c = as("X", tenant);
+        const created = await json(
+          await tasks.POST(
+            c.send("POST", "/api/missionary/tasks", {
+              title: `New in ${tenant}`,
+            }),
+          ),
+        );
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const key = await f.db.query(
+          "select missionary_id, ministry_assignment_id as key, tenant_id from public.missionary_tasks where id = $1",
+          [created.body.task.id],
+        );
+        expect(key.rows[0]).toEqual({
+          missionary_id: f.user.X,
+          key: tenant === "TA" ? id.wXA : id.wXB,
+          tenant_id: id[tenant],
+        });
+      }
+      const c = as("X", "TA");
+      expect(
+        (
+          await POST_ACTIVITY(
+            c.send("POST", "/x", {
+              activityType: "call",
+              note: "Spoke after church",
+            }),
+            route(id.dXA),
+          )
+        ).status,
+      ).toBe(201);
+      expect(
+        (
+          await patchDonor(
+            c.send("PATCH", "/x", { tags: ["prayer"] }),
+            route(id.dXA),
+          )
+        ).status,
+      ).toBe(200);
+      const decided = await json(
+        await follower.PATCH(
+          c.send("PATCH", "/x", { status: "approved" }),
+          route(id.frXA),
+        ),
+      );
+      expect(decided.status).toBe(200);
+      expect(decided.body.request).toMatchObject({
+        id: id.frXA,
+        status: "approved",
+        name: "Partner of X in A",
+      });
+      expect(
+        (
+          await profile.PATCH(
+            c.send("PATCH", "/api/profile", { bio: "Serving in A" }),
+          )
+        ).status,
+      ).toBe(200);
+      const bios = await f.db.query(
+        "select id, bio from public.missionaries where id = any($1::uuid[])",
+        [[id.wXA, id.wXB, f.wY()]],
+      );
+      expect(Object.fromEntries(bios.rows.map((r) => [r.id, r.bio]))).toEqual({
+        [id.wXA]: "Serving in A",
+        [id.wXB]: null,
+        [f.wY()]: null,
+      });
+    });
+
+    it("A's routes asked for B's rows, and Y asked for X's, answer not found and write nothing (never-1)", async () => {
+      const before = await rowCount(
+        "select count(*) from public.donor_activities where tenant_id = any($1::uuid[])",
+        [[id.TA, id.TB]],
+      );
+      for (const [who, target] of [
+        ["X", "B"],
+        ["Y", "X"],
+      ] as const) {
+        const c = as(who, "TA");
+        const t = target === "B" ? id.tXB : id.tXA;
+        const r = target === "B" ? id.frXB : id.frXA;
+        const d = target === "B" ? id.dXB : id.dXA;
+        expect(
+          (
+            await task.PATCH(
+              c.send("PATCH", "/x", { title: "Taken" }),
+              route(t),
+            )
+          ).status,
+        ).toBe(404);
+        expect(
+          (await task.DELETE(c.send("DELETE", "/x"), route(t))).status,
+        ).toBe(404);
+        expect(
+          (await follower.DELETE(c.send("DELETE", "/x"), route(r))).status,
+        ).toBe(404);
+        expect(
+          (
+            await patchDonor(
+              c.send("PATCH", "/x", { tags: ["taken"] }),
+              route(d),
+            )
+          ).status,
+        ).toBe(404);
+        expect(
+          (
+            await POST_ACTIVITY(
+              c.send("POST", "/x", { activityType: "note", note: "Taken" }),
+              route(d),
+            )
+          ).status,
+        ).toBe(404);
+      }
+      expect(
+        (await post.DELETE(as("Y").send("DELETE", "/x"), route(id.postXA)))
+          .status,
+      ).toBe(403);
+      expect(
+        await rowCount(
+          "select count(*) from public.donor_activities where tenant_id = any($1::uuid[])",
+          [[id.TA, id.TB]],
+        ),
+      ).toBe(before);
+      const titles = await f.db.query(
+        "select id, title from public.missionary_tasks where id = any($1::uuid[])",
+        [[id.tXA, id.tXB]],
+      );
+      expect(titles.rows.every((row) => row.title !== "Taken")).toBe(true);
+    });
+
+    it("an anonymous partner's name and contact reach the worker through none of the new entries: partner list, dashboard, follower requests (never-5)", async () => {
+      const c = as("X", "TA");
+      const bodies = [
+        await (await partners.GET(c.get("/api/missionary/donors"))).json(),
+        await (await portal.GET(c.get("/api/missionary/portal"))).json(),
+        await (
+          await followers.GET(c.get("/api/follower-requests?status=pending"))
+        ).json(),
+      ];
+      for (const body of bodies) {
+        const text = JSON.stringify(body);
+        expect(text).not.toContain("Hidden Quiet Name");
+        expect(text).not.toContain(`quiet-${id.dAnon}`);
+      }
+      const request = (
+        bodies[2].requests as {
+          id: string;
+          name: string;
+          donor_id: string | null;
+        }[]
+      ).find((row) => row.id === id.frAnon);
+      expect(request).toMatchObject({
+        name: "Anonymous partner",
+        donor_id: null,
+      });
+    });
+
+    it("U, a missionary with no worker record here, meets 409 WORKER_RECORD_NOT_SET_UP on every workspace route, reads and writes alike, and nothing is written (ruling 3, never-4)", async () => {
+      const c = as("U", "TA");
+      const answers = [
+        await portal.GET(c.get("/api/missionary/portal")),
+        await metrics.GET(
+          c.get(`/api/missionaries/${f.user.U}/metrics`),
+          route(f.user.U),
+        ),
+        await partners.GET(c.get("/api/missionary/donors")),
+        await tasks.GET(c.get("/api/missionary/tasks")),
+        await followers.GET(c.get("/api/follower-requests?status=pending")),
+        await posts.GET(c.get("/api/posts?status=draft")),
+        await profile.GET(c.get("/api/profile")),
+        await tasks.POST(
+          c.send("POST", "/api/missionary/tasks", { title: "Into the dark" }),
+        ),
+        await posts.POST(
+          c.send("POST", "/api/posts", {
+            content: "<p>Into the dark</p>",
+            visibility: "public",
+          }),
+        ),
+        await profile.PATCH(
+          c.send("PATCH", "/api/profile", { bio: "Into the dark" }),
+        ),
+      ];
+      for (const answer of answers) {
+        expect(answer.status, await answer.clone().text()).toBe(409);
+        expect((await answer.json()).code).toBe(NOT_SET_UP);
+      }
+      expect(
+        await rowCount(
+          "select (select count(*) from public.missionary_tasks where title = 'Into the dark') + (select count(*) from public.posts where content like '%Into the dark%') as n",
+          [],
+        ),
+      ).toBe(0);
+    });
+  },
+);
