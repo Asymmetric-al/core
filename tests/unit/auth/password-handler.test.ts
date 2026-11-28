@@ -116,12 +116,20 @@ function fakeProvider(
     refuseFreshUser?: boolean;
     failedLogouts?: number;
     logoutFailure?: "503" | "dropped";
+    saveAnswer?:
+      | "429"
+      | "502 after saving"
+      | "500 after saving"
+      | "dropped after saving"
+      | "unreadable after saving";
+    userReadsAnswered?: number;
   } = {},
 ) {
   const calls: Call[] = [];
   const issued: string[] = [];
   let stored = CURRENT;
   let logoutsFailed = 0;
+  let userReads = 0;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
     const headers = new Headers(init?.headers);
@@ -197,10 +205,36 @@ function fakeProvider(
           },
           { status: 422 },
         );
+      if (options.saveAnswer === "429")
+        return Response.json(
+          {
+            code: 429,
+            error_code: "over_request_rate_limit",
+            msg: "Request rate limit reached",
+          },
+          { status: 429 },
+        );
       stored = (JSON.parse(call.body) as { password: string }).password;
+      if (options.saveAnswer === "502 after saving")
+        return new Response("Bad Gateway", { status: 502 });
+      if (options.saveAnswer === "500 after saving")
+        return Response.json(
+          { code: 500, error_code: "unexpected_failure", msg: "failure" },
+          { status: 500 },
+        );
+      if (options.saveAnswer === "dropped after saving")
+        throw new TypeError("fetch failed");
+      if (options.saveAnswer === "unreadable after saving")
+        return new Response("<html>", { status: 200 });
       return Response.json(USER);
     }
     if (url.endsWith("/auth/v1/user")) {
+      userReads += 1;
+      if (
+        options.userReadsAnswered !== undefined &&
+        userReads > options.userReadsAnswered
+      )
+        return new Response("Service Unavailable", { status: 503 });
       if (!call.auth?.endsWith(`.${SIGNATURE}`))
         return Response.json(
           { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
@@ -523,6 +557,78 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       expect(JSON.stringify(logged)).toContain(
         "recovery_fresh_session_not_ended",
       );
+    });
+  });
+
+  describe("the words after a save was sent (N4 closing round, J5)", () => {
+    const CHANGE_UNCONFIRMED =
+      "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+    const RESET_UNCONFIRMED =
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+
+    function answering(options: Parameters<typeof fakeProvider>[0]) {
+      provider = fakeProvider(options);
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each([
+      "502 after saving",
+      "500 after saving",
+      "dropped after saving",
+      "unreadable after saving",
+    ] as const)(
+      "a save sent to the provider and answered %s is unconfirmed, never a failure",
+      async (saveAnswer) => {
+        answering({ saveAnswer });
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({
+          ok: false,
+          code: "PASSWORD_UNCONFIRMED",
+          error: CHANGE_UNCONFIRMED,
+        });
+        expect(updates()).toHaveLength(1);
+      },
+    );
+
+    it("a recovery save sent and then lost is unconfirmed in the reset screen's words", async () => {
+      answering({ saveAnswer: "dropped after saving" });
+      withSession("recovery", 60);
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({
+        ok: false,
+        code: "PASSWORD_UNCONFIRMED",
+        error: RESET_UNCONFIRMED,
+      });
+    });
+
+    it("a save the provider refused in its own words is a known failure (twin)", async () => {
+      answering({ saveAnswer: "429" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNAVAILABLE",
+      });
+    });
+
+    it("a recovery window the provider could not read is unavailable, not expired", async () => {
+      answering({ userReadsAnswered: 1 });
+      withSession("recovery", 60);
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNAVAILABLE",
+      });
+      expect(updates()).toEqual([]);
     });
   });
 

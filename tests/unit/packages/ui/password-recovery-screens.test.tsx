@@ -277,6 +277,79 @@ describe("choosing a new password", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  describe("the words after a save was sent (N4 closing round, J5)", () => {
+    const UNCONFIRMED =
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+    const NOT_SAVED =
+      "Your new password wasn’t saved. Reload the page and try again.";
+
+    async function saveAnswered(answer: Response) {
+      passwordRoute.mockResolvedValueOnce(answer);
+      render(
+        <ResetPasswordScreen
+          appId="donor"
+          recovery={{ email: "ada@example.com", secondsLeft: 3600 }}
+        />,
+      );
+      type("New password", "long enough phrase");
+      type("Confirm new password", "long enough phrase");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save new password" }),
+      );
+      return screen.findByRole("alert");
+    }
+
+    it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {
+      const alert = await saveAnswered(new Response(null, { status: 404 }));
+      expect(alert.textContent).toBe(NOT_SAVED);
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    it("an ended recovery window says the link has expired and offers a new one, never 'Enter your current password.'", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "CURRENT_PASSWORD_REQUIRED",
+            error: "Enter your current password.",
+          },
+          { status: 403 },
+        ),
+      );
+      expect(alert.textContent).toContain("This link has expired");
+      expect(alert.textContent).not.toContain("current password");
+      expect(
+        within(alert)
+          .getByRole("link", { name: "Send a new link" })
+          .getAttribute("href"),
+      ).toBe("/forgot-password");
+    });
+
+    it("a provider that could not be reached reads unavailable, not expired (twin)", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "PASSWORD_UNAVAILABLE",
+            error:
+              "Your password can’t be changed right now. Try again in a few minutes.",
+          },
+          { status: 503 },
+        ),
+      );
+      expect(alert.textContent).toBe(
+        "Your password can’t be changed right now. Try again in a few minutes.",
+      );
+    });
+
+    it("an unreadable 502 may have saved, so it reads 'couldn't confirm' (twin)", async () => {
+      const alert = await saveAnswered(
+        new Response("Bad Gateway", { status: 502 }),
+      );
+      expect(alert.textContent).toBe(UNCONFIRMED);
+    });
+  });
+
   it("keeps the person on the form when Core refuses the password, in Core's words", async () => {
     passwordRoute.mockResolvedValue(
       Response.json(

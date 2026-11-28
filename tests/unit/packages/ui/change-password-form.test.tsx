@@ -150,6 +150,51 @@ describe("ChangePasswordForm", () => {
     );
   });
 
+  describe("the words after a save was sent (N4 closing round, J5)", () => {
+    const UNCONFIRMED =
+      "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+    const NOT_CHANGED =
+      "Your password wasn’t changed. Reload the page and try again.";
+
+    it.each([404, 401, 403])(
+      "an answer %s from in front of Core's route is a known failure, never 'couldn't confirm'",
+      async (status) => {
+        passwordRoute.mockResolvedValueOnce(new Response(null, { status }));
+        render(<ChangePasswordForm />);
+        fillChange();
+        submit();
+        expect((await screen.findByRole("alert")).textContent).toBe(
+          NOT_CHANGED,
+        );
+      },
+    );
+
+    it.each([502, 504])(
+      "an unreadable %s may have saved, so it reads 'couldn't confirm' (twin)",
+      async (status) => {
+        passwordRoute.mockResolvedValueOnce(
+          new Response("Bad Gateway", { status }),
+        );
+        render(<ChangePasswordForm />);
+        fillChange();
+        submit();
+        expect((await screen.findByRole("alert")).textContent).toBe(
+          UNCONFIRMED,
+        );
+      },
+    );
+
+    it("shows Core's own answer that the save is unconfirmed in Core's words (twin)", async () => {
+      passwordRoute.mockResolvedValueOnce(
+        refusal(502, "PASSWORD_UNCONFIRMED", UNCONFIRMED),
+      );
+      render(<ChangePasswordForm />);
+      fillChange();
+      submit();
+      expect((await screen.findByRole("alert")).textContent).toBe(UNCONFIRMED);
+    });
+  });
+
   it("says what a change does to the person's other sessions", () => {
     render(<ChangePasswordForm />);
     expect(
