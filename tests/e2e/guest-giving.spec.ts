@@ -19,6 +19,7 @@ import {
   givingReadback,
   journeyAccounts,
   origin,
+  paymentIntentsOn,
   removeDonorLogin,
   removeGivingWorld,
   removeLeftWorlds,
@@ -994,15 +995,16 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     ]);
   });
 
-  test("C17 two tabs with one gift make one payment @level2", async ({
+  test("C17 a second tab's Give while the first gift's outcome is unknown makes no second payment, and a Give after it was received charges nothing @level2", async ({
     page,
   }) => {
-    const second = await page.context().newPage();
+    const since = Math.floor(Date.now() / 1000) - 5;
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=14`,
     );
     const email = `c17-${Date.now()}@example.test`;
+    const second = await page.context().newPage();
     const firstPosts = donatePosts(page);
     const secondPosts = donatePosts(second);
     const answers = intakeAnswers(page);
@@ -1013,33 +1015,16 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await enterCard(tab, "4242424242424242");
       await waitForChallenge(tab);
     }
-    const firstAnswer = page.waitForResponse(isIntake, { timeout: 120_000 });
+    const firstSent = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/donate",
+      { timeout: 120_000 },
+    );
     await page.getByRole("button", { name: /^Give \$/ }).click();
-    expect((await firstAnswer).status()).toBe(200);
-    await expect(page.getByText(WORDS.received)).toBeVisible({
-      timeout: 120_000,
-    });
-    const secondAnswer = second.waitForResponse(isIntake, {
-      timeout: 120_000,
-    });
+    await firstSent;
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    const replay = await secondAnswer;
-    const replayed = (await replay.json()) as IntakeAnswer & {
-      error?: unknown;
-    };
-    const [first] = await Promise.all(answers);
-    if (replay.status() === 200)
-      expect(replayed.clientSecret).toBe(first?.clientSecret);
-    else
-      expect({ status: replay.status(), error: replayed.error }).toEqual({
-        status: 409,
-        error: "gift_already_completed",
-      });
-    await expect(second.getByText(WORDS.received)).toBeVisible({
-      timeout: 120_000,
-    });
-    expect(firstPosts).toHaveLength(1);
-    expect(secondPosts).toHaveLength(1);
+    await expect.poll(() => secondPosts.length, { timeout: 120_000 }).toBe(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     await expectRecordedPaid(
       [...answers, ...secondAnswers],
@@ -1048,7 +1033,30 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     );
     await shot(page, "c17-first-tab");
     await shot(second, "c17-second-tab");
+    const third = await page.context().newPage();
+    const thirdPosts = donatePosts(third);
+    const thirdAnswers = intakeAnswers(third);
+    await third.goto(url);
+    await typeGuest(third, email);
+    await enterCard(third, "4242424242424242");
+    await waitForChallenge(third);
+    await third.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(third.getByText(WORDS.alreadyReceived)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(thirdPosts[0]?.key).toBe(firstPosts[0]?.key);
+    await shot(third, "c17-after-received");
+    await expectRecordedPaid(
+      [...answers, ...secondAnswers, ...thirdAnswers],
+      world.accounts.A1,
+      1,
+    );
+    const charged = (await paymentIntentsOn(world.accounts.A1, since)).filter(
+      (intent) => intent.amount === 1400,
+    );
+    expect(charged).toHaveLength(1);
     await second.close();
+    await third.close();
   });
 
   test("C24 a declined card keeps the payment open, and a good card on the same payment in the same tab is received with no second request @level2", async ({

@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 import type pg from "pg";
 
+import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
+import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
+
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
   admin: Number(process.env.GUEST_GIVING_ADMIN_PORT || 3166),
@@ -456,4 +459,42 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
     },
   );
   return escaped;
+}
+
+export async function paymentIntentsOn(
+  account: string,
+  since: number,
+): Promise<Array<{ id: string; amount: number; status: string }>> {
+  const key = assertStripeTestModeKey(process.env.STRIPE_SECRET_KEY ?? "");
+  const query = new URLSearchParams({
+    "created[gte]": String(since),
+    limit: "100",
+  });
+  const response = await fetch(
+    `https://api.stripe.com/v1/payment_intents?${query}`,
+    {
+      headers: {
+        authorization: `Bearer ${key}`,
+        "stripe-version": STRIPE_API_VERSION,
+        "stripe-account": account,
+      },
+    },
+  );
+  if (!response.ok)
+    throw new Error(
+      `Stripe answered ${response.status} for the PaymentIntents of ${account}`,
+    );
+  const page = (await response.json()) as {
+    data?: Array<{
+      id: string;
+      amount: number;
+      status: string;
+      livemode: boolean;
+    }>;
+  };
+  return (page.data ?? []).map((intent) => {
+    if (intent.livemode !== false)
+      throw new Error(`${intent.id} on ${account} is not in test mode`);
+    return { id: intent.id, amount: intent.amount, status: intent.status };
+  });
 }
