@@ -150,7 +150,11 @@ async function checkCurrentPassword(
   }
   await giveBack(key, { cleared: true });
 
-  await endSession(verifier, "password_check_session_not_ended");
+  await endSession(
+    verifier,
+    checked.data.session?.access_token ?? null,
+    "password_check_session_not_ended",
+  );
   return checked.data.user?.id === subject ? null : REFUSALS.currentRefused;
 }
 
@@ -186,28 +190,40 @@ async function replaceRecoverySession(
     if (error) throw error;
   } catch {
     console.error("[auth] recovery_session_not_replaced");
-    if (session) await endSession(fresh, "recovery_fresh_session_not_ended");
+    if (session)
+      await endSession(
+        fresh,
+        session.access_token,
+        "recovery_fresh_session_not_ended",
+      );
     return;
   }
   if (!recoveryToken) return;
-  try {
-    const { error } = await fresh.auth.admin.signOut(recoveryToken, "local");
-    if (error) throw error;
-  } catch {
-    console.error("[auth] recovery_session_not_revoked");
-  }
+  await endSession(fresh, recoveryToken, "recovery_session_not_revoked");
+}
+
+type SessionEnder = {
+  auth: {
+    admin: {
+      signOut(jwt: string, scope: "local"): Promise<{ error: unknown }>;
+    };
+  };
+};
+
+function alreadyEnded(error: unknown): boolean {
+  const { status, code } = error as { status?: unknown; code?: unknown };
+  return status === 404 || code === "session_not_found";
 }
 
 async function endSession(
-  client: {
-    auth: { signOut(options: { scope: "local" }): Promise<{ error: unknown }> };
-  },
+  client: SessionEnder,
+  accessToken: string | null,
   code: string,
 ): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; accessToken && attempt < 2; attempt += 1) {
     try {
-      const { error } = await client.auth.signOut({ scope: "local" });
-      if (!error) return;
+      const { error } = await client.auth.admin.signOut(accessToken, "local");
+      if (!error || alreadyEnded(error)) return;
     } catch {
       continue;
     }

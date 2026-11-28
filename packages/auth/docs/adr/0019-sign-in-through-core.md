@@ -84,9 +84,15 @@ own password.
 
 5. **A new password needs the current one, or a recovery session, used once.**
    The password route checks the current password with a separate, cookie-free
-   client under the same reservation, ends that check's own session at once
-   (one retry; a failure is logged as `password_check_session_not_ended`), and
-   only then changes the password on the person's session. A change signs the
+   client under the same reservation, ends that check's own session at once,
+   and only then changes the password on the person's session. Every session
+   Core makes and ends (the check's, and recovery's below) is ended by a logout
+   request carrying that session's own token, sent again if the provider does
+   not confirm it; after two failures the code is logged
+   (`password_check_session_not_ended`, `recovery_session_not_revoked`,
+   `recovery_fresh_session_not_ended`). The client's own sign-out is not used
+   for this: it forgets the session before it reports the failure, so a second
+   call would send nothing. A change signs the
    person out on their other devices: the provider ends every session but the
    one that made the change, and both forms say so. Without a current password
    the route saves only on a session whose `amr` shows recovery inside the
