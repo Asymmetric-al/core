@@ -160,6 +160,22 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
     expect(s.interactionClients).toEqual([sessionClient]);
   });
 
+  it("reads one update by its id under the same organization, status and author checks, so a page can confirm what it saved (WP7 1b fix round, V1)", async () => {
+    const id = "0b9c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
+    s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+    const response = await GET(request(`?status=draft&id=${id}&limit=1`));
+    expect(response.status).toBe(200);
+    expect(s.sessionCalls).toContainEqual(["eq", "id", id]);
+    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", "tenant-1"]);
+    expect(s.sessionCalls).toContainEqual(["eq", "status", "draft"]);
+    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", "user-1"]);
+
+    s.sessionCalls.length = 0;
+    const refused = await GET(request("?status=draft&id=not-an-id"));
+    expect(refused.status).toBe(400);
+    expect(s.sessionCalls).toEqual([]);
+  });
+
   it("reads a missionary's drafts as their own only, and refuses drafts to anyone else", async () => {
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
     await GET(request("?status=draft"));

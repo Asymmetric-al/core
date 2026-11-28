@@ -334,6 +334,21 @@ function PostComposerCard({
               : "Changes cannot be submitted."}
           </p>
         ) : null}
+        {vm.saveHold ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status" className="text-sm text-muted-foreground">
+              {vm.saveHold.message}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={vm.saveHold.refreshing}
+              onClick={() => void vm.refreshHeldUpdate()}
+            >
+              Refresh update
+            </Button>
+          </div>
+        ) : null}
         <ToggleGroup
           aria-label="Type of update"
           aria-describedby={readOnlyNoticeId}

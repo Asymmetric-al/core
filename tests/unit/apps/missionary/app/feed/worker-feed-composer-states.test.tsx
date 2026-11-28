@@ -23,6 +23,8 @@ const view = vi.hoisted(() => ({
   setPostPrivacy: vi.fn(),
   setSelectedMedia: vi.fn(),
   cancelEditing: vi.fn(),
+  saveHold: null as { message: string; refreshing: boolean } | null,
+  refreshHeldUpdate: vi.fn(),
 }));
 
 // The editor loads lazily; the stand-in records its props and renders the
@@ -99,6 +101,8 @@ vi.mock(
           },
           handlePost: view.handlePost,
           handleResolveRequest: vi.fn(),
+          saveHold: view.saveHold,
+          refreshHeldUpdate: view.refreshHeldUpdate,
         };
       },
     };
@@ -116,6 +120,7 @@ afterEach(() => {
   view.selectedMedia = [];
   view.postContent = "";
   view.editorProps = {};
+  view.saveHold = null;
 });
 
 function describedBy(element: HTMLElement) {
@@ -302,6 +307,30 @@ it("leaves the composer usable and undescribed while write access holds", async 
     screen.getByRole("button", { name: "Remove attached photo 1" }),
   );
   expect(view.setSelectedMedia).toHaveBeenCalledOnce();
+});
+
+it("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", () => {
+  const message =
+    "Your last save went through. Refresh this update before you edit it again.";
+  view.editingPostId = "draft-1";
+  view.postContent = "<p>Two</p>";
+  view.saveHold = { message, refreshing: false };
+  const { rerender } = render(<WorkerFeed />);
+  const notice = screen.getByText(message);
+  expect(notice.getAttribute("role")).toBe("status");
+  expect(notice.closest('[data-slot="card-content"]')).not.toBeNull();
+  expect(view.editorProps.readOnly).toBeFalsy();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh update" }));
+  expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
+  view.saveHold = { message, refreshing: true };
+  rerender(<WorkerFeed />);
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Refresh update",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
 });
 
 it("moves focus to the composer heading when editing is cancelled", () => {

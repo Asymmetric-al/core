@@ -45,13 +45,14 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
 } from "./update-review-controls";
 import {
+  ModerationNotice,
   useModerationFeed,
   type ModerationAuthor,
   type ModerationPost,
@@ -397,6 +398,33 @@ function Posts({
 }
 
 export default function ContentModerationPage() {
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <ModerationNotice value={setNotice}>
+      <ModerationQueuePage
+        notice={
+          notice ? (
+            <Alert variant="warning">
+              <AlertTitle>A decision could not be confirmed</AlertTitle>
+              <AlertDescription>
+                <p>{notice}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setNotice(null)}
+                >
+                  Dismiss
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null
+        }
+      />
+    </ModerationNotice>
+  );
+}
+
+function ModerationQueuePage({ notice }: { notice: ReactNode }) {
   const { posts, review, comments, policies } = useModerationFeed();
   const missionControl = useMC();
   const canSetPolicy = missionControl.hasCapability(
@@ -420,6 +448,7 @@ export default function ContentModerationPage() {
       density="compact"
     >
       <div className="flex flex-col gap-4 sm:gap-6">
+        {notice}
         <Alert role="note">
           <AlertTitle>Updates wait for review</AlertTitle>
           <AlertDescription>
