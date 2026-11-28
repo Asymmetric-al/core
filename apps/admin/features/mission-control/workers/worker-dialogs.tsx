@@ -77,6 +77,9 @@ const ENTITIES_FAILED = "The legal entities could not be loaded.";
 const ENTITIES_FAILED_PROBLEM =
   "Load the legal entities again before adding the worker.";
 const ENTITIES_RETRY = "Load the legal entities again";
+const ENTITIES_NONE = "No legal entity is listed for this organization.";
+const ENTITIES_NONE_PROBLEM =
+  "A worker needs a legal entity. Load the legal entities again once one is listed.";
 const ENTITY_GONE =
   "The legal entity you chose is no longer listed. Choose one again.";
 const COPY_FAILED =
@@ -853,15 +856,22 @@ export function CreateWorkerDialog() {
     entities.some((candidate) => candidate.id === chosenEntity)
       ? chosenEntity
       : null;
+  const listEmpty = !listLoading && !listFailed && entities.length === 0;
   const entityGone =
     chosenEntity !== null && entity === null && !listLoading && !listFailed;
-  const choosesEntity = entities.length > 1 || chosenEntity !== null;
+  const choosesEntity =
+    !listEmpty &&
+    (entities.length > 1 ||
+      chosenEntity !== null ||
+      Boolean(fields.errors.legalEntity));
   const firstEntity = entities[0];
-  const entityFocus = firstEntity
-    ? `${id}-entity-${firstEntity.id}`
-    : listFailed
-      ? `${id}-entities-retry`
-      : `${id}-reason`;
+  const retryId = `${id}-entities-retry`;
+  const entityFocus =
+    listFailed || listEmpty
+      ? retryId
+      : firstEntity
+        ? `${id}-entity-${firstEntity.id}`
+        : `${id}-reason`;
   const focusAfterPending = useRef<string | null>(null);
   useEffect(() => {
     if (latch.pending || !focusAfterPending.current) return;
@@ -935,12 +945,14 @@ export function CreateWorkerDialog() {
                   focus: `${id}-reason`,
                 },
               ]
-            : listFailed
+            : listFailed || listEmpty
               ? [
                   {
                     field: "legalEntity" as const,
-                    message: ENTITIES_FAILED_PROBLEM,
-                    focus: `${id}-entities-retry`,
+                    message: listFailed
+                      ? ENTITIES_FAILED_PROBLEM
+                      : ENTITIES_NONE_PROBLEM,
+                    focus: retryId,
                   },
                 ]
               : choosesEntity && entity === null
@@ -980,10 +992,10 @@ export function CreateWorkerDialog() {
             ) {
               setChosenEntity(null);
               const reread = await entitiesQuery.refetch();
-              const shown = reread.data?.[0];
+              const shown = reread.isError ? undefined : reread.data?.[0];
               focusAfterPending.current = shown
                 ? `${id}-entity-${shown.id}`
-                : entityFocus;
+                : retryId;
               fields.check([
                 {
                   field: "legalEntity",
@@ -1049,23 +1061,36 @@ export function CreateWorkerDialog() {
             <FieldError>{fields.errors.legalEntity}</FieldError>
           ) : null}
         </Field>
-      ) : listFailed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{ENTITIES_FAILED}</span>
-          <Button
-            id={`${id}-entities-retry`}
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={entitiesQuery.isFetching}
-            onClick={() => {
-              fields.clear("legalEntity");
-              void entitiesQuery.refetch();
-            }}
+      ) : listFailed || listEmpty ? (
+        <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
+          <div
+            role={listFailed ? "alert" : undefined}
+            className="flex flex-wrap items-center gap-2 text-sm"
           >
-            {ENTITIES_RETRY}
-          </Button>
-        </div>
+            <span>{listFailed ? ENTITIES_FAILED : ENTITIES_NONE}</span>
+            <Button
+              id={retryId}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={entitiesQuery.isFetching}
+              aria-describedby={
+                fields.errors.legalEntity ? `${id}-entities-error` : undefined
+              }
+              onClick={() => {
+                fields.clear("legalEntity");
+                void entitiesQuery.refetch();
+              }}
+            >
+              {ENTITIES_RETRY}
+            </Button>
+          </div>
+          {fields.errors.legalEntity ? (
+            <FieldError id={`${id}-entities-error`}>
+              {fields.errors.legalEntity}
+            </FieldError>
+          ) : null}
+        </Field>
       ) : choosesEntity ? (
         <EntityChoice
           id={`${id}-entity`}
@@ -1123,6 +1148,8 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const [copying, setCopying] = useState(false);
+  const copyRunning = useRef(false);
   const generation = useRef(0);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
@@ -1134,6 +1161,8 @@ export function InviteDialog({ worker }: { worker: Worker }) {
     setReason("");
     setCreated(null);
     setCopy("idle");
+    copyRunning.current = false;
+    setCopying(false);
     latch.setError(null);
     fields.reset();
     setOpen(false);
@@ -1145,14 +1174,29 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       )
     : "";
   const copyLink = async () => {
+    if (copyRunning.current) return;
     const mine = generation.current;
+    copyRunning.current = true;
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(address);
       if (generation.current === mine) setCopy("copied");
     } catch {
       if (generation.current === mine) setCopy("failed");
+    } finally {
+      if (generation.current === mine) {
+        copyRunning.current = false;
+        setCopying(false);
+      }
     }
   };
+  const linkDescription =
+    [
+      copy === "failed" ? `${id}-link-error` : null,
+      pathOnly ? `${id}-link-note` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <ActionDialog
       trigger="Invite to sign in"
@@ -1178,6 +1222,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
             <Button
               type="button"
               variant="outline"
+              disabled={copying}
               onClick={() => void copyLink()}
             >
               {copy === "copied" ? "Copied" : "Copy"}
@@ -1220,11 +1265,16 @@ export function InviteDialog({ worker }: { worker: Worker }) {
               readOnly
               autoComplete="off"
               data-sentry-mask="true"
+              aria-describedby={linkDescription}
               onFocus={(event) => event.currentTarget.select()}
             />
-            {copy === "failed" ? <FieldError>{COPY_FAILED}</FieldError> : null}
+            {copy === "failed" ? (
+              <FieldError id={`${id}-link-error`}>{COPY_FAILED}</FieldError>
+            ) : null}
             {pathOnly ? (
-              <FieldDescription>{PATH_ONLY_NOTE}</FieldDescription>
+              <FieldDescription id={`${id}-link-note`}>
+                {PATH_ONLY_NOTE}
+              </FieldDescription>
             ) : null}
           </Field>
         </div>
@@ -1242,6 +1292,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
             disabled={latch.pending}
             maxLength={320}
             error={fields.errors.email}
+            required
           />
           <ReasonField
             id={`${id}-reason`}

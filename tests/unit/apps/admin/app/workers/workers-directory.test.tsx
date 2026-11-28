@@ -712,7 +712,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         "No legal entity is listed for this organization.",
       ),
     ).toBeTruthy();
-    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
     expect(
       await within(dialog).findByText(
