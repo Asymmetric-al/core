@@ -34,9 +34,14 @@ const BLOCKED_NEXT_PREFIXES = [
 
 const OTHER_APP_SEGMENTS = new Set(["admin", "missionary"]);
 
-const API_PATH = /^\/api(?:\/|$)/;
+const API_PATH = /^\/(?:api|web-studio\/api|eve\/v1)(?:\/|$)/;
 
 const BASE_SEGMENTS = ["/admin", "/missionary"] as const;
+
+const FORWARDED_SUBTREES: ReadonlyArray<readonly [from: string, to: string]> = [
+  ["/mc", ""],
+  ["/api/media/file", "/web-studio/api/media/file"],
+];
 
 const DOORWAY_ROOT = "/invite";
 
@@ -58,6 +63,9 @@ function servedForms(pathname: string): string[] | null {
     forms.add(lower);
     for (const base of BASE_SEGMENTS)
       if (lower.startsWith(`${base}/`)) pending.push(form.slice(base.length));
+    for (const [from, to] of FORWARDED_SUBTREES)
+      if (lower === from || lower.startsWith(`${from}/`))
+        pending.push(`${to}${form.slice(from.length)}` || "/");
     const address = parseTenantAddress(form) ?? parseSubRoleAddress(form);
     if (address) pending.push(address.innerPathname);
   }

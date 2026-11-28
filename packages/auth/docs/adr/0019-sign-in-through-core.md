@@ -109,9 +109,14 @@ own password.
 
 7. **`next` lands on a page, on the same name.** `safeNextParam` checks every
    path a request for it could finally be served at: the raw and once-decoded
-   path, with a tenant or sub-role prefix and a dashboard base path taken off,
+   path, with a tenant or sub-role prefix, a dashboard base path and a subtree
+   an app forwards on the same host (the staff app's `/mc/*` to `/*`) taken off,
    in any letter case. It refuses the sign-in, register, recovery and callback
-   pages and any API path in any of those forms, and drops any fragment. A
+   pages and any API path (`/api`, Web Studio's `/web-studio/api` and the
+   assistant's `/eve/v1`) in any of those forms, and drops any fragment. A test
+   reads the three apps' own forwarding tables and fails when a subtree forward
+   is not known to the check; the exact aliases, which land on ordinary pages,
+   are named in it as reviewed. A
    doorway is exactly `/invite/<selector>`, returned in its canonical spelling
    without query or fragment; anything else under `/invite` is refused. With the
    switch on, the donor app also refuses a path that still holds a percent sign,
