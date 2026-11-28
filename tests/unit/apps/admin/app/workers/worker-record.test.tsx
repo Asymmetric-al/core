@@ -959,4 +959,162 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       "Inviting a worker to sign in needs the Manage members permission.",
     );
   });
+
+  async function issueInvitation() {
+    state.mc = {
+      capabilities: ["safety.restrict_publication", "people.manage_members"],
+    };
+    current = worker({ hasLogin: false });
+    postReply = (path) =>
+      path.endsWith("/invite")
+        ? {
+            status: 201,
+            body: {
+              invitation: {
+                invitationId: "00000000-0000-4000-8000-00000000e0e1",
+                email: "heron@example.org",
+                expiresAt: "2026-12-05T09:00:00+00:00",
+              },
+              invitePath: "/invite/selector-one#verifier-one",
+            },
+          }
+        : { status: 200, body: { worker: current } };
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Invite to sign in: Worker Kestrel",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+      target: { value: "heron@example.org" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Sign in to your record" },
+    });
+    return dialog;
+  }
+
+  it("issue 2835 item 5 (28 November): an issued invitation link stays on screen when the read of the worker after it fails (red: the record turns into its error line and the one-time link is gone)", async () => {
+    const dialog = await issueInvitation();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        return respond(await postReply(path));
+      }
+      return respond({ status: 500, body: { error: "down" } });
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create invitation" }),
+    );
+    await within(dialog).findByLabelText(
+      "Missionary workspace invitation path",
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(["admin", "workers", WORKER])?.status).toBe(
+        "error",
+      ),
+    );
+    const open = screen.getByRole("dialog");
+    expect(
+      (
+        within(open).getByLabelText(
+          "Missionary workspace invitation path",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("/invite/selector-one#verifier-one");
+  });
+
+  it("issue 2835 item 8: a copy the browser refuses says so; a copy that finishes after the dialog was closed and opened again marks nothing there; without paths under one address the dialog says to open the path on the missionary workspace address (red: a refused copy says nothing, a late copy marks the next link Copied, and no note)", async () => {
+    let finish: () => void = () => undefined;
+    const writeText = vi
+      .fn()
+      .mockImplementationOnce(() => Promise.reject(new Error("denied")))
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockImplementation(() => new Promise<void>(() => undefined));
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const dialog = await issueInvitation();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create invitation" }),
+    );
+    await within(dialog).findByLabelText(
+      "Missionary workspace invitation path",
+    );
+    expect(
+      within(dialog).getByText(
+        "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    expect(
+      await within(dialog).findByText(
+        "The link could not be copied. Select it and copy it yourself.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Invite to sign in: Worker Kestrel" }),
+    );
+    const reopened = await screen.findByRole("dialog");
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    fireEvent.change(within(reopened).getByLabelText("E-mail address"), {
+      target: { value: "heron@example.org" },
+    });
+    fireEvent.change(within(reopened).getByLabelText("Reason"), {
+      target: { value: "Again" },
+    });
+    fireEvent.click(
+      within(reopened).getByRole("button", { name: "Create invitation" }),
+    );
+    await within(reopened).findByLabelText(
+      "Missionary workspace invitation path",
+    );
+    expect(
+      within(reopened).queryByRole("button", { name: "Copied" }),
+    ).toBeNull();
+    expect(within(reopened).getByRole("button", { name: "Copy" })).toBeTruthy();
+  });
+
+  it("issue 2835 item 7: Lift's message on Clear do not publish is tied to the checkbox by aria-describedby (red: the checkbox is marked invalid with no description)", async () => {
+    current = worker({
+      securityLevel: "standard",
+      securityLevelSource: "manual",
+      doNotPublish: true,
+    });
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Lift restriction for Worker Kestrel",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Back home" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Lift restriction" }),
+    );
+    const box = within(dialog).getByRole("checkbox", {
+      name: "Clear do not publish",
+    });
+    await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
+    const described = (box.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(
+      described.map((idref) => document.getElementById(idref)?.textContent),
+    ).toContain("Choose what to change.");
+  });
 });
