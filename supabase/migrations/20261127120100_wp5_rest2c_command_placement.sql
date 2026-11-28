@@ -51,8 +51,7 @@
 --   COMMENT ON FUNCTION tenant_guard.own_ministry(tenant_guard.command_context) IS NULL;
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
---   CREATE OR REPLACE FUNCTION tenant_guard.add_partner(
---   \lines 101-345 of 20261127060100_wp5_rest2_add_partner_digest.sql
+--   \lines 100-345 of 20261127060100_wp5_rest2_add_partner_digest.sql
 --   RESET ROLE;
 --   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   COMMIT;
