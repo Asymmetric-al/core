@@ -228,8 +228,17 @@ export async function givingCounts(db: pg.Client, tenant: string) {
 export async function givingReadback(db: pg.Client, world: GivingWorld) {
   return (
     await db.query(
-      `SELECT d.tenant_id, d.status, d.amount::int, d.currency, d.site_id, d.entry_surface,
-              d.provider_account_ref, d.livemode, d.payment_method, d.donor_id IS NOT NULL AS has_donor
+      `SELECT d.id AS donation_id, d.tenant_id, d.status, d.amount::int, d.currency, d.site_id,
+              d.entry_surface, d.provider_account_ref, d.livemode, d.payment_method,
+              d.donor_id IS NOT NULL AS has_donor, d.stripe_payment_intent_id,
+              (SELECT p.provider_account_ref
+                 FROM public.payment_observations AS p
+                WHERE p.tenant_id = d.tenant_id
+                  AND p.donation_id = d.id
+                  AND p.effect_kind = 'succeeded'
+                  AND p.payment_object_id = d.stripe_payment_intent_id
+                ORDER BY p.created_at
+                LIMIT 1) AS paid_on
          FROM public.donations AS d
         WHERE d.tenant_id = ANY($1::uuid[]) AND d.intake_format = 'line_based'
         ORDER BY d.created_at`,

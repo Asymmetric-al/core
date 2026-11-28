@@ -771,12 +771,85 @@ async function giveWithCard(
   await page.getByRole("button", { name: /^Give \$/ }).click();
 }
 
+type IntakeAnswer = {
+  clientSecret?: unknown;
+  connectedAccountId?: unknown;
+  amountCents?: unknown;
+};
+
+function intakeAnswers(page: Page) {
+  const answers: Array<Promise<IntakeAnswer>> = [];
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/donate" &&
+      response.status() === 200
+    )
+      answers.push(response.json().catch(() => ({})) as Promise<IntakeAnswer>);
+  });
+  return answers;
+}
+
+const RECORDED_PAID = `SELECT d.status, d.provider_account_ref, d.livemode, d.amount::int AS amount,
+       (SELECT p.provider_account_ref
+          FROM public.payment_observations AS p
+         WHERE p.tenant_id = d.tenant_id
+           AND p.donation_id = d.id
+           AND p.effect_kind = 'succeeded'
+           AND p.payment_object_id = d.stripe_payment_intent_id
+         LIMIT 1) AS paid_on
+  FROM public.donations AS d
+ WHERE d.stripe_payment_intent_id = $1
+   AND d.tenant_id = ANY($2::uuid[])
+   AND d.intake_format = 'line_based'`;
+
+async function expectRecordedPaid(
+  answers: Array<Promise<IntakeAnswer>>,
+  account: string,
+  gifts: number,
+) {
+  const received = await Promise.all(answers);
+  for (const answer of received)
+    expect(answer.connectedAccountId).toBe(account);
+  const intents = new Map<string, unknown>();
+  for (const answer of received)
+    intents.set(
+      String(answer.clientSecret ?? "").split("_secret_")[0]!,
+      answer.amountCents,
+    );
+  expect(intents.size).toBe(gifts);
+  for (const [intent, amount] of intents) {
+    expect(intent).toMatch(/^pi_[A-Za-z0-9]+$/);
+    await expect
+      .poll(
+        async () =>
+          (
+            await db.query(RECORDED_PAID, [
+              intent,
+              [world.tenants.A, world.tenants.B],
+            ])
+          ).rows,
+        { timeout: 120_000 },
+      )
+      .toEqual([
+        {
+          status: "completed",
+          provider_account_ref: account,
+          paid_on: account,
+          livemode: false,
+          amount,
+        },
+      ]);
+  }
+}
+
 test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () => {
   test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1", "opt-in only");
 
   test("C01 a guest gives on a website-only name and on the home @level2", async ({
     page,
   }) => {
+    const answers = intakeAnswers(page);
     for (const host of [world.hosts.siteA, world.hosts.homeA]) {
       await giveWithCard(
         page,
@@ -789,11 +862,13 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       });
       await shot(page, `c01-${host.split(".")[0]}`);
     }
+    await expectRecordedPaid(answers, world.accounts.A1, 2);
   });
 
   test("C05 a designation of the second entity pays on that entity's account @level2", async ({
     page,
   }) => {
+    const answers = intakeAnswers(page);
     await giveWithCard(
       page,
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A2}&amount=12`),
@@ -804,6 +879,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       timeout: 120_000,
     });
     await shot(page, "c05-second-entity");
+    await expectRecordedPaid(answers, world.accounts.A2, 1);
   });
 
   test("C07 a designation of another organization is refused before any payment @level2", async ({
@@ -814,6 +890,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     );
     await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
     await shot(page, "c07-other-organization");
+    expect((await givingCounts(db, world.tenants.B)).gifts).toBe(0);
   });
 
   test("C17 two tabs with one gift make one payment @level2", async ({
@@ -827,15 +904,27 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     const email = `c17-${Date.now()}@example.test`;
     const firstPosts = donatePosts(page);
     const secondPosts = donatePosts(second);
+    const answers = intakeAnswers(page);
+    const secondAnswers = intakeAnswers(second);
     for (const tab of [page, second]) {
       await tab.goto(url);
       await typeGuest(tab, email);
+      await enterCard(tab, "4242424242424242");
       await waitForChallenge(tab);
     }
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await second.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => firstPosts.length + secondPosts.length).toBe(2);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    for (const tab of [page, second])
+      await expect(tab.getByText(WORDS.received)).toBeVisible({
+        timeout: 120_000,
+      });
+    await expectRecordedPaid(
+      [...answers, ...secondAnswers],
+      world.accounts.A1,
+      1,
+    );
     await shot(page, "c17-first-tab");
     await shot(second, "c17-second-tab");
     await second.close();
@@ -845,6 +934,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     page,
   }) => {
     const posts = donatePosts(page);
+    const answers = intakeAnswers(page);
     await giveWithCard(
       page,
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=15`),
@@ -861,6 +951,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       timeout: 120_000,
     });
     expect(posts).toHaveLength(1);
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
     await shot(page, "c24-retried");
   });
 
@@ -868,6 +959,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     page,
   }) => {
     const pages: string[] = [];
+    const answers = intakeAnswers(page);
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) pages.push(frame.url());
     });
@@ -901,6 +993,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
         ),
       );
     expect(page.url()).not.toContain("client_secret");
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
   });
 
   test("C30 a signed-in gift on the home is received @level2", async ({
@@ -909,6 +1002,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     const email = `c30-${Date.now()}@example.test`;
     const password = `Proof-${Date.now()}-pass!`;
     const login = await createDonorLogin(email, password);
+    const answers = intakeAnswers(page);
     try {
       await signInOnHome(page, world.hosts.homeA, email, password);
       await page.goto(
@@ -922,6 +1016,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
         timeout: 120_000,
       });
       await shot(page, "c30-signed-in");
+      await expectRecordedPaid(answers, world.accounts.A1, 1);
     } finally {
       await removeDonorLogin(login);
     }
@@ -931,6 +1026,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     page,
   }) => {
     const posts = donatePosts(page);
+    const answers = intakeAnswers(page);
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
@@ -950,6 +1046,8 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     expect(posts[0]?.lines).toEqual([
       { fundId: world.funds.A1, amountCents: 1850 },
     ]);
+    expect((await Promise.all(answers))[0]?.amountCents).toBe(1850);
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible({
       timeout: 120_000,
