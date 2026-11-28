@@ -123,7 +123,7 @@ export function WorkerRecord() {
   const query = useWorker(assignmentId);
   const worker = query.data;
 
-  if (query.isError) {
+  if (query.isError && !worker) {
     const error = query.error;
     const message =
       error instanceof WorkerRequestError &&
@@ -169,6 +169,18 @@ export function WorkerRecord() {
       }
       breadcrumbs={<BackToWorkers />}
     >
+      {query.isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>This worker could not be read again.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void query.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
       <WorkerDetails
         worker={worker}
         canChange={canChange}

@@ -28,8 +28,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const NOT_LINKED =
-  "tenant_guard: the caller's worker record is not linked to their sign-in";
 const NO_MINISTRY = "tenant_guard: the caller has no ministry in this tenant";
 const CHANGED = "The update changed since it was read";
 const OWN_WITHDRAW = "Only a submitted or approved update can be withdrawn";
@@ -177,12 +175,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    it("S1: a missionary whose worker row has no profile, or shares its profile with another worker row, cannot submit (42501, in words their page can show) and nothing is written", () =>
+    it("S1: a missionary whose worker row has no profile, or shares its profile with another worker row, cannot submit (42501, in words their page can show) and nothing is written (D-18, AL-2678 WP5 rest part C: own_ministry now refuses both first, with the hint the routes answer as the workspace's 409)", () =>
       inSavepoint(async () => {
         const before = await counts(db, id.TA);
         const none = await act(unlinked, submitSql(id.TA, null, "No profile"));
         expect(none.code).toBe("42501");
-        expect(none.message).toBe(NOT_LINKED);
+        expect(none.message).toBe(NO_MINISTRY);
 
         const party = randomUUID();
         await db.query(
@@ -198,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
           submitSql(id.TA, null, "Shared profile"),
         );
         expect(shared.code).toBe("42501");
-        expect(shared.message).toBe(NOT_LINKED);
+        expect(shared.message).toBe(NO_MINISTRY);
         expect(await counts(db, id.TA)).toEqual(before);
       }));
 

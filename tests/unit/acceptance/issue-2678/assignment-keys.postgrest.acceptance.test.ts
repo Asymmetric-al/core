@@ -186,6 +186,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [ids.MA, ids.MB, ids.MQ1, ids.MQ2, TA, TB, user.P, user.Q],
         );
         await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $3, $4, 'invitation'), ($2, $3, $5, 'invitation')",
+          [TA, TB, user.P, ids.MA, ids.MB],
+        );
+        await db.query(
           `insert into public.donors (id, tenant_id, party_id, missionary_id, name) values
              ($1, $5, public.donor_party_for_insert($5, null, $10 || ' A', null), $7, $10 || ' A'), ($2, $6, public.donor_party_for_insert($6, null, $10 || ' B', null), $7, $10 || ' B'), ($3, $5, public.donor_party_for_insert($5, null, $10 || ' Q', null), $8, $10 || ' Q'), ($4, $5, public.donor_party_for_insert($5, null, $10 || ' R', null), $9, $10 || ' R')`,
           [
@@ -227,6 +231,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
             "delete from public.donors where tenant_id = any($1::uuid[])",
             "delete from public.giving_target_entity_locks where tenant_id = any($1::uuid[])",
+            "delete from public.account_links where tenant_id = any($1::uuid[])",
             "delete from public.missionaries where tenant_id = any($1::uuid[])",
             "delete from public.parties where tenant_id = any($1::uuid[])",
             "delete from public.legal_entities where tenant_id = any($1::uuid[])",
@@ -389,7 +394,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       };
       const created = (await writeMissionaryTask(scope, "create", null, {
         title: "Call the donor",
-        donor_id: ids.DA,
         sort_key: 3,
       })) as { id: string };
       const listed = await listMissionaryTasks(scope);

@@ -2,6 +2,10 @@
 "use no memo";
 
 import { useLocaleFormat } from "@asym/lib/hooks";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "@asym/missionary/components/worker-record-not-set-up";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   AlertDialog,
@@ -692,10 +696,42 @@ function WorkerFeedPageView() {
   }
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
+      <WorkerRecordStatus
+        notSetUp={vm.notSetUp}
+        quiet={vm.notSetUpTakesFocus}
+      />
       <PageHeader
         title="Updates"
         description="Share news, stories and prayer requests with your partners."
       />
+      {vm.notSetUp ? (
+        <WorkerRecordNotSetUp focusOnMount={vm.notSetUpTakesFocus} />
+      ) : (
+        <WorkerFeedContent
+          vm={vm}
+          composerHeadingRef={composerHeadingRef}
+          publishedPanelRef={publishedPanelRef}
+          draftsPanelRef={draftsPanelRef}
+          requestDelete={requestDelete}
+          finalFocus={finalFocus}
+        />
+      )}
+    </div>
+  );
+}
+
+function WorkerFeedContent({
+  vm,
+  composerHeadingRef,
+  publishedPanelRef,
+  draftsPanelRef,
+  requestDelete,
+  finalFocus,
+}: {
+  vm: ReturnType<typeof useWorkerFeedPageView>;
+} & ReturnType<typeof useDeleteFocusReturn>) {
+  return (
+    <>
       {/* Phones read composer, then requests, then the feed; wide screens
           keep requests in a side column. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -722,7 +758,7 @@ function WorkerFeedPageView() {
       </div>
       <DeleteUpdateDialog vm={vm} finalFocus={finalFocus} />
       <DiscardWritingDialog vm={vm} />
-    </div>
+    </>
   );
 }
 

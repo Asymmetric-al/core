@@ -3,10 +3,19 @@ import {
   UNSUPPORTED_MUTATION_TYPE,
 } from "@asym/auth/request-headers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
+import {
+  WORKER_RECORD_CHANGED,
+  WORKER_RECORD_CHANGED_MESSAGE,
+  WORKER_RECORD_NOT_SET_UP,
+  WORKER_RECORD_NOT_SET_UP_MESSAGE,
+} from "@asym/database/worker-record-state";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
 import { ApiHttpError, ApiResponseContractError } from "./api-http-error";
+
+export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
+export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 
 // Browser-safe modules import the class from "./api-http-error" directly;
 // this re-export keeps the server-side import surface unchanged.
@@ -178,10 +187,33 @@ export function toApiHttpError(
     });
   }
 
+  const workspace = workspaceRefusal(error);
+  if (workspace) return workspace;
+
   const message = error instanceof Error ? error.message : fallbackMessage;
   const status = getStatusFromUnknown(error) ?? 500;
 
   return new ApiHttpError(status, message);
+}
+
+function workspaceRefusal(error: unknown): ApiHttpError | null {
+  if (typeof error !== "object" || error === null || !("hint" in error))
+    return null;
+  if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
+    return new ApiHttpError(
+      409,
+      WORKER_RECORD_NOT_SET_UP_MESSAGE,
+      undefined,
+      WORKER_RECORD_NOT_SET_UP,
+    );
+  if (error.hint === WORKER_RECORD_CHANGED_HINT)
+    return new ApiHttpError(
+      409,
+      WORKER_RECORD_CHANGED_MESSAGE,
+      undefined,
+      WORKER_RECORD_CHANGED,
+    );
+  return null;
 }
 
 export function toErrorResponse(
@@ -195,7 +227,13 @@ export function toErrorResponse(
       ? "Internal error"
       : normalized.message;
   return NextResponse.json(
-    requestId ? { error: message, requestId } : { error: message },
+    {
+      error: message,
+      ...(requestId ? { requestId } : {}),
+      ...(normalized.code && normalized.status < 500
+        ? { code: normalized.code }
+        : {}),
+    },
     {
       status: normalized.status,
       ...(normalized.headers ? { headers: normalized.headers } : {}),

@@ -15,14 +15,13 @@ export function commandClient(client: unknown): CommandClient {
   return client as CommandClient;
 }
 
-export const WORKER_NOT_LINKED_CODE = "worker_not_linked";
-
-export const WORKER_NOT_LINKED =
-  "Your worker record is not linked to your sign-in yet: ask your organization’s staff.";
-
 export const UPDATE_NOT_SAVED =
   "Couldn’t save that update. Nothing was changed.";
 
-export function isWorkerNotLinked(error: CommandRefusal) {
-  return error.code === "42501" && error.hint === "worker_not_linked";
+export function isWorkerRecordNotSetUp(error: CommandRefusal) {
+  return (
+    error.code === "42501" &&
+    (error.hint === "worker_record_not_set_up" ||
+      error.hint === "worker_not_linked")
+  );
 }

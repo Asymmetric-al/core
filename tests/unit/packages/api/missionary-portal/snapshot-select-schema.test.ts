@@ -106,8 +106,9 @@ function recordingClient(selects: Map<string, string[]>) {
   };
   return {
     rpc(name: string) {
-      if (name === "missionary_own_record") return this.from("missionaries");
-      if (name === "missionary_owned_tasks")
+      if (name === "missionary_workspace_record")
+        return this.from("missionaries");
+      if (name === "missionary_workspace_tasks")
         return this.from("missionary_tasks");
       throw Error(`Unexpected RPC ${name}`);
     },

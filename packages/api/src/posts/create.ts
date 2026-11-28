@@ -1,9 +1,12 @@
 import {
+  WORKER_RECORD_NOT_SET_UP,
+  WORKER_RECORD_NOT_SET_UP_MESSAGE,
+} from "@asym/database/worker-record-state";
+
+import {
   commandClient,
-  isWorkerNotLinked,
+  isWorkerRecordNotSetUp,
   UPDATE_NOT_SAVED,
-  WORKER_NOT_LINKED,
-  WORKER_NOT_LINKED_CODE,
   type CommandRefusal,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
@@ -19,12 +22,12 @@ type CreatePostResult =
   | { ok: false; status: number; error: string; code?: string };
 
 function refused(error: CommandRefusal): CreatePostResult {
-  if (isWorkerNotLinked(error))
+  if (isWorkerRecordNotSetUp(error))
     return {
       ok: false,
-      status: 403,
-      error: WORKER_NOT_LINKED,
-      code: WORKER_NOT_LINKED_CODE,
+      status: 409,
+      error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
+      code: WORKER_RECORD_NOT_SET_UP,
     };
   if (error.code === "42501")
     return { ok: false, status: 403, error: "Forbidden" };

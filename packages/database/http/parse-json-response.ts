@@ -8,6 +8,8 @@
  * `@asym/lib` already depends on `@asym/database`.
  */
 
+import { answeredCode } from "../worker-record-state";
+
 function readPortalErrorMessage(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") {
     return null;
@@ -30,7 +32,7 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
         readPortalErrorMessage(payload) ??
           `Request failed with status ${response.status}`,
       ),
-      { status: response.status },
+      { status: response.status, code: answeredCode(payload) },
     );
   }
 

@@ -5,8 +5,9 @@ import { knownCurrency } from "./currency";
 import { isAnonymousToRecipient, type GivingPreferences } from "./redaction";
 import { toApiHttpError } from "../shared/http-errors";
 import {
-  missionaryArgs,
   missionaryScope,
+  resolveWorkspaceWorker,
+  workspaceArgs,
 } from "../shared/missionary-authority";
 import { withPlatformOperation } from "../shared/with-operation";
 
@@ -97,6 +98,7 @@ export interface MissionaryDonorRow {
 export interface MissionaryDonorSourceRow {
   id: string;
   missionary_id?: string | null;
+  ministry_assignment_id?: string | null;
   name?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -351,13 +353,13 @@ function earliestDate(dates: Array<string | null | undefined>) {
 
 /**
  * Build the redacted donor rows for a missionary. Pure — unit-testable with no
- * DB. Scopes to `missionaryProfileId`, then for each donor that is anonymous to
+ * DB. Scopes to the worker's key (`workerId`), then for each donor that is anonymous to
  * the recipient (§8.2 donor default; per-gift override lands with the Track B
  * column) strips EVERY identifier + free-text (name/email/phone/address/notes/
  * tags/activities), keeping only aggregate support stats (§7.2).
  */
 export function buildMissionaryDonorRows(input: {
-  missionaryProfileId: string;
+  workerId: string;
   donors: MissionaryDonorSourceRow[];
   activities: DonorActivitySourceRow[];
   pledges: DonorPledgeSourceRow[];
@@ -392,7 +394,7 @@ export function buildMissionaryDonorRows(input: {
   }
 
   return input.donors
-    .filter((donor) => donor.missionary_id === input.missionaryProfileId)
+    .filter((donor) => donor.ministry_assignment_id === input.workerId)
     .map((donor) => {
       const anonymous = isAnonymousToRecipient({
         givingPreferences: donor.giving_preferences,
@@ -483,7 +485,7 @@ export function buildMissionaryDonorRows(input: {
 }
 
 const DONOR_SELECT = `
-  id, missionary_id, name, email, phone, mobile, work_phone, preferred_contact,
+  id, missionary_id, ministry_assignment_id, name, email, phone, mobile, work_phone, preferred_contact,
   avatar_url, location, address, work_address, website, organization, title,
   type, status, total_given, last_gift_date, last_gift_amount, frequency,
   joined_date, created_at, birthday, anniversary, spouse, notes, tags, score,
@@ -548,12 +550,13 @@ export async function getMissionaryDonorRows(input: {
   const offset = normalizeOffset(input.offset);
   const donorFetchLimit = limit + 1;
   const donorFetchEnd = offset + donorFetchLimit - 1;
+  const workerId = await resolveWorkspaceWorker(input.supabaseAdmin, input);
 
   const donorsRes = await input.supabaseAdmin
     .from("donors")
     .select(DONOR_SELECT)
     .eq("tenant_id", input.tenantId)
-    .eq("missionary_id", input.profileId)
+    .eq("ministry_assignment_id", workerId)
     .order("created_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: true })
     .range(offset, donorFetchEnd);
@@ -581,8 +584,8 @@ export async function getMissionaryDonorRows(input: {
 
   const [activitiesRes, pledgesRes] = await Promise.all([
     input.supabaseAdmin
-      .rpc("missionary_activities", {
-        ...missionaryArgs(input),
+      .rpc("missionary_workspace_activities", {
+        ...workspaceArgs(input),
         p_donor_ids: donorIds,
       })
       .select(
@@ -594,12 +597,10 @@ export async function getMissionaryDonorRows(input: {
     input.supabaseAdmin
       .from("donor_pledges")
       .select(
-        "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method, missionary:missionaries!inner(profile_id)",
+        "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
       )
       .eq("tenant_id", input.tenantId)
-      // Pledges name the missionaries row (not the profile); scope through its
-      // profile so a partner's gifts to other missionaries aren't counted here.
-      .eq("missionary.profile_id", input.profileId)
+      .eq("missionary_id", workerId)
       .in("donor_id", donorIds)
       // Newest first, so each partner's current commitment is the one the
       // monthly total counts (matching the dashboard).
@@ -622,7 +623,7 @@ export async function getMissionaryDonorRows(input: {
   }
 
   const donors = buildMissionaryDonorRows({
-    missionaryProfileId: input.profileId,
+    workerId,
     donors: pageDonors,
     activities: (activitiesRes.data ??
       []) as unknown as DonorActivitySourceRow[],

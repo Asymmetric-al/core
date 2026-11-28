@@ -16,6 +16,7 @@ const missionaryProfileId = "prof-1";
 const anonDonor = {
   id: "donor-A",
   missionary_id: "prof-1",
+  ministry_assignment_id: "prof-1",
   name: "Ada Lovelace",
   email: "ada@example.com",
   phone: "+1-555-0100",
@@ -100,6 +101,7 @@ const otherMissionaryDonor = {
   ...namedDonor,
   id: "donor-C",
   missionary_id: "prof-OTHER",
+  ministry_assignment_id: "prof-OTHER",
   name: "Not Mine",
   email: "notmine@example.com",
 };
@@ -148,6 +150,7 @@ const pledges = [
     id: "anonymous-sensitive-pledge-id",
     donor_id: "donor-A",
     missionary_id: "prof-1",
+    ministry_assignment_id: "prof-1",
     amount: 100,
     frequency: "Monthly",
     status: "active",
@@ -165,6 +168,7 @@ const pledges = [
     id: "pl-B",
     donor_id: "donor-B",
     missionary_id: "prof-1",
+    ministry_assignment_id: "prof-1",
     amount: 250,
     frequency: "Weekly",
     status: "active",
@@ -178,7 +182,7 @@ const pledges = [
 
 describe("buildMissionaryDonorRows", () => {
   const rows = buildMissionaryDonorRows({
-    missionaryProfileId,
+    workerId: missionaryProfileId,
     donors: [
       anonDonor,
       namedDonor,
@@ -201,7 +205,7 @@ describe("buildMissionaryDonorRows", () => {
 
   it("counts a partner from their first gift or pledge when that came before the record", () => {
     const [row] = buildMissionaryDonorRows({
-      missionaryProfileId,
+      workerId: missionaryProfileId,
       donors: [
         {
           ...namedDonor,
@@ -236,7 +240,7 @@ describe("buildMissionaryDonorRows", () => {
 
   it("keeps the record date when nothing came before it", () => {
     const [row] = buildMissionaryDonorRows({
-      missionaryProfileId,
+      workerId: missionaryProfileId,
       donors: [{ ...namedDonor, id: "donor-new", joined_date: "2026-01-02" }],
       activities: [],
       pledges: [],
@@ -374,7 +378,7 @@ describe("buildMissionaryDonorRows", () => {
 
   it("normalizes persisted donor type and status values for presentation", () => {
     const normalizationRows = buildMissionaryDonorRows({
-      missionaryProfileId,
+      workerId: missionaryProfileId,
       donors: [
         {
           ...namedDonor,
@@ -453,7 +457,7 @@ describe("buildMissionaryDonorRows", () => {
 
   it("normalizes persisted frequency, gift type, and activity status values for presentation", () => {
     const rows = buildMissionaryDonorRows({
-      missionaryProfileId,
+      workerId: missionaryProfileId,
       donors: [
         {
           ...namedDonor,
@@ -614,11 +618,24 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
     },
     client: {
       rpc(name: string, args: Record<string, unknown>) {
-        expect(name).toBe("missionary_activities");
+        if (name === "missionary_workspace_record") {
+          expect(args).toEqual({
+            p_tenant_id: "tenant-1",
+            p_assignment_id: "assignment-1",
+          });
+          return {
+            select: () => ({
+              maybeSingle: async () => ({
+                data: { id: missionaryProfileId },
+                error: null,
+              }),
+            }),
+          };
+        }
+        expect(name).toBe("missionary_workspace_activities");
         activityPage = args.p_donor_ids;
         expect(args).toEqual({
           p_donor_ids: expect.any(Array),
-          p_profile_id: missionaryProfileId,
           p_tenant_id: "tenant-1",
           p_assignment_id: "assignment-1",
         });
@@ -720,7 +737,11 @@ describe("getMissionaryDonorRows", () => {
     expect(fake.queries.donors!.operations).toEqual(
       expect.arrayContaining([
         { method: "eq", column: "tenant_id", value: "tenant-1" },
-        { method: "eq", column: "missionary_id", value: missionaryProfileId },
+        {
+          method: "eq",
+          column: "ministry_assignment_id",
+          value: missionaryProfileId,
+        },
       ]),
     );
     expectNoOperation(fake.queries.donor_activities!, {
@@ -733,16 +754,13 @@ describe("getMissionaryDonorRows", () => {
       column: "tenant_id",
       value: "tenant-1",
     });
-    // Pledges name the missionaries row, not the profile, so they are scoped
-    // through that row's profile: a partner's gifts to other missionaries
-    // must not count as this missionary's recurring support.
     expectNoOperation(fake.queries.donor_pledges!, {
       method: "eq",
-      column: "missionary_id",
+      column: "missionary.profile_id",
     });
     expect(fake.queries.donor_pledges!.operations).toContainEqual({
       method: "eq",
-      column: "missionary.profile_id",
+      column: "missionary_id",
       value: missionaryProfileId,
     });
     expect(fake.queries.donor_pledges!.operations).toContainEqual({

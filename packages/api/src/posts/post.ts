@@ -5,16 +5,18 @@ import {
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import {
+  WORKER_RECORD_NOT_SET_UP,
+  WORKER_RECORD_NOT_SET_UP_MESSAGE,
+} from "@asym/database/worker-record-state";
 import { revalidateTag } from "next/cache";
 import { type NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 
 import {
   commandClient,
-  isWorkerNotLinked,
+  isWorkerRecordNotSetUp,
   UPDATE_NOT_SAVED,
-  WORKER_NOT_LINKED,
-  WORKER_NOT_LINKED_CODE,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT } from "./select";
@@ -23,9 +25,10 @@ import { CACHE_TAGS } from "../shared/cache-tags";
 import {
   ApiHttpError,
   ensureJsonBody,
+  toApiHttpError,
   toErrorResponse,
 } from "../shared/http-errors";
-import { findProfileByUserId } from "../shared/queries";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 function revalidatePostTags(postId: string) {
@@ -116,10 +119,13 @@ export async function PATCH(
           { status: 409 },
         );
       }
-      if (isWorkerNotLinked(commandError)) {
+      if (isWorkerRecordNotSetUp(commandError)) {
         return NextResponse.json(
-          { error: WORKER_NOT_LINKED, code: WORKER_NOT_LINKED_CODE },
-          { status: 403 },
+          {
+            error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
+            code: WORKER_RECORD_NOT_SET_UP,
+          },
+          { status: 409 },
         );
       }
       if (commandError.code === "42501") {
@@ -169,45 +175,18 @@ export async function DELETE(
     const ctx = auth as AuthenticatedContext;
     const { postId } = postIdParamSchema.parse(await params);
 
-    const { data: profile } = await findProfileByUserId(
-      supabaseAdmin,
-      ctx.userId,
+    const { data: deleted, error } = await supabaseAdmin.rpc(
+      "missionary_workspace_post_delete",
+      {
+        ...workspaceArgs(missionaryScope(ctx)),
+        p_post_id: postId,
+        p_ip_address: request.headers.get("x-forwarded-for"),
+        p_user_agent: request.headers.get("user-agent"),
+      },
     );
-
-    if (!profile) {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
-    }
-
-    const { data: existingPost } = await supabaseAdmin
-      .from("posts")
-      .select("missionary_id")
-      .eq("id", postId)
-      .eq("tenant_id", ctx.tenantId)
-      .single();
-
-    if (!existingPost) {
+    if (error) throw toApiHttpError(error, error.message);
+    if (!deleted) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
-    }
-
-    if (existingPost.missionary_id !== profile.id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const { error } = await supabaseAdmin.rpc("atomic_delete_post_with_audit", {
-      p_post_id: postId,
-      p_tenant_id: ctx.tenantId,
-      p_actor_user_id: ctx.userId,
-      p_audit_action: "post_deleted",
-      p_details: {},
-      p_ip_address: request.headers.get("x-forwarded-for"),
-      p_user_agent: request.headers.get("user-agent"),
-    });
-
-    if (error) {
-      if (error.code === "P0002") {
-        return NextResponse.json({ error: "Post not found" }, { status: 404 });
-      }
-      return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
     revalidatePostTags(postId);

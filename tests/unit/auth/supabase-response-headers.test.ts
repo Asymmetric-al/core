@@ -76,19 +76,21 @@ vi.mock("@supabase/ssr", () => ({
           return { error: null };
         },
       },
-      from: () => ({
-        select: () => ({
-          or: () => ({
-            // The lookup is filtered by the resolved tenant (JB14).
-            eq: () => ({
-              maybeSingle: async () => {
-                refresh();
-                return { data: null, error: null };
-              },
-            }),
-          }),
-        }),
-      }),
+      from: () => {
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => {
+            refresh();
+            return { data: null, error: null };
+          },
+          limit: async () => {
+            refresh();
+            return { data: [], error: null };
+          },
+        };
+        return chain;
+      },
     };
   },
 }));

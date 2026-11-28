@@ -56,10 +56,10 @@ const READ = [
   ");",
   "",
 ].join("\n");
-/** A tree shaped like base: only the two follower-requests reads embed it. */
+/** A tree shaped like base: only the two allow-listed tests carry it. */
 const BASE: Record<string, string> = {
-  [FR_INDEX]: READ,
-  [FR_REQUEST]: READ,
+  [T2269]: READ,
+  [T2678]: READ,
   "README.md": "fixture\n",
 };
 /** Runs `git` in `cwd`; throws on failure. */
@@ -105,11 +105,18 @@ function verdict(root: string) {
   };
 }
 const PASS = { violations: [], missing: [] };
+function requiring(root: string, required: readonly string[]) {
+  const r = checkDonorsEmbed(root, scanMode(root), required);
+  return {
+    violations: r.violations.map((h) => `${h.file}:${h.line}`),
+    missing: r.missing,
+  };
+}
 
 describe("#2370 allow-list", () => {
-  it("C2: allow-lists exactly the two follower-requests reads and the #2269 acceptance test (D-18, AL-2678: and the WP5 PostgREST suite that sends the running build's follower-request read unchanged, to prove it still resolves)", () =>
+  it("C2: allow-lists exactly the #2269 acceptance test and the WP5 PostgREST suite that sends the running build's follower-request read unchanged (D-18, AL-2678 WP5 rest part C: the follower-request reads join their donor in SQL and no longer carry the hint)", () =>
     expect(Object.keys(DONORS_EMBED_ALLOW_LIST).sort()).toEqual(
-      [FR_INDEX, FR_REQUEST, T2269, T2678].sort(),
+      [T2269, T2678].sort(),
     ));
   it("C2: each allow-list entry has a one-line reason", () =>
     expect(
@@ -125,7 +132,7 @@ describe.each(["git", "no-index"] as const)(
     it("C3: the fixture is scanned in this mode", () =>
       expect(scanMode(tree(mode, BASE))).toBe(mode));
 
-    it("C3: a tree whose only hits are the follower-requests reads passes", () =>
+    it("C3: a tree whose only hits are the allow-listed files passes", () =>
       expect(verdict(tree(mode, BASE))).toEqual(PASS));
 
     it.each([
@@ -137,6 +144,8 @@ describe.each(["git", "no-index"] as const)(
       "root.ts",
       "tests/unit/acceptance/issue-2370/new.test.ts",
       "packages/api/src/follower-requests/extra.ts",
+      FR_INDEX,
+      FR_REQUEST,
       `vendor/copy/${FR_INDEX}`,
     ])("C4: an embed added at %s fails the check", (path) =>
       expect(verdict(tree(mode, { ...BASE, [path]: `\n${EMBED}` }))).toEqual({
@@ -159,7 +168,7 @@ describe.each(["git", "no-index"] as const)(
       });
     });
 
-    it.each([FR_INDEX, FR_REQUEST, T2269])(
+    it.each([T2269, T2678])(
       "C5: the same embed added at allow-listed %s passes",
       (path) =>
         expect(
@@ -169,23 +178,24 @@ describe.each(["git", "no-index"] as const)(
         ).toEqual(PASS),
     );
 
-    it("C6: a tree missing one follower-requests read reports it as stale", () => {
-      const { [FR_REQUEST]: _gone, ...rest } = BASE;
-      expect(verdict(tree(mode, rest))).toEqual({
+    it("C6: a tree missing one required read reports it as stale", () => {
+      const { [T2678]: _gone, ...rest } = BASE;
+      expect(requiring(tree(mode, rest), [T2678])).toEqual({
         violations: [],
-        missing: [FR_REQUEST],
+        missing: [T2678],
       });
     });
 
-    it("C6: a follower-requests read replaced by a comment naming the hint reports it as stale", () =>
+    it("C6: a required read replaced by a comment naming the hint reports it as stale", () =>
       expect(
-        verdict(
+        requiring(
           tree(mode, {
             ...BASE,
-            [FR_REQUEST]: `// The read-back no longer selects donor:${DONORS_EMBED}(id, name).\n`,
+            [T2678]: `// The read-back no longer selects donor:${DONORS_EMBED}(id, name).\n`,
           }),
+          [T2678],
         ),
-      ).toEqual({ violations: [], missing: [FR_REQUEST] }));
+      ).toEqual({ violations: [], missing: [T2678] }));
 
     it("C8: user color and column config does not change the verdict", () => {
       const root = tree(mode, { ...BASE, "docs/notes.md": `\n${EMBED}` });

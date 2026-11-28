@@ -4,6 +4,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { answeredCode } from "../worker-record-state";
+
 /**
  * Missionary "Partners" donor rows.
  *
@@ -123,15 +125,17 @@ async function fetchMissionaryDonorRowsPage(
 
   if (!response.ok) {
     let message = `Failed to load donors (${response.status})`;
+    let code: string | undefined;
     try {
       const body = (await response.json()) as { error?: unknown };
       if (body?.error) {
         message = String(body.error);
       }
+      code = answeredCode(body);
     } catch {
       // Keep the status-based message.
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status, code });
   }
 
   const body = (await response.json()) as Partial<MissionaryDonorRowsPage>;
