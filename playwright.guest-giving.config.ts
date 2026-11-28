@@ -5,18 +5,14 @@ import {
   JOURNEY_PUBLISHABLE_KEY,
   TURNSTILE_TEST_KEYS,
 } from "./tests/e2e/helpers/guest-giving";
-import {
-  devServerCommand,
-  shouldReuseExistingServer,
-} from "./tests/e2e/playwright-shared";
+import { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 
 const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";
-const SERVER_TIMEOUT_MS = Number(
-  process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 600_000,
-);
 const BUILD_AND_START_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 1_200_000,
 );
+
+const REUSE_SERVER = !LEVEL_2 && shouldReuseExistingServer(process.env);
 
 function builtServerCommand(app: string, port: number, hostname: string) {
   return `bun run --cwd apps/${app} build && bun run --cwd apps/${app} start -- --port ${port} --hostname ${hostname}`;
@@ -81,21 +77,21 @@ export default defineConfig({
       ),
       url: `http://127.0.0.1:${GUEST_GIVING_PORTS.donor}/api/playwright-ready`,
       env: givingEnv as Record<string, string>,
-      reuseExistingServer: shouldReuseExistingServer(process.env),
+      reuseExistingServer: REUSE_SERVER,
       timeout: BUILD_AND_START_TIMEOUT_MS,
     },
     ...(LEVEL_2
       ? [
           {
-            command: devServerCommand(
+            command: builtServerCommand(
               "admin",
               GUEST_GIVING_PORTS.admin,
               "localhost",
             ),
             url: `http://127.0.0.1:${GUEST_GIVING_PORTS.admin}/api/playwright-ready`,
             env: adminEnv as Record<string, string>,
-            reuseExistingServer: shouldReuseExistingServer(process.env),
-            timeout: SERVER_TIMEOUT_MS,
+            reuseExistingServer: false,
+            timeout: BUILD_AND_START_TIMEOUT_MS,
           },
         ]
       : []),

@@ -1,5 +1,11 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnOptions,
+} from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -222,20 +228,34 @@ function stackEnvironment(stack: StackValues): NodeJS.ProcessEnv {
   };
 }
 
-function readStack(env: NodeJS.ProcessEnv): StackValues {
+export type StatusRun = (
+  command: string,
+  args: readonly string[],
+) => { stdout?: string | null };
+
+const runStatus: StatusRun = (command, args) =>
+  spawnSync(command, [...args], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    shell: false,
+  });
+
+export function readStack(
+  env: NodeJS.ProcessEnv,
+  run: StatusRun = runStatus,
+): StackValues {
   const workdir = env.GIVING_PROOF_SUPABASE_WORKDIR?.trim();
-  const status = spawnSync(
-    process.execPath,
-    [
-      "scripts/supabase-cli.mjs",
-      "status",
-      "-o",
-      "env",
-      ...(workdir ? ["--workdir", workdir] : []),
-    ],
-    { cwd: REPO_ROOT, encoding: "utf8", shell: false },
+  const status = run(process.execPath, [
+    "scripts/supabase-cli.mjs",
+    "status",
+    "-o",
+    "env",
+    ...(workdir ? ["--workdir", workdir] : []),
+  ]);
+  return stackValuesFromStatus(
+    status.stdout ?? "",
+    "GIVING_PROOF_SUPABASE_WORKDIR",
   );
-  return stackValuesFromStatus(status.stdout ?? "");
 }
 
 function signingSecret(secretKey: string): string {
@@ -254,11 +274,45 @@ function signingSecret(secretKey: string): string {
   return secret;
 }
 
+export function portAnswering(
+  port: number,
+  hosts: readonly string[] = ["127.0.0.1", "::1"],
+): Promise<boolean> {
+  return Promise.all(
+    hosts.map(
+      (host) =>
+        new Promise<boolean>((resolve) => {
+          const socket = net.connect({ host, port });
+          socket.setTimeout(1_000);
+          socket.once("connect", () => {
+            socket.destroy();
+            resolve(true);
+          });
+          socket.once("timeout", () => {
+            socket.destroy();
+            resolve(false);
+          });
+          socket.once("error", () => resolve(false));
+        }),
+    ),
+  ).then((answers) => answers.some(Boolean));
+}
+
+export type SpawnLike = (
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+) => ChildProcess;
+
+const spawnChild: SpawnLike = (command, args, options) =>
+  spawn(command, [...args], options);
+
 function piped(
   child: ChildProcess,
   redact: (text: string) => string,
   sink: string[],
   echo: boolean,
+  seen: (chunk: string) => void = () => undefined,
 ) {
   for (const stream of [child.stdout, child.stderr]) {
     stream?.setEncoding("utf8");
@@ -266,16 +320,25 @@ function piped(
       const clean = redact(chunk);
       sink.push(clean);
       if (echo) process.stdout.write(clean);
+      seen(chunk);
     });
   }
 }
 
-function forwardEvents(
+type Listener = {
+  ready: Promise<void>;
+  exited: Promise<string>;
+  stop(): void;
+};
+
+function startListener(
+  spawnFn: SpawnLike,
   secretKey: string,
   redact: (text: string) => string,
   sink: string[],
-): ChildProcess {
-  const child = spawn(
+  readyTimeoutMs: number,
+): Listener {
+  const child = spawnFn(
     "stripe",
     [
       "listen",
@@ -290,18 +353,69 @@ function forwardEvents(
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  piped(child, redact, sink, false);
-  return child;
+  let settleReady: (error?: Error) => void = () => undefined;
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        settleReady(
+          new Error(
+            `the Stripe CLI listener printed no ready line within ${Math.round(readyTimeoutMs / 1000)} s`,
+          ),
+        ),
+      readyTimeoutMs,
+    );
+    settleReady = (error) => {
+      clearTimeout(timer);
+      settleReady = () => undefined;
+      if (error) reject(error);
+      else resolve();
+    };
+  });
+  ready.catch(() => undefined);
+  let gone = false;
+  let markGone: (why: string) => void = () => undefined;
+  const exited = new Promise<string>((resolve) => {
+    markGone = (why) => {
+      if (gone) return;
+      gone = true;
+      resolve(why);
+    };
+  });
+  piped(child, redact, sink, false, (chunk) => {
+    if (/\bReady!/.test(chunk)) settleReady();
+  });
+  child.on("error", (error) => {
+    markGone(`it could not start: ${error.message}`);
+    settleReady(
+      new Error(`the Stripe CLI listener could not start: ${error.message}`),
+    );
+  });
+  child.on("exit", (code, signal) => {
+    const why = signal ? `signal ${signal}` : `exit code ${String(code)}`;
+    markGone(why);
+    settleReady(
+      new Error(`the Stripe CLI listener stopped before it was ready (${why})`),
+    );
+  });
+  return {
+    ready,
+    exited,
+    stop: () => {
+      settleReady(new Error("the run stopped the Stripe CLI listener"));
+      if (!gone) child.kill("SIGTERM");
+    },
+  };
 }
 
-function runProof(
+function startProof(
+  spawnFn: SpawnLike,
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   redact: (text: string) => string,
   sink: string[],
   evidence: string,
-): Promise<number> {
-  const child = spawn(
+): { done: Promise<number>; stop(): void } {
+  const child = spawnFn(
     process.execPath,
     [
       path.join(REPO_ROOT, "node_modules", "@playwright", "test", "cli.js"),
@@ -324,13 +438,125 @@ function runProof(
     },
   );
   piped(child, redact, sink, true);
-  return new Promise((resolve) => {
+  const done = new Promise<number>((resolve) => {
     child.on("close", (code) => resolve(code ?? 1));
     child.on("error", () => resolve(1));
   });
+  return { done, stop: () => void child.kill("SIGTERM") };
 }
 
-export type ProofDeps = { fetch: Fetch };
+export type DbReadbackRow = {
+  donation_id: string;
+  status: string;
+  provider_account_ref: string | null;
+  livemode: boolean | null;
+  stripe_payment_intent_id: string | null;
+  paid_on: string | null;
+};
+
+function readDbReadback(evidence: string): DbReadbackRow[] | null {
+  try {
+    const rows: unknown = JSON.parse(
+      readFileSync(path.join(evidence, "db-readback.json"), "utf8"),
+    );
+    return Array.isArray(rows) ? (rows as DbReadbackRow[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+const recordedPaid = (row: DbReadbackRow) =>
+  row.status === "completed" &&
+  row.livemode === false &&
+  typeof row.stripe_payment_intent_id === "string" &&
+  row.paid_on !== null &&
+  row.paid_on === row.provider_account_ref;
+
+export function compareReadbacks(
+  rows: readonly DbReadbackRow[] | null,
+  stripe: Record<string, readonly IntentReadback[]>,
+  accounts: Record<string, string>,
+): string[] {
+  if (!rows)
+    return [
+      "db-readback.json is missing, so the run cannot show what Core recorded",
+    ];
+  const problems: string[] = [];
+  const byGift = new Map(rows.map((row) => [row.donation_id, row]));
+  const intents = Object.entries(stripe).flatMap(([name, list]) =>
+    list.map((intent) => ({ intent, account: accounts[name] })),
+  );
+  for (const row of rows) {
+    if ((row.status === "completed" || row.paid_on) && !recordedPaid(row))
+      problems.push(
+        `gift ${row.donation_id} is ${row.status}, recorded on ${String(row.provider_account_ref)}, its success observed on ${row.paid_on ?? "no account"}`,
+      );
+    if (!recordedPaid(row)) continue;
+    const found = intents.find(
+      ({ intent }) => intent.id === row.stripe_payment_intent_id,
+    );
+    if (
+      !found ||
+      found.intent.status !== "succeeded" ||
+      found.account !== row.provider_account_ref
+    )
+      problems.push(
+        `gift ${row.donation_id} is recorded as paid by ${String(row.stripe_payment_intent_id)} on ${String(row.provider_account_ref)}, which Stripe does not show succeeded on that account`,
+      );
+  }
+  for (const { intent, account } of intents) {
+    const gift = intent.metadata?.asym_intake;
+    if (!gift || intent.status !== "succeeded") continue;
+    const row = byGift.get(gift);
+    if (!row) continue;
+    if (
+      !recordedPaid(row) ||
+      row.stripe_payment_intent_id !== intent.id ||
+      row.provider_account_ref !== account
+    )
+      problems.push(
+        `${intent.id} succeeded on ${String(account)}, and Core has not recorded gift ${gift} as paid by it on that account`,
+      );
+  }
+  if (!rows.some(recordedPaid)) problems.push("Core recorded no gift as paid");
+  return problems;
+}
+
+export type Interrupts = {
+  signal(): NodeJS.Signals | null;
+  wait(): Promise<NodeJS.Signals>;
+  release(): void;
+};
+
+export type ProofDeps = {
+  fetch: Fetch;
+  spawn: SpawnLike;
+  readStack: (env: NodeJS.ProcessEnv) => StackValues;
+  signingSecret: (secretKey: string) => string;
+  requireDisposable: (options: {
+    databaseUrl: string;
+    action: string;
+    psqlBin: string;
+  }) => unknown;
+  portAnswering: (port: number) => Promise<boolean>;
+  waitForQuiet: (stopped: Promise<unknown>) => Promise<void>;
+  interrupts: () => Interrupts;
+  readyTimeoutMs: number;
+  evidenceRoot: string;
+};
+
+const DEFAULT_DEPS: ProofDeps = {
+  fetch: (url, init) => fetch(url, init),
+  spawn: spawnChild,
+  readStack: (env) => readStack(env),
+  signingSecret,
+  requireDisposable: (options) => requireDisposableDatabase(options),
+  portAnswering: (port) => portAnswering(port),
+  waitForQuiet: (stopped) => waitForQuietMachine(10, stopped),
+  interrupts: holdInterrupts,
+  readyTimeoutMs: 120_000,
+  evidenceRoot: REPO_ROOT,
+};
 
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
@@ -338,31 +564,51 @@ export async function main(
   deps: Partial<ProofDeps> = {},
 ): Promise<number> {
   const settings = readProofSettings(env);
-  const get = stripeGetter(deps.fetch ?? fetch, settings.secretKey);
+  const d: ProofDeps = { ...DEFAULT_DEPS, ...deps };
+  for (const port of [GUEST_GIVING_PORTS.donor, GUEST_GIVING_PORTS.admin]) {
+    if (await d.portAnswering(port))
+      throw new Error(
+        `port ${port} already answers: the Level 2 proof builds and starts its own servers and drives no other; stop what serves port ${port} (a Level 1 run or an older proof) and run it again`,
+      );
+  }
+  const get = stripeGetter(d.fetch, settings.secretKey);
   const startedAt = new Date();
   const since = Math.floor(startedAt.getTime() / 1000) - 60;
-  const evidence = evidencePath(REPO_ROOT, startedAt);
+  const evidence = evidencePath(d.evidenceRoot, startedAt);
   mkdirSync(path.join(evidence, "screenshots"), { recursive: true });
 
   await verifyTestAccounts(get, settings.accounts);
-  const stack = readStack(env);
-  requireDisposableDatabase({
+  const stack = d.readStack(env);
+  d.requireDisposable({
     databaseUrl: stack.dbUrl,
     action: "write the giving proof's fixture",
-    psqlBin: "psql",
+    psqlBin: env.PSQL_BIN?.trim() || "psql",
   });
 
-  const webhookSecret = signingSecret(settings.secretKey);
+  const webhookSecret = d.signingSecret(settings.secretKey);
   const redact = redactor([settings.secretKey, webhookSecret]);
   const listenerLog: string[] = [];
   const proofLog: string[] = [];
-  const interrupts = holdInterrupts();
-  const listener = forwardEvents(settings.secretKey, redact, listenerLog);
+  const interrupts = d.interrupts();
+  const listener = startListener(
+    d.spawn,
+    settings.secretKey,
+    redact,
+    listenerLog,
+    d.readyTimeoutMs,
+  );
   let code = 1;
+  let failure: string | null = null;
   try {
-    await waitForQuietMachine(10, interrupts.wait());
+    const before = await Promise.race([
+      listener.ready.then(() => null),
+      interrupts.wait(),
+    ]);
+    if (before) return 130;
+    await d.waitForQuiet(interrupts.wait());
     if (interrupts.signal()) return 130;
-    code = await runProof(
+    const proof = startProof(
+      d.spawn,
       argv,
       {
         ...serverEnvironment(settings, webhookSecret, env),
@@ -372,6 +618,21 @@ export async function main(
       proofLog,
       evidence,
     );
+    const outcome = await Promise.race([
+      proof.done.then((exit) => ({ exit })),
+      listener.exited.then((stopped) => ({ stopped })),
+      interrupts.wait().then((signal) => ({ signal })),
+    ]);
+    if (!("exit" in outcome)) {
+      proof.stop();
+      await proof.done;
+    }
+    if ("stopped" in outcome)
+      throw new Error(
+        `the Stripe CLI listener stopped during the run (${outcome.stopped}): no event after that reached Core, so the run proves nothing`,
+      );
+    if ("signal" in outcome) return 130;
+    code = outcome.exit;
     const readback: Record<string, IntentReadback[]> = {};
     for (const [name, account] of Object.entries(settings.accounts))
       readback[name] = await paymentIntentsSince(get, account, since);
@@ -379,9 +640,26 @@ export async function main(
       path.join(evidence, "stripe-readback.json"),
       redact(JSON.stringify(readback, null, 2)),
     );
+    const problems = compareReadbacks(
+      readDbReadback(evidence),
+      readback,
+      settings.accounts,
+    );
+    writeFileSync(
+      path.join(evidence, "readback-comparison.json"),
+      redact(JSON.stringify({ problems }, null, 2)),
+    );
+    if (problems.length > 0) {
+      failure = `Core's database and Stripe disagree: ${problems.join("; ")}`;
+      process.stderr.write(`[giving-proof] ${redact(failure)}\n`);
+      return code === 0 ? 1 : code;
+    }
     return interrupts.signal() ? 130 : code;
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+    throw error;
   } finally {
-    listener.kill("SIGTERM");
+    listener.stop();
     interrupts.release();
     writeFileSync(
       path.join(evidence, "stripe-listen.log"),
@@ -396,6 +674,8 @@ export async function main(
             startedAt: startedAt.toISOString(),
             finishedAt: new Date().toISOString(),
             playwrightExit: code,
+            interrupted: interrupts.signal(),
+            failure,
             accounts: settings.accounts,
             donorPort: GUEST_GIVING_PORTS.donor,
             adminPort: GUEST_GIVING_PORTS.admin,
