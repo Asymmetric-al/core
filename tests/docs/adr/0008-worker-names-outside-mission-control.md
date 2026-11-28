@@ -477,11 +477,23 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4, so twelve stay open. Short p
     PDF (`receipt-pdf.ts:70`). Owner: WP8b (retires the snapshots, builds
     immutable receipt facts, rules plan `:441` against `:345` and on free-text
     memos), with WP14's firewall.
-11. **GraphQL `posts`, `post`** (`handler.ts:300-335`) fail closed
-    (`PGRST200`); `createPost` (`handler.ts:533-539`) is removed by
-    AL-2680 (WP7 pull request 1), whose own-ministry lane is the one
-    writer of an update. Owner: WP4b; if repaired, they select
-    `post_author_public_name`, and the photo moves with WP7.
+11. **GraphQL `posts`, `post` and `deletePost`** fail closed. `posts` and
+    `post` (`handler.ts:341-411`) first read the rows on the caller's own
+    token (`postsReadByCaller`, `:52-57`), so the posts read policy and its
+    review and restriction rules decide which updates come back; then
+    `withPostMissionaries` (`:77-103`) asks the service-role client for each
+    row's worker through `missionaries!missionary_id` (`:46-47`: `bio`,
+    `mission_field`, the funding figures, `worker_public_name` and
+    `profile.avatar_url`). `posts.missionary_id` references `profiles`, not
+    `missionaries`, so PostgREST answers `PGRST200` and the resolver throws
+    before any row is returned. `deletePost` (`:557-579`) reads the same
+    embed with `.single()`, so it answers "Post not found" for every
+    update. A repair that finds the relationship serves the worker unless
+    the row is `worker_withheld` (`:98-101`, `null` then), with that
+    profile photo. `createPost` is gone since AL-2680 (WP7 pull request 1),
+    whose own-ministry lane is the one writer of an update. Owner: WP4b; a
+    repaired reader selects `post_author_public_name` and no worker record,
+    and the photo moves with WP7 (the approved photo or none).
 12. **GraphQL `Query.missionaries` and `Query.missionary`**
     (`handler.ts:249-288`) show any member every worker's `bio`,
     `mission_field`, `funding_goal`, `current_funding` and
