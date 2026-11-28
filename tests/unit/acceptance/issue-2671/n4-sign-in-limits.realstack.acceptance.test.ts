@@ -290,18 +290,24 @@ describe.skipIf(!ADMIN_URL)(
     async function addressRowFreeWhileWaitingOnAccount(call: string) {
       const account = unique("lock-order");
       const address = uniqueAddress();
-      for (const [kind, key] of [
-        ["address", address],
-        ["account", account],
-      ] as const)
-        await db.query(
-          "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 1)",
-          [kind, digest(key)],
-        );
       const holder = await connected();
       const caller = await connected("service_role");
       const prober = await connected();
       try {
+        await caller.query("BEGIN");
+        const callerWindow = (
+          await caller.query(
+            "SELECT date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') AS w",
+          )
+        ).rows[0].w as Date;
+        for (const [kind, key] of [
+          ["address", address],
+          ["account", account],
+        ] as const)
+          await db.query(
+            "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, $3, 1)",
+            [kind, digest(key), callerWindow],
+          );
         await holder.query("BEGIN");
         await holder.query(
           "SELECT 1 FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1 FOR UPDATE",
@@ -323,6 +329,7 @@ describe.skipIf(!ADMIN_URL)(
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");
         await called;
+        await caller.query("COMMIT");
         return probe;
       } finally {
         await Promise.all([holder, caller, prober].map((c) => c.end()));
