@@ -1,0 +1,686 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  cookies: new Map<string, string>(),
+  take: vi.fn(),
+  release: vi.fn(),
+  clear: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://password-fixture.supabase.co",
+    key: "fixture-anon-key",
+  }),
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () =>
+      Array.from(fixture.cookies, ([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => {
+      fixture.cookies.set(name, value);
+    },
+  }),
+}));
+
+vi.mock(
+  "../../../packages/api/src/identity/sign-in-limits",
+  async (importActual) => {
+    const actual = await importActual<Record<string, unknown>>();
+    return {
+      ...actual,
+      takeSignInAttempt: fixture.take,
+      releaseSignInAttempt: fixture.release,
+      clearSignInAccount: fixture.clear,
+    };
+  },
+);
+
+import { POST } from "../../../packages/api/src/auth/password";
+import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
+
+const CURRENT = "current account phrase";
+const NEXT = "next account phrase";
+const EMAIL = "Known@Example.test";
+const USER = {
+  id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
+  aud: "authenticated",
+  role: "authenticated",
+  email: EMAIL.toLowerCase(),
+  app_metadata: {},
+  user_metadata: {},
+  created_at: "2026-11-01T00:00:00Z",
+};
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+const SIGNATURE = Buffer.from("fixture-signature").toString("base64url");
+
+function jwt(
+  amr: Array<{ method: string; timestamp: number }>,
+  options: { sessionId?: string; signature?: string } = {},
+) {
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [
+    part({ alg: "HS256", typ: "JWT" }),
+    part({
+      sub: USER.id,
+      email: USER.email,
+      aud: "authenticated",
+      role: "authenticated",
+      session_id: options.sessionId ?? "session-1",
+      exp: nowSeconds() + 3600,
+      amr,
+    }),
+    options.signature ?? SIGNATURE,
+  ].join(".");
+}
+
+function withSession(
+  method: "password" | "recovery",
+  ageSeconds = 60,
+  signature?: string,
+) {
+  const accessToken = jwt([{ method, timestamp: nowSeconds() - ageSeconds }], {
+    signature,
+  });
+  const session = {
+    access_token: accessToken,
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: nowSeconds() + 3600,
+    refresh_token: "fixture-refresh-token",
+    user: USER,
+  };
+  fixture.cookies.set(
+    "sb-password-fixture-auth-token",
+    `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
+  );
+  return accessToken;
+}
+
+type Call = { method: string; url: string; auth: string | null; body: string };
+
+function sessionInJar(): { access_token: string } | null {
+  const value = fixture.cookies.get("sb-password-fixture-auth-token");
+  if (!value?.startsWith("base64-")) return null;
+  return JSON.parse(Buffer.from(value.slice(7), "base64url").toString());
+}
+
+function fakeProvider(
+  options: {
+    updateRefusal?: "weak_password" | "same_password";
+    refuseFreshSignIn?: boolean;
+    refuseFreshUser?: boolean;
+    failedLogouts?: number;
+    logoutFailure?: "503" | "dropped";
+    logoutEndsUnconfirmed?: "503" | "dropped";
+    saveAnswer?:
+      | "429"
+      | "502 after saving"
+      | "500 after saving"
+      | "dropped after saving"
+      | "unreadable after saving";
+    userReadsAnswered?: number;
+  } = {},
+) {
+  const calls: Call[] = [];
+  const issued: string[] = [];
+  let stored = CURRENT;
+  let logoutsFailed = 0;
+  const ended = new Set<string | null>();
+  let userReads = 0;
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const headers = new Headers(init?.headers);
+    const call = {
+      method: init?.method ?? "GET",
+      url,
+      auth: headers.get("authorization"),
+      body: String(init?.body ?? ""),
+    };
+    calls.push(call);
+    if (url.includes("/auth/v1/token?grant_type=password")) {
+      const body = JSON.parse(call.body) as { email: string; password: string };
+      const fresh = stored !== CURRENT;
+      if (
+        body.email.toLowerCase() === USER.email &&
+        body.password === stored &&
+        !(fresh && options.refuseFreshSignIn)
+      ) {
+        const token = jwt([{ method: "password", timestamp: nowSeconds() }], {
+          sessionId: `session-${issued.length + 2}`,
+        });
+        issued.push(token);
+        return Response.json({
+          access_token: token,
+          token_type: "bearer",
+          expires_in: 3600,
+          expires_at: nowSeconds() + 3600,
+          refresh_token: `refresh-${issued.length}`,
+          user: USER,
+        });
+      }
+      return Response.json(
+        {
+          code: 400,
+          error_code: "invalid_credentials",
+          msg: "Invalid login credentials",
+        },
+        { status: 400 },
+      );
+    }
+    if (url.includes("/auth/v1/logout")) {
+      if (ended.has(call.auth))
+        return Response.json(
+          {
+            code: 403,
+            error_code: "session_not_found",
+            msg: "Session from session_id claim in JWT does not exist",
+          },
+          { status: 403 },
+        );
+      if (options.logoutEndsUnconfirmed) {
+        ended.add(call.auth);
+        if (options.logoutEndsUnconfirmed === "dropped")
+          throw new TypeError("fetch failed");
+        return Response.json(
+          { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
+          { status: 503 },
+        );
+      }
+      if (logoutsFailed < (options.failedLogouts ?? 0)) {
+        logoutsFailed += 1;
+        if (options.logoutFailure === "dropped")
+          throw new TypeError("fetch failed");
+        return Response.json(
+          { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
+          { status: 503 },
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (
+      url.endsWith("/auth/v1/user") &&
+      call.method === "GET" &&
+      options.refuseFreshUser &&
+      issued.some((token) => call.auth === `Bearer ${token}`)
+    )
+      return Response.json(
+        { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
+        { status: 403 },
+      );
+    if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
+      if (options.updateRefusal)
+        return Response.json(
+          {
+            code: 422,
+            error_code: options.updateRefusal,
+            msg:
+              options.updateRefusal === "same_password"
+                ? "New password should be different from the old password."
+                : "Password should contain at least one character of each",
+          },
+          { status: 422 },
+        );
+      if (options.saveAnswer === "429")
+        return Response.json(
+          {
+            code: 429,
+            error_code: "over_request_rate_limit",
+            msg: "Request rate limit reached",
+          },
+          { status: 429 },
+        );
+      stored = (JSON.parse(call.body) as { password: string }).password;
+      if (options.saveAnswer === "502 after saving")
+        return new Response("Bad Gateway", { status: 502 });
+      if (options.saveAnswer === "500 after saving")
+        return Response.json(
+          { code: 500, error_code: "unexpected_failure", msg: "failure" },
+          { status: 500 },
+        );
+      if (options.saveAnswer === "dropped after saving")
+        throw new TypeError("fetch failed");
+      if (options.saveAnswer === "unreadable after saving")
+        return new Response("<html>", { status: 200 });
+      return Response.json(USER);
+    }
+    if (url.endsWith("/auth/v1/user")) {
+      userReads += 1;
+      if (
+        options.userReadsAnswered !== undefined &&
+        userReads > options.userReadsAnswered
+      )
+        return new Response("Service Unavailable", { status: 503 });
+      if (!call.auth?.endsWith(`.${SIGNATURE}`))
+        return Response.json(
+          { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
+          { status: 403 },
+        );
+      return Response.json(USER);
+    }
+    throw new Error(`Unexpected request from Core's password route: ${url}`);
+  });
+  return { fetch, calls, issued };
+}
+
+function change(
+  body: unknown,
+  headers: Record<string, string> = { "x-forwarded-for": "198.51.100.9" },
+) {
+  return POST(
+    new Request("http://localhost:3000/api/auth/password", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+const WINDOW = "2026-11-28T12:00:00+00:00";
+
+let provider: ReturnType<typeof fakeProvider>;
+const logged: unknown[][] = [];
+const updates = () =>
+  provider.calls.filter(
+    (call) => call.method === "PUT" && call.url.endsWith("/auth/v1/user"),
+  );
+const verifications = () =>
+  provider.calls.filter((call) => call.url.includes("grant_type=password"));
+
+beforeEach(() => {
+  fixture.cookies.clear();
+  fixture.take
+    .mockReset()
+    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
+  fixture.release.mockReset().mockResolvedValue(undefined);
+  fixture.clear.mockReset().mockResolvedValue(undefined);
+  provider = fakeProvider();
+  vi.stubGlobal("fetch", provider.fetch);
+  logged.length = 0;
+  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      logged.push(args);
+    });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Core's password route (AL-2671 N4 PR 1)", () => {
+  it("refuses a signed-out browser and calls nothing", async () => {
+    const response = await change({
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+    });
+    expect(response.status).toBe(401);
+    expect(provider.calls).toEqual([]);
+  });
+
+  it("refuses a wrong current password, changes nothing, and counts it against the account and the address", async () => {
+    withSession("password");
+    const response = await change({
+      currentPassword: "not the current phrase",
+      newPassword: NEXT,
+    });
+    const body = await response.text();
+    expect(response.status).toBe(403);
+    expect(JSON.parse(body)).toMatchObject({
+      ok: false,
+      code: "CURRENT_PASSWORD_REFUSED",
+    });
+    expect(body).not.toMatch(/invalid login credentials/i);
+    expect(updates()).toEqual([]);
+    expect(fixture.take).toHaveBeenCalledWith({
+      account: USER.email,
+      address: "198.51.100.9",
+    });
+    expect(fixture.release).not.toHaveBeenCalled();
+  });
+
+  it("with the right current password, ends the check's own session before changing the password on the person's session", async () => {
+    const personToken = withSession("password");
+    const response = await change({
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+
+    const order = provider.calls.map((call) =>
+      call.url.includes("grant_type=password")
+        ? "verify"
+        : call.url.includes("/logout")
+          ? `logout ${call.auth}`
+          : call.method === "PUT"
+            ? `update ${call.auth}`
+            : null,
+    );
+    expect(order.filter(Boolean)).toEqual([
+      "verify",
+      `logout Bearer ${provider.issued[0]}`,
+      `update Bearer ${personToken}`,
+    ]);
+    expect(JSON.parse(updates()[0]!.body)).toMatchObject({ password: NEXT });
+    expect(fixture.release).toHaveBeenCalledWith(
+      { account: USER.email, address: "198.51.100.9", window: WINDOW },
+      { cleared: true },
+    );
+  });
+
+  it("gives the check's reservation back to the window it was taken in (N4 closing round, J3)", async () => {
+    withSession("password");
+    const reservation = {
+      account: USER.email,
+      address: "198.51.100.9",
+      window: "2026-11-28T12:00:00+00:00",
+    };
+    fixture.take.mockResolvedValueOnce(reservation);
+    await change({ currentPassword: CURRENT, newPassword: NEXT });
+    expect(fixture.release).toHaveBeenCalledWith(reservation, {
+      cleared: true,
+    });
+  });
+
+  it("a limited check never reaches the provider and changes nothing", async () => {
+    withSession("password");
+    fixture.take.mockResolvedValueOnce(null);
+    const response = await change({
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+    });
+    expect(response.status).toBe(429);
+    expect(verifications()).toEqual([]);
+    expect(updates()).toEqual([]);
+
+    fixture.take.mockRejectedValueOnce(new SignInLimitsUnavailableError());
+    expect(
+      (await change({ currentPassword: CURRENT, newPassword: NEXT })).status,
+    ).toBe(503);
+    expect(updates()).toEqual([]);
+  });
+
+  it("saves without a current password only on a recovery session inside its window, checked on the server", async () => {
+    withSession("password");
+    const ordinary = await change({ newPassword: NEXT });
+    expect(ordinary.status).toBe(403);
+    expect(await ordinary.json()).toMatchObject({
+      code: "CURRENT_PASSWORD_REQUIRED",
+    });
+    expect(updates()).toEqual([]);
+
+    withSession("recovery", 2 * 60 * 60);
+    expect((await change({ newPassword: NEXT })).status).toBe(403);
+    expect(updates()).toEqual([]);
+
+    withSession("recovery", 60);
+    const recovery = await change({ newPassword: NEXT });
+    expect(recovery.status).toBe(200);
+    expect(fixture.clear).toHaveBeenCalledWith(USER.email);
+    expect(updates()).toHaveLength(1);
+    expect(
+      verifications().map((call) => JSON.parse(call.body).password),
+    ).toEqual([NEXT]);
+  });
+
+  it("refuses a short new password, and gives Core's words, not the provider's, when the provider refuses one", async () => {
+    withSession("password");
+    expect(
+      (await change({ currentPassword: CURRENT, newPassword: "short" })).status,
+    ).toBe(400);
+    expect(verifications()).toEqual([]);
+
+    provider = fakeProvider({ updateRefusal: "weak_password" });
+    vi.stubGlobal("fetch", provider.fetch);
+    const refused = await change({
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+    });
+    const body = await refused.text();
+    expect(refused.status).toBe(422);
+    expect(body).not.toMatch(/at least one character/i);
+  });
+
+  it("answers the provider's refusal of the old password again in Core's words, as Core's own check does", async () => {
+    withSession("recovery", 60);
+    provider = fakeProvider({ updateRefusal: "same_password" });
+    vi.stubGlobal("fetch", provider.fetch);
+    const response = await change({ newPassword: NEXT });
+    const body = await response.text();
+    expect(response.status).toBe(400);
+    expect(JSON.parse(body)).toMatchObject({ code: "PASSWORD_UNCHANGED" });
+    expect(body).not.toMatch(/different from the old password/i);
+  });
+
+  it("ends the recovery exception with its save: the person goes on in a fresh session made from the new password, the recovery session is ended, and a second save needs the current password", async () => {
+    const recoveryToken = withSession("recovery", 60);
+    const saved = await change({ newPassword: NEXT });
+    expect(saved.status).toBe(200);
+    expect(
+      provider.calls
+        .filter((call) => call.url.includes("/auth/v1/logout"))
+        .map((call) => call.auth),
+    ).toEqual([`Bearer ${recoveryToken}`]);
+    expect(sessionInJar()?.access_token).toBe(provider.issued.at(-1));
+
+    const again = await change({ newPassword: "third account phrase" });
+    expect(again.status).toBe(403);
+    expect(await again.json()).toMatchObject({
+      code: "CURRENT_PASSWORD_REQUIRED",
+    });
+  });
+
+  it("keeps the person signed in on the recovery session when no fresh session can be made, and logs it", async () => {
+    provider = fakeProvider({ refuseFreshSignIn: true });
+    vi.stubGlobal("fetch", provider.fetch);
+    const recoveryToken = withSession("recovery", 60);
+    const saved = await change({ newPassword: NEXT });
+    expect(saved.status).toBe(200);
+    expect(sessionInJar()?.access_token).toBe(recoveryToken);
+    expect(
+      provider.calls.filter((call) => call.url.includes("/auth/v1/logout")),
+    ).toEqual([]);
+    expect(JSON.stringify(logged)).toContain("recovery_session_not_replaced");
+  });
+
+  it("refuses a session whose token the provider did not sign, however recent its recovery", async () => {
+    withSession("recovery", 60, Buffer.from("forged").toString("base64url"));
+    const response = await change({ newPassword: NEXT });
+    expect(response.status).toBe(401);
+    expect(updates()).toEqual([]);
+  });
+
+  describe("a session Core made is ended for real, or the failure is counted (N4 closing round, J2)", () => {
+    const logouts = () =>
+      provider.calls
+        .filter((call) => call.url.includes("/auth/v1/logout"))
+        .map((call) => call.auth);
+
+    function failingLogouts(
+      failedLogouts: number,
+      logoutFailure: "503" | "dropped",
+      extra: Parameters<typeof fakeProvider>[0] = {},
+    ) {
+      provider = fakeProvider({ failedLogouts, logoutFailure, ...extra });
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each(["503", "dropped"] as const)(
+      "a check whose logout fails once (%s) is ended by a second request carrying that session's token, and nothing is logged",
+      async (failure) => {
+        failingLogouts(1, failure);
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(200);
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).not.toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it.each(["503", "dropped"] as const)(
+      "a check whose logout fails twice (%s) is logged as password_check_session_not_ended",
+      async (failure) => {
+        failingLogouts(2, failure);
+        withSession("password");
+        await change({ currentPassword: CURRENT, newPassword: NEXT });
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it.each(["503", "dropped"] as const)(
+      "a logout the provider carried out without confirming it (%s) counts as ended when the second request learns the session is gone, and nothing is logged (N4 bounded addition, K2)",
+      async (failure) => {
+        provider = fakeProvider({ logoutEndsUnconfirmed: failure });
+        vi.stubGlobal("fetch", provider.fetch);
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(200);
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).not.toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it("a recovery session whose end fails once is ended by a second request carrying its token, and nothing is logged", async () => {
+      failingLogouts(1, "503");
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(logouts()).toEqual([
+        `Bearer ${recoveryToken}`,
+        `Bearer ${recoveryToken}`,
+      ]);
+      expect(JSON.stringify(logged)).not.toContain(
+        "recovery_session_not_revoked",
+      );
+    });
+
+    it("a recovery session whose end fails twice is logged as recovery_session_not_revoked", async () => {
+      failingLogouts(2, "dropped");
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(logouts()).toEqual([
+        `Bearer ${recoveryToken}`,
+        `Bearer ${recoveryToken}`,
+      ]);
+      expect(JSON.stringify(logged)).toContain("recovery_session_not_revoked");
+    });
+
+    it("a fresh session that could not be set, whose end fails twice, gets two requests carrying its token and is logged as recovery_fresh_session_not_ended", async () => {
+      failingLogouts(2, "503", { refuseFreshUser: true });
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(sessionInJar()?.access_token).toBe(recoveryToken);
+      const fresh = `Bearer ${provider.issued.at(-1)}`;
+      expect(logouts()).toEqual([fresh, fresh]);
+      expect(JSON.stringify(logged)).toContain(
+        "recovery_fresh_session_not_ended",
+      );
+    });
+  });
+
+  describe("the words after a save was sent (N4 closing round, J5)", () => {
+    const CHANGE_UNCONFIRMED =
+      "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+    const RESET_UNCONFIRMED =
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+
+    function answering(options: Parameters<typeof fakeProvider>[0]) {
+      provider = fakeProvider(options);
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each([
+      "502 after saving",
+      "500 after saving",
+      "dropped after saving",
+      "unreadable after saving",
+    ] as const)(
+      "a save sent to the provider and answered %s is unconfirmed, never a failure",
+      async (saveAnswer) => {
+        answering({ saveAnswer });
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({
+          ok: false,
+          code: "PASSWORD_UNCONFIRMED",
+          error: CHANGE_UNCONFIRMED,
+        });
+        expect(updates()).toHaveLength(1);
+      },
+    );
+
+    it("a recovery save sent and then lost is unconfirmed in the reset screen's words", async () => {
+      answering({ saveAnswer: "dropped after saving" });
+      withSession("recovery", 60);
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({
+        ok: false,
+        code: "PASSWORD_UNCONFIRMED",
+        error: RESET_UNCONFIRMED,
+      });
+    });
+
+    it("a save the provider refused in its own words is a known failure (twin)", async () => {
+      answering({ saveAnswer: "429" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNAVAILABLE",
+      });
+    });
+
+    it("a recovery window the provider could not read is unavailable, not expired", async () => {
+      answering({ userReadsAnswered: 1 });
+      withSession("recovery", 60);
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNAVAILABLE",
+      });
+      expect(updates()).toEqual([]);
+    });
+  });
+
+  it("never writes a password to a log", async () => {
+    withSession("password");
+    await change({
+      currentPassword: "not the current phrase",
+      newPassword: NEXT,
+    });
+    await change({ currentPassword: CURRENT, newPassword: NEXT });
+    const text = JSON.stringify(logged.map((args) => args.map(String)));
+    expect(text).not.toContain(CURRENT);
+    expect(text).not.toContain(NEXT);
+    expect(text).not.toContain("not the current phrase");
+  });
+});
