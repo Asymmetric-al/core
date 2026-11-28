@@ -1,6 +1,10 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  answeredCode,
+  isWorkerRecordNotSetUpError,
+} from "@asym/database/worker-record-state";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
 import { useRetainedDraft } from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,6 +102,7 @@ type ProfilePageViewModel = {
   isFetching: boolean;
   /** The load failed with nothing loaded, so there is nothing to edit. */
   fetchError: string | null;
+  notSetUp: boolean;
   /** A refetch failed over a loaded profile, which stays editable. */
   refreshError: string | null;
   /** Requests the saved profile again after a failed load or refetch. */
@@ -186,7 +191,10 @@ export function useProfilePageView(): ProfilePageViewModel {
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) revokeRead();
         const message = asString(payload?.error);
-        throw new Error(message || "Failed to load profile");
+        throw Object.assign(new Error(message || "Failed to load profile"), {
+          status: res.status,
+          code: answeredCode(payload),
+        });
       }
 
       return payload && "profile" in payload
@@ -486,6 +494,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     isLoading,
     isFetching: profileQuery.isFetching,
     fetchError,
+    notSetUp: isWorkerRecordNotSetUpError(profileQuery.error),
     refreshError,
     refetch: profileQuery.refetch,
     profile,

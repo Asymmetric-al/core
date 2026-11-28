@@ -1,6 +1,7 @@
 "use client";
 
 import { refreshPendingFollowRequestCount } from "@asym/database/hooks";
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { fetchJsonResult, fetchResult } from "@asym/lib/http/fetch-result";
 import { isPostContentEmpty } from "@asym/ui/components/shadcn/rich-text-editor";
 import { useRetainedDraft } from "@asym/ui/hooks";
@@ -70,6 +71,7 @@ type WorkerFeedPageViewModel = {
   hasUnsavedWriting: boolean;
   /** True when follow requests couldn't be loaded. */
   requestsError: boolean;
+  notSetUp: boolean;
   reloadPosts: () => Promise<void>;
   reloadDrafts: () => Promise<void>;
   reloadRequests: () => Promise<void>;
@@ -161,12 +163,8 @@ function answeredOrTyped(
   };
 }
 
-function refusedAsNotLinked(error: FetchFailure) {
-  return (
-    error.kind === "http" &&
-    error.status === 403 &&
-    (error.payload as { code?: unknown } | null)?.code === "worker_not_linked"
-  );
+function refusedAsNotSetUp(error: FetchFailure) {
+  return error.kind === "http" && isWorkerRecordNotSetUpError(error);
 }
 
 export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
@@ -324,6 +322,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const [draftsError, setDraftsError] = useState(false);
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
   const [requestsError, setRequestsError] = useState(false);
+  const [notSetUp, setNotSetUp] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<Post | null>(null);
   const [followerRequests, setFollowerRequests] = useState<FollowerRequest[]>(
     [],
@@ -378,6 +377,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (status === "published") {
           setFeedError(publishedFeedErrorMessage(result.error));
         } else {
+          if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
         toast.error("Could not load feed", { id: "worker-feed-load-error" });
@@ -413,6 +413,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         "Failed to fetch follower requests:",
         toError(result.error),
       );
+      if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
       setRequestsError(true);
     }
   }, []);
@@ -457,6 +458,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (status === "published") {
           setFeedError(publishedFeedErrorMessage(result.error));
         } else {
+          if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
         toast.error("Could not load feed", { id: "worker-feed-load-error" });
@@ -480,6 +482,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           "Failed to fetch follower requests:",
           toError(result.error),
         );
+        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
         setRequestsError(true);
         toast.error("Could not load follower requests", {
           id: "worker-feed-follower-requests-load-error",
@@ -605,8 +608,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         finishSave(save, false);
         if (result.error.kind === "http" && result.error.status === 401)
           revokeRead();
-        if (refusedAsNotLinked(result.error)) {
-          toast.error(result.error.message);
+        if (refusedAsNotSetUp(result.error)) {
+          setNotSetUp(true);
         } else if (
           result.error.kind === "http" &&
           result.error.status === 403
@@ -668,8 +671,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       finishSave(save, false);
       if (!result.ok && save.isCurrent() && result.error.kind === "http") {
         if (result.error.status === 401) revokeRead();
-        if (result.error.status === 403 && !refusedAsNotLinked(result.error))
-          revokeWrite();
+        if (result.error.status === 403) revokeWrite();
+        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
       }
       return;
     }
@@ -879,6 +882,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     isLoadingDrafts,
     hasUnsavedWriting,
     requestsError,
+    notSetUp,
     reloadPosts,
     reloadDrafts,
     reloadRequests,

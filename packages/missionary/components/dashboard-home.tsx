@@ -5,6 +5,7 @@ import {
   useMissionaryPortalSnapshot,
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth, useDonationMetrics, useLocaleFormat } from "@asym/lib/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -34,6 +35,7 @@ import {
   monthlyPartnerCount,
   recentGifts,
 } from "./home/home-model";
+import { WorkerRecordNotSetUp } from "./worker-record-not-set-up";
 
 import type { DonationMetrics } from "@asym/lib/hooks";
 
@@ -181,6 +183,17 @@ function DashboardHomeContent({
             <Skeleton className="h-80 rounded-xl lg:col-span-7" />
             <Skeleton className="h-80 rounded-xl lg:col-span-5" />
           </div>
+        </div>
+      </HomeFrame>
+    );
+  }
+
+  if (isWorkerRecordNotSetUpError(portalQuery.error)) {
+    return (
+      <HomeFrame title={title} description={description}>
+        <div className="section-gap">
+          {belowHeaderSlot}
+          <WorkerRecordNotSetUp />
         </div>
       </HomeFrame>
     );

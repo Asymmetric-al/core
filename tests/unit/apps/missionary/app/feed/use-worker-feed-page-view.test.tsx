@@ -1001,9 +1001,12 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
     expect(Number.isNaN(Date.parse(saved?.created_at ?? ""))).toBe(false);
   });
 
-  it("shows the route's sentence and keeps the draft and the composer writable when the worker record is not linked", async () => {
+  it("turns to the workspace's one not-set-up state and keeps the draft and the composer writable when the sign-in has no worker record here (D-18, AL-2678 WP5 rest part C: the route's 409 WORKER_RECORD_NOT_SET_UP replaces WP7's 403 worker_not_linked)", async () => {
     serve(() =>
-      jsonResponse(403, { error: NOT_LINKED, code: "worker_not_linked" }),
+      jsonResponse(409, {
+        error: NOT_LINKED,
+        code: "WORKER_RECORD_NOT_SET_UP",
+      }),
     );
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -1011,7 +1014,10 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
 
     await act(() => result.current.handlePost("published"));
 
-    expect(toast.error).toHaveBeenCalledWith(NOT_LINKED);
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
+    );
     expect(result.current.canWrite).toBe(true);
     expect(result.current.postContent).toBe("<p>Rainy season</p>");
   });

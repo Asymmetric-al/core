@@ -2,6 +2,7 @@
 "use no memo";
 
 import { useLocaleFormat } from "@asym/lib/hooks";
+import { WorkerRecordNotSetUp } from "@asym/missionary/components/worker-record-not-set-up";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   AlertDialog,
@@ -674,6 +675,17 @@ function WorkerFeedPageView() {
   } = useDeleteFocusReturn(vm);
   if (!vm.canRead) {
     return <p role="status">Your updates are unavailable in this account.</p>;
+  }
+  if (vm.notSetUp) {
+    return (
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
+        <PageHeader
+          title="Updates"
+          description="Share news, stories and prayer requests with your partners."
+        />
+        <WorkerRecordNotSetUp />
+      </div>
+    );
   }
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">

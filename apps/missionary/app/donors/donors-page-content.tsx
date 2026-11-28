@@ -1,6 +1,8 @@
 "use client";
 
 import { motion } from "@asym/lib/motion";
+import { WorkerRecordNotSetUp } from "@asym/missionary/components/worker-record-not-set-up";
+import { PageHeader } from "@asym/ui/components/page-header";
 import * as React from "react";
 
 import { DonorsPageDetail } from "./donors-page-detail";
@@ -9,8 +11,21 @@ import { DonorsPageHeader } from "./donors-page-header";
 import { DonorsPageRoster } from "./donors-page-roster";
 import { DonorsPageStats } from "./donors-page-stats";
 import { OpenPartnerFromLink } from "./open-partner-from-link";
+import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 export function DonorsPageContent() {
+  const { status } = useDonorsPageViewFields();
+  if (status.notSetUp) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title="Partners"
+          description="The people and churches who support your ministry."
+        />
+        <WorkerRecordNotSetUp />
+      </div>
+    );
+  }
   return (
     <motion.div
       initial={{ opacity: 0 }}

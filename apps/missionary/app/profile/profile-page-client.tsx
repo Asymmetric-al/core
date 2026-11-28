@@ -5,6 +5,7 @@ import {
   MISSIONARY_SETTINGS_HEADER_VT_NAME,
   useWithinViewTransitionRouteLayer,
 } from "@asym/lib/view-transitions";
+import { WorkerRecordNotSetUp } from "@asym/missionary/components/worker-record-not-set-up";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
@@ -85,6 +86,18 @@ export function ProfilePageClient() {
 
   if (vm.isLoading && !vm.readRevoked && !loadRetry.retrying) {
     return <ProfileSkeleton />;
+  }
+
+  if (vm.notSetUp) {
+    return (
+      <div className="space-y-6 pb-20">
+        <PageHeader
+          title="Giving page"
+          titleViewTransitionName={MISSIONARY_SETTINGS_HEADER_VT_NAME}
+        />
+        <WorkerRecordNotSetUp />
+      </div>
+    );
   }
 
   const showsProfile = !loadFailed && !unavailable;
