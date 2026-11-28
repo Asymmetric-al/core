@@ -523,7 +523,7 @@ function GiveForm(props: {
   );
 }
 
-export function CheckoutPageClient(props: CheckoutPageClientProps) {
+function CheckoutGift(props: CheckoutPageClientProps) {
   const { link } = props;
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
@@ -832,5 +832,15 @@ export function CheckoutPageClient(props: CheckoutPageClientProps) {
         </Card>
       </div>
     </div>
+  );
+}
+
+export function CheckoutPageClient(props: CheckoutPageClientProps) {
+  const target = props.link.target;
+  return (
+    <CheckoutGift
+      key={target ? `${target.kind}:${target.id}` : "none"}
+      {...props}
+    />
   );
 }
