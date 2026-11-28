@@ -14,14 +14,16 @@ import {
 import {
   Field,
   FieldContent,
+  FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import {
   RadioGroup,
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
+import { RichTextViewer } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import {
   useModerationActions,
@@ -54,7 +56,6 @@ function ReasonDialog({
   submitLabel,
   onSubmit,
   children,
-  canSubmit = true,
   onOpen,
 }: {
   trigger: string;
@@ -64,14 +65,14 @@ function ReasonDialog({
   submitLabel: string;
   onSubmit: (reason: string) => Promise<string | null>;
   children?: ReactNode;
-  canSubmit?: boolean;
   onOpen?: () => void;
 }) {
   const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [blank, setBlank] = useState(false);
   const submit = useSubmit();
-  const ready = canSubmit && !normalizesToNothing(reason);
   return (
     <Dialog
       open={open}
@@ -79,6 +80,7 @@ function ReasonDialog({
         if (submit.pending) return;
         if (next) {
           setReason("");
+          setBlank(false);
           submit.setError(null);
           onOpen?.();
         }
@@ -92,16 +94,22 @@ function ReasonDialog({
           </Button>
         }
       />
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent scrollable className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!ready) return;
+            if (submit.pending) return;
+            if (normalizesToNothing(reason)) {
+              setBlank(true);
+              field.current?.focus();
+              return;
+            }
             void submit
               .run(() => onSubmit(reason))
               .then((done) => {
@@ -110,17 +118,26 @@ function ReasonDialog({
           }}
         >
           {children}
-          <Field>
+          <Field data-invalid={blank || undefined}>
             <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
             <Textarea
+              ref={field}
               id={`${id}-reason`}
               value={reason}
               maxLength={REASON_MAX}
               rows={3}
-              required
+              aria-required
+              aria-invalid={blank || undefined}
+              aria-describedby={blank ? `${id}-reason-error` : undefined}
               disabled={submit.pending}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => {
+                setReason(event.target.value);
+                setBlank(false);
+              }}
             />
+            {blank ? (
+              <FieldError id={`${id}-reason-error`}>Give a reason.</FieldError>
+            ) : null}
           </Field>
           {submit.error ? (
             <p role="alert" className="text-sm text-destructive">
@@ -136,13 +153,70 @@ function ReasonDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submit.pending || !ready}>
+            <Button type="submit" disabled={submit.pending}>
               {submitLabel}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type BoundVersion = {
+  version: ModerationPost["content_version"];
+  content: string;
+  changed: boolean;
+};
+
+function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
+  const { reject } = useModerationActions();
+  const [bound, setBound] = useState<BoundVersion>({
+    version: post.content_version,
+    content: post.content,
+    changed: false,
+  });
+  return (
+    <ReasonDialog
+      trigger="Don’t approve"
+      triggerLabel={`Don’t approve ${name}`}
+      title={`Don’t approve “${name}”`}
+      description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
+      submitLabel="Don’t approve"
+      onOpen={() =>
+        setBound({
+          version: post.content_version,
+          content: post.content,
+          changed: false,
+        })
+      }
+      onSubmit={async (reason) => {
+        const { error, changedTo } = await reject(
+          { id: post.id, content_version: bound.version, name },
+          reason,
+        );
+        if (changedTo)
+          setBound({
+            version: changedTo.content_version,
+            content: changedTo.content,
+            changed: true,
+          });
+        return error;
+      }}
+    >
+      {bound.changed ? (
+        <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <p className="text-sm font-medium">
+            This update changed after you opened it. Its words now:
+          </p>
+          {bound.content ? (
+            <RichTextViewer value={bound.content} />
+          ) : (
+            <p className="text-sm text-muted-foreground">No content</p>
+          )}
+        </div>
+      ) : null}
+    </ReasonDialog>
   );
 }
 
@@ -164,18 +238,13 @@ export function UpdateReviewActions({
             size="sm"
             aria-label={`Approve ${name}`}
             disabled={approve.pending}
-            onClick={() => void approve.run(() => review(post, "approve"))}
+            onClick={() =>
+              void approve.run(() => review({ ...post, name }, "approve"))
+            }
           >
             Approve
           </Button>
-          <ReasonDialog
-            trigger="Don’t approve"
-            triggerLabel={`Don’t approve ${name}`}
-            title={`Don’t approve “${name}”`}
-            description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
-            submitLabel="Don’t approve"
-            onSubmit={(reason) => review(post, "reject", reason)}
-          />
+          <RejectDialog post={post} name={name} />
         </div>
         {approve.error ? (
           <p role="alert" className="text-sm text-destructive">
@@ -192,7 +261,7 @@ export function UpdateReviewActions({
         title={`Withdraw “${name}”`}
         description="The update leaves every feed but its author’s and a reviewer’s at the next request. Its author sees your reason."
         submitLabel="Withdraw update"
-        onSubmit={(reason) => review(post, "withdraw", reason)}
+        onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
   return null;
