@@ -195,6 +195,22 @@ describe("the local Supabase workflow's path filter", () => {
   );
 
   it.each([
+    "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts",
+    "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
+    "packages/api/src/missionary-portal/**",
+    "packages/api/src/follower-requests/**",
+    "packages/api/src/missionaries/**",
+    "packages/api/src/profile/**",
+    "packages/api/src/posts/**",
+    "packages/api/src/shared/missionary-authority.ts",
+  ])(
+    "starts the workspace's proof when %s, the suite, its fixture or a route it drives, changes (AL-2678, WP5 rest part C)",
+    (file) => {
+      expect(paths).toContain(file);
+    },
+  );
+
+  it.each([
     "tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
     "packages/api/src/admin/posts/**",
   ])(
