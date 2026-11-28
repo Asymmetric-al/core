@@ -184,7 +184,46 @@ export async function createGivingWorld(
 }
 
 export async function removeGivingWorld(db: pg.Client, world: GivingWorld) {
-  const tenants = [world.tenants.A, world.tenants.B];
+  await removeTenants(db, [world.tenants.A, world.tenants.B]);
+}
+
+const PROOF_TENANT = /^gg-([0-9a-f]{10})-(a|b)$/;
+
+export async function removeLeftWorlds(
+  db: pg.Client,
+  accounts: GivingAccounts,
+) {
+  const bound = (
+    await db.query(
+      `SELECT a.provider_account_id AS account, t.slug
+         FROM public.payment_provider_accounts AS a
+         JOIN public.tenants AS t ON t.id = a.tenant_id
+        WHERE a.provider_account_id = ANY($1::text[])
+          AND a.livemode = false`,
+      [[accounts.A1, accounts.A2, accounts.B1]],
+    )
+  ).rows as Array<{ account: string; slug: string }>;
+  const order = [accounts.A1, accounts.A2, accounts.B1];
+  bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
+  const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
+  if (foreign)
+    throw new Error(
+      `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
+    );
+  const runs = [
+    ...new Set(bound.map((row) => PROOF_TENANT.exec(row.slug)![1]!)),
+  ];
+  if (runs.length === 0) return;
+  const tenants = (
+    await db.query(
+      "SELECT id FROM public.tenants WHERE slug = ANY($1::text[])",
+      [runs.flatMap((run) => [`gg-${run}-a`, `gg-${run}-b`])],
+    )
+  ).rows.map((row: { id: string }) => row.id);
+  await removeTenants(db, tenants);
+}
+
+async function removeTenants(db: pg.Client, tenants: string[]) {
   const tables = (
     await db.query(
       `SELECT pg_catalog.format('%I.%I', c.table_schema, c.table_name) AS name

@@ -8,6 +8,7 @@ import {
   type Locator,
   type Page,
   type Request,
+  type Response,
 } from "@playwright/test";
 import pg from "pg";
 
@@ -85,10 +86,9 @@ test.beforeAll(async () => {
   );
   db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
-  world = await createGivingWorld(
-    db,
-    LEVEL_2 ? proofAccounts() : journeyAccounts(),
-  );
+  const accounts = LEVEL_2 ? proofAccounts() : journeyAccounts();
+  if (LEVEL_2) await removeLeftWorlds(db, accounts);
+  world = await createGivingWorld(db, accounts);
 });
 
 test.afterAll(async () => {
@@ -97,7 +97,11 @@ test.afterAll(async () => {
     if (world && LEVEL_2 && EVIDENCE)
       writeFileSync(
         path.join(EVIDENCE, "db-readback.json"),
-        JSON.stringify(await givingReadback(db, world), null, 2),
+        JSON.stringify(
+          { tenants: world.tenants, rows: await givingReadback(db, world) },
+          null,
+          2,
+        ),
       );
     if (world) await removeGivingWorld(db, world);
   } finally {
@@ -819,7 +823,7 @@ function intakeAnswers(page: Page) {
   return answers;
 }
 
-const RECORDED_PAID = `SELECT d.status, d.provider_account_ref, d.livemode, d.amount::int AS amount,
+const RECORDED_PAID = `SELECT d.status, d.provider_account_ref, d.livemode, d.amount::int AS amount, d.currency,
        (SELECT p.provider_account_ref
           FROM public.payment_observations AS p
          WHERE p.tenant_id = d.tenant_id
@@ -829,8 +833,29 @@ const RECORDED_PAID = `SELECT d.status, d.provider_account_ref, d.livemode, d.am
          LIMIT 1) AS paid_on
   FROM public.donations AS d
  WHERE d.stripe_payment_intent_id = $1
-   AND d.tenant_id = ANY($2::uuid[])
+   AND d.tenant_id = $2
    AND d.intake_format = 'line_based'`;
+
+const NAMES_B1 = `SELECT
+  (SELECT count(*)::int FROM public.donations AS d
+    WHERE d.tenant_id = ANY($1::uuid[])
+      AND (d.fund_id = $2 OR d.provider_account_ref = $3)) AS donations,
+  (SELECT count(*)::int FROM public.donation_intake_lines AS l
+    WHERE l.tenant_id = ANY($1::uuid[]) AND l.fund_id = $2) AS intake_lines,
+  (SELECT count(*)::int FROM public.donation_intake_requests AS r
+    WHERE r.tenant_id = ANY($1::uuid[])
+      AND (EXISTS (SELECT 1 FROM public.donations AS d
+                    WHERE d.id = r.donation_id
+                      AND (d.fund_id = $2 OR d.provider_account_ref = $3))
+        OR EXISTS (SELECT 1 FROM public.donation_intake_lines AS l
+                    WHERE l.donation_id = r.donation_id AND l.fund_id = $2))) AS intake_requests,
+  (SELECT count(*)::int FROM public.donation_saga_outbox AS o
+    WHERE o.tenant_id = ANY($1::uuid[])
+      AND (o.fund_id = $2 OR o.provider_account_ref = $3)) AS provider_requests`;
+
+const isIntake = (response: Response) =>
+  response.request().method() === "POST" &&
+  new URL(response.url()).pathname === "/api/donate";
 
 async function expectRecordedPaid(
   answers: Array<Promise<IntakeAnswer>>,
@@ -852,12 +877,7 @@ async function expectRecordedPaid(
     await expect
       .poll(
         async () =>
-          (
-            await db.query(RECORDED_PAID, [
-              intent,
-              [world.tenants.A, world.tenants.B],
-            ])
-          ).rows,
+          (await db.query(RECORDED_PAID, [intent, world.tenants.A])).rows,
         { timeout: 120_000 },
       )
       .toEqual([
@@ -867,6 +887,7 @@ async function expectRecordedPaid(
           paid_on: account,
           livemode: false,
           amount,
+          currency: "usd",
         },
       ]);
   }
@@ -919,7 +940,19 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     );
     await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
     await shot(page, "c07-other-organization");
-    expect((await givingCounts(db, world.tenants.B)).gifts).toBe(0);
+    const touched = await db.query(NAMES_B1, [
+      [world.tenants.A, world.tenants.B],
+      world.funds.B1,
+      world.accounts.B1,
+    ]);
+    expect(touched.rows).toEqual([
+      {
+        donations: 0,
+        intake_lines: 0,
+        intake_requests: 0,
+        provider_requests: 0,
+      },
+    ]);
   });
 
   test("C17 two tabs with one gift make one payment @level2", async ({
@@ -941,14 +974,34 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await enterCard(tab, "4242424242424242");
       await waitForChallenge(tab);
     }
+    const firstAnswer = page.waitForResponse(isIntake, { timeout: 120_000 });
     await page.getByRole("button", { name: /^Give \$/ }).click();
+    expect((await firstAnswer).status()).toBe(200);
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    const secondAnswer = second.waitForResponse(isIntake, {
+      timeout: 120_000,
+    });
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect.poll(() => firstPosts.length + secondPosts.length).toBe(2);
-    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
-    for (const tab of [page, second])
-      await expect(tab.getByText(WORDS.received)).toBeVisible({
-        timeout: 120_000,
+    const replay = await secondAnswer;
+    const replayed = (await replay.json()) as IntakeAnswer & {
+      error?: unknown;
+    };
+    const [first] = await Promise.all(answers);
+    if (replay.status() === 200)
+      expect(replayed.clientSecret).toBe(first?.clientSecret);
+    else
+      expect({ status: replay.status(), error: replayed.error }).toEqual({
+        status: 409,
+        error: "gift_already_completed",
       });
+    await expect(second.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(firstPosts).toHaveLength(1);
+    expect(secondPosts).toHaveLength(1);
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     await expectRecordedPaid(
       [...answers, ...secondAnswers],
       world.accounts.A1,
