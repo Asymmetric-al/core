@@ -325,6 +325,27 @@ describe("choosing a new password", () => {
       ).toBe("/forgot-password");
     });
 
+    it("a recovery session that ended before the save (signed out, revoked) says the link has expired and offers a new one, never 'Sign in again' (N4 bounded addition, K1)", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "PASSWORD_SIGNED_OUT",
+            error: "Sign in again, then change your password.",
+          },
+          { status: 401 },
+        ),
+      );
+      expect(alert.textContent).toContain("This link has expired");
+      expect(alert.textContent).not.toContain("Sign in again");
+      expect(
+        within(alert)
+          .getByRole("link", { name: "Send a new link" })
+          .getAttribute("href"),
+      ).toBe("/forgot-password");
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+
     it("a provider that could not be reached reads unavailable, not expired (twin)", async () => {
       const alert = await saveAnswered(
         Response.json(

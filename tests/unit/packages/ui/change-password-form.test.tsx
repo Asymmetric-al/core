@@ -195,6 +195,22 @@ describe("ChangePasswordForm", () => {
     });
   });
 
+  it("keeps its own sentence for an ended session in a signed-in area (twin of N4 bounded addition, K1)", async () => {
+    passwordRoute.mockResolvedValueOnce(
+      refusal(
+        401,
+        "PASSWORD_SIGNED_OUT",
+        "Sign in again, then change your password.",
+      ),
+    );
+    render(<ChangePasswordForm />);
+    fillChange();
+    submit();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Sign in again, then change your password.",
+    );
+  });
+
   it("says what a change does to the person's other sessions", () => {
     render(<ChangePasswordForm />);
     expect(
