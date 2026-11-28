@@ -94,7 +94,7 @@ function ReasonDialog({
           </Button>
         }
       />
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent scrollable className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -163,12 +163,19 @@ function ReasonDialog({
   );
 }
 
+type BoundVersion = {
+  version: ModerationPost["content_version"];
+  content: string;
+  changed: boolean;
+};
+
 function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
-  const { review } = useModerationActions();
-  const [opened, setOpened] = useState(post.content_version);
-  const [refused, setRefused] = useState<number | null | undefined>(undefined);
-  const changed = refused !== undefined && post.content_version !== refused;
-  const version = changed ? post.content_version : opened;
+  const { reject } = useModerationActions();
+  const [bound, setBound] = useState<BoundVersion>({
+    version: post.content_version,
+    content: post.content,
+    changed: false,
+  });
   return (
     <ReasonDialog
       trigger="Don’t approve"
@@ -176,27 +183,34 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
       title={`Don’t approve “${name}”`}
       description="The update stays off every feed but its author’s and a reviewer’s. Its author sees your reason."
       submitLabel="Don’t approve"
-      onOpen={() => {
-        setOpened(post.content_version);
-        setRefused(undefined);
-      }}
+      onOpen={() =>
+        setBound({
+          version: post.content_version,
+          content: post.content,
+          changed: false,
+        })
+      }
       onSubmit={async (reason) => {
-        const refusal = await review(
-          { id: post.id, content_version: version },
-          "reject",
+        const { error, changedTo } = await reject(
+          { id: post.id, content_version: bound.version, name },
           reason,
         );
-        if (refusal !== null) setRefused(version);
-        return refusal;
+        if (changedTo)
+          setBound({
+            version: changedTo.content_version,
+            content: changedTo.content,
+            changed: true,
+          });
+        return error;
       }}
     >
-      {changed ? (
+      {bound.changed ? (
         <div className="flex flex-col gap-2 rounded-md border border-border p-3">
           <p className="text-sm font-medium">
             This update changed after you opened it. Its words now:
           </p>
-          {post.content ? (
-            <RichTextViewer value={post.content} />
+          {bound.content ? (
+            <RichTextViewer value={bound.content} />
           ) : (
             <p className="text-sm text-muted-foreground">No content</p>
           )}
@@ -224,7 +238,9 @@ export function UpdateReviewActions({
             size="sm"
             aria-label={`Approve ${name}`}
             disabled={approve.pending}
-            onClick={() => void approve.run(() => review(post, "approve"))}
+            onClick={() =>
+              void approve.run(() => review({ ...post, name }, "approve"))
+            }
           >
             Approve
           </Button>
@@ -245,7 +261,7 @@ export function UpdateReviewActions({
         title={`Withdraw “${name}”`}
         description="The update leaves every feed but its author’s and a reviewer’s at the next request. Its author sees your reason."
         submitLabel="Withdraw update"
-        onSubmit={(reason) => review(post, "withdraw", reason)}
+        onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
   return null;

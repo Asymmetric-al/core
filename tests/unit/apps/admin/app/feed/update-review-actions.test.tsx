@@ -10,8 +10,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client";
+import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 
 const identity = vi.hoisted(() => ({
   tenant: { id: "tenant-a" },
@@ -60,7 +60,6 @@ const HELD = {
 
 type Sent = { url: string; method: string; body: unknown };
 
-/** What one review answer does: "fail" changes nothing and answers 500; "lost" commits and loses the answer. */
 type Fault = "fail" | "lost";
 
 const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
@@ -82,8 +81,6 @@ function stubServer(
   const stored = () => [queue.waiting, queue.live, queue.held];
   const refuse = (status: number, error: string) =>
     Response.json({ error }, { status });
-  // The route's checks in the route's order, then the command's; a decision
-  // that passes them moves the update's review state, as the command does.
   const decide = (url: string, body: unknown): Response | "commit" => {
     const { decision, version, reason } = (body ?? {}) as {
       decision?: "approve" | "reject" | "withdraw";
@@ -421,7 +418,6 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(queue.waiting.review_state).toBe("rejected");
-    // The emptied queue gives way to All posts, where a rejected update has no review controls.
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Don’t approve Clinic opens" }),

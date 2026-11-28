@@ -3,6 +3,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
 
 export interface ModerationAuthor {
   full_name?: string | null;
@@ -114,47 +115,95 @@ export function useModerationFeed() {
 const UNCONFIRMED =
   "Couldn’t confirm whether that went through. The list has been refreshed: check the update before you try again.";
 
+export const ModerationNotice = createContext<(notice: string) => void>(
+  () => undefined,
+);
+
+type Sent = { status: number | null; error: string | null };
+
 async function sendJson(
   url: string,
   method: "POST" | "PUT",
   body: unknown,
-): Promise<string | null> {
+): Promise<Sent> {
   const response = await ownApiFetch(url, {
     method,
     credentials: "same-origin",
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
-  if (response?.ok) return null;
+  if (response?.ok) return { status: response.status, error: null };
   const answer = (await response?.json().catch(() => null)) as {
     error?: unknown;
   } | null;
-  return typeof answer?.error === "string" ? answer.error : UNCONFIRMED;
+  return {
+    status: response?.status ?? null,
+    error: typeof answer?.error === "string" ? answer.error : UNCONFIRMED,
+  };
 }
+
+type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
+  name: string;
+};
 
 export function useModerationActions() {
   const queryClient = useQueryClient();
+  const tell = useContext(ModerationNotice);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["moderation"] });
+  const newestListed = (id: string) => {
+    let latest: ModerationPost | null = null;
+    for (const [, data] of queryClient.getQueriesData<
+      Partial<ModerationPostsResponse>
+    >({ queryKey: ["moderation"] }))
+      for (const post of data?.posts ?? [])
+        if (
+          post.id === id &&
+          (latest === null ||
+            (post.content_version ?? 0) > (latest.content_version ?? 0))
+        )
+          latest = post;
+    return latest;
+  };
+  const decide = async (
+    post: ReviewTarget,
+    decision: "approve" | "reject" | "withdraw",
+    reason?: string,
+  ) => {
+    const sent = await sendJson(
+      `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
+      "POST",
+      decision === "withdraw"
+        ? { decision, reason }
+        : {
+            decision,
+            version: post.content_version,
+            ...(reason === undefined ? {} : { reason }),
+          },
+    );
+    if (sent.error === UNCONFIRMED)
+      tell(
+        `Couldn’t confirm whether your decision on “${post.name}” went through. The list has been refreshed: check the update before you try again.`,
+      );
+    await refresh();
+    return sent;
+  };
   return {
     review: async (
-      post: Pick<ModerationPost, "id" | "content_version">,
-      decision: "approve" | "reject" | "withdraw",
+      post: ReviewTarget,
+      decision: "approve" | "withdraw",
       reason?: string,
-    ) => {
-      const error = await sendJson(
-        `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
-        "POST",
-        decision === "withdraw"
-          ? { decision, reason }
-          : {
-              decision,
-              version: post.content_version,
-              ...(reason === undefined ? {} : { reason }),
-            },
-      );
-      await refresh();
-      return error;
+    ) => (await decide(post, decision, reason)).error,
+    reject: async (post: ReviewTarget, reason: string) => {
+      const sent = await decide(post, "reject", reason);
+      const latest = sent.status === 409 ? newestListed(post.id) : null;
+      return {
+        error: sent.error,
+        changedTo:
+          latest && latest.content_version !== post.content_version
+            ? latest
+            : null,
+      };
     },
     setPolicy: async (policy: {
       ministryAssignmentId: string;
@@ -162,7 +211,7 @@ export function useModerationActions() {
       mode: PublicationMode;
       reason: string;
     }) => {
-      const error = await sendJson(
+      const { error } = await sendJson(
         "/api/admin/publication-policies",
         "PUT",
         policy,
