@@ -198,6 +198,21 @@ describe("asking for a reset link", () => {
 });
 
 describe("choosing a new password", () => {
+  it("says the link cannot be checked right now, never that it expired, when the provider could not be reached, and offers to try again (N4 1b, issue 2877 item 8)", () => {
+    render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "We can’t check your link right now",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("This link has expired")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Try again" }).getAttribute("href"),
+    ).toBe("/forgot-password/reset");
+    expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
   it("explains an expired or reused link and offers a new one", () => {
     render(<ResetPasswordScreen appId="donor" recovery={null} />);
 

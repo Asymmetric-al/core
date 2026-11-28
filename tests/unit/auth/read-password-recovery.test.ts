@@ -80,4 +80,19 @@ describe("reading a password recovery session", () => {
     auth.getClaims.mockResolvedValue(result);
     await expect(readPasswordRecovery()).resolves.toBeNull();
   });
+
+  it.each([
+    [
+      "a fetch that never arrived",
+      { name: "AuthRetryableFetchError", status: 0 },
+    ],
+    ["a gateway failure", { name: "AuthRetryableFetchError", status: 503 }],
+    ["the provider's own failure", { name: "AuthApiError", status: 500 }],
+  ])(
+    "answers unavailable, never expired, when the provider could not be reached: %s (N4 1b, issue 2877 item 8)",
+    async (_label, error) => {
+      auth.getClaims.mockResolvedValue({ data: null, error });
+      await expect(readPasswordRecovery()).resolves.toBe("unavailable");
+    },
+  );
 });
