@@ -242,6 +242,42 @@ type MetricsReader =
   | NonNullable<ReturnType<typeof getAdminClient>["client"]>
   | ReturnType<typeof createSessionReader>;
 
+type StaffWorkerRow = {
+  id: string;
+  tenant_id: string | null;
+  profile_id: string | null;
+};
+
+async function staffWorkerFor(
+  dataReader: MetricsReader,
+  tenantId: string,
+  id: string,
+): Promise<{
+  data: StaffWorkerRow | null;
+  error: PermissionErrorLike | null;
+}> {
+  const byWorker = await dataReader
+    .from("missionaries")
+    .select("id, tenant_id, profile_id")
+    .eq("tenant_id", tenantId)
+    .eq("id", id)
+    .maybeSingle();
+  if (byWorker.error || byWorker.data)
+    return {
+      data: byWorker.data as StaffWorkerRow | null,
+      error: byWorker.error,
+    };
+  const byLogin = await dataReader
+    .from("missionaries")
+    .select("id, tenant_id, profile_id")
+    .eq("tenant_id", tenantId)
+    .eq("profile_id", id)
+    .limit(2);
+  if (byLogin.error) return { data: null, error: byLogin.error };
+  const rows = (byLogin.data ?? []) as StaffWorkerRow[];
+  return { data: rows.length === 1 ? (rows[0] ?? null) : null, error: null };
+}
+
 /**
  * PostgREST answers at most `max_rows` (1,000, supabase/config.toml) rows per
  * request, and the analytics window can hold more gifts than that.
@@ -406,14 +442,11 @@ export async function GET(
       );
     }
 
-    const { data: missionary, error: missionaryError } = await dataReader
-      .from("missionaries")
-      .select("id, tenant_id, profile_id")
-      .or(`id.eq.${missionaryId},profile_id.eq.${missionaryId}`)
-      // The resolved tenant's record only, before one row is taken: a person
-      // with a missionary record in two organizations has two (JB14).
-      .eq("tenant_id", auth.tenantId)
-      .maybeSingle();
+    const { data: missionary, error: missionaryError } = await staffWorkerFor(
+      dataReader,
+      auth.tenantId,
+      missionaryId,
+    );
 
     if (missionaryError) {
       const status = isPermissionError(missionaryError) ? 403 : 500;
