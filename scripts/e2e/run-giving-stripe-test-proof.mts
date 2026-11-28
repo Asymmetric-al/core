@@ -143,20 +143,61 @@ export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
       headers,
     });
     if (!response.ok) {
-      throw new Error(`Stripe answered ${response.status} for ${pathname}`);
+      const body = (await response.json().catch(() => null)) as {
+        error?: { code?: unknown };
+      } | null;
+      const code =
+        typeof body?.error?.code === "string" ? body.error.code : undefined;
+      throw Object.assign(
+        new Error(
+          `Stripe answered ${response.status}${code ? ` (${code})` : ""} for ${pathname}`,
+        ),
+        { code },
+      );
     }
     return response.json();
   };
 }
 
+const NOT_YET_READABLE = "account_not_yet_compatible_with_v2";
+
+async function readAccount(
+  get: StripeGet,
+  name: string,
+  id: string,
+  waitMs: number,
+  retryMs: number,
+): Promise<{ livemode?: unknown }> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return (await get(`/v2/core/accounts/${id}`)) as { livemode?: unknown };
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== NOT_YET_READABLE) throw error;
+      if (Date.now() >= until)
+        throw new Error(
+          `${name} (${id}) cannot yet be read through Stripe's accounts API (${NOT_YET_READABLE}): a new TEST account becomes readable some minutes after it is made, and the run waited ${Math.round(waitMs / 60_000)} minutes (GIVING_PROOF_ACCOUNT_WAIT_MINUTES); run it again later`,
+        );
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(retryMs, Math.max(0, until - Date.now()))),
+      );
+    }
+  }
+}
+
 export async function verifyTestAccounts(
   get: StripeGet,
   accounts: Record<AccountName, string>,
+  wait: { waitMs?: number; retryMs?: number } = {},
 ): Promise<void> {
   for (const [name, id] of Object.entries(accounts)) {
-    const account = (await get(`/v2/core/accounts/${id}`)) as {
-      livemode?: unknown;
-    };
+    const account = await readAccount(
+      get,
+      name,
+      id,
+      wait.waitMs ?? 0,
+      wait.retryMs ?? 30_000,
+    );
     if (account.livemode !== false) {
       throw new Error(
         `${name} (${id}) is not a TEST account: livemode is ${String(account.livemode)}`,
@@ -289,6 +330,29 @@ const CLI_MISSING =
 
 const missing = (error: unknown) =>
   (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
+export function cliAccount(secretKey: string, run: CliRun = runCli): string {
+  const answered = run("stripe", ["get", "/v1/account"], {
+    ...process.env,
+    STRIPE_API_KEY: secretKey,
+  });
+  if (missing(answered.error)) throw new Error(CLI_MISSING);
+  let id: unknown;
+  try {
+    id = (JSON.parse(answered.stdout ?? "") as { id?: unknown }).id;
+  } catch {
+    id = undefined;
+  }
+  if (
+    answered.status !== 0 ||
+    typeof id !== "string" ||
+    !/^acct_[A-Za-z0-9]+$/.test(id)
+  )
+    throw new Error(
+      `the Stripe CLI on PATH did not say which account it answers for (exit ${String(answered.status)})`,
+    );
+  return id;
+}
 
 export function signingSecret(secretKey: string, run: CliRun = runCli): string {
   const printed = run("stripe", ["listen", "--print-secret"], {
@@ -943,6 +1007,9 @@ export type ProofDeps = {
   ) => Promise<void>;
   interrupts: () => Interrupts;
   sweep: () => Sweep;
+  cliAccount: (secretKey: string) => string;
+  accountWaitMs?: number;
+  accountRetryMs: number;
   readyTimeoutMs: number;
   stopDeadlineMs: number;
   evidenceRoot: string;
@@ -959,6 +1026,8 @@ const DEFAULT_DEPS: ProofDeps = {
     waitForQuietOrFail(stopped, deadlineMs),
   interrupts: holdInterrupts,
   sweep: () => processSweep(),
+  cliAccount: (secretKey) => cliAccount(secretKey),
+  accountRetryMs: 30_000,
   readyTimeoutMs: 120_000,
   stopDeadlineMs: 120_000,
   evidenceRoot: REPO_ROOT,
@@ -1014,7 +1083,19 @@ export async function main(
 
   const run = async (): Promise<number> => {
     const get = stripeGetter(d.fetch, settings.secretKey);
-    await verifyTestAccounts(get, settings.accounts);
+    await verifyTestAccounts(get, settings.accounts, {
+      waitMs:
+        d.accountWaitMs ??
+        Number(env.GIVING_PROOF_ACCOUNT_WAIT_MINUTES?.trim() || 10) * 60_000,
+      retryMs: d.accountRetryMs,
+    });
+    const keyAccount = (await get("/v1/account")) as { id?: unknown };
+    const own = typeof keyAccount.id === "string" ? keyAccount.id : "";
+    const heard = d.cliAccount(settings.secretKey);
+    if (heard !== own)
+      throw new Error(
+        `the Stripe CLI on PATH answers for ${heard}, not for ${own}, the account of the key this run was given: put the Stripe CLI itself first on PATH, not a wrapper that changes its key, and run again`,
+      );
     const stack = d.readStack(env);
     const ambient = env.PAYLOAD_DATABASE_URI?.trim();
     if (ambient && ambient !== stack.dbUrl)
