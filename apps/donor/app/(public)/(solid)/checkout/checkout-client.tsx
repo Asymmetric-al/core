@@ -70,7 +70,12 @@ type Config =
       wayBackHost: string | null;
     };
 
-type Outcome = { notice: CheckoutNotice; final: boolean; signIn?: boolean };
+type Outcome = {
+  notice: CheckoutNotice;
+  final: boolean;
+  signIn?: boolean;
+  signInOnly?: boolean;
+};
 
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
 
@@ -300,7 +305,9 @@ function GiveForm(props: {
         return;
       }
       if (!token) {
-        setOutcome(say(CHECKOUT_WORDS.challenge));
+        setOutcome(
+          say(reused ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.challenge),
+        );
         return;
       }
       const response = await ownApiFetch("/api/donate", {
@@ -346,6 +353,7 @@ function GiveForm(props: {
           },
           final: completed,
           signIn: response.status === 401,
+          signInOnly: response.status === 401 && reused,
         });
         return;
       }
@@ -400,13 +408,14 @@ function GiveForm(props: {
     );
   }
 
+  const guestOffer = shown?.signInOnly ? null : props.guestInstead;
   const guestButton =
-    props.guestInstead?.kind === "mode" ? (
+    guestOffer?.kind === "mode" ? (
       <Button type="button" variant="link" onClick={props.onGuest}>
         Give as a guest instead
       </Button>
-    ) : props.guestInstead?.kind === "link" ? (
-      <a className="text-sm underline" href={props.guestInstead.href}>
+    ) : guestOffer?.kind === "link" ? (
+      <a className="text-sm underline" href={guestOffer.href}>
         Give as a guest instead
       </a>
     ) : null;

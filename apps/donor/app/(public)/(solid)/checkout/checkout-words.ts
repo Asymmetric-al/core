@@ -2,6 +2,10 @@ export const CHECKOUT_WORDS = {
   unavailable: "Giving here is unavailable right now. Nothing was charged.",
   unavailableUnconfirmed:
     "Giving here is unavailable right now, and we could not confirm what happened to your payment. Check your card or bank statement before you give again.",
+  unconfirmed:
+    "We could not confirm what happened to your payment. Check your card or bank statement before you give again.",
+  signInRequiredUnconfirmed:
+    "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.",
   amountInvalid: "Enter the amount in dollars, like 25 or 1,000.50.",
   paymentCancelled:
     "This payment was cancelled, so your card wasn't charged. You can start the gift again here.",
@@ -83,6 +87,14 @@ const DETAIL_REFUSALS = new Set([
   "fee_cover_out_of_range",
 ]);
 
+const BEFORE_LOOKUP = new Set([
+  "payment_not_started",
+  "challenge_required",
+  "challenge_failed",
+  "actor_not_admitted",
+  "actor_required",
+]);
+
 export type IntakeRefusal = {
   status: number;
   error: string;
@@ -103,13 +115,16 @@ export function intakeRefusalWords(
       ? CHECKOUT_WORDS.personBucket
       : CHECKOUT_WORDS.addressBucket;
   if (status === 401)
-    return guestOffered
-      ? CHECKOUT_WORDS.signInRequired
-      : CHECKOUT_WORDS.signInRequiredNoGuest;
+    return keyHeld
+      ? CHECKOUT_WORDS.signInRequiredUnconfirmed
+      : guestOffered
+        ? CHECKOUT_WORDS.signInRequired
+        : CHECKOUT_WORDS.signInRequiredNoGuest;
   if (error === "giving_unavailable")
     return keyHeld
       ? CHECKOUT_WORDS.unavailableUnconfirmed
       : CHECKOUT_WORDS.unavailable;
+  if (keyHeld && BEFORE_LOOKUP.has(error)) return CHECKOUT_WORDS.unconfirmed;
   if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
   if (error === "challenge_required" || error === "challenge_failed")
     return CHECKOUT_WORDS.challenge;
@@ -135,7 +150,7 @@ export function intakeRefusalWords(
     );
   if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
     return CHECKOUT_WORDS.detailsRefused;
-  return CHECKOUT_WORDS.notStarted;
+  return keyHeld ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.notStarted;
 }
 
 export type HeldPayment = {
