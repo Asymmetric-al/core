@@ -307,5 +307,9 @@ describe.skipIf(!ADMIN_URL)(
     it("20261127120100 (part C, the commands' placement): the check, the file, the Down (own_ministry's and add_partner's texts and comments restored) and the file again", async () => {
       await upAndDown("_wp5_rest2c_command_placement");
     }, 300_000);
+
+    it("20261127120200 (part C, issue 2835 item 10): the check, the file, the Down (the confirm's text and comment restored) and the file again", async () => {
+      await upAndDown("_wp5_rest2c_confirm_not_found");
+    }, 300_000);
   },
 );

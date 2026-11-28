@@ -191,6 +191,30 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("issue 2835 item 10 (28 November): a confirm naming a Party that is not in the organization is refused P0002 by the confirm itself, under its own locks, never handed to restrict_worker_publication (red: the refusal is raised inside restrict)", async () => {
+      const c = await session(await staffLogin());
+      try {
+        const failure = await c
+          .query(
+            "select public.confirm_worker_security_level($1, $2, 'standard', 'unreviewed_default', 'Reviewed') as r",
+            [tenant, randomUUID()],
+          )
+          .then(
+            () => null,
+            (error: { code?: string; where?: string }) => error,
+          );
+        expect(failure?.code).toBe("P0002");
+        expect(failure?.where ?? "").toContain(
+          "tenant_guard.confirm_worker_security_level",
+        );
+        expect(failure?.where ?? "").not.toContain(
+          "restrict_worker_publication",
+        );
+      } finally {
+        await finish(c);
+      }
+    });
+
     it("a confirm prepared at sensitive and unreviewed that runs after a lift to standard has committed writes nothing and answers that the level changed (red: no entry takes the expected level and source)", async () => {
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
