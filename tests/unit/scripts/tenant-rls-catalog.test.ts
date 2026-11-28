@@ -139,7 +139,7 @@ const allow = (...fns: string[]) => ({
 });
 
 describe("WP4 command boundaries", () => {
-  it("pins the complete pre-membership list and its independent review (D-18, AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule)", () => {
+  it("pins the complete pre-membership list and its independent review (D-18, AL-2671 N4 1b: the acceptance's reviewed digest moves with issue 2877 item 1 and issue 2835 items 3, 6 and 11; AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule)", () => {
     expect(preMembershipEntries.map((entry) => entry.function)).toEqual([
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)",
       "tenant_guard.start_account_claim(p_tenant_id uuid)",
@@ -154,7 +154,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toEqual({
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)":
-        "8997d19227f341202de39761f7842cd79ebfea20143cf78b97879417bfeca180",
+        "96d9d19a908d3f73c40f15b534c4a17ac315452ec6bc65fe9b2004fafd2f8069",
       "tenant_guard.start_account_claim(p_tenant_id uuid)":
         "bca3eaeb1cf4059144d502daf37a9050eee2918085fd8494438651d7b064544c",
       "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)":
@@ -165,7 +165,7 @@ describe("WP4 command boundaries", () => {
         "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)"
       ]?.reason,
     ).toBe(
-      "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000)",
+      "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000); AL-2671 N4 1b (issue 2877 item 1, issue 2835 items 3, 6 and 11): when the request's x-asym-tenant names an organization (the verified name's, with the switch on), another organization's invitation is refused (42501) before tenant_guard.enter; a retry by the login that accepted is answered as the first through private.accepted_invitation_answer; a Party invitation's READ COMMITTED check precedes the organization's lock; and an active same-role membership is kept when the worker is tied",
     );
     for (const entry of preMembershipEntries)
       expect(reviewedPreMembership[entry.function]?.reason).toBe(entry.reason);

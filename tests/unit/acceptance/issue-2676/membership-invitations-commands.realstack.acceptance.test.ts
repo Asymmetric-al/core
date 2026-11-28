@@ -682,7 +682,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(dispatches.rows[0]!.c).toBe(0);
       }));
 
-    it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use, expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
+    it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use (a replay by the login that accepted is answered as the first and writes nothing: N4 1b, issue 2835 item 3), expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
         const unconfirmedEmail = `unconfirmed-${i.tenantA.slice(0, 8)}@example.org`;
@@ -798,11 +798,11 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "authenticated",
           i.inviteeStaff,
-          "select public.accept_membership_invitation($1, $2)",
+          "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
-        expect(replay.code).toBe("42501");
-        expect(replay.message).toBe(GENERIC_ACCEPT_REFUSAL);
+        expect(replay.code, replay.message ?? "").toBeNull();
+        expect(replay.rows[0]!.r).toEqual(ok.rows[0]!.r);
 
         const dupInv = (
           await runAs(
