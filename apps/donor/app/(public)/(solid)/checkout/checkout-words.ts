@@ -9,6 +9,8 @@ export const CHECKOUT_WORDS = {
   amountInvalid: "Enter the amount in dollars, like 25 or 1,000.50.",
   paymentCancelled:
     "This payment was cancelled, so your card wasn't charged. You can start the gift again here.",
+  paymentCancelledUnavailable:
+    "This payment was cancelled, so your card wasn't charged. Giving here is unavailable right now.",
   notStarted:
     "Your payment didn't start, and your card wasn't charged. Please try again.",
   challenge:

@@ -75,6 +75,7 @@ type Outcome = {
   final: boolean;
   signIn?: boolean;
   signInOnly?: boolean;
+  cancelled?: boolean;
 };
 
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
@@ -95,10 +96,14 @@ const say = (text: string, final = false): Outcome => ({
   final,
 });
 
+const paymentOver = (status: string) =>
+  FINAL_STATES.has(status) || status === "canceled";
+
 function outcomeOf(payment: HeldPayment): Outcome {
   return {
     notice: paymentStateNotice(payment),
     final: FINAL_STATES.has(payment.status),
+    cancelled: payment.status === "canceled",
   };
 }
 
@@ -261,8 +266,7 @@ function GiveForm(props: {
     if (type === "validation_error")
       return setOutcome(say(message ?? CHECKOUT_WORDS.notStarted));
     const current = await retrieve(stripe, clientSecret).catch(() => null);
-    if (current && FINAL_STATES.has(current.status))
-      return settle(current, key);
+    if (current && paymentOver(current.status)) return settle(current, key);
     setOutcome(LOST);
   };
 
@@ -289,7 +293,7 @@ function GiveForm(props: {
           setOutcome(LOST);
           return;
         }
-        if (FINAL_STATES.has(current.status) || current.status === "canceled") {
+        if (paymentOver(current.status)) {
           settle(current, key);
           return;
         }
@@ -382,7 +386,7 @@ function GiveForm(props: {
           target: props.client.link.target,
         }).catch(() => null);
         if (!replayed) setOutcome(LOST);
-        else if (FINAL_STATES.has(replayed.status)) settle(replayed, key);
+        else if (paymentOver(replayed.status)) settle(replayed, key);
         else setOutcome(say(CHECKOUT_WORDS.accountChanged));
         return;
       }
@@ -553,7 +557,7 @@ export function CheckoutPageClient(props: CheckoutPageClientProps) {
         if (!active) return;
         setHeldReading(false);
         if (!payment) return setHeld(LOST);
-        if (FINAL_STATES.has(payment.status) || payment.status === "canceled")
+        if (paymentOver(payment.status))
           forgetGiftKey(safeStorage("local"), stored.key);
         if (payment.status === "canceled")
           forgetPayment(safeStorage("session"));
@@ -663,7 +667,9 @@ export function CheckoutPageClient(props: CheckoutPageClientProps) {
         }
       : null;
   const unavailableWords = held
-    ? held.notice.text
+    ? held.cancelled
+      ? CHECKOUT_WORDS.paymentCancelledUnavailable
+      : held.notice.text
     : keyHeld
       ? CHECKOUT_WORDS.unavailableUnconfirmed
       : CHECKOUT_WORDS.unavailable;
