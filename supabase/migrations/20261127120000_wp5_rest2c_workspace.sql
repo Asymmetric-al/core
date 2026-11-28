@@ -14,34 +14,46 @@
 --    login holds no other worker row there. account_links_tenant_user_key
 --    makes the answer a single row. Beside authz.selected_missionary because
 --    service_role has no USAGE on private.
--- 2. Eight entries beside the released handlers, which keep their names,
+-- 2. authz.workspace_place_for_write(tenant, membership): the writers'
+--    placement. It takes the key lock (ministry_assignment_key,
+--    organization:login) first, the lock every write of a worker row of
+--    that login takes for its old and new login (20261127060200), then
+--    resolves, so a re-link either commits first and the caller it no
+--    longer places is refused (55000), or waits until the write commits
+--    (fix round C6).
+-- 3. Ten entries beside the released handlers, which keep their names,
 --    arguments, answers, donor masking and grants (working rule 1):
 --    missionary_workspace_record, _record_write, _tasks, _task_write,
 --    _activities, _activity_create, _follower_requests,
---    _follower_request_write. Each takes (tenant, membership), never a
---    profile or worker id, resolves the worker once, and:
+--    _follower_request_write, _post_delete and _donor_write. Each takes
+--    (tenant, membership), never a profile or worker id, resolves the
+--    worker once, and:
 --    - refuses a caller the resolver cannot place with 55000, hint
 --      worker_record_not_set_up: reads and writes alike, never an empty
 --      list and never a write;
 --    - scopes children by (tenant_id, ministry_assignment_id = the worker);
 --      a row with no key is not shown (ruling 3);
---    - checks the key on every row it writes is the resolved worker and
---      refuses with 40001, hint worker_record_changed, rolling back, when a
---      re-link committed between the resolver's read and the write (the
---      key trigger derives a child's key from its login and takes the
---      ministry_assignment_key lock, so the insert sees the re-link);
 --    - shows a task's donor only when that donor carries the task's key;
 --      returns the donor's masking inputs (giving_preferences,
 --      donor_is_restricted_party) for the server's redaction, unchanged;
 --    - joins a follower request's donor by (tenant_id, donor_id) in SQL,
 --      never through PostgREST's single-column hint (invariant 4).
---    The activity writer's row has no key: it takes the key lock of its
---    organization and login (the lock a re-link of a worker row of that
---    login takes) before it reads the donor, so a re-link either commits
---    first (the donor no longer matches: nothing written) or waits for it.
+--    The task, activity, follower-request, update-delete and partner-edit
+--    writers place through workspace_place_for_write, then decide in the
+--    statement that writes; they answer nothing (the routes' 404) for a
+--    row that is not the worker's. The update delete removes only an
+--    update the caller authored under the worker's key (the own lane's one
+--    predicate, fix round C3) and writes its audit row; the partner edit
+--    and the activity write only a partner carrying the key that is shown:
+--    explicitly not anonymous and no restricted person (fix round C2); the
+--    edit writes only its own columns. The record write is the one writer
+--    that locks no key: it writes the worker row itself, which a re-link
+--    holds before it asks for the key, so its UPDATE re-reads the row's
+--    login under the row lock and refuses with 40001, hint
+--    worker_record_changed, when a re-link changed it.
 --
--- All nine: owned by postgres, SECURITY INVOKER, search_path '', EXECUTE for
--- service_role only. The writers need service_role's table privileges,
+-- All twelve: owned by postgres, SECURITY INVOKER, search_path '', EXECUTE
+-- for service_role only. The writers need service_role's table privileges,
 -- which Supabase's defaults give on the stack and the hosted projects.
 --
 -- Locks at migration time: none on a table; the functions are new.
@@ -65,6 +77,8 @@
 -- Down begins
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
+--   DROP FUNCTION public.missionary_workspace_donor_write(UUID, UUID, UUID, JSONB);
+--   DROP FUNCTION public.missionary_workspace_post_delete(UUID, UUID, UUID, TEXT, TEXT);
 --   DROP FUNCTION public.missionary_workspace_follower_request_write(UUID, UUID, TEXT, UUID, TEXT, TEXT);
 --   DROP FUNCTION public.missionary_workspace_follower_requests(UUID, UUID);
 --   DROP FUNCTION public.missionary_workspace_activity_create(UUID, UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ);
@@ -73,6 +87,7 @@
 --   DROP FUNCTION public.missionary_workspace_tasks(UUID, UUID);
 --   DROP FUNCTION public.missionary_workspace_record_write(UUID, UUID, JSONB);
 --   DROP FUNCTION public.missionary_workspace_record(UUID, UUID);
+--   DROP FUNCTION authz.workspace_place_for_write(UUID, UUID);
 --   DROP FUNCTION authz.workspace_assignment(UUID, UUID);
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
@@ -114,7 +129,42 @@ $$;
 COMMENT ON FUNCTION authz.workspace_assignment(UUID, UUID) IS
   'The missionary workspace''s resolver (AL-2678, WP5 rest part C): the worker row a selected missionary membership reaches through its login''s account link and that link''s Party, only when that row''s login is the membership''s and the login holds no other worker row in the organization; otherwise NULL.';
 
--- 2. The entries.
+-- 2. The writers' placement.
+CREATE FUNCTION authz.workspace_place_for_write(
+  p_tenant_id UUID,
+  p_assignment_id UUID,
+  OUT worker UUID,
+  OUT login UUID
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  SELECT membership.user_id
+    INTO login
+    FROM authz.memberships AS membership
+   WHERE membership.id = p_assignment_id
+     AND membership.tenant_id = p_tenant_id;
+  IF login IS NOT NULL THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('ministry_assignment_key'),
+      pg_catalog.hashtext(p_tenant_id::TEXT || ':' || login::TEXT)
+    );
+  END IF;
+  SELECT authz.workspace_assignment(p_tenant_id, p_assignment_id)
+    INTO worker;
+  IF worker IS NULL THEN
+    RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
+      USING ERRCODE = '55000', HINT = 'worker_record_not_set_up';
+  END IF;
+END;
+$$;
+COMMENT ON FUNCTION authz.workspace_place_for_write(UUID, UUID) IS
+  'The missionary workspace writers'' placement (AL-2678, WP5 rest part C, fix round C6): takes the key lock (ministry_assignment_key, organization:login) of the membership''s login, which every write of a worker row of that login takes, then answers authz.workspace_assignment and the login; 55000 (worker_record_not_set_up) when it places none. A re-link either commits first and is seen, or waits until the caller''s transaction ends.';
+
+-- 3. The entries.
 CREATE FUNCTION public.missionary_workspace_record(p_tenant_id UUID, p_assignment_id UUID)
 RETURNS SETOF public.missionaries
 LANGUAGE plpgsql
@@ -219,21 +269,16 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_worker UUID := authz.workspace_assignment(p_tenant_id, p_assignment_id);
+  v_worker UUID;
   v_login UUID;
   -- A key in a patch is ignored, as the released writer does; the key
   -- trigger derives it.
   v_patch JSONB := COALESCE(p_patch, '{}'::JSONB) - 'ministry_assignment_id';
   v_task public.missionary_tasks;
 BEGIN
-  IF v_worker IS NULL THEN
-    RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
-      USING ERRCODE = '55000', HINT = 'worker_record_not_set_up';
-  END IF;
-  SELECT membership.user_id
-    INTO v_login
-    FROM authz.memberships AS membership
-   WHERE membership.id = p_assignment_id;
+  SELECT placed.worker, placed.login
+    INTO v_worker, v_login
+    FROM authz.workspace_place_for_write(p_tenant_id, p_assignment_id) AS placed;
 
   IF p_operation = 'create' THEN
     INSERT INTO public.missionary_tasks AS task (
@@ -312,10 +357,6 @@ BEGIN
   IF v_task.id IS NULL THEN
     RETURN;
   END IF;
-  IF v_task.ministry_assignment_id IS DISTINCT FROM v_worker THEN
-    RAISE EXCEPTION 'The worker record changed during the write; nothing was written.'
-      USING ERRCODE = '40001', HINT = 'worker_record_changed';
-  END IF;
   RETURN NEXT v_task;
 END;
 $$;
@@ -362,36 +403,20 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_worker UUID := authz.workspace_assignment(p_tenant_id, p_assignment_id);
-  v_login UUID;
+  v_worker UUID;
 BEGIN
-  IF v_worker IS NULL THEN
-    RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
-      USING ERRCODE = '55000', HINT = 'worker_record_not_set_up';
-  END IF;
-  SELECT membership.user_id
-    INTO v_login
-    FROM authz.memberships AS membership
-   WHERE membership.id = p_assignment_id;
-  -- The key lock of (organization, login), which a re-link of a worker row
-  -- of that login also takes (20261127060200): a re-link in flight commits
-  -- first and the donor read below sees its re-derived key (nothing
-  -- written), or it waits for this transaction.
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtext('ministry_assignment_key'),
-    pg_catalog.hashtext(p_tenant_id::TEXT || ':' || v_login::TEXT)
-  );
-  PERFORM 1
-     FROM public.donors AS donor
-    WHERE donor.id = p_donor_id
-      AND donor.tenant_id = p_tenant_id
-      AND donor.ministry_assignment_id = v_worker;
-  IF NOT FOUND THEN
-    RETURN;
-  END IF;
+  SELECT placed.worker
+    INTO v_worker
+    FROM authz.workspace_place_for_write(p_tenant_id, p_assignment_id) AS placed;
   RETURN QUERY
   INSERT INTO public.donor_activities AS activity (tenant_id, donor_id, type, title, description, date)
-  VALUES (p_tenant_id, p_donor_id, p_type, p_title, p_note, p_date)
+  SELECT p_tenant_id, donor.id, p_type, p_title, p_note, p_date
+    FROM public.donors AS donor
+   WHERE donor.id = p_donor_id
+     AND donor.tenant_id = p_tenant_id
+     AND donor.ministry_assignment_id = v_worker
+     AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
+     AND NOT public.donor_is_restricted_party(donor)
   RETURNING activity.*;
 END;
 $$;
@@ -463,13 +488,12 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_worker UUID := authz.workspace_assignment(p_tenant_id, p_assignment_id);
+  v_worker UUID;
   v_request public.follower_requests;
 BEGIN
-  IF v_worker IS NULL THEN
-    RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
-      USING ERRCODE = '55000', HINT = 'worker_record_not_set_up';
-  END IF;
+  SELECT placed.worker
+    INTO v_worker
+    FROM authz.workspace_place_for_write(p_tenant_id, p_assignment_id) AS placed;
 
   IF p_operation = 'update' AND p_status IN ('approved', 'rejected') THEN
     UPDATE public.follower_requests AS request
@@ -509,10 +533,6 @@ BEGIN
   IF v_request.id IS NULL THEN
     RETURN;
   END IF;
-  IF v_request.ministry_assignment_id IS DISTINCT FROM v_worker THEN
-    RAISE EXCEPTION 'The worker record changed during the write; nothing was written.'
-      USING ERRCODE = '40001', HINT = 'worker_record_changed';
-  END IF;
   RETURN QUERY
   SELECT v_request.id, v_request.donor_id, v_request.status, v_request.access_level,
          v_request.created_at, v_request.updated_at,
@@ -524,22 +544,110 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.missionary_workspace_post_delete(
+  p_tenant_id UUID,
+  p_assignment_id UUID,
+  p_post_id UUID,
+  p_ip_address TEXT,
+  p_user_agent TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_worker UUID;
+  v_login UUID;
+  v_post UUID;
+BEGIN
+  SELECT placed.worker, placed.login
+    INTO v_worker, v_login
+    FROM authz.workspace_place_for_write(p_tenant_id, p_assignment_id) AS placed;
+  DELETE FROM public.posts AS post
+   WHERE post.id = p_post_id
+     AND post.tenant_id = p_tenant_id
+     AND post.ministry_assignment_id = v_worker
+     AND post.author_user_id = v_login
+  RETURNING post.id INTO v_post;
+  IF v_post IS NULL THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO public.audit_logs (
+    tenant_id, user_id, action, resource_type, resource_id, details, ip_address, user_agent
+  )
+  VALUES (
+    p_tenant_id, v_login, 'post_deleted', 'post', v_post::TEXT, '{}'::JSONB, p_ip_address, p_user_agent
+  );
+  RETURN v_post;
+END;
+$$;
+
+CREATE FUNCTION public.missionary_workspace_donor_write(
+  p_tenant_id UUID,
+  p_assignment_id UUID,
+  p_donor_id UUID,
+  p_patch JSONB
+)
+RETURNS UUID
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_worker UUID;
+  v_patch JSONB := COALESCE(p_patch, '{}'::JSONB);
+  v_donor UUID;
+BEGIN
+  SELECT placed.worker
+    INTO v_worker
+    FROM authz.workspace_place_for_write(p_tenant_id, p_assignment_id) AS placed;
+  UPDATE public.donors AS donor
+     SET (
+       name, phone, mobile, work_phone, preferred_contact, type, status,
+       frequency, location, website, organization, title, spouse, birthday,
+       anniversary, notes, address, tags
+     ) = (
+       SELECT patch.name, patch.phone, patch.mobile, patch.work_phone,
+              patch.preferred_contact, patch.type, patch.status, patch.frequency,
+              patch.location, patch.website, patch.organization, patch.title,
+              patch.spouse, patch.birthday, patch.anniversary, patch.notes,
+              patch.address, patch.tags
+         FROM pg_catalog.jsonb_populate_record(donor, v_patch) AS patch
+     ),
+     updated_at = pg_catalog.now()
+   WHERE donor.id = p_donor_id
+     AND donor.tenant_id = p_tenant_id
+     AND donor.ministry_assignment_id = v_worker
+     AND donor.giving_preferences @> '{"defaultAnonymousToRecipient": false}'::JSONB
+     AND NOT public.donor_is_restricted_party(donor)
+  RETURNING donor.id INTO v_donor;
+  RETURN v_donor;
+END;
+$$;
+
 COMMENT ON FUNCTION public.missionary_workspace_record(UUID, UUID) IS
   'Missionary workspace (AL-2678, WP5 rest part C): the caller''s own worker row through authz.workspace_assignment; 55000 (worker_record_not_set_up) when it places none. Beside missionary_own_record, which the released build calls.';
 COMMENT ON FUNCTION public.missionary_workspace_record_write(UUID, UUID, JSONB) IS
-  'Missionary workspace (AL-2678, WP5 rest part C): writes the resolved worker row''s profile fields; 55000 when unplaced, 40001 (worker_record_changed) when its login changed during the write.';
+  'Missionary workspace (AL-2678, WP5 rest part C): writes the resolved worker row''s profile fields, re-reading its login under the row lock; 55000 when unplaced, 40001 (worker_record_changed) when a re-link changed its login during the write. It takes no key lock: a re-link holds the worker row before it asks for the key.';
 COMMENT ON FUNCTION public.missionary_workspace_tasks(UUID, UUID) IS
   'Missionary workspace (AL-2678, WP5 rest part C): the tasks carrying the resolved worker''s key, a donor shown only when it carries the same key; 55000 when unplaced.';
 COMMENT ON FUNCTION public.missionary_workspace_task_write(UUID, UUID, TEXT, UUID, JSONB) IS
-  'Missionary workspace (AL-2678, WP5 rest part C): creates, edits or deletes the resolved worker''s tasks; a created task names the worker''s login and the key trigger derives its key, which must be the resolved worker''s (else 40001, worker_record_changed, nothing written); 55000 when unplaced.';
+  'Missionary workspace (AL-2678, WP5 rest part C): creates, edits or deletes the resolved worker''s tasks, placed through authz.workspace_place_for_write under the login''s key lock; a created task names the worker''s login, so the key trigger derives the worker''s key; nothing for a task not the worker''s; 55000 when unplaced, also when a re-link committed first.';
 COMMENT ON FUNCTION public.missionary_workspace_activities(UUID, UUID, UUID[]) IS
   'Missionary workspace (AL-2678, WP5 rest part C): the activities of the named donors that carry the resolved worker''s key; 55000 when unplaced.';
 COMMENT ON FUNCTION public.missionary_workspace_activity_create(UUID, UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ) IS
-  'Missionary workspace (AL-2678, WP5 rest part C): records an activity on a donor carrying the resolved worker''s key, read under the key lock of the organization and login; nothing when it does not; 55000 when unplaced.';
+  'Missionary workspace (AL-2678, WP5 rest part C): records an activity on a donor that carries the resolved worker''s key and is shown (explicitly not anonymous, no restricted person), decided in the insert, placed under the login''s key lock; nothing when it is not; 55000 when unplaced, also when a re-link committed first.';
 COMMENT ON FUNCTION public.missionary_workspace_follower_requests(UUID, UUID) IS
   'Missionary workspace (AL-2678, WP5 rest part C): the follower requests carrying the resolved worker''s key with their donor joined by (tenant_id, donor_id) and its masking inputs; 55000 when unplaced.';
 COMMENT ON FUNCTION public.missionary_workspace_follower_request_write(UUID, UUID, TEXT, UUID, TEXT, TEXT) IS
-  'Missionary workspace (AL-2678, WP5 rest part C): approves, rejects or deletes a follower request carrying the resolved worker''s key, answering it with its donor joined in SQL; 55000 when unplaced.';
+  'Missionary workspace (AL-2678, WP5 rest part C): approves, rejects or deletes a follower request carrying the resolved worker''s key, placed under the login''s key lock, answering it with its donor joined in SQL; nothing for a request not the worker''s; 55000 when unplaced, also when a re-link committed first.';
+COMMENT ON FUNCTION public.missionary_workspace_post_delete(UUID, UUID, UUID, TEXT, TEXT) IS
+  'Missionary workspace (AL-2678, WP5 rest part C, fix rounds C2 and C3): deletes an update the caller authored under the resolved worker''s key (the own lane''s one predicate) and writes its post_deleted audit row, placed under the login''s key lock; NULL for any other update; 55000 when unplaced, also when a re-link committed first.';
+COMMENT ON FUNCTION public.missionary_workspace_donor_write(UUID, UUID, UUID, JSONB) IS
+  'Missionary workspace (AL-2678, WP5 rest part C, fix round C2): writes a partner''s editable columns (name, phones, preferred contact, type, status, frequency, location, website, organization, title, spouse, dates, notes, address, tags) from the patch, only on a partner carrying the resolved worker''s key that is shown (explicitly not anonymous, no restricted person), decided in the update, placed under the login''s key lock; NULL otherwise; 55000 when unplaced, also when a re-link committed first.';
 
 DO $$
 DECLARE
@@ -547,6 +655,9 @@ DECLARE
 BEGIN
   FOREACH f IN ARRAY ARRAY[
     'authz.workspace_assignment(uuid,uuid)',
+    'authz.workspace_place_for_write(uuid,uuid)',
+    'public.missionary_workspace_post_delete(uuid,uuid,uuid,text,text)',
+    'public.missionary_workspace_donor_write(uuid,uuid,uuid,jsonb)',
     'public.missionary_workspace_record(uuid,uuid)',
     'public.missionary_workspace_record_write(uuid,uuid,jsonb)',
     'public.missionary_workspace_tasks(uuid,uuid)',

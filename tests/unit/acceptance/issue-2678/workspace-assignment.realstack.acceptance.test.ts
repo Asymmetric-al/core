@@ -490,13 +490,23 @@ describe.skipIf(!ADMIN_URL)(
         { id: id.frXA, status: "approved", donor_name: "Partner of X in A" },
       ]);
 
+      for (const hidden of [id.dXA, id.dXAanon, id.dXArestr])
+        expect(
+          rowsOf(
+            await asService(
+              "select id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
+              [id.TA, id.mXA, hidden],
+            ),
+          ),
+          `D-18, fix round C2: an activity on a partner not shown (${hidden})`,
+        ).toEqual([]);
       const logged = rowsOf(
         await asService<{ donor_id: string; tenant_id: string }>(
           "select donor_id, tenant_id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
-          [id.TA, id.mXA, id.dXA],
+          [id.TA, id.mXA, id.dXA2],
         ),
       );
-      expect(logged).toEqual([{ donor_id: id.dXA, tenant_id: id.TA }]);
+      expect(logged).toEqual([{ donor_id: id.dXA2, tenant_id: id.TA }]);
 
       const written = await asService<{ id: string }>(
         "select id from public.missionary_workspace_record_write($1, $2, $3)",

@@ -1,18 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { isAnonymousToRecipient } from "./redaction";
 import { runMissionaryPortalOperation } from "./route-helpers";
 import {
   ApiHttpError,
   ensureJsonBody,
   toApiHttpError,
 } from "../shared/http-errors";
-import {
-  missionaryScope,
-  resolveWorkspaceWorker,
-  workspaceArgs,
-} from "../shared/missionary-authority";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -67,6 +62,13 @@ const donorPatchSchema = z.union([donorTagsSchema, donorUpdateSchema]);
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
 
+type WorkspaceDonorInput = {
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+  assignmentId: string;
+  donorId: string;
+};
+
 const DONOR_ACTIVITY_TITLES: Record<DonorActivityType, string> = {
   note: "Note",
   call: "Phone Call",
@@ -79,7 +81,7 @@ function optionalText(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function toDonorUpdatePayload(input: DonorUpdateInput, now: Date) {
+function toDonorUpdatePayload(input: DonorUpdateInput) {
   return {
     name: input.name.trim(),
     phone: optionalText(input.phone),
@@ -107,13 +109,12 @@ function toDonorUpdatePayload(input: DonorUpdateInput, now: Date) {
       zip: input.zip.trim(),
       country: "USA",
     },
-    updated_at: now.toISOString(),
   };
 }
 
 function assertMutationSucceeded(
   result: {
-    data: { id: string } | null;
+    data: unknown;
     error: { code?: string; message: string } | null;
   },
   fallbackMessage: string,
@@ -127,56 +128,13 @@ function assertMutationSucceeded(
   }
 }
 
-type ShownDonorRow = {
-  id: string;
-  giving_preferences: unknown;
-  donor_is_restricted_party: unknown;
-};
-
-async function assertDonorShown(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  donorId: string;
-  workerId: string;
-  tenantId: string;
-}) {
-  const result = (await input.supabaseAdmin
-    .from("donors")
-    .select("id, giving_preferences, donor_is_restricted_party")
-    .eq("id", input.donorId)
-    .eq("tenant_id", input.tenantId)
-    .eq("ministry_assignment_id", input.workerId)
-    .maybeSingle()) as unknown as {
-    data: ShownDonorRow | null;
-    error: { code?: string; message: string } | null;
-  };
-  if (result.error) {
-    throw toApiHttpError(
-      result.error,
-      result.error.message || "Unable to read donor",
-    );
-  }
-  if (
-    !result.data ||
-    isAnonymousToRecipient({
-      givingPreferences: result.data.giving_preferences,
-      restrictedParty: result.data.donor_is_restricted_party,
-    })
-  ) {
-    throw new ApiHttpError(404, "Donor relationship not found");
-  }
-}
-
-export async function recordMissionaryDonorActivity(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  assignmentId: string;
-  donorId: string;
-  workerId: string;
-  tenantId: string;
-  activityType: DonorActivityType;
-  note: string;
-  now?: Date;
-}) {
-  await assertDonorShown(input);
+export async function recordMissionaryDonorActivity(
+  input: WorkspaceDonorInput & {
+    activityType: DonorActivityType;
+    note: string;
+    now?: Date;
+  },
+) {
   const result = await input.supabaseAdmin
     .rpc("missionary_workspace_activity_create", {
       ...workspaceArgs(input),
@@ -191,53 +149,37 @@ export async function recordMissionaryDonorActivity(input: {
   assertMutationSucceeded(result, "Unable to record activity");
 }
 
-export async function updateMissionaryDonorTags(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  donorId: string;
-  workerId: string;
-  tenantId: string;
-  tags: string[];
-  now?: Date;
-}) {
-  await assertDonorShown(input);
-  const result = await input.supabaseAdmin
-    .from("donors")
-    .update({
-      tags: input.tags,
-      updated_at: (input.now ?? new Date()).toISOString(),
-    })
-    .eq("id", input.donorId)
-    .eq("tenant_id", input.tenantId)
-    .eq("ministry_assignment_id", input.workerId)
-    // Match the row redactor's explicit boolean opt-in at the write boundary.
-    .contains("giving_preferences", { defaultAnonymousToRecipient: false })
-    .select("id")
-    .single();
-
-  assertMutationSucceeded(result, "Unable to update donor tags");
+async function writeMissionaryDonor(
+  input: WorkspaceDonorInput & { patch: Record<string, unknown> },
+  fallbackMessage: string,
+) {
+  const result = await input.supabaseAdmin.rpc(
+    "missionary_workspace_donor_write",
+    {
+      ...workspaceArgs(input),
+      p_donor_id: input.donorId,
+      p_patch: input.patch,
+    },
+  );
+  assertMutationSucceeded(result, fallbackMessage);
 }
 
-export async function updateMissionaryDonor(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  donorId: string;
-  workerId: string;
-  tenantId: string;
-  patch: DonorUpdateInput;
-  now?: Date;
-}) {
-  await assertDonorShown(input);
-  const result = await input.supabaseAdmin
-    .from("donors")
-    .update(toDonorUpdatePayload(input.patch, input.now ?? new Date()))
-    .eq("id", input.donorId)
-    .eq("tenant_id", input.tenantId)
-    .eq("ministry_assignment_id", input.workerId)
-    // Match the row redactor's explicit boolean opt-in at the write boundary.
-    .contains("giving_preferences", { defaultAnonymousToRecipient: false })
-    .select("id")
-    .single();
+export function updateMissionaryDonorTags(
+  input: WorkspaceDonorInput & { tags: string[] },
+) {
+  return writeMissionaryDonor(
+    { ...input, patch: { tags: input.tags } },
+    "Unable to update donor tags",
+  );
+}
 
-  assertMutationSucceeded(result, "Unable to update donor");
+export function updateMissionaryDonor(
+  input: WorkspaceDonorInput & { patch: DonorUpdateInput },
+) {
+  return writeMissionaryDonor(
+    { ...input, patch: toDonorUpdatePayload(input.patch) },
+    "Unable to update donor",
+  );
 }
 
 export async function PATCH(
@@ -252,24 +194,17 @@ export async function PATCH(
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
       const input = donorPatchSchema.parse(await ensureJsonBody(request));
-      const workerId = await resolveWorkspaceWorker(supabaseAdmin, scope);
+      const target = {
+        supabaseAdmin,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        donorId,
+      };
 
       if ("tags" in input) {
-        await updateMissionaryDonorTags({
-          supabaseAdmin,
-          donorId,
-          workerId,
-          tenantId: scope.tenantId,
-          tags: input.tags,
-        });
+        await updateMissionaryDonorTags({ ...target, tags: input.tags });
       } else {
-        await updateMissionaryDonor({
-          supabaseAdmin,
-          donorId,
-          workerId,
-          tenantId: scope.tenantId,
-          patch: input,
-        });
+        await updateMissionaryDonor({ ...target, patch: input });
       }
 
       return NextResponse.json({ ok: true });
@@ -289,14 +224,12 @@ export async function POST_ACTIVITY(
       const scope = missionaryScope(auth);
       requireRouteUuid(donorId);
       const input = donorActivitySchema.parse(await ensureJsonBody(request));
-      const workerId = await resolveWorkspaceWorker(supabaseAdmin, scope);
 
       await recordMissionaryDonorActivity({
         supabaseAdmin,
         donorId,
         tenantId: scope.tenantId,
         assignmentId: scope.assignmentId,
-        workerId,
         activityType: input.activityType,
         note: input.note,
       });

@@ -646,6 +646,9 @@ its owner, security and grantees unchanged.
 | Function                                                                                       | Security | EXECUTE grantees (exact)           |
 | ---------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
 | `authz.workspace_assignment(uuid, uuid)`                                                       | INVOKER  | `postgres` (owner), `service_role` |
+| `authz.workspace_place_for_write(uuid, uuid)`                                                  | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_post_delete(uuid, uuid, uuid, text, text)`                        | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_donor_write(uuid, uuid, uuid, jsonb)`                             | INVOKER  | `postgres` (owner), `service_role` |
 | `public.missionary_workspace_record(uuid, uuid)`                                               | INVOKER  | `postgres` (owner), `service_role` |
 | `public.missionary_workspace_record_write(uuid, uuid, jsonb)`                                  | INVOKER  | `postgres` (owner), `service_role` |
 | `public.missionary_workspace_tasks(uuid, uuid)`                                                | INVOKER  | `postgres` (owner), `service_role` |
@@ -660,12 +663,16 @@ before granting (`20261127120000_wp5_rest2c_workspace.sql`). The resolver
 answers the worker row a selected missionary membership reaches through its
 login's account link and that link's Party, only when that row's login is the
 membership's and the login holds no other worker row in the organization;
-otherwise NULL. The eight entries take the organization and the membership,
+otherwise NULL. The ten entries take the organization and the membership,
 never a profile or worker id, refuse a caller the resolver cannot place
-(`55000`, hint `worker_record_not_set_up`), scope by the worker's key and
-refuse a write whose row does not carry it (`40001`, hint
-`worker_record_changed`). They stand beside the released `missionary_*`
-handlers, whose names, arguments, answers and grants are unchanged.
+(`55000`, hint `worker_record_not_set_up`) and scope by the worker's key.
+Every writer but the record write places through
+`authz.workspace_place_for_write`, which takes the login's key lock first,
+and answers nothing for a row that is not the worker's; the record write
+refuses with `40001` (hint `worker_record_changed`) when a re-link changed
+its worker row's login under it. The ten stand beside the released
+`missionary_*` handlers, whose names, arguments, answers and grants are
+unchanged.
 `tenant_guard.own_ministry` and `tenant_guard.add_partner`
 (`20261127120100_wp5_rest2c_command_placement.sql`) and
 `tenant_guard.confirm_worker_security_level`

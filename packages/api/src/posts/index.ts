@@ -85,8 +85,9 @@ export async function GET(request: NextRequest) {
     if (ownDrafts && !hasContextRoleClass(ctx, "missionary")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    if (ownDrafts)
-      await resolveWorkspaceWorker(serviceClient(), missionaryScope(ctx));
+    const workerId = ownDrafts
+      ? await resolveWorkspaceWorker(serviceClient(), missionaryScope(ctx))
+      : null;
 
     const supabase = await createRequestSessionClient(
       request,
@@ -99,8 +100,10 @@ export async function GET(request: NextRequest) {
       .eq("status", status)
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
-    if (ownDrafts) {
-      query = query.eq("author_user_id", ctx.userId);
+    if (workerId) {
+      query = query
+        .eq("ministry_assignment_id", workerId)
+        .eq("author_user_id", ctx.userId);
     } else if (missionaryId) {
       query = query.eq("missionary_id", missionaryId);
     }

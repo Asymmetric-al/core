@@ -25,12 +25,10 @@ import { CACHE_TAGS } from "../shared/cache-tags";
 import {
   ApiHttpError,
   ensureJsonBody,
+  toApiHttpError,
   toErrorResponse,
 } from "../shared/http-errors";
-import {
-  missionaryScope,
-  resolveWorkspaceWorker,
-} from "../shared/missionary-authority";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 function revalidatePostTags(postId: string) {
@@ -177,41 +175,18 @@ export async function DELETE(
     const ctx = auth as AuthenticatedContext;
     const { postId } = postIdParamSchema.parse(await params);
 
-    const workerId = await resolveWorkspaceWorker(
-      supabaseAdmin,
-      missionaryScope(ctx),
+    const { data: deleted, error } = await supabaseAdmin.rpc(
+      "missionary_workspace_post_delete",
+      {
+        ...workspaceArgs(missionaryScope(ctx)),
+        p_post_id: postId,
+        p_ip_address: request.headers.get("x-forwarded-for"),
+        p_user_agent: request.headers.get("user-agent"),
+      },
     );
-
-    const { data: existingPost } = await supabaseAdmin
-      .from("posts")
-      .select("ministry_assignment_id")
-      .eq("id", postId)
-      .eq("tenant_id", ctx.tenantId)
-      .single();
-
-    if (!existingPost) {
+    if (error) throw toApiHttpError(error, error.message);
+    if (!deleted) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
-    }
-
-    if (existingPost.ministry_assignment_id !== workerId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const { error } = await supabaseAdmin.rpc("atomic_delete_post_with_audit", {
-      p_post_id: postId,
-      p_tenant_id: ctx.tenantId,
-      p_actor_user_id: ctx.userId,
-      p_audit_action: "post_deleted",
-      p_details: {},
-      p_ip_address: request.headers.get("x-forwarded-for"),
-      p_user_agent: request.headers.get("user-agent"),
-    });
-
-    if (error) {
-      if (error.code === "P0002") {
-        return NextResponse.json({ error: "Post not found" }, { status: 404 });
-      }
-      return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
     revalidatePostTags(postId);
