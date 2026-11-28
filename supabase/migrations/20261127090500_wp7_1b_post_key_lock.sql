@@ -102,7 +102,7 @@
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261127070200.
+-- 20261127090500.
 --
 -- Down (one transaction; after the build that ships 2869 is rolled back):
 -- the function's text from 20261127070000.

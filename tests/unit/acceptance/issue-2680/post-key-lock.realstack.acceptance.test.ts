@@ -12,7 +12,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const FILE = "supabase/migrations/20261127070200_wp7_1b_post_key_lock.sql";
+const FILE = "supabase/migrations/20261127090500_wp7_1b_post_key_lock.sql";
 const REVIEW = "supabase/migrations/20261127070000_wp7_1_review.sql";
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
