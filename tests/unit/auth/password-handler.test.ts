@@ -116,6 +116,7 @@ function fakeProvider(
     refuseFreshUser?: boolean;
     failedLogouts?: number;
     logoutFailure?: "503" | "dropped";
+    logoutEndsUnconfirmed?: "503" | "dropped";
     saveAnswer?:
       | "429"
       | "502 after saving"
@@ -129,6 +130,7 @@ function fakeProvider(
   const issued: string[] = [];
   let stored = CURRENT;
   let logoutsFailed = 0;
+  const ended = new Set<string | null>();
   let userReads = 0;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
@@ -171,6 +173,24 @@ function fakeProvider(
       );
     }
     if (url.includes("/auth/v1/logout")) {
+      if (ended.has(call.auth))
+        return Response.json(
+          {
+            code: 403,
+            error_code: "session_not_found",
+            msg: "Session from session_id claim in JWT does not exist",
+          },
+          { status: 403 },
+        );
+      if (options.logoutEndsUnconfirmed) {
+        ended.add(call.auth);
+        if (options.logoutEndsUnconfirmed === "dropped")
+          throw new TypeError("fetch failed");
+        return Response.json(
+          { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
+          { status: 503 },
+        );
+      }
       if (logoutsFailed < (options.failedLogouts ?? 0)) {
         logoutsFailed += 1;
         if (options.logoutFailure === "dropped")
@@ -518,6 +538,25 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         const check = `Bearer ${provider.issued[0]}`;
         expect(logouts()).toEqual([check, check]);
         expect(JSON.stringify(logged)).toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it.each(["503", "dropped"] as const)(
+      "a logout the provider carried out without confirming it (%s) counts as ended when the second request learns the session is gone, and nothing is logged (N4 bounded addition, K2)",
+      async (failure) => {
+        provider = fakeProvider({ logoutEndsUnconfirmed: failure });
+        vi.stubGlobal("fetch", provider.fetch);
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(200);
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).not.toContain(
           "password_check_session_not_ended",
         );
       },
