@@ -322,7 +322,10 @@ function harness(
               path.join(evidence, "db-readback.json"),
               JSON.stringify(readback.db),
             );
-          child.emit("close", 0, null);
+          child.stdout.write(
+            `payload secret ${String(options.env?.PAYLOAD_SECRET)}\n`,
+          );
+          setTimeout(() => child.emit("close", 0, null), 5);
         }, 5);
       return child as unknown as ChildProcess;
     },
@@ -436,12 +439,14 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
     vi.stubEnv("GIVING_STRIPE_TEST_PROOF", "1");
     vi.stubEnv("PLAYWRIGHT_REUSE_EXISTING_SERVER", "1");
     vi.stubEnv("CI", "");
+    vi.stubEnv("PAYLOAD_SECRET", "secret-from-the-runner");
     try {
       const config = (await import("../../../playwright.guest-giving.config"))
         .default;
       const servers = config.webServer as Array<{
         command: string;
         reuseExistingServer: boolean;
+        env: Record<string, string | undefined>;
       }>;
       expect(servers).toHaveLength(2);
       expect(servers.map((server) => server.command)).toEqual([
@@ -456,6 +461,7 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
         false,
         false,
       ]);
+      expect(servers[1]!.env.PAYLOAD_SECRET).toBe("secret-from-the-runner");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
@@ -588,6 +594,28 @@ describe("AL-2681 L3: a green proof means Core recorded every payment, on its ac
     expect(comparison.problems.join("\n")).toMatch(
       /succeeded on acct_1ProofA1/,
     );
+  });
+});
+
+describe("AL-2681 L2: the servers the run builds get what a production build needs", () => {
+  it("each run gives its servers a fresh Payload secret, which the admin's production build requires", () => {
+    const settings = readProofSettings(opted());
+    const first = serverEnvironment(settings, RUN_SIGNING, {});
+    const second = serverEnvironment(settings, RUN_SIGNING, {});
+    expect(first.PAYLOAD_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.PAYLOAD_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.PAYLOAD_SECRET).not.toBe(first.PAYLOAD_SECRET);
+  });
+
+  it("the run's Payload secret is redacted from everything the run writes", async () => {
+    const h = harness("ready", "pass", {
+      db: [paidRow()],
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    expect(await main([], opted(), h.deps)).toBe(0);
+    const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf8");
+    expect(log).toContain("payload secret [redacted]");
+    expect(log).not.toMatch(/payload secret [0-9a-f]{64}/);
   });
 });
 
