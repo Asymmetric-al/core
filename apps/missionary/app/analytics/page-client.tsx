@@ -1,8 +1,13 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth, useDonationMetrics } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { MONEY_UNAVAILABLE } from "@asym/missionary/components/money-units";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "@asym/missionary/components/worker-record-not-set-up";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -347,12 +352,17 @@ export default function AnalyticsPage() {
         !withinRouteVt && "animate-in fade-in duration-300",
       )}
     >
+      <WorkerRecordStatus
+        notSetUp={isWorkerRecordNotSetUpError(metrics.error)}
+      />
       <PageHeader
         title="Analytics"
         description="How your support has changed over the last year."
       />
       {/* The error view stays up while Try again runs, keeping its focus. */}
-      {loadRetry.error ? (
+      {isWorkerRecordNotSetUpError(metrics.error) ? (
+        <WorkerRecordNotSetUp />
+      ) : loadRetry.error ? (
         <Card ref={failureView}>
           <CardContent className="flex flex-col items-start gap-3">
             <p

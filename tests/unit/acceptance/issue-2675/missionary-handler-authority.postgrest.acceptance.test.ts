@@ -113,6 +113,10 @@ describe.skipIf(!configured)(
             [org.missionary, org.tenant, person],
           );
           await db.query(
+            "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($2,$3,$1,'invitation')",
+            [org.missionary, org.tenant, person],
+          );
+          await db.query(
             "insert into public.donors(id,tenant_id,party_id,missionary_id,name,giving_preferences) values($1,$2,public.donor_party_for_insert($2,null,$4,null),$3,$4,$5)",
             [
               org.donor,
@@ -155,6 +159,10 @@ describe.skipIf(!configured)(
           await db.query("delete from public.donors where id=any($1::uuid[])", [
             orgs.map((org) => org.donor),
           ]);
+          await db.query(
+            "delete from public.account_links where tenant_id=any($1::uuid[])",
+            [orgs.map((org) => org.tenant)],
+          );
           await db.query("delete from auth.users where id=$1", [person]);
           for (const table of ["missionaries", "parties", "legal_entities"])
             await db.query(

@@ -1,6 +1,7 @@
 import { QueryClient, hashKey, isServer } from "@tanstack/react-query";
 
 import { getDocumentScope } from "../document-scope";
+import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type { QueryKey } from "@tanstack/react-query";
 
@@ -75,6 +76,7 @@ function getErrorStatus(error: unknown): number | undefined {
 }
 
 function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (isWorkerRecordNotSetUpError(error)) return false;
   const status = getErrorStatus(error);
   if (status !== undefined && NON_RETRIABLE_STATUS_CODES.has(status)) {
     return false;

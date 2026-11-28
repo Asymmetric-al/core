@@ -186,7 +186,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     ).toEqual({ ok: false, status: 400, error: "Unknown visibility" });
   });
 
-  it("answers 403 in words the missionary can act on when their worker record is not linked to their sign-in (fix round S1)", async () => {
+  it("answers the workspace's one 409 WORKER_RECORD_NOT_SET_UP, with its sentence, when the lane cannot place the caller, by either of its hints (fix round S1; D-18, AL-2678 WP5 rest part C: one plain state on every workspace write)", async () => {
     const input = postWriteSchema.parse({ content: doc("Hi") });
     const unlinked = sessionClient({
       code: "42501",
@@ -194,15 +194,24 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
         "tenant_guard: the caller's worker record is not linked to their sign-in",
       hint: "worker_not_linked",
     });
+    const notSetUp = {
+      ok: false,
+      status: 409,
+      error:
+        "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
+      code: "WORKER_RECORD_NOT_SET_UP",
+    };
     expect(
       await createMissionaryPost({ supabase: unlinked.client, auth, input }),
-    ).toEqual({
-      ok: false,
-      status: 403,
-      error:
-        "Your worker record is not linked to your sign-in yet: ask your organization’s staff.",
-      code: "worker_not_linked",
+    ).toEqual(notSetUp);
+    const unplaced = sessionClient({
+      code: "42501",
+      message: "tenant_guard: the caller has no ministry in this tenant",
+      hint: "worker_record_not_set_up",
     });
+    expect(
+      await createMissionaryPost({ supabase: unplaced.client, auth, input }),
+    ).toEqual(notSetUp);
   });
 
   it("is done once the command returned an id: a failed read-back still answers the new update's id (fix round A1)", async () => {

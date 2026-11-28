@@ -115,7 +115,10 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
         tenantId: TENANT_A,
         assignmentId: bAssignmentId,
       }),
-    ).rejects.toMatchObject({ status: 404 });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
   });
 
   it("lists exactly B's task, with B's donor embedded", async () => {

@@ -5,6 +5,7 @@ import {
   useMissionaryPortalSnapshot,
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth, useDonationMetrics, useLocaleFormat } from "@asym/lib/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -34,6 +35,10 @@ import {
   monthlyPartnerCount,
   recentGifts,
 } from "./home/home-model";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "./worker-record-not-set-up";
 
 import type { DonationMetrics } from "@asym/lib/hooks";
 
@@ -74,16 +79,22 @@ function HomeActions() {
 function HomeFrame({
   title,
   description,
+  notSetUp,
   children,
 }: {
   title: string;
   description: string;
+  notSetUp: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-6 pb-20">
-      <PageHeader title={title} description={description}>
-        <HomeActions />
+      <WorkerRecordStatus notSetUp={notSetUp} />
+      <PageHeader
+        title={title}
+        description={notSetUp ? undefined : description}
+      >
+        {notSetUp ? null : <HomeActions />}
       </PageHeader>
       {children}
     </div>
@@ -156,6 +167,9 @@ function DashboardHomeContent({
   // and paused, not `isLoading`. It has not answered, so it still loads.
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+  const notSetUp =
+    isWorkerRecordNotSetUpError(portalQuery.error) ||
+    isWorkerRecordNotSetUpError(metrics.error);
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,
@@ -165,9 +179,20 @@ function DashboardHomeContent({
     landing: pageHeading,
   });
 
+  if (notSetUp) {
+    return (
+      <HomeFrame title={title} description={description} notSetUp>
+        <div className="section-gap">
+          {belowHeaderSlot}
+          <WorkerRecordNotSetUp />
+        </div>
+      </HomeFrame>
+    );
+  }
+
   if (portalLoading && !portalRetry.retrying) {
     return (
-      <HomeFrame title={title} description={description}>
+      <HomeFrame title={title} description={description} notSetUp={false}>
         <div className="section-gap">
           {belowHeaderSlot}
           <div
@@ -188,7 +213,7 @@ function DashboardHomeContent({
 
   if (portalRetry.error) {
     return (
-      <HomeFrame title={title} description={description}>
+      <HomeFrame title={title} description={description} notSetUp={false}>
         <div className="section-gap">
           {belowHeaderSlot}
           <Card ref={failureView}>
@@ -236,7 +261,7 @@ function DashboardHomeContent({
   );
 
   return (
-    <HomeFrame title={title} description={description}>
+    <HomeFrame title={title} description={description} notSetUp={false}>
       <div className="section-gap">
         {belowHeaderSlot}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

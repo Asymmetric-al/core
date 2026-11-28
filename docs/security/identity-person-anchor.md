@@ -150,6 +150,11 @@ below record the set as #2256 froze it, not current authorization:
     row of the selected tenant and belongs to the profile's login. It compares
     the membership's tenant and reads no profile's tenant; its only caller is
     the service role.
+  - `workspace_assignment` (`authz`, INVOKER; AL-2678, WP5 rest part C): the
+    worker row a selected missionary membership reaches through its login's
+    account link and that link's Party, only when that row's login is the
+    membership's and the login holds no other worker row there. It reads no
+    profile's tenant; its callers are the service role's workspace entries.
   - `assert_eve_retention_actor`: a live flagged staff row for `admin`
     since R1; since WP2c the `super_admin` actor is a platform operator
     (the operator list) with a live row in the tenant.

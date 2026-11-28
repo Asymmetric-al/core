@@ -19,6 +19,7 @@ export async function exerciseMovedDonorPatch(
   const moved = randomUUID();
   const replacement = randomUUID();
   const task = randomUUID();
+  const workerParty = randomUUID();
   const scope = { person, tenant, assignment, task };
   await db.query("begin");
   try {
@@ -53,6 +54,21 @@ export async function exerciseMovedDonorPatch(
       owner,
       moved,
     ]);
+    // D-18, AL-2678 (WP5 rest part C): the workspace's routes find the
+    // person's worker row through their account link; the released
+    // handler the SQL transport calls reads by profile and ignores both.
+    await db.query(
+      "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture worker')",
+      [workerParty, tenant],
+    );
+    await db.query(
+      "insert into public.missionaries(tenant_id,party_id,profile_id,legal_entity_id) select $1,$2,$3,(select id from public.legal_entities where tenant_id=$1 order by id limit 1)",
+      [tenant, workerParty, person],
+    );
+    await db.query(
+      "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values ($1,$2,$3,'invitation')",
+      [tenant, person, workerParty],
+    );
     if (transport === "http") await db.query("commit");
   } catch (error) {
     await db.query("rollback");
@@ -84,6 +100,13 @@ export async function exerciseMovedDonorPatch(
     if (transport === "sql") await db.query("rollback");
     else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
+      await db.query("delete from public.account_links where user_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.missionaries where profile_id=$1", [
+        person,
+      ]);
+      await db.query("delete from public.parties where id=$1", [workerParty]);
       const parties = await db.query(
         "select party_id from public.donors where id in ($1,$2)",
         [moved, replacement],

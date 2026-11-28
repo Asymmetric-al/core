@@ -22,6 +22,10 @@ import {
 } from "./select";
 import { postsQuerySchema, postWriteSchema } from "../schemas/posts";
 import { readJsonBodyOrNull, toErrorResponse } from "../shared/http-errors";
+import {
+  missionaryScope,
+  resolveWorkspaceWorker,
+} from "../shared/missionary-authority";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -32,10 +36,15 @@ interface AuthorRow {
   post_author_public_name?: string | null;
 }
 
-async function withPostAuthors<T extends FeedPostRow>(posts: T[]) {
-  if (posts.length === 0) return [];
+function serviceClient() {
   const { client, error } = getAdminClient();
   if (!client) throw new Error(error ?? "Admin client unavailable");
+  return client;
+}
+
+async function withPostAuthors<T extends FeedPostRow>(posts: T[]) {
+  if (posts.length === 0) return [];
+  const client = serviceClient();
   const { data, error: readError } = await client
     .from("posts")
     .select(FEED_POST_AUTHOR_SELECT)
@@ -77,6 +86,9 @@ export async function GET(request: NextRequest) {
     if (ownDrafts && !hasContextRoleClass(ctx, "missionary")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    const workerId = ownDrafts
+      ? await resolveWorkspaceWorker(serviceClient(), missionaryScope(ctx))
+      : null;
 
     const supabase = await createRequestSessionClient(
       request,
@@ -89,8 +101,10 @@ export async function GET(request: NextRequest) {
       .eq("status", status)
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
-    if (ownDrafts) {
-      query = query.eq("author_user_id", ctx.userId);
+    if (workerId) {
+      query = query
+        .eq("ministry_assignment_id", workerId)
+        .eq("author_user_id", ctx.userId);
     } else if (missionaryId) {
       query = query.eq("missionary_id", missionaryId);
     }

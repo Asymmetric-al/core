@@ -14,6 +14,7 @@ export class ApiHttpError extends Error {
     message: string,
     /** Response headers the answer carries, such as a refused scope's (JB1). */
     readonly headers?: Readonly<Record<string, string>>,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiHttpError";

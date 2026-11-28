@@ -5,11 +5,15 @@ import {
   MISSIONARY_SETTINGS_HEADER_VT_NAME,
   useWithinViewTransitionRouteLayer,
 } from "@asym/lib/view-transitions";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "@asym/missionary/components/worker-record-not-set-up";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { ProfileFormColumn } from "./profile-form-column";
 import {
@@ -31,6 +35,15 @@ const UNAVAILABLE = "Your giving page is unavailable in this account.";
 
 export function ProfilePageClient() {
   const vm = useProfilePageView();
+  const withStatus = (page: ReactNode) => (
+    <>
+      <WorkerRecordStatus
+        notSetUp={vm.notSetUp}
+        quiet={vm.notSetUpTakesFocus}
+      />
+      {page}
+    </>
+  );
   const headerRef = useRef<HTMLDivElement>(null);
   const formId = useId();
   const readOnlyNoticeId = useId();
@@ -84,7 +97,19 @@ export function ProfilePageClient() {
   const unavailable = !vm.canRead;
 
   if (vm.isLoading && !vm.readRevoked && !loadRetry.retrying) {
-    return <ProfileSkeleton />;
+    return withStatus(<ProfileSkeleton />);
+  }
+
+  if (vm.notSetUp) {
+    return withStatus(
+      <div className="space-y-6 pb-20">
+        <PageHeader
+          title="Giving page"
+          titleViewTransitionName={MISSIONARY_SETTINGS_HEADER_VT_NAME}
+        />
+        <WorkerRecordNotSetUp focusOnMount={vm.notSetUpTakesFocus} />
+      </div>,
+    );
   }
 
   const showsProfile = !loadFailed && !unavailable;
@@ -95,7 +120,7 @@ export function ProfilePageClient() {
 
   // The error view shares the page frame, so the heading a successful retry
   // lands on is the same element that was there when Try again was pressed.
-  return (
+  return withStatus(
     <LayoutGroup>
       <motion.div
         className="space-y-6 pb-20"
@@ -226,6 +251,6 @@ export function ProfilePageClient() {
           </UnsavedChangesBar>
         ) : null}
       </motion.div>
-    </LayoutGroup>
+    </LayoutGroup>,
   );
 }

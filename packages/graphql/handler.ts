@@ -10,7 +10,6 @@ import { findOwnDonor, type OwnDonorLookup } from "@asym/api/shared/queries";
 import { createRequestSessionClient } from "@asym/api/shared/request-session-client";
 import {
   getAuthContext,
-  hasContextRoleClass,
   requestScopeOf,
   requireAuth,
   requireCapability,
@@ -559,24 +558,8 @@ const resolvers = {
       args: { id: string },
       ctx: GraphQLContext,
     ) => {
-      requireRoleClass(ctx.auth, ["missionary", "staff"]);
+      requireRoleClass(ctx.auth, ["staff"]);
       const auth = ctx.auth as AuthenticatedContext;
-
-      const { data: post } = await ctx.supabaseAdmin
-        .from("posts")
-        .select("*, missionary:missionaries!missionary_id(profile_id)")
-        .eq("id", args.id)
-        .eq("tenant_id", auth.tenantId)
-        .single();
-
-      if (!post) throw new Error("Post not found");
-      if (
-        !hasContextRoleClass(auth, "staff") &&
-        (post.missionary as { profile_id?: string })?.profile_id !==
-          auth.profileId
-      ) {
-        throw new Error("Not authorized to delete this post");
-      }
 
       const { error } = await ctx.supabaseAdmin.rpc(
         "atomic_delete_post_with_audit",

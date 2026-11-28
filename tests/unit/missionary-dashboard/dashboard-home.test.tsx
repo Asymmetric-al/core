@@ -392,6 +392,64 @@ describe("missionary home", () => {
     ).toBeNull();
   });
 
+  const NOT_SET_UP = Object.assign(new Error("not set up"), {
+    status: 409,
+    code: "WORKER_RECORD_NOT_SET_UP",
+  });
+  const notice = () => screen.queryByTestId("worker-record-not-set-up");
+  const offersNothingRefused = () => {
+    expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Write an update" })).toBeNull();
+    expect(
+      screen.queryByText(
+        "Here’s what needs you and how your support is doing.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  };
+
+  it("fix round C5: when only the gift history answers that the sign-in is not connected, the page shows the one notice, not a retry card, and offers nothing that would be refused (red: the totals' Try again under Add partner and Write an update)", () => {
+    setup();
+    mocks.metrics.mockReturnValue({
+      ...mocks.metrics(),
+      error: NOT_SET_UP,
+      retry: vi.fn(),
+    });
+    show();
+    expect(notice()).toBeTruthy();
+    offersNothingRefused();
+  });
+
+  it("fix round C5: when the portal answers it, the notice comes with no subtitle and no action link (red: Add partner and Write an update above the notice)", () => {
+    setup({ data: undefined, error: NOT_SET_UP });
+    show();
+    expect(notice()).toBeTruthy();
+    offersNothingRefused();
+    expect(screen.getByText("Inserted dashboard content")).toBeTruthy();
+  });
+
+  it("fix round C5: an empty polite live region is on the page while it loads, and the same element says the sentence once the answer arrives (red: the sentence mounts with its own status region)", () => {
+    setup({ isLoading: true, data: undefined });
+    const view = show();
+    const region = screen.getByTestId("worker-record-status");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+    setup({ data: undefined, error: NOT_SET_UP });
+    view.rerender(
+      <MotionProvider>
+        <DashboardHome
+          missionaryId="explicit-fixture"
+          belowHeaderSlot={<p>Inserted dashboard content</p>}
+        />
+      </MotionProvider>,
+    );
+    expect(screen.getByTestId("worker-record-status")).toBe(region);
+    expect(region.textContent).toBe(
+      "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
+    );
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
   it("names the busy loading group while keeping the inserted content", () => {
     setup({ isLoading: true, data: undefined });
     show();

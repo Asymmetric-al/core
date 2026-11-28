@@ -185,10 +185,13 @@ export type CreateWorkerBody = {
   reason: string;
 };
 
-export function useWorkerLegalEntities(enabled: boolean) {
+export function useWorkerLegalEntities(
+  enabled: boolean,
+  organizationId: string | null,
+) {
   return useQuery({
     ...FRESH,
-    queryKey: ["admin", "worker-legal-entities"] as const,
+    queryKey: ["admin", "worker-legal-entities", organizationId] as const,
     enabled,
     queryFn: async () =>
       (

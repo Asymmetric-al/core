@@ -49,7 +49,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
         };
       },
       rpc: (name: string, args: Record<string, unknown>) => {
-        if (name === "missionary_own_record") {
+        if (name === "missionary_workspace_record") {
           return {
             select: (columns: string) => {
               state.missionarySelects.push(columns);
@@ -62,21 +62,22 @@ vi.mock("@asym/database/supabase/admin", () => ({
             },
           };
         }
-        if (name === "missionary_own_record_write") {
+        if (name === "missionary_workspace_record_write") {
           const patch = (args.p_patch ?? {}) as Record<string, unknown>;
           state.missionaryPatches.push(patch);
           if (state.missionaryRow) {
             Object.assign(state.missionaryRow, patch);
           }
           return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: state.missionaryRow
-                  ? { id: state.missionaryRow.id }
-                  : null,
-                error: null,
-              }),
-            }),
+            select: (columns: string) => {
+              state.missionarySelects.push(columns);
+              return {
+                maybeSingle: async () => ({
+                  data: state.missionaryRow ? { ...state.missionaryRow } : null,
+                  error: null,
+                }),
+              };
+            },
           };
         }
         throw new Error(`Unexpected RPC: ${name}`);
@@ -282,6 +283,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       "id, email, first_name, last_name, avatar_url",
     ]);
     expect(state.missionarySelects).toEqual([
+      "id, bio, tagline, location, phone, cover_url, social_links",
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
 

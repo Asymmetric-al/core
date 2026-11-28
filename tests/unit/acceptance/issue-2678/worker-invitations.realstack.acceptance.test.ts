@@ -575,6 +575,22 @@ describe.skipIf(!ADMIN_URL)(
           giverPid,
           accepting.pid,
         );
+        const locks = await admin.query(
+          `select waiting.classid, waiting.objid
+             from pg_catalog.pg_locks as waiting
+             join pg_catalog.pg_locks as held
+               on held.locktype = 'advisory'
+              and held.classid = waiting.classid
+              and held.objid = waiting.objid
+              and held.objsubid = waiting.objsubid
+              and held.granted
+              and held.pid = $2
+            where waiting.pid = $1
+              and waiting.locktype = 'advisory'
+              and not waiting.granted`,
+          [giverPid, accepting.pid],
+        );
+        expect(locks.rows).toHaveLength(1);
         await accepting.query("commit");
         const made = (await gift).rows[0].r as { donor_id: string };
         await giver.query("commit");
@@ -667,6 +683,7 @@ describe.skipIf(!ADMIN_URL)(
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
       let answer: Outcome;
+      let where = "";
       try {
         await c.query("begin");
         await c.query(
@@ -678,12 +695,27 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+        await c.query("savepoint w5");
+        where = await c
+          .query(
+            "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as r",
+            [tenant, mail, w.party],
+          )
+          .then(
+            () => "answered",
+            (error: { where?: string }) => error.where ?? "",
+          );
+        await c.query("rollback to savepoint w5");
         answer = await inviteExisting(c, mail, w.party);
       } finally {
         await c.query("rollback").catch(() => undefined);
         await c.end();
       }
       expect(answer).toMatchObject({ ok: false, code: "42501" });
+      expect(where.split("\n")[0]).toMatch(
+        /^PL\/pgSQL function tenant_guard\.invite_worker\(/,
+      );
+      expect(where).not.toContain("begin_human_command");
       expect(
         (
           await admin.query(

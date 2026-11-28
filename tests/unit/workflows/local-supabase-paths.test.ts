@@ -136,6 +136,22 @@ describe("the local Supabase workflow's path filter", () => {
   );
 
   it.each([
+    "tests/e2e/auth-worker-not-set-up.spec.ts",
+    "packages/missionary/components/worker-record-not-set-up.tsx",
+    "packages/missionary/components/dashboard-home.tsx",
+    "apps/missionary/app/analytics/**",
+    "apps/missionary/app/donors/**",
+    "apps/missionary/app/tasks/**",
+    "apps/missionary/app/feed/**",
+    "apps/missionary/app/profile/**",
+  ])(
+    "starts the not-set-up journey when %s, the journey, the notice or a page it opens, changes (AL-2678 WP5 rest part C, fix round C8; red: the home, analytics, tasks, updates and giving pages are not named)",
+    (file) => {
+      expect(paths).toContain(file);
+    },
+  );
+
+  it.each([
     "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
     "packages/api/src/missionary-portal/**",
   ])(
@@ -189,6 +205,22 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/api/src/admin/contribution-operations/**",
   ])(
     "starts the identity-key proof when %s, a reader of a worker's name outside Mission Control, changes (AL-2678 r1; r2a adds the receipts test 5 renders)",
+    (file) => {
+      expect(paths).toContain(file);
+    },
+  );
+
+  it.each([
+    "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts",
+    "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
+    "packages/api/src/missionary-portal/**",
+    "packages/api/src/follower-requests/**",
+    "packages/api/src/missionaries/**",
+    "packages/api/src/profile/**",
+    "packages/api/src/posts/**",
+    "packages/api/src/shared/missionary-authority.ts",
+  ])(
+    "starts the workspace's proof when %s, the suite, its fixture or a route it drives, changes (AL-2678, WP5 rest part C)",
     (file) => {
       expect(paths).toContain(file);
     },
