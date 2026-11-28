@@ -20,6 +20,7 @@ import {
   origin,
   removeDonorLogin,
   removeGivingWorld,
+  removeLeftWorlds,
   signInOnHome,
   stubStripeAtTheNetwork,
   type GivingAccounts,
@@ -714,6 +715,34 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       expect(log.refused).toEqual([]);
     } finally {
       await removeDonorLogin(login);
+    }
+  });
+
+  test("a world an interrupted proof left behind is removed before the next run, and an account bound in a tenant the proof did not make stops it with a sentence", async () => {
+    const left = await createGivingWorld(db, journeyAccounts());
+    await removeLeftWorlds(db, left.accounts);
+    const remaining = await db.query(
+      "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
+      [[left.tenants.A, left.tenants.B]],
+    );
+    expect(remaining.rows[0].n).toBe(0);
+    const foreign = await createGivingWorld(db, journeyAccounts());
+    const slug = `ministry-${foreign.tenants.A.slice(0, 8)}`;
+    await db.query("UPDATE public.tenants SET slug = $2 WHERE id = $1", [
+      foreign.tenants.A,
+      slug,
+    ]);
+    try {
+      await expect(removeLeftWorlds(db, foreign.accounts)).rejects.toThrow(
+        `the TEST account ${foreign.accounts.A1} is already bound in tenant ${slug}, which this proof did not make`,
+      );
+      const kept = await db.query(
+        "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
+        [[foreign.tenants.A, foreign.tenants.B]],
+      );
+      expect(kept.rows[0].n).toBe(2);
+    } finally {
+      await removeGivingWorld(db, foreign);
     }
   });
 });
