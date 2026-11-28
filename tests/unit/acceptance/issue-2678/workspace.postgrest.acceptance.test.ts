@@ -13,6 +13,7 @@ import * as followers from "../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../packages/api/src/follower-requests/request";
 import * as metrics from "../../../../packages/api/src/missionaries/metrics";
 import * as portal from "../../../../packages/api/src/missionary-portal";
+import { POST as addPartner } from "../../../../packages/api/src/missionary-portal/add-partner";
 import {
   PATCH as patchDonor,
   POST_ACTIVITY,
@@ -22,6 +23,7 @@ import * as task from "../../../../packages/api/src/missionary-portal/task";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
 import * as posts from "../../../../packages/api/src/posts";
 import * as post from "../../../../packages/api/src/posts/post";
+import { POST as withdraw } from "../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../packages/api/src/profile";
 
 import type * as AuthModule from "../../../../packages/auth/context";
@@ -154,7 +156,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("Y, whose worker id is X's profile id, sees only Y's rows, and X's rows are none of Y's (never-1)", async () => {
+    it("Y, whose worker id is X's profile id, sees only Y's rows, and X's rows are none of Y's; in B, where Y has a worker of its own beside X's, each sees only its own book (never-1; fix round C8: B's second worker)", async () => {
       expect(await workspace("Y", "TA")).toEqual({
         worker: f.wY(),
         partners: [id.dY],
@@ -166,6 +168,36 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         requests: [id.frY],
         own: [id.postY],
       });
+      expect(await workspace("Y", "TB")).toEqual({
+        worker: id.wYB,
+        partners: [id.dYB],
+        gifts: [id.gYB],
+        updates: [id.postYB],
+        dashboardTasks: [id.tYB],
+        roster: [id.dYB],
+        tasks: [id.tYB],
+        requests: [id.frYB],
+        own: [id.postYB],
+      });
+    });
+
+    it("staff read a worker's gift history by the worker's id, also when that id is another person's profile id, and by a profile id only where no worker has that id (C9; red: the id that is Y's worker and X's login answers 500)", async () => {
+      const giftsFor = async (asked: string) => {
+        const c = as("S", "TA");
+        const answer = await json(
+          await metrics.GET(
+            c.get(`/api/missionaries/${asked}/metrics`),
+            route(asked),
+          ),
+        );
+        return answer.status === 200
+          ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
+          : answer.status;
+      };
+      expect(await giftsFor(f.user.X)).toEqual([id.gY]);
+      expect(await giftsFor(id.wXA)).toEqual([id.gXA]);
+      expect(await giftsFor(f.user.Y)).toEqual([id.gY]);
+      expect(await giftsFor(id.wXB)).toBe(404);
     });
 
     it("the gift history: X asked by X's own profile id gets X's gifts in A, never Y's, whose worker id it equals; Y asked by its worker id gets Y's; another worker's id is not found (ruling 2, never-1, never-2; red: X's analytics answers 500 here)", async () => {
@@ -306,7 +338,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(
         (await post.DELETE(as("Y").send("DELETE", "/x"), route(id.postXA)))
           .status,
-      ).toBe(403);
+      ).toBe(404);
       expect(
         await rowCount(
           "select count(*) from public.donor_activities where tenant_id = any($1::uuid[])",
@@ -347,42 +379,149 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("U, a missionary with no worker record here, meets 409 WORKER_RECORD_NOT_SET_UP on every workspace route, reads and writes alike, and nothing is written (ruling 3, never-4)", async () => {
+    it("U, a missionary with no worker record here, meets 409 WORKER_RECORD_NOT_SET_UP on all twenty workspace routes, reads and writes alike, and nothing is written (ruling 3, never-4; fix round C8: the ten routes the sweep left out)", async () => {
       const c = as("U", "TA");
-      const answers = [
-        await portal.GET(c.get("/api/missionary/portal")),
-        await metrics.GET(
-          c.get(`/api/missionaries/${f.user.U}/metrics`),
-          route(f.user.U),
-        ),
-        await partners.GET(c.get("/api/missionary/donors")),
-        await tasks.GET(c.get("/api/missionary/tasks")),
-        await followers.GET(c.get("/api/follower-requests?status=pending")),
-        await posts.GET(c.get("/api/posts?status=draft")),
-        await profile.GET(c.get("/api/profile")),
-        await tasks.POST(
-          c.send("POST", "/api/missionary/tasks", { title: "Into the dark" }),
-        ),
-        await posts.POST(
-          c.send("POST", "/api/posts", {
-            content: "<p>Into the dark</p>",
-            visibility: "public",
-          }),
-        ),
-        await profile.PATCH(
-          c.send("PATCH", "/api/profile", { bio: "Into the dark" }),
-        ),
+      const before = await f.db.query(
+        `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
+                (select count(*) from public.donors where tenant_id = $1)::int partners,
+                (select string_agg(coalesce(array_to_string(tags, ','), ''), '|' order by id) from public.donors where tenant_id = $1) tags,
+                (select string_agg(title, '|' order by id) from public.missionary_tasks where tenant_id = $1) titles,
+                (select string_agg(status, '|' order by id) from public.follower_requests where tenant_id = $1) requests,
+                (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,
+        [id.TA],
+      );
+      const routes: [string, () => Promise<Response>][] = [
+        ["dashboard", () => portal.GET(c.get("/api/missionary/portal"))],
+        [
+          "gift history",
+          () =>
+            metrics.GET(
+              c.get(`/api/missionaries/${f.user.U}/metrics`),
+              route(f.user.U),
+            ),
+        ],
+        ["partner list", () => partners.GET(c.get("/api/missionary/donors"))],
+        [
+          "partner add",
+          () =>
+            addPartner(
+              c.send("POST", "/api/missionary/donors", {
+                name: "Into the dark",
+                type: "Individual",
+                frequency: "Monthly",
+                location: "Gulu",
+              }),
+            ),
+        ],
+        [
+          "partner tags",
+          () =>
+            patchDonor(
+              c.send("PATCH", "/x", { tags: ["dark"] }),
+              route(id.dXA),
+            ),
+        ],
+        [
+          "partner activity",
+          () =>
+            POST_ACTIVITY(
+              c.send("POST", "/x", { activityType: "note", note: "Dark" }),
+              route(id.dXA),
+            ),
+        ],
+        ["task list", () => tasks.GET(c.get("/api/missionary/tasks"))],
+        [
+          "task create",
+          () =>
+            tasks.POST(
+              c.send("POST", "/api/missionary/tasks", {
+                title: "Into the dark",
+              }),
+            ),
+        ],
+        [
+          "task edit",
+          () =>
+            task.PATCH(c.send("PATCH", "/x", { title: "Dark" }), route(id.tXA)),
+        ],
+        [
+          "task delete",
+          () => task.DELETE(c.send("DELETE", "/x"), route(id.tXA)),
+        ],
+        [
+          "follower requests",
+          () => followers.GET(c.get("/api/follower-requests?status=pending")),
+        ],
+        [
+          "follower decision",
+          () =>
+            follower.PATCH(
+              c.send("PATCH", "/x", { status: "approved" }),
+              route(id.frXA),
+            ),
+        ],
+        [
+          "follower delete",
+          () => follower.DELETE(c.send("DELETE", "/x"), route(id.frXA)),
+        ],
+        ["own updates", () => posts.GET(c.get("/api/posts?status=draft"))],
+        [
+          "update create",
+          () =>
+            posts.POST(
+              c.send("POST", "/api/posts", {
+                content: "<p>Into the dark</p>",
+                visibility: "public",
+              }),
+            ),
+        ],
+        [
+          "update edit",
+          () =>
+            post.PATCH(
+              c.send("PATCH", "/x", {
+                title: "Dark",
+                content: "<p>Dark</p>",
+                visibility: "public",
+                status: "draft",
+              }),
+              route(id.postXA),
+            ),
+        ],
+        [
+          "update withdraw",
+          () => withdraw(c.send("POST", "/x"), route(id.postXA)),
+        ],
+        [
+          "update delete",
+          () => post.DELETE(c.send("DELETE", "/x"), route(id.postXA)),
+        ],
+        ["own record", () => profile.GET(c.get("/api/profile"))],
+        [
+          "own record write",
+          () =>
+            profile.PATCH(
+              c.send("PATCH", "/api/profile", { bio: "Into the dark" }),
+            ),
+        ],
       ];
-      for (const answer of answers) {
-        expect(answer.status, await answer.clone().text()).toBe(409);
-        expect((await answer.json()).code).toBe(NOT_SET_UP);
+      expect(routes).toHaveLength(20);
+      for (const [name, invoke] of routes) {
+        const answer = await invoke();
+        const text = await answer.clone().text();
+        expect([name, answer.status], text).toEqual([name, 409]);
+        expect([name, (await answer.json()).code]).toEqual([name, NOT_SET_UP]);
       }
-      expect(
-        await rowCount(
-          "select (select count(*) from public.missionary_tasks where title = 'Into the dark') + (select count(*) from public.posts where content like '%Into the dark%') as n",
-          [],
-        ),
-      ).toBe(0);
+      const after = await f.db.query(
+        `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
+                (select count(*) from public.donors where tenant_id = $1)::int partners,
+                (select string_agg(coalesce(array_to_string(tags, ','), ''), '|' order by id) from public.donors where tenant_id = $1) tags,
+                (select string_agg(title, '|' order by id) from public.missionary_tasks where tenant_id = $1) titles,
+                (select string_agg(status, '|' order by id) from public.follower_requests where tenant_id = $1) requests,
+                (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,
+        [id.TA],
+      );
+      expect(after.rows).toEqual(before.rows);
     });
   },
 );

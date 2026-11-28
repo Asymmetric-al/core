@@ -14,19 +14,20 @@ import {
 
 import type { AuthContext } from "../../../../packages/auth/context";
 
-export const PEOPLE = ["X", "Y", "U"] as const;
+export const PEOPLE = ["X", "Y", "U", "S"] as const;
 export type Person = (typeof PEOPLE)[number];
 
 const KEYS = [
   "TA",
   "TB",
-  ...["mXA", "mXB", "mYA", "mUA"],
-  ...["pXA", "pXB", "pY", "wXA", "wXB"],
-  ...["pdXA", "pdXB", "pdY", "pdAnon", "dXA", "dXB", "dY", "dAnon"],
-  ...["tXA", "tXB", "tY", "tNull"],
-  ...["frXA", "frXB", "frY", "frAnon"],
-  ...["aXA", "aY", "gXA", "gXB", "gY", "plXA"],
-  ...["postXA", "postXB", "postY"],
+  ...["mXA", "mXB", "mYA", "mYB", "mUA", "mSA"],
+  ...["pXA", "pXB", "pY", "pYB", "wXA", "wXB", "wYB"],
+  ...["pdXA", "pdXB", "pdY", "pdYB", "pdAnon"],
+  ...["dXA", "dXB", "dY", "dYB", "dAnon"],
+  ...["tXA", "tXB", "tY", "tYB", "tNull"],
+  ...["frXA", "frXB", "frY", "frYB", "frAnon"],
+  ...["aXA", "aY", "gXA", "gXB", "gY", "gYB", "plXA"],
+  ...["postXA", "postXB", "postY", "postYB"],
 ] as const;
 export type Key = (typeof KEYS)[number];
 
@@ -38,6 +39,7 @@ export function workspaceFixture() {
   const user = {} as Record<Person, string>;
   const token = {} as Record<Person, string>;
   const db = new pg.Client({ connectionString: database });
+  let connected = false;
   const publicEnv = {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -54,21 +56,21 @@ export function workspaceFixture() {
     });
   const wY = () => user.X;
   const membership = (who: Person, tenant: "TA" | "TB") =>
-    who === "X"
-      ? tenant === "TA"
-        ? id.mXA
-        : id.mXB
-      : who === "Y"
-        ? id.mYA
-        : id.mUA;
+    ({
+      X: tenant === "TA" ? id.mXA : id.mXB,
+      Y: tenant === "TA" ? id.mYA : id.mYB,
+      U: id.mUA,
+      S: id.mSA,
+    })[who];
 
   function auth(who: Person, tenant: "TA" | "TB" = "TA"): AuthContext {
+    const role = who === "S" ? "staff" : "missionary";
     return {
       userId: user[who],
       email: null,
       tenantId: id[tenant],
-      role: "missionary",
-      memberships: membershipsForRole("missionary", id[tenant]),
+      role,
+      memberships: membershipsForRole(role, id[tenant]),
       profileId: user[who],
       isAuthenticated: true,
       assignment: {
@@ -76,8 +78,8 @@ export function workspaceFixture() {
         userId: user[who],
         tenantId: id[tenant],
         revision: "1",
-        membershipRole: "missionary",
-        staffRole: null,
+        membershipRole: role,
+        staffRole: role === "staff" ? "development" : null,
         isTenantAdmin: false,
       },
       assignmentDenial: null,
@@ -136,6 +138,7 @@ export function workspaceFixture() {
       token[who] = (await login.json()).access_token;
     }
     await db.connect();
+    connected = true;
     const q = (k: Key) => `'${id[k]}'::uuid`;
     const u = (who: Person) => `'${user[who]}'::uuid`;
     await db.query("begin");
@@ -145,37 +148,46 @@ export function workspaceFixture() {
           (${q("TA")}, 'wp5c A', 'wp5c-a-' || ${q("TA")}), (${q("TB")}, 'wp5c B', 'wp5c-b-' || ${q("TB")});
         insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values
           (${q("TA")}, ${q("TA")}, 'A', 'US', 'usd', 'A'), (${q("TB")}, ${q("TB")}, 'B', 'US', 'usd', 'B');
-        delete from authz.memberships where user_id in (${u("X")}, ${u("Y")}, ${u("U")});
-        insert into authz.memberships (id, user_id, tenant_id, role) values
-          (${q("mXA")}, ${u("X")}, ${q("TA")}, 'missionary'),
-          (${q("mXB")}, ${u("X")}, ${q("TB")}, 'missionary'),
-          (${q("mYA")}, ${u("Y")}, ${q("TA")}, 'missionary'),
-          (${q("mUA")}, ${u("U")}, ${q("TA")}, 'missionary');
+        delete from authz.memberships where user_id in (${u("X")}, ${u("Y")}, ${u("U")}, ${u("S")});
+        insert into authz.memberships (id, user_id, tenant_id, role, staff_role) values
+          (${q("mXA")}, ${u("X")}, ${q("TA")}, 'missionary', null),
+          (${q("mXB")}, ${u("X")}, ${q("TB")}, 'missionary', null),
+          (${q("mYA")}, ${u("Y")}, ${q("TA")}, 'missionary', null),
+          (${q("mYB")}, ${u("Y")}, ${q("TB")}, 'missionary', null),
+          (${q("mUA")}, ${u("U")}, ${q("TA")}, 'missionary', null),
+          (${q("mSA")}, ${u("S")}, ${q("TA")}, 'staff', 'development');
         insert into public.parties (id, tenant_id, display_name) values
           (${q("pXA")}, ${q("TA")}, 'X in A'), (${q("pXB")}, ${q("TB")}, 'X in B'), (${q("pY")}, ${q("TA")}, 'Y'),
+          (${q("pYB")}, ${q("TB")}, 'Y in B'),
           (${q("pdXA")}, ${q("TA")}, 'Partner of X in A'), (${q("pdXB")}, ${q("TB")}, 'Partner of X in B'),
-          (${q("pdY")}, ${q("TA")}, 'Partner of Y'), (${q("pdAnon")}, ${q("TA")}, 'Quiet partner');
+          (${q("pdY")}, ${q("TA")}, 'Partner of Y'), (${q("pdYB")}, ${q("TB")}, 'Partner of Y in B'),
+          (${q("pdAnon")}, ${q("TA")}, 'Quiet partner');
         insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
           (${q("wXA")}, ${q("TA")}, ${q("pXA")}, ${u("X")}, ${q("TA")}),
           (${q("wXB")}, ${q("TB")}, ${q("pXB")}, ${u("X")}, ${q("TB")}),
-          (${u("X")}, ${q("TA")}, ${q("pY")}, ${u("Y")}, ${q("TA")});
+          (${u("X")}, ${q("TA")}, ${q("pY")}, ${u("Y")}, ${q("TA")}),
+          (${q("wYB")}, ${q("TB")}, ${q("pYB")}, ${u("Y")}, ${q("TB")});
         insert into public.account_links (tenant_id, user_id, party_id, linked_via) values
           (${q("TA")}, ${u("X")}, ${q("pXA")}, 'invitation'),
           (${q("TB")}, ${u("X")}, ${q("pXB")}, 'invitation'),
-          (${q("TA")}, ${u("Y")}, ${q("pY")}, 'invitation');
+          (${q("TA")}, ${u("Y")}, ${q("pY")}, 'invitation'),
+          (${q("TB")}, ${u("Y")}, ${q("pYB")}, 'invitation');
         insert into public.donors (id, tenant_id, party_id, missionary_id, name, email, giving_preferences, status) values
           (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${u("X")}, 'Partner of X in A', 'xa-' || ${q("dXA")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
           (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${u("X")}, 'Partner of X in B', 'xb-' || ${q("dXB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
           (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${u("Y")}, 'Partner of Y', 'y-' || ${q("dY")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
+          (${q("dYB")}, ${q("TB")}, ${q("pdYB")}, ${u("Y")}, 'Partner of Y in B', 'yb-' || ${q("dYB")} || '@example.test', '{"defaultAnonymousToRecipient": false}', 'Active'),
           (${q("dAnon")}, ${q("TA")}, ${q("pdAnon")}, ${u("X")}, 'Hidden Quiet Name', 'quiet-' || ${q("dAnon")} || '@example.test', '{}', 'Active');
         insert into public.missionary_tasks (id, tenant_id, missionary_id, donor_id, title) values
           (${q("tXA")}, ${q("TA")}, ${u("X")}, ${q("dXA")}, 'X in A'),
           (${q("tXB")}, ${q("TB")}, ${u("X")}, ${q("dXB")}, 'X in B'),
-          (${q("tY")}, ${q("TA")}, ${u("Y")}, ${q("dY")}, 'Y');
+          (${q("tY")}, ${q("TA")}, ${u("Y")}, ${q("dY")}, 'Y'),
+          (${q("tYB")}, ${q("TB")}, ${u("Y")}, ${q("dYB")}, 'Y in B');
         insert into public.follower_requests (id, tenant_id, missionary_id, donor_id, status) values
           (${q("frXA")}, ${q("TA")}, ${u("X")}, ${q("dXA")}, 'pending'),
           (${q("frXB")}, ${q("TB")}, ${u("X")}, ${q("dXB")}, 'pending'),
           (${q("frY")}, ${q("TA")}, ${u("Y")}, ${q("dY")}, 'pending'),
+          (${q("frYB")}, ${q("TB")}, ${u("Y")}, ${q("dYB")}, 'pending'),
           (${q("frAnon")}, ${q("TA")}, ${u("X")}, ${q("dAnon")}, 'pending');
         insert into public.donor_activities (id, tenant_id, donor_id, type, title) values
           (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
@@ -183,13 +195,15 @@ export function workspaceFixture() {
         insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, intake_format) values
           (${q("gXA")}, ${q("TA")}, ${q("dXA")}, ${q("wXA")}, 1000, 'completed', 'legacy_header'),
           (${q("gXB")}, ${q("TB")}, ${q("dXB")}, ${q("wXB")}, 2000, 'completed', 'legacy_header'),
-          (${q("gY")}, ${q("TA")}, ${q("dY")}, ${u("X")}, 3000, 'completed', 'legacy_header');
+          (${q("gY")}, ${q("TA")}, ${q("dY")}, ${u("X")}, 3000, 'completed', 'legacy_header'),
+          (${q("gYB")}, ${q("TB")}, ${q("dYB")}, ${q("wYB")}, 4000, 'completed', 'legacy_header');
         insert into public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount, status) values
           (${q("plXA")}, ${q("TA")}, ${q("dXA")}, ${q("wXA")}, 500, 'active');
         insert into public.posts (id, tenant_id, missionary_id, author_user_id, title, content, status, visibility) values
           (${q("postXA")}, ${q("TA")}, ${u("X")}, ${u("X")}, 'X in A', '<p>A</p>', 'draft', 'public'),
           (${q("postXB")}, ${q("TB")}, ${u("X")}, ${u("X")}, 'X in B', '<p>B</p>', 'draft', 'public'),
-          (${q("postY")}, ${q("TA")}, ${u("Y")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public');
+          (${q("postY")}, ${q("TA")}, ${u("Y")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public'),
+          (${q("postYB")}, ${q("TB")}, ${u("Y")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public');
       `);
       await db.query(
         "alter table public.missionary_tasks disable trigger zz_wp5_assignment_key_insert",
@@ -214,6 +228,7 @@ export function workspaceFixture() {
     const tenants = [id.TA, id.TB];
     const failures: string[] = [];
     try {
+      if (!connected) return;
       await db.query("begin");
       for (const table of [
         "audit_logs",
@@ -248,7 +263,7 @@ export function workspaceFixture() {
       await db.query("rollback").catch(() => undefined);
       failures.push(`rows: ${String(error)}`);
     } finally {
-      await db.end().catch(() => undefined);
+      if (connected) await db.end().catch(() => undefined);
       for (const who of PEOPLE)
         if (user[who]) {
           const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
