@@ -17,6 +17,16 @@
 --    placement refusals marked with the same hint. Before, state 5 added a
 --    partner into the other worker's book and state 6 (a login holding two
 --    worker rows) added one with no key.
+-- 3. Both take the key lock (ministry_assignment_key, organization:caller)
+--    before they read the placement; own_ministry becomes VOLATILE so its
+--    read comes after the lock. Every write of a worker row of that login
+--    (a re-link, a second row, a delete) takes that lock for its old and new
+--    login (20261127060200), so it either commits first and the placement
+--    read sees it (refused, nothing written) or waits until the command
+--    commits: at commit the row's key is the placed worker's and the caller
+--    is still its login (fix round C1). Before, a re-link committing between
+--    the placement and the insert left the row with no key or another
+--    worker's and the command answered success.
 --
 -- Signatures, owners, grants and answers to a placed caller are unchanged
 -- (own_ministry stays postgres's, add_partner tenant_guard's). Their
@@ -65,13 +75,17 @@ SET LOCAL lock_timeout = '5s';
 CREATE OR REPLACE FUNCTION tenant_guard.own_ministry(p_ctx tenant_guard.command_context)
 RETURNS UUID
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
   v_ministry UUID;
 BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('ministry_assignment_key'),
+    pg_catalog.hashtext(p_ctx.tenant_id::TEXT || ':' || p_ctx.actor_id::TEXT)
+  );
   SELECT worker.id
     INTO v_ministry
     FROM public.missionaries AS worker
@@ -96,7 +110,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION tenant_guard.own_ministry(tenant_guard.command_context) IS
-  'The caller''s worker row for the ministry-update commands (AL-2680; AL-2678, WP5 rest part C): the row their account link''s Party holds, only when its login is the caller''s and that login holds no other worker row in the organization; else 42501, hint worker_record_not_set_up.';
+  'The caller''s worker row for the ministry-update commands (AL-2680; AL-2678, WP5 rest part C): first takes the key lock (ministry_assignment_key, organization:caller) that every write of a worker row of that login takes, then answers the row their account link''s Party holds, only when its login is the caller''s and that login holds no other worker row in the organization; else 42501, hint worker_record_not_set_up. VOLATILE, so the placement is read after the lock and holds to commit.';
 
 -- 2. Add Partner, replaced as its owner, which holds CREATE on its schema
 -- only for this.
@@ -211,6 +225,11 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: the selected assignment no longer holds partners.add'
       USING ERRCODE = '42501';
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('ministry_assignment_key'),
+    pg_catalog.hashtext(v_ctx.tenant_id::TEXT || ':' || v_ctx.actor_id::TEXT)
+  );
 
   SELECT al.party_id
     INTO v_link_party
@@ -354,7 +373,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION tenant_guard.add_partner(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, UUID) IS
-  'Human command (AL-2678, WP5 rest; part C): a missionary adds a partner and its Party in the selected organization, owned by the worker row their account link reaches, only when that row''s login is theirs alone there (else 42501, hint worker_record_not_set_up, nothing written); the command log keeps the payload''s SHA-256, a replay answers the stored pair and another payload under the key is 23505 (add_partner_key).';
+  'Human command (AL-2678, WP5 rest; part C): a missionary adds a partner and its Party in the selected organization, owned by the worker row their account link reaches, only when that row''s login is theirs alone there (else 42501, hint worker_record_not_set_up, nothing written), read after the key lock (ministry_assignment_key, organization:caller) so the placement holds to commit; the command log keeps the payload''s SHA-256, a replay answers the stored pair and another payload under the key is 23505 (add_partner_key).';
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
