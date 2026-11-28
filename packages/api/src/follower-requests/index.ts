@@ -6,11 +6,7 @@ import { requesterOf } from "./requester";
 import { donorOfRequest, type FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import { toErrorResponse, toApiHttpError } from "../shared/http-errors";
-import {
-  missionaryScope,
-  resolveWorkspaceWorker,
-  workspaceArgs,
-} from "../shared/missionary-authority";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,7 +21,6 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "pending";
     const scope = missionaryScope(auth);
-    await resolveWorkspaceWorker(supabaseAdmin, scope);
 
     const { data: requests, error } = await supabaseAdmin
       .rpc("missionary_workspace_follower_requests", workspaceArgs(scope))

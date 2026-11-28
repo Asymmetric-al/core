@@ -168,27 +168,22 @@ export async function PATCH(request: NextRequest) {
       ? missionaryScope(ctx)
       : null;
     const patch = profilePatchSchema.parse(await ensureJsonBody(request));
+    let missionaryRow: OwnMissionaryRow | null = null;
     if (scope) {
-      const { error } = await findWorkspaceRecord(supabaseAdmin, scope);
+      const { data, error } = await findWorkspaceRecord(supabaseAdmin, scope);
       if (error) throw toApiHttpError(error, error.message);
+      missionaryRow = data;
     }
-    const [storedAvatar, storedCover] = await Promise.all([
+    const storedAvatar =
       typeof patch.avatarUrl === "string"
-        ? supabaseAdmin
+        ? await supabaseAdmin
             .from("profiles")
             .select("avatar_url")
             .eq("id", ctx.profileId)
             .maybeSingle()
-        : null,
-      typeof patch.coverUrl === "string" && scope
-        ? supabaseAdmin
-            .rpc("missionary_workspace_record", workspaceArgs(scope))
-            .select("cover_url")
-            .maybeSingle()
-        : null,
-    ]);
-    const lookupError = storedAvatar?.error ?? storedCover?.error;
-    if (lookupError) throw toApiHttpError(lookupError, lookupError.message);
+        : null;
+    if (storedAvatar?.error)
+      throw toApiHttpError(storedAvatar.error, storedAvatar.error.message);
     // #2406: validated before any write; unchanged stored values are skipped.
     // The avatar lookup is the caller's profile id. A tenant filter misses a
     // tenantless super_admin, whose auth tenant is the demo fallback.
@@ -201,7 +196,7 @@ export async function PATCH(request: NextRequest) {
     const writeCover = checkProfileImageUrl(patch.coverUrl, {
       ...owner,
       purpose: "covers",
-      stored: [storedCover?.data?.cover_url],
+      stored: [missionaryRow?.cover_url],
     });
     const now = new Date().toISOString();
     const profileUpdate: Record<string, unknown> = {};
@@ -257,14 +252,10 @@ export async function PATCH(request: NextRequest) {
           ...workspaceArgs(scope),
           p_patch: missionaryUpdate,
         })
-        .select("id")
+        .select("id, bio, tagline, location, phone, cover_url, social_links")
         .maybeSingle();
       if (error) throw toApiHttpError(error, error.message);
-      if (
-        !data &&
-        Object.keys(missionaryUpdate).some((field) => field !== "phone")
-      )
-        throw new ApiHttpError(404, "Missionary record not found");
+      missionaryRow = data ?? missionaryRow;
     }
 
     if (Object.keys(profileUpdate).length > 0) {
@@ -285,20 +276,6 @@ export async function PATCH(request: NextRequest) {
       .single();
 
     if (profileError) throw toApiHttpError(profileError, profileError.message);
-
-    let missionaryRow: OwnMissionaryRow | null = null;
-
-    if (scope) {
-      const { data: missionary, error } = await findWorkspaceRecord(
-        supabaseAdmin,
-        scope,
-      );
-      if (error) throw toApiHttpError(error, error.message);
-
-      if (missionary) {
-        missionaryRow = missionary;
-      }
-    }
 
     return NextResponse.json({
       profile: serializeProfileResponse(profile, missionaryRow),

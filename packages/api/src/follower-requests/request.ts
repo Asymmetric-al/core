@@ -10,11 +10,7 @@ import {
   ensureJsonBody,
   toApiHttpError,
 } from "../shared/http-errors";
-import {
-  missionaryScope,
-  resolveWorkspaceWorker,
-  workspaceArgs,
-} from "../shared/missionary-authority";
+import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 
 type RequestParams = { params: Promise<{ requestId: string }> };
@@ -39,7 +35,6 @@ function decide(
           : null;
       const level = input?.access_level;
       const requestUuid = requireRouteUuid(requestId);
-      await resolveWorkspaceWorker(supabaseAdmin, scope);
       const { data, error } = await supabaseAdmin
         .rpc("missionary_workspace_follower_request_write", {
           ...workspaceArgs(scope),

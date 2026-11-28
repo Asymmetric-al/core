@@ -279,7 +279,7 @@ describe("missionary handler delegation", () => {
   );
 
   it.each(routes)(
-    "%s sends the resolved tenant and exact assignment, never a profile id (D-18, AL-2678 WP5 rest part C: the workspace's entries)",
+    "%s sends the resolved tenant and exact assignment, never a profile id (D-18, AL-2678 WP5 rest part C: the workspace's entries; fix round C7: the profile save shows the record it read, its write answering no row here)",
     async (_name, fn, invoke) => {
       const response = await invoke();
       expect(fake.rpc).toHaveBeenCalledWith(
@@ -300,6 +300,9 @@ describe("missionary handler delegation", () => {
         "missionary profile": {
           profile: { ...expectedProfile, missionary: expectedMissionary },
         },
+        "missionary profile update": {
+          profile: { ...expectedProfile, missionary: expectedMissionary },
+        },
         portal: { portal: { publicPage: { missionaryId: id } } },
       };
       const payload = await response.json();
@@ -317,6 +320,7 @@ describe("missionary handler delegation", () => {
           "task list",
           "follower list",
           "missionary profile",
+          "missionary profile update",
         ].includes(_name)
           ? 200
           : 404,
@@ -498,8 +502,16 @@ describe("missionary handler delegation", () => {
     }
   });
   it.each([false, true])(
-    "missing missionary record, missionary-only field %s",
+    "a profile save whose worker record the workspace refuses writes nothing, its profile fields included, missionary-only field %s (D-18, fix round C7: the entry answers a row or refuses, so the save's 404 for a missing record is gone)",
     async (missionaryField) => {
+      fake.rpc.mockReturnValue(
+        query(null, {
+          code: "55000",
+          message:
+            "Your sign-in isn't connected to a worker record in this organization yet.",
+          hint: "worker_record_not_set_up",
+        }),
+      );
       const response = await profile.PATCH(
         request("PATCH", {
           firstName: "Jo",
@@ -507,8 +519,8 @@ describe("missionary handler delegation", () => {
           ...(missionaryField && { bio: "new" }),
         }),
       );
-      expect(response.status).toBe(missionaryField ? 404 : 200);
-      expect(fake.update).toHaveBeenCalledTimes(missionaryField ? 0 : 1);
+      expect(response.status).toBe(409);
+      expect(fake.update).not.toHaveBeenCalled();
     },
   );
   it.each(["POST", "PATCH"])(

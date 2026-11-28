@@ -69,14 +69,15 @@ vi.mock("@asym/database/supabase/admin", () => ({
             Object.assign(state.missionaryRow, patch);
           }
           return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: state.missionaryRow
-                  ? { id: state.missionaryRow.id }
-                  : null,
-                error: null,
-              }),
-            }),
+            select: (columns: string) => {
+              state.missionarySelects.push(columns);
+              return {
+                maybeSingle: async () => ({
+                  data: state.missionaryRow ? { ...state.missionaryRow } : null,
+                  error: null,
+                }),
+              };
+            },
           };
         }
         throw new Error(`Unexpected RPC: ${name}`);
