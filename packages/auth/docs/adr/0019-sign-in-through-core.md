@@ -117,9 +117,12 @@ own password.
 PASSWORD_UNCONFIRMED`, and both forms say they could not confirm the change
    and what to try; a failure known before sending (a refusal, an unavailable
    provider, an answer from in front of the route) says the password was not
-   changed. On the reset screen an ended recovery window says the link has
-   expired and offers a new one, and a provider that could not be reached to
-   read the window is unavailable, not expired. `secure_password_change` stays off: a script holding
+   changed. On the reset screen an ended recovery window, or a recovery
+   session that ended before the save (signed out elsewhere, revoked), says the
+   link has expired and offers a new one, since that person cannot sign in; the
+   change-password form keeps "Sign in again". A provider that could not be
+   reached to read the window is unavailable, not expired.
+   `secure_password_change` stays off: a script holding
    today's readable session token can still change the password at the
    provider directly, which N6 closes.
 

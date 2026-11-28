@@ -78,7 +78,10 @@ const SAVE_FALLBACK =
 const NOT_SAVED =
   "Your new password wasn’t saved. Reload the page and try again.";
 
-const RECOVERY_ENDED = "CURRENT_PASSWORD_REQUIRED";
+const RECOVERY_ENDED = new Set([
+  "CURRENT_PASSWORD_REQUIRED",
+  "PASSWORD_SIGNED_OUT",
+]);
 
 async function saveRecoveredPassword(
   newPassword: string,
@@ -95,7 +98,8 @@ async function saveRecoveredPassword(
       error?: unknown;
     }>(response);
     if (ok && body?.ok === true) return null;
-    if (body?.code === RECOVERY_ENDED) return { kind: "expired" };
+    if (typeof body?.code === "string" && RECOVERY_ENDED.has(body.code))
+      return { kind: "expired" };
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
