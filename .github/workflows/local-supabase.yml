@@ -133,6 +133,11 @@ on:
       # missionary's token (AL-2678, WP5 rest).
       - tests/e2e/auth-add-partner.spec.ts
       - packages/missionary/components/add-partner-*
+      # The one "not set up" state on every workspace page (AL-2678, WP5 rest
+      # part C).
+      - tests/e2e/auth-worker-not-set-up.spec.ts
+      - packages/missionary/components/worker-record-not-set-up.tsx
+      - packages/database/worker-record-state.ts
       - apps/missionary/app/donors/**
       - apps/missionary/app/api/missionary/donors/**
       - packages/database/collections/schemas/giving.ts

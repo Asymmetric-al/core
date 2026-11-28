@@ -358,6 +358,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(config).toContain('"**/auth-worker-record.spec.ts"');
   });
 
+  it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    expect(config).toContain('"**/auth-worker-not-set-up.spec.ts"');
+    for (const file of [
+      "tests/e2e/auth-worker-not-set-up.spec.ts",
+      "packages/missionary/components/worker-record-not-set-up.tsx",
+      "packages/database/worker-record-state.ts",
+    ])
+      expect(workflow).toContain(`      - ${file}\n`);
+  });
+
   it("runs the Add Partner journey through both of the Partners page's buttons with the auth round trips, started by the journey, the dialog, the command's route and the page (AL-2678 WP5 rest)", () => {
     const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
     expect(config).toContain('"**/auth-add-partner.spec.ts"');
