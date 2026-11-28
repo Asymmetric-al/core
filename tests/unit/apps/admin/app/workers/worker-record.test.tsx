@@ -1089,6 +1089,60 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(within(reopened).getByRole("button", { name: "Copy" })).toBeTruthy();
   });
 
+  it("fix round C4: the invitation's e-mail address is a required input, its copy runs once at a time, and the path note and a refused copy describe the link's input (red: not required, a second click copies again, nothing describes the input)", async () => {
+    let finish: () => void = () => undefined;
+    const writeText = vi
+      .fn()
+      .mockImplementationOnce(() => Promise.reject(new Error("denied")))
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockImplementation(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const dialog = await issueInvitation();
+    expect(
+      (within(dialog).getByLabelText("E-mail address") as HTMLInputElement)
+        .required,
+    ).toBe(true);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create invitation" }),
+    );
+    const link = await within(dialog).findByLabelText(
+      "Missionary workspace invitation path",
+    );
+    const described = () =>
+      (link.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent);
+    expect(described()).toContain(
+      "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    await within(dialog).findByText(
+      "The link could not be copied. Select it and copy it yourself.",
+    );
+    expect(described()).toContain(
+      "The link could not be copied. Select it and copy it yourself.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    expect(
+      await within(dialog).findByRole("button", { name: "Copied" }),
+    ).toBeTruthy();
+  });
+
   it("issue 2835 item 7: Lift's message on Clear do not publish is tied to the checkbox by aria-describedby (red: the checkbox is marked invalid with no description)", async () => {
     current = worker({
       securityLevel: "standard",
