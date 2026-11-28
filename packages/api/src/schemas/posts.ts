@@ -21,6 +21,10 @@ export const postsQuerySchema = z.object({
    */
   status: z.enum(["published", "draft"]).default("published"),
   missionaryId: optionalIdentifier,
+  id: z.preprocess(
+    (value) => (value === null ? undefined : value),
+    z.string().uuid("Invalid post ID").optional(),
+  ),
 });
 
 export const postIdParamSchema = z.object({
