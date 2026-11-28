@@ -96,6 +96,31 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
     });
   });
 
+  it("hands the window a reservation was taken in from the take to its release (N4 closing round, J3)", async () => {
+    const window = "2026-11-28T12:15:00+00:00";
+    admin.rpc.mockImplementation(async (name: string) =>
+      name === "take_sign_in_attempt"
+        ? { data: window, error: null }
+        : { data: null, error: null },
+    );
+    const reservation = await takeSignInAttempt({
+      account: "known@example.test",
+      address: "198.51.100.7",
+    });
+    expect(reservation).toEqual({
+      account: "known@example.test",
+      address: "198.51.100.7",
+      window,
+    });
+    await releaseSignInAttempt(reservation!, { cleared: true });
+    expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
+      p_account: "known@example.test",
+      p_address: "198.51.100.7",
+      p_window: window,
+      p_cleared: true,
+    });
+  });
+
   it("clears an account after a recovery", async () => {
     admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(true));
     await clearSignInAccount("known@example.test");

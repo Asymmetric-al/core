@@ -316,6 +316,20 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     );
   });
 
+  it("gives the check's reservation back to the window it was taken in (N4 closing round, J3)", async () => {
+    withSession("password");
+    const reservation = {
+      account: USER.email,
+      address: "198.51.100.9",
+      window: "2026-11-28T12:00:00+00:00",
+    };
+    fixture.take.mockResolvedValueOnce(reservation);
+    await change({ currentPassword: CURRENT, newPassword: NEXT });
+    expect(fixture.release).toHaveBeenCalledWith(reservation, {
+      cleared: true,
+    });
+  });
+
   it("a limited check never reaches the provider and changes nothing", async () => {
     withSession("password");
     fixture.take.mockResolvedValueOnce(false);

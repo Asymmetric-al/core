@@ -203,6 +203,19 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     expect(fixture.release).toHaveBeenCalledTimes(2);
   });
 
+  it("gives a reservation back to the window it was taken in (N4 closing round, J3)", async () => {
+    const reservation = {
+      account: USER.email,
+      address: "198.51.100.7",
+      window: "2026-11-28T12:00:00+00:00",
+    };
+    fixture.take.mockResolvedValueOnce(reservation);
+    await signIn({ email: USER.email, password: RIGHT });
+    expect(fixture.release).toHaveBeenLastCalledWith(reservation, {
+      cleared: true,
+    });
+  });
+
   it("logs a reservation it could not give back with a countable code, and keeps its answer", async () => {
     fixture.release.mockRejectedValueOnce(new SignInLimitsUnavailableError());
     const response = await signIn({ email: USER.email, password: RIGHT });

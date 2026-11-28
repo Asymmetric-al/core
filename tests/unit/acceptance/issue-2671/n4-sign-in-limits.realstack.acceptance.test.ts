@@ -228,6 +228,123 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    async function hitsInWindow(
+      kind: string,
+      key: string,
+      minutesBack: number,
+    ) {
+      const { rows } = await db.query(
+        `SELECT coalesce(sum(hits), 0)::int AS n FROM private.sign_in_windows
+          WHERE kind = $1 AND key_digest = $2
+            AND window_start = date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') - make_interval(mins => $3)`,
+        [kind, digest(key), minutesBack],
+      );
+      return rows[0].n as number;
+    }
+
+    it("a reservation given back after its window ended changes only the window it was taken in (N4 closing round, J3)", () =>
+      inTx(async () => {
+        const account = "straddles@example.test";
+        const address = "198.51.105.1";
+        expect(await take(account, address)).toBe(true);
+        await db.query(
+          "UPDATE private.sign_in_windows SET window_start = window_start - interval '15 minutes' WHERE key_digest = ANY ($1)",
+          [[digest(account), digest(address)]],
+        );
+        await db.query(
+          `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits)
+           VALUES ('account', $1, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 3),
+                  ('address', $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 5)`,
+          [digest(account), digest(address)],
+        );
+        await release(account, address, true);
+        expect(await hitsInWindow("account", account, 0)).toBe(3);
+        expect(await hitsInWindow("address", address, 0)).toBe(5);
+        expect(await hitsInWindow("account", account, 15)).toBe(0);
+        expect(await hitsInWindow("address", address, 15)).toBe(0);
+      }));
+
+    async function connected(role?: "service_role") {
+      const client = new pg.Client({ connectionString: ADMIN_URL });
+      await client.connect();
+      if (role) await client.query(`SET ROLE ${role}`);
+      return client;
+    }
+
+    async function waitsForALock(pid: number) {
+      for (let tries = 0; tries < 100; tries += 1) {
+        const { rows } = await db.query(
+          "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
+          [pid],
+        );
+        if (rows[0]?.wait_event_type === "Lock") return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("the call never waited for the account's row");
+    }
+
+    async function addressRowFreeWhileWaitingOnAccount(call: string) {
+      const account = unique("lock-order");
+      const address = uniqueAddress();
+      for (const [kind, key] of [
+        ["address", address],
+        ["account", account],
+      ] as const)
+        await db.query(
+          "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 1)",
+          [kind, digest(key)],
+        );
+      const holder = await connected();
+      const caller = await connected("service_role");
+      const prober = await connected();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1 FOR UPDATE",
+          [digest(account)],
+        );
+        const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
+          .rows[0].pid as number;
+        const called = caller.query(call, [account, address]);
+        called.catch(() => undefined);
+        await waitsForALock(pid);
+        await prober.query("BEGIN");
+        const probe = await prober
+          .query(
+            "SELECT 1 FROM private.sign_in_windows WHERE kind = 'address' AND key_digest = $1 FOR UPDATE NOWAIT",
+            [digest(address)],
+          )
+          .then(() => null)
+          .catch((e: { code?: string }) => e.code ?? "error");
+        await prober.query("ROLLBACK");
+        await holder.query("ROLLBACK");
+        await called;
+        return probe;
+      } finally {
+        await Promise.all([holder, caller, prober].map((c) => c.end()));
+        await db.query(
+          "DELETE FROM private.sign_in_windows WHERE key_digest = ANY ($1)",
+          [[digest(account), digest(address)]],
+        );
+      }
+    }
+
+    it("a release takes the account's row before the address's, as a take does, so the two never hold one row each (N4 closing round, J3)", async () => {
+      expect(
+        await addressRowFreeWhileWaitingOnAccount(
+          "SELECT public.release_sign_in_attempt($1, $2, false)",
+        ),
+      ).toBeNull();
+    });
+
+    it("a take waits for the account's row before it takes the address's (twin)", async () => {
+      expect(
+        await addressRowFreeWhileWaitingOnAccount(
+          "SELECT public.take_sign_in_attempt($1, $2)",
+        ),
+      ).toBeNull();
+    });
+
     it("the scheduled trim removes every row of an ended window, whether or not anyone signs in again, and keeps the current window", () =>
       inTx(async () => {
         for (const [kind, key] of [
