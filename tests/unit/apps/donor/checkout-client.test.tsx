@@ -77,6 +77,14 @@ function instance(key: string, options: { stripeAccount?: string }) {
           );
         }
       }
+      if (stripe.intents.get(params.clientSecret)?.status === "succeeded")
+        return {
+          error: {
+            type: "invalid_request_error",
+            code: "payment_intent_unexpected_state",
+            message: "This PaymentIntent has already succeeded.",
+          },
+        };
       const outcome = stripe.outcomes.shift() ?? "succeed";
       const secret = params.clientSecret;
       if (outcome === "decline") {
@@ -560,6 +568,7 @@ describe("AL-2681 B fix round X3: what the element is told never to collect, the
     render(<CheckoutPageClient {...props()} />);
     await screen.findByTestId("payment-element");
     expect(stripe.paymentElementOptions.at(-1)).toEqual({
+      layout: { type: "tabs", defaultCollapsed: false },
       wallets: { applePay: "never", googlePay: "never", link: "never" },
       fields: { billingDetails: { email: "never" } },
     });
@@ -974,12 +983,14 @@ const UNCONFIRMED =
 const NOT_CHARGED = /haven't been charged|Nothing was charged/;
 
 describe("AL-2681 closing round Q2: after 'this gift is already complete', Give again starts a new gift", () => {
-  it("the first gift's key completed elsewhere: the page says received; Give again sends a new key and a second payment is confirmed", async () => {
+  it("the first gift's key completed elsewhere: the page says a gift with these details was already received; Give again sends a new key and a second payment is confirmed", async () => {
     completeNextKey = true;
     donateAnswers = [created("pi_2_secret_def")];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    await screen.findByText("Your gift was received.");
+    await screen.findByText(
+      "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Give again" }));
     await waitFor(() => expect(turnstile.resets).toBe(1));
     await waitFor(() =>
@@ -1016,9 +1027,13 @@ describe("AL-2681 closing round Q3: a replay on another account than the page lo
     await fillAndGive();
   }
 
-  it("a payment that went through on the earlier account is received, never 'nothing was charged'", async () => {
+  it("a payment that went through on the earlier account reads already received, never 'nothing was charged'", async () => {
     await replayOnOldAccount("succeeded");
-    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
+      ),
+    ).toBeTruthy();
     expect(stripe.retrieved.at(-1)).toMatchObject({
       secret: SECRET,
       account: "acct_1",
@@ -1448,5 +1463,92 @@ describe("AL-2681 bounded addition R3: a cancelled payment is cancelled everywhe
     ).toBeTruthy();
     expect(screen.queryByText(/start the gift again/)).toBeNull();
     expect(screen.queryByLabelText("Email")).toBeNull();
+  });
+});
+
+const ALREADY_RECEIVED =
+  "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.";
+
+describe("AL-2681 first real runs N1: the card fields are open on every load", () => {
+  it("the page tells the element to show the card fields open, never leaving it to the provider", async () => {
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByTestId("payment-element");
+    expect(stripe.paymentElementOptions.at(-1)).toMatchObject({
+      layout: { type: "tabs", defaultCollapsed: false },
+    });
+  });
+});
+
+describe("AL-2681 first real runs N2: the same gift re-sends its key until Give again, and never charges again", () => {
+  async function receivedInFirstTab() {
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText("Your gift was received.");
+    const key = String(donates()[0]!.body.key);
+    return { first, key };
+  }
+
+  it("after a gift is received, the same gift in another tab re-sends its key; Core says complete; nothing is confirmed; the page says a gift with these details was already received", async () => {
+    const { first, key } = await receivedInFirstTab();
+    first.unmount();
+    window.sessionStorage.clear();
+    completedKeys.add(key);
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect(await screen.findByText(ALREADY_RECEIVED)).toBeTruthy();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+    expect(donates()).toHaveLength(2);
+    expect(donates()[1]!.body.key).toBe(key);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("after a gift is received, the same gift in another tab re-sends its key; a replay of the paid payment is refused by Stripe; the page says already received, and nothing more is charged", async () => {
+    donateAnswers = [created(SECRET), created(SECRET)];
+    const { first, key } = await receivedInFirstTab();
+    first.unmount();
+    window.sessionStorage.clear();
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect(await screen.findByText(ALREADY_RECEIVED)).toBeTruthy();
+    expect(donates()[1]!.body.key).toBe(key);
+    expect([...stripe.intents.keys()]).toEqual([SECRET]);
+  });
+
+  it("Give again is the one way to a new gift: it forgets the key, and the next Give sends a new key and is charged once", async () => {
+    const { first, key } = await receivedInFirstTab();
+    first.unmount();
+    window.sessionStorage.clear();
+    completedKeys.add(key);
+    donateAnswers = [created("pi_2_secret_def")];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(ALREADY_RECEIVED);
+    fireEvent.click(screen.getByRole("button", { name: "Give again" }));
+    await waitFor(() => expect(turnstile.resets).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(donates()).toHaveLength(3);
+    expect(donates()[2]!.body.key).not.toBe(key);
+    expect(stripe.confirms.at(-1)?.clientSecret).toBe("pi_2_secret_def");
+  });
+
+  it("the tab that paid keeps the gift's key, also across a reload, until Give again", async () => {
+    const { first, key } = await receivedInFirstTab();
+    const held = () =>
+      Object.values(
+        JSON.parse(
+          window.localStorage.getItem(GIFT_KEY_STORAGE) ?? "{}",
+        ) as Record<string, { key: string }>,
+      ).map((entry) => entry.key);
+    expect(held()).toContain(key);
+    first.unmount();
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText("Your gift was received.");
+    expect(held()).toContain(key);
+    fireEvent.click(screen.getByRole("button", { name: "Give again" }));
+    await waitFor(() => expect(held()).not.toContain(key));
   });
 });

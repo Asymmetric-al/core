@@ -25,6 +25,7 @@ import {
   LEVEL_2_CASES,
   TURNSTILE_TEST_KEYS,
   caseResults,
+  cliAccount,
   compareReadbacks,
   evidencePath,
   main,
@@ -455,6 +456,7 @@ function harness(
   const intents = readback.intents ?? {};
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
+    if (url.endsWith("/v1/account")) return answer({ id: "acct_1Platform" });
     const account = new Headers(init.headers).get("stripe-account") ?? "";
     return answer({ data: intents[account] ?? [] });
   });
@@ -488,6 +490,8 @@ function harness(
       release: () => undefined,
     }),
     sweep: () => sweep,
+    cliAccount: () => "acct_1Platform",
+    accountRetryMs: 5,
     readyTimeoutMs: 2_000,
     stopDeadlineMs: 50,
     evidenceRoot,
@@ -1114,5 +1118,85 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
   it("M6: a listener that cannot start because the Stripe CLI is missing says it is not on PATH", async () => {
     const h = harness("enoent", "pass");
     await expect(main([], opted(), h.deps)).rejects.toThrow(/not on PATH/);
+  });
+});
+
+describe("AL-2681 first real runs N4: the Stripe CLI answers for the key's own account before anything is charged", () => {
+  it("a CLI that answers for another account than the key's stops the run, naming both, before any listener or charge", async () => {
+    const h = green();
+    await expect(
+      main([], opted(), { ...h.deps, cliAccount: () => "acct_1Elsewhere" }),
+    ).rejects.toThrow(
+      /the Stripe CLI on PATH answers for acct_1Elsewhere, not for acct_1Platform/,
+    );
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(h.manifest().failure).toMatch(/acct_1Elsewhere/);
+  });
+
+  it("reads the CLI's account with the key in its environment, never on its command line, and says when the CLI is not on PATH", () => {
+    const run = vi.fn(() => ({
+      status: 0,
+      stdout: JSON.stringify({ id: "acct_1Platform", object: "account" }),
+    }));
+    expect(cliAccount(TEST_SECRET, run)).toBe("acct_1Platform");
+    expect(run).toHaveBeenCalledWith(
+      "stripe",
+      ["get", "/v1/account"],
+      expect.objectContaining({ STRIPE_API_KEY: TEST_SECRET }),
+    );
+    expect(JSON.stringify(run.mock.calls[0]?.[1])).not.toContain(TEST_SECRET);
+    expect(() =>
+      cliAccount(TEST_SECRET, () => ({
+        status: null,
+        stdout: "",
+        error: Object.assign(new Error("spawn stripe ENOENT"), {
+          code: "ENOENT",
+        }),
+      })),
+    ).toThrow(/not on PATH/);
+    expect(() =>
+      cliAccount(TEST_SECRET, () => ({ status: 1, stdout: "not json" })),
+    ).toThrow(/did not say which account it answers for/);
+  });
+});
+
+describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waited for, with a deadline that names it", () => {
+  const notYet = () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: "account_not_yet_compatible_with_v2",
+          message: "This account is not yet compatible; try again shortly.",
+        },
+      }),
+      { status: 400, headers: { "content-type": "application/json" } },
+    );
+
+  it("waits while Stripe answers account_not_yet_compatible_with_v2, then goes on", async () => {
+    const h = green();
+    const usual = h.fetch.getMockImplementation()!;
+    let refusals = 2;
+    h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
+      url.includes("/v2/core/accounts/") && refusals-- > 0
+        ? notYet()
+        : usual(url, init),
+    );
+    expect(await main([], opted(), { ...h.deps, accountWaitMs: 5_000 })).toBe(
+      0,
+    );
+  });
+
+  it("past its deadline the run fails naming the account and Stripe's code", async () => {
+    const h = green();
+    const usual = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
+      url.includes("/v2/core/accounts/") ? notYet() : usual(url, init),
+    );
+    await expect(
+      main([], opted(), { ...h.deps, accountWaitMs: 30 }),
+    ).rejects.toThrow(
+      /A1 \(acct_1ProofA1\) cannot yet be read through Stripe's accounts API \(account_not_yet_compatible_with_v2\)/,
+    );
+    expect(h.spawn).not.toHaveBeenCalled();
   });
 });

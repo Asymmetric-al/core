@@ -40,6 +40,8 @@ const WORDS = {
   oneEntity:
     "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
   received: "Your gift was received.",
+  alreadyReceived:
+    "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
   signInUnconfirmed:
     "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.",
   claim: "Verify your email to claim your giving history.",
@@ -610,7 +612,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     });
   });
 
-  test("a gift that completed in a closed tab, then this gift again in a new tab: the page says received, and Give again makes a second gift under a second key with a second payment", async ({
+  test("a gift that completed in a closed tab, then this gift again in a new tab: the page says a gift with these details was already received, and Give again makes a second gift under a second key with a second payment", async ({
     page,
   }) => {
     await answerIntake(page, world.accounts.A1, {
@@ -637,7 +639,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await typeGuest(page, email);
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.received)).toBeVisible();
+    await expect(page.getByText(WORDS.alreadyReceived)).toBeVisible();
     await page.getByRole("button", { name: "Give again" }).click();
     await page.waitForFunction(
       () => ((window as Challenged).__resets ?? 0) >= 1,
@@ -650,6 +652,43 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts[1]?.key).not.toBe(posts[0]?.key);
     const log = await stubLog(page);
     expect(log.confirms).toHaveLength(1);
+  });
+
+  test("a gift received in one tab, then the same gift in a second tab: the same key, the paid payment's replay refused, nothing more charged, already received; Give again makes a new gift", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=34`,
+    );
+    const email = `twice-${Date.now()}@example.test`;
+    const firstPosts = donatePosts(page);
+    await page.goto(url);
+    await typeGuest(page, email);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    const second = await page.context().newPage();
+    const secondPosts = donatePosts(second);
+    await second.goto(url);
+    await countResets(second);
+    await typeGuest(second, email);
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.alreadyReceived)).toBeVisible();
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    expect((await stubLog(second)).confirms).toHaveLength(1);
+    await second.getByRole("button", { name: "Give again" }).click();
+    await second.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect.poll(() => secondPosts.length).toBe(2);
+    await expect(second.getByText(WORDS.received)).toBeVisible();
+    expect(secondPosts[1]?.key).not.toBe(firstPosts[0]?.key);
+    await second.close();
   });
 
   test("a gift's key held from a closed tab and no payment in this one: a 401 says we could not confirm and offers sign-in only", async ({

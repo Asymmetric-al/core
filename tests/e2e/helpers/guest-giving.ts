@@ -413,6 +413,9 @@ export const STRIPE_JS_STUB = `(() => {
             return Promise.reject(new Error("IntegrationError: billing_details." + field + " is required when fields.billingDetails." + field + " is never"));
           }
         }
+        const prior = args && args.clientSecret ? intents.get(args.clientSecret) : undefined;
+        if (prior && prior.status === "succeeded")
+          return Promise.resolve({ error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: "This PaymentIntent has already succeeded." } });
         const answer = nextConfirm();
         const state = stateAfter(answer);
         if (state && args && args.clientSecret) intents.set(args.clientSecret, state);

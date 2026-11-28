@@ -93,7 +93,7 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     [{ status: 409, error: "gift_closed" }, CHECKOUT_WORDS.giftClosed],
     [
       { status: 409, error: "gift_already_completed" },
-      "Your gift was received.",
+      "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
     ],
     [
       { status: 429, error: "too_many_requests", bucket: "address" },
@@ -500,7 +500,9 @@ describe("AL-2681 bounded addition R1: with this gift's key held and no payment 
         { status: 409, error: "gift_already_completed" },
         true,
       ),
-    ).toBe(CHECKOUT_WORDS.received);
+    ).toBe(
+      "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
+    );
     expect(
       intakeRefusalWords(
         { status: 429, error: "too_many_requests", bucket: "person" },

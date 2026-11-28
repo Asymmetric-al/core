@@ -206,7 +206,8 @@ const CASES: Case[] = [
   {
     code: "gift_already_completed",
     status: 409,
-    words: CHECKOUT_WORDS.received,
+    words:
+      "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
     begin: { data: { ...OPEN, gift_state: "paid" }, error: null },
   },
 ];
