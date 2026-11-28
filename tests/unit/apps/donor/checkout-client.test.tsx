@@ -44,7 +44,11 @@ const stripe = vi.hoisted(() => ({
   retrieveGate: null as Promise<void> | null,
 }));
 
-const turnstile = vi.hoisted(() => ({ resets: 0, issued: 0 }));
+const turnstile = vi.hoisted(() => ({
+  resets: 0,
+  issued: 0,
+  withhold: false,
+}));
 
 function instance(key: string, options: { stripeAccount?: string }) {
   return {
@@ -173,7 +177,7 @@ vi.mock(
     }) => {
       React.useEffect(() => {
         if (resetSignal > 0) turnstile.resets += 1;
-        onToken(`token-${turnstile.issued}`);
+        onToken(turnstile.withhold ? null : `token-${turnstile.issued}`);
         turnstile.issued += 1;
       }, [resetSignal, onToken]);
       return <div data-testid="turnstile" />;
@@ -294,6 +298,7 @@ beforeEach(() => {
   stripe.submit.mockClear();
   turnstile.resets = 0;
   turnstile.issued = 0;
+  turnstile.withhold = false;
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, "", "/checkout");
@@ -1185,5 +1190,263 @@ describe("AL-2681 closing round Q6: smaller things", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Your sign-in has ended/);
     expect(alert.textContent).not.toMatch(/guest/i);
+  });
+});
+
+const UNCONFIRMED_ONLY =
+  "We could not confirm what happened to your payment. Check your card or bank statement before you give again.";
+const SIGN_IN_UNCONFIRMED =
+  "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.";
+const SAYS_NOT_CHARGED =
+  /wasn't charged|haven't been charged|Nothing was charged|nothing was charged/;
+const PAYMENT_CANCELLED =
+  "This payment was cancelled, so your card wasn't charged. You can start the gift again here.";
+
+const keysHeld = () =>
+  Object.values(
+    JSON.parse(window.localStorage.getItem(GIFT_KEY_STORAGE) ?? "{}") as Record<
+      string,
+      { key: string }
+    >,
+  ).map((entry) => entry.key);
+
+async function giveIn(signedIn: boolean) {
+  if (!signedIn) return fillAndGive();
+  await screen.findByTestId("payment-element");
+  await waitFor(() =>
+    expect(giveButton()).not.toHaveProperty("disabled", true),
+  );
+  fireEvent.click(giveButton());
+}
+
+async function secondTab(
+  over: Partial<React.ComponentProps<typeof CheckoutPageClient>> = {},
+  signedIn = false,
+  beforeSecond: () => void = () => undefined,
+) {
+  stripe.outcomes = ["lost"];
+  const first = render(<CheckoutPageClient {...props(over)} />);
+  await giveIn(signedIn);
+  await screen.findByText(/We lost the connection/);
+  first.unmount();
+  window.sessionStorage.clear();
+  beforeSecond();
+  render(<CheckoutPageClient {...props(over)} />);
+  await giveIn(signedIn);
+}
+
+describe("AL-2681 bounded addition R1: a key held for this gift with no payment read back: a refusal never says the card wasn't charged", () => {
+  it.each([
+    ["503 payment_not_started", 503, { error: "payment_not_started" }],
+    ["400 challenge_required", 400, { error: "challenge_required" }],
+    ["400 challenge_failed", 400, { error: "challenge_failed" }],
+    ["400 actor_not_admitted", 400, { error: "actor_not_admitted" }],
+    ["400 actor_required", 400, { error: "actor_required" }],
+    ["a 502 the page does not know", 502, {}],
+  ] as const)(
+    "a second tab, the gift's key held, the intake answers %s: we could not confirm",
+    async (_name, status, body) => {
+      donateAnswers = [created(), { status, body }];
+      await secondTab();
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(UNCONFIRMED_ONLY);
+      expect(donates()).toHaveLength(2);
+      expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
+      expect(screen.queryByText(SAYS_NOT_CHARGED)).toBeNull();
+    },
+  );
+
+  it("a second tab with no challenge token and the gift's key held: we could not confirm, and nothing is posted", async () => {
+    await secondTab({}, false, () => {
+      turnstile.withhold = true;
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(UNCONFIRMED_ONLY);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("a 401 on a shared home, signed in, the gift's key held in a second tab: sign in only, no way to give as a guest", async () => {
+    donateAnswers = [
+      created(),
+      { status: 401, body: { error: "sign_in_required" } },
+    ];
+    await secondTab({ isHome: true, signedInEmail: "dana@example.test" }, true);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(SIGN_IN_UNCONFIRMED);
+    expect(
+      within(alert).getByRole("link", { name: "Sign in again" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Give as a guest instead")).toBeNull();
+    expect(screen.queryByText(SAYS_NOT_CHARGED)).toBeNull();
+  });
+
+  it("a 401 on the account surface with a guest way back, the gift's key held in a second tab: sign in only, no link to give as a guest", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: "site-a.example.test",
+      },
+    };
+    donateAnswers = [
+      created(),
+      { status: 401, body: { error: "sign_in_required" } },
+    ];
+    await secondTab(
+      {
+        surface: "donor_account",
+        isHome: true,
+        signedInEmail: "dana@example.test",
+        link: {
+          target: { kind: "fund", id: FUND },
+          amountCents: 2500,
+          monthly: false,
+          coverFees: false,
+          sourceSiteId: SITE,
+        },
+      },
+      true,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(SIGN_IN_UNCONFIRMED);
+    expect(screen.queryByText("Give as a guest instead")).toBeNull();
+    expect(screen.queryByText(SAYS_NOT_CHARGED)).toBeNull();
+  });
+});
+
+describe("AL-2681 bounded addition R2: a held payment belongs to one gift, across Back and Forward in the tab", () => {
+  const at = (id: string) =>
+    props({
+      link: {
+        target: { kind: "fund", id },
+        amountCents: 2500,
+        monthly: false,
+        coverFees: false,
+        sourceSiteId: null,
+      },
+    });
+  const heldFor = (id: string) =>
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "k-held-b",
+        clientSecret: SECRET,
+        account: "acct_held",
+        publishableKey: "pk_test_held",
+        target: { kind: "fund", id },
+      }),
+    );
+  const configReadsFor = (id: string) =>
+    calls.filter(
+      (c) =>
+        c.url === "/api/checkout/config" && JSON.stringify(c.body).includes(id),
+    );
+  const gate = () => {
+    let release!: () => void;
+    stripe.retrieveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => release();
+  };
+
+  it("moving to a gift whose payment this tab holds, during a suspension: the fast 503 waits for that payment's read", async () => {
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    heldFor(OTHER_FUND);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    const view = render(<CheckoutPageClient {...at(FUND)} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    const release = gate();
+    view.rerender(<CheckoutPageClient {...at(OTHER_FUND)} />);
+    await waitFor(() => expect(configReadsFor(OTHER_FUND)).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(NOT_CHARGED)).toBeNull();
+    release();
+    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+  });
+
+  it("leaving a gift while its held payment is read: the next gift says its own words", async () => {
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    heldFor(OTHER_FUND);
+    const release = gate();
+    const view = render(<CheckoutPageClient {...at(OTHER_FUND)} />);
+    await waitFor(() => expect(configReadsFor(OTHER_FUND)).toHaveLength(1));
+    view.rerender(<CheckoutPageClient {...at(FUND)} />);
+    try {
+      expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    } finally {
+      release();
+    }
+  });
+
+  it("leaving a gift whose thank-you is shown: the next gift shows its own form", async () => {
+    heldFor(OTHER_FUND);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    const view = render(<CheckoutPageClient {...at(OTHER_FUND)} />);
+    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+    view.rerender(<CheckoutPageClient {...at(FUND)} />);
+    expect(await screen.findByLabelText("Email")).toBeTruthy();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+  });
+});
+
+describe("AL-2681 bounded addition R3: a cancelled payment is cancelled everywhere it is read", () => {
+  it("a payment cancelled before it is confirmed reads as cancelled, and its key and the tab's payment end", async () => {
+    stripe.intents.set(SECRET, { status: "canceled" });
+    stripe.outcomes = ["lost"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect(await screen.findByText(PAYMENT_CANCELLED)).toBeTruthy();
+    expect(screen.queryByText(/We lost the connection/)).toBeNull();
+    expect(keysHeld()).not.toContain(donates()[0]!.body.key);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+  });
+
+  it("a replayed payment on the earlier account that is cancelled reads as cancelled, and its key and the tab's payment end", async () => {
+    stripe.outcomes = ["lost"];
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(/We lost the connection/);
+    first.unmount();
+    window.sessionStorage.clear();
+    stripe.intents.set(SECRET, { status: "canceled" });
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_2",
+        wayBackHost: null,
+      },
+    };
+    donateAnswers = [created(SECRET, "acct_1")];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect(await screen.findByText(PAYMENT_CANCELLED)).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT_CHANGED)).toBeNull();
+    expect(keysHeld()).not.toContain(donates()[0]!.body.key);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+  });
+
+  it("a reload during a suspension of a cancelled payment: the sentence does not offer to start the gift again where no form is shown", async () => {
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "k-held",
+        clientSecret: SECRET,
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+      }),
+    );
+    stripe.intents.set(SECRET, { status: "canceled" });
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(<CheckoutPageClient {...props()} />);
+    expect(
+      await screen.findByText(
+        "This payment was cancelled, so your card wasn't charged. Giving here is unavailable right now.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/start the gift again/)).toBeNull();
+    expect(screen.queryByLabelText("Email")).toBeNull();
   });
 });

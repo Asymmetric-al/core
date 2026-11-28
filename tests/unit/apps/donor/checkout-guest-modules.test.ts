@@ -437,3 +437,89 @@ describe("AL-2681 closing round Q6(a): an amount typed with a comma is never ano
     expect(parseTypedAmount(text)).toBe(cents);
   });
 });
+
+const UNCONFIRMED_ONLY =
+  "We could not confirm what happened to your payment. Check your card or bank statement before you give again.";
+const SIGN_IN_UNCONFIRMED =
+  "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.";
+
+describe("AL-2681 bounded addition R1: with this gift's key held and no payment read back, a refusal from before the gift was looked up never says the card wasn't charged", () => {
+  it.each([
+    { status: 503, error: "payment_not_started" },
+    { status: 400, error: "challenge_required" },
+    { status: 400, error: "challenge_failed" },
+    { status: 400, error: "actor_not_admitted" },
+    { status: 400, error: "actor_required" },
+    { status: 502, error: "bad_gateway" },
+  ])("%j says we could not confirm what happened to the payment", (refusal) => {
+    expect(intakeRefusalWords(refusal, true)).toBe(UNCONFIRMED_ONLY);
+    expect(intakeRefusalWords(refusal, true, false)).toBe(UNCONFIRMED_ONLY);
+  });
+
+  it("a 401 says the sign-in ended and we could not confirm, and asks only to sign in, with a guest way back or without one", () => {
+    const refusal = { status: 401, error: "sign_in_required" };
+    expect(intakeRefusalWords(refusal, true)).toBe(SIGN_IN_UNCONFIRMED);
+    expect(intakeRefusalWords(refusal, true, false)).toBe(SIGN_IN_UNCONFIRMED);
+    expect(SIGN_IN_UNCONFIRMED).not.toMatch(/guest|wasn't charged/i);
+  });
+
+  it("with no key held the sentences stay as they were", () => {
+    const r = (status: number, error: string) => ({ status, error });
+    expect(intakeRefusalWords(r(401, "sign_in_required"))).toBe(
+      CHECKOUT_WORDS.signInRequired,
+    );
+    expect(intakeRefusalWords(r(401, "sign_in_required"), false, false)).toBe(
+      CHECKOUT_WORDS.signInRequiredNoGuest,
+    );
+    expect(intakeRefusalWords(r(503, "payment_not_started"))).toBe(
+      CHECKOUT_WORDS.notStarted,
+    );
+    expect(intakeRefusalWords(r(400, "challenge_failed"))).toBe(
+      CHECKOUT_WORDS.challenge,
+    );
+    expect(intakeRefusalWords(r(400, "actor_not_admitted"))).toBe(
+      CHECKOUT_WORDS.actorRefused,
+    );
+    expect(intakeRefusalWords(r(502, "bad_gateway"))).toBe(
+      CHECKOUT_WORDS.notStarted,
+    );
+  });
+
+  it("a refusal from after the gift was looked up keeps its sentence with the key held", () => {
+    expect(
+      intakeRefusalWords({ status: 409, error: "gift_closed" }, true),
+    ).toBe(CHECKOUT_WORDS.giftClosed);
+    expect(
+      intakeRefusalWords(
+        { status: 409, error: "idempotency_key_reused" },
+        true,
+      ),
+    ).toBe(CHECKOUT_WORDS.keyReused);
+    expect(
+      intakeRefusalWords(
+        { status: 409, error: "gift_already_completed" },
+        true,
+      ),
+    ).toBe(CHECKOUT_WORDS.received);
+    expect(
+      intakeRefusalWords(
+        { status: 429, error: "too_many_requests", bucket: "person" },
+        true,
+      ),
+    ).toBe(CHECKOUT_WORDS.personBucket);
+    expect(
+      intakeRefusalWords({ status: 400, error: "target_not_found" }, true),
+    ).toBe(CHECKOUT_WORDS.targetNotFound);
+  });
+});
+
+describe("AL-2681 bounded addition R4: a comma group that starts with zero is not a thousands separator", () => {
+  it.each([
+    ["0,500", null],
+    ["0,050", null],
+    ["00,500", null],
+    ["1,000", 100_000],
+  ] as const)("%s reads as %s cents", (text, cents) => {
+    expect(parseTypedAmount(text)).toBe(cents);
+  });
+});

@@ -36,6 +36,8 @@ const WORDS = {
   oneEntity:
     "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
   received: "Your gift was received.",
+  signInUnconfirmed:
+    "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.",
   claim: "Verify your email to claim your giving history.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
@@ -151,7 +153,7 @@ async function typeGuest(
 async function answerIntake(
   page: Page,
   account: string,
-  completedAfterFirstAnswer = false,
+  repeat?: { status: number; error: string },
 ) {
   const secrets = new Map<string, string>();
   await page.context().route("**/api/donate", (route) => {
@@ -161,11 +163,11 @@ async function answerIntake(
       lines?: Array<{ amountCents?: number }>;
     };
     const key = String(body.key);
-    if (completedAfterFirstAnswer && secrets.has(key))
+    if (repeat && secrets.has(key))
       return route.fulfill({
-        status: 409,
+        status: repeat.status,
         contentType: "application/json",
-        body: JSON.stringify({ error: "gift_already_completed" }),
+        body: JSON.stringify({ error: repeat.error }),
       });
     if (!secrets.has(key))
       secrets.set(
@@ -604,7 +606,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("a gift that completed in a closed tab, then this gift again in a new tab: the page says received, and Give again makes a second gift under a second key with a second payment", async ({
     page,
   }) => {
-    await answerIntake(page, world.accounts.A1, true);
+    await answerIntake(page, world.accounts.A1, {
+      status: 409,
+      error: "gift_already_completed",
+    });
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=32`,
@@ -638,6 +643,51 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts[1]?.key).not.toBe(posts[0]?.key);
     const log = await stubLog(page);
     expect(log.confirms).toHaveLength(1);
+  });
+
+  test("a gift's key held from a closed tab and no payment in this one: a 401 says we could not confirm and offers sign-in only", async ({
+    page,
+  }) => {
+    const email = `held-401-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    try {
+      await answerIntake(page, world.accounts.A1, {
+        status: 401,
+        error: "sign_in_required",
+      });
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      const url = checkoutUrl(
+        world.hosts.homeA,
+        `fund_id=${world.funds.A1}&amount=33`,
+      );
+      const first = await page.context().newPage();
+      await planStripe(first, { confirms: [LOST] }, true);
+      const firstPosts = donatePosts(first);
+      await first.goto(url);
+      await expect(first.getByText(`Giving as ${email}`)).toBeVisible();
+      await waitForChallenge(first);
+      await first.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(first.getByText(WORDS.lostConnection)).toBeVisible();
+      await first.close();
+      const posts = donatePosts(page);
+      await page.goto(url);
+      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Give as a guest instead" }),
+      ).toBeVisible();
+      await waitForChallenge(page);
+      await page.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(page.getByText(WORDS.signInUnconfirmed)).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Sign in again" }),
+      ).toBeVisible();
+      await expect(page.getByText("Give as a guest instead")).toHaveCount(0);
+      await expect(page.getByText(/wasn't charged/)).toHaveCount(0);
+      expect(posts[0]?.key).toBe(firstPosts[0]?.key);
+    } finally {
+      await removeDonorLogin(login);
+    }
   });
 
   test("a signed-in gift on the home confirms with the e-mail the page shows, and is received", async ({
