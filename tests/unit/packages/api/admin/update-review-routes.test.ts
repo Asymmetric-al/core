@@ -294,6 +294,50 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
       error: "Only a submitted update can be approved",
     });
   });
+
+  it("answers a decision whose outcome it cannot know as unconfirmed, never 'Nothing was changed.', and keeps the answer to an error the database gave with its code (WP7 1c, item 22)", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    stubSession({
+      reject_ministry_update: {
+        error: { code: "", message: "TypeError: fetch failed" },
+      },
+    });
+    const lost = await REVIEW(
+      send(`/api/admin/posts/${POST_ID}/review`, "POST", {
+        decision: "reject",
+        version: 1,
+        reason: "Names a partner church",
+      }),
+      routeParams,
+    );
+    expect(lost.status).toBe(503);
+    expect(await body(lost)).toEqual({
+      error:
+        "Couldn’t confirm whether that went through. Check the update before you try again.",
+      code: "UNCONFIRMED",
+    });
+
+    stubSession({
+      reject_ministry_update: {
+        error: {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+        },
+      },
+    });
+    const failed = await REVIEW(
+      send(`/api/admin/posts/${POST_ID}/review`, "POST", {
+        decision: "reject",
+        version: 1,
+        reason: "Names a partner church",
+      }),
+      routeParams,
+    );
+    expect(failed.status).toBe(500);
+    expect(await body(failed)).toEqual({
+      error: "Something went wrong. Nothing was changed.",
+    });
+  });
 });
 
 describe("/api/admin/publication-policies: one policy per missionary path, set with safety.restrict_publication and a reason (AL-2680, invariant 2 and 3)", () => {
@@ -343,6 +387,29 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     expect(blank.status).toBe(400);
     expect(await body(blank)).toEqual({ error: "Give a reason." });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers a change whose outcome it cannot know as unconfirmed, never 'Nothing was changed.' (WP7 1c, item 22)", async () => {
+    h.auth.mockResolvedValue(makeAuth("admin"));
+    stubSession({
+      set_publication_policy: {
+        error: { code: "", message: "TypeError: fetch failed" },
+      },
+    });
+    const lost = await PUT_POLICY(
+      send("/api/admin/publication-policies", "PUT", {
+        ministryAssignmentId: WORKER,
+        path: "update",
+        mode: "automatic",
+        reason: "Trusted writer",
+      }),
+    );
+    expect(lost.status).toBe(503);
+    expect(await body(lost)).toEqual({
+      error:
+        "Couldn’t confirm whether that went through. Check the policy before you try again.",
+      code: "UNCONFIRMED",
+    });
   });
 
   it("lists the organization's policies to a reviewer on their own token", async () => {
