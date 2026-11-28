@@ -46,6 +46,17 @@ describe("postsQuerySchema", () => {
     expect(parsed.missionaryId).toBeUndefined();
   });
 
+  it("takes one update's id as a UUID, and no id when the param is absent (WP7 1b fix round, V1)", () => {
+    const id = "0b9c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
+    expect(postsQuerySchema.parse({ limit: "1", offset: "0", id }).id).toBe(id);
+    expect(
+      postsQuerySchema.parse({ limit: "10", offset: "0", id: null }).id,
+    ).toBeUndefined();
+    expect(() =>
+      postsQuerySchema.parse({ limit: "1", offset: "0", id: "post-1" }),
+    ).toThrow();
+  });
+
   it("bounds offset so the cache key cannot be sprayed", () => {
     expect(() =>
       postsQuerySchema.parse({ limit: "10", offset: "10001" }),

@@ -111,3 +111,69 @@ export function placeSavedPost(list: Post[], saved: Post, belongs: boolean) {
     ? list.map((post) => (post.id === saved.id ? saved : post))
     : [saved, ...list];
 }
+
+export type SavedWords = Pick<
+  Post,
+  "title" | "content" | "post_type" | "visibility" | "status" | "media"
+>;
+
+export function answeredWithRow(post: Pick<Post, "created_at" | "updated_at">) {
+  return (
+    typeof post.created_at === "string" || typeof post.updated_at === "string"
+  );
+}
+
+function sortedJson(value: unknown) {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item).sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : item,
+  );
+}
+
+function storedContent(content: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return parsed !== null &&
+      typeof parsed === "object" &&
+      (parsed as { type?: unknown }).type === "doc"
+      ? parsed
+      : content;
+  } catch {
+    return content;
+  }
+}
+
+export function holdsSavedWords(row: Post, saved: SavedWords) {
+  return (
+    (row.title?.trim() || null) === (saved.title?.trim() || null) &&
+    sortedJson(storedContent(row.content)) ===
+      sortedJson(storedContent(saved.content)) &&
+    row.post_type === saved.post_type &&
+    normalizeVisibility(row.visibility) ===
+      normalizeVisibility(saved.visibility) &&
+    row.status === saved.status &&
+    sortedJson(row.media ?? []) === sortedJson(saved.media ?? [])
+  );
+}
+
+export function typedPost(
+  earlier: Post | undefined,
+  id: string,
+  saved: SavedWords,
+): Post {
+  return {
+    ...earlier,
+    ...saved,
+    visibility:
+      normalizeVisibility(saved.visibility) === "partners"
+        ? "partners_only"
+        : "public",
+    id,
+    created_at: earlier?.created_at ?? new Date().toISOString(),
+    review_state: undefined,
+    updated_at: undefined,
+  };
+}

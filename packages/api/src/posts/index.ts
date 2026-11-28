@@ -74,11 +74,12 @@ export async function GET(request: NextRequest) {
     const ctx = auth as AuthenticatedContext;
 
     const { searchParams } = new URL(request.url);
-    const { limit, offset, status, missionaryId } = postsQuerySchema.parse({
+    const { limit, offset, status, missionaryId, id } = postsQuerySchema.parse({
       limit: searchParams.get("limit") ?? "10",
       offset: searchParams.get("offset") ?? "0",
       status: searchParams.get("status") ?? "published",
       missionaryId: searchParams.get("missionaryId"),
+      id: searchParams.get("id"),
     });
 
     const ownDrafts = status !== "published";
@@ -107,6 +108,7 @@ export async function GET(request: NextRequest) {
     } else if (missionaryId) {
       query = query.eq("missionary_id", missionaryId);
     }
+    if (id) query = query.eq("id", id);
 
     const { data, error } = await query;
     if (error) throw error;

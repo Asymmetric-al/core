@@ -394,6 +394,7 @@ const REAL_DATABASE_FILES = [
     "issue-2679/cms-clean-baseline.realstack",
     "issue-2679/cms-tenancy.realstack",
     "issue-2679/site-presentations.realstack",
+    "issue-2680/post-key-lock.realstack",
     "issue-2680/review-fixes.realstack",
     "issue-2680/review-migration.realstack",
     "issue-2680/review-races.realstack",
