@@ -72,6 +72,7 @@ type WorkerFeedPageViewModel = {
   /** True when follow requests couldn't be loaded. */
   requestsError: boolean;
   notSetUp: boolean;
+  notSetUpTakesFocus: boolean;
   reloadPosts: () => Promise<void>;
   reloadDrafts: () => Promise<void>;
   reloadRequests: () => Promise<void>;
@@ -323,6 +324,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
   const [requestsError, setRequestsError] = useState(false);
   const [notSetUp, setNotSetUp] = useState(false);
+  const [notSetUpTakesFocus, setNotSetUpTakesFocus] = useState(false);
+  const refusedWrite = useCallback(() => {
+    setNotSetUpTakesFocus(true);
+    setNotSetUp(true);
+  }, []);
   const [pendingEdit, setPendingEdit] = useState<Post | null>(null);
   const [followerRequests, setFollowerRequests] = useState<FollowerRequest[]>(
     [],
@@ -380,7 +386,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
-        toast.error("Could not load feed", { id: "worker-feed-load-error" });
+        if (!refusedAsNotSetUp(result.error))
+          toast.error("Could not load feed", { id: "worker-feed-load-error" });
       }
       if (status === "published") {
         setIsLoading(false);
@@ -461,7 +468,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
           setDraftsError(true);
         }
-        toast.error("Could not load feed", { id: "worker-feed-load-error" });
+        if (!refusedAsNotSetUp(result.error))
+          toast.error("Could not load feed", { id: "worker-feed-load-error" });
       }
       if (status === "published") {
         setIsLoading(false);
@@ -482,11 +490,12 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           "Failed to fetch follower requests:",
           toError(result.error),
         );
-        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
         setRequestsError(true);
-        toast.error("Could not load follower requests", {
-          id: "worker-feed-follower-requests-load-error",
-        });
+        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
+        else
+          toast.error("Could not load follower requests", {
+            id: "worker-feed-follower-requests-load-error",
+          });
       }
       setIsLoadingRequests(false);
     };
@@ -609,7 +618,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (result.error.kind === "http" && result.error.status === 401)
           revokeRead();
         if (refusedAsNotSetUp(result.error)) {
-          setNotSetUp(true);
+          refusedWrite();
         } else if (
           result.error.kind === "http" &&
           result.error.status === 403
@@ -630,6 +639,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       canWrite,
       finishSave,
       prepareSave,
+      refusedWrite,
       resetComposer,
       revokeRead,
       revokeWrite,
@@ -672,7 +682,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       if (!result.ok && save.isCurrent() && result.error.kind === "http") {
         if (result.error.status === 401) revokeRead();
         if (result.error.status === 403) revokeWrite();
-        if (refusedAsNotSetUp(result.error)) setNotSetUp(true);
+        if (refusedAsNotSetUp(result.error)) refusedWrite();
       }
       return;
     }
@@ -702,6 +712,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     canAutosave,
     finishSave,
     prepareSave,
+    refusedWrite,
     revokeRead,
     revokeWrite,
     editingPostId,
@@ -796,6 +807,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     deletionInFlight.current = false;
     setIsDeleting(false);
     if (!result.ok) {
+      if (refusedAsNotSetUp(result.error)) {
+        setPendingDeleteId(null);
+        refusedWrite();
+        return;
+      }
       setDeleteError("Couldn’t delete that update. Try again.");
       return;
     }
@@ -815,7 +831,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         method: "POST",
       });
       if (!result.ok) {
-        toast.error("Couldn’t withdraw that update. Try again.");
+        if (refusedAsNotSetUp(result.error)) refusedWrite();
+        else toast.error("Couldn’t withdraw that update. Try again.");
         return;
       }
       setPosts((prev) =>
@@ -842,7 +859,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     });
     if (!result.ok) {
       if (request) setFollowerRequests((prev) => [request, ...prev]);
-      toast.error("Couldn’t update that request. Try again.");
+      if (refusedAsNotSetUp(result.error)) refusedWrite();
+      else toast.error("Couldn’t update that request. Try again.");
       return;
     }
     void refreshPendingFollowRequestCount();
@@ -883,6 +901,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     hasUnsavedWriting,
     requestsError,
     notSetUp,
+    notSetUpTakesFocus,
     reloadPosts,
     reloadDrafts,
     reloadRequests,

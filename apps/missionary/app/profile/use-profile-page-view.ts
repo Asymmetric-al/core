@@ -15,6 +15,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import { toast } from "sonner";
 
@@ -103,6 +104,7 @@ type ProfilePageViewModel = {
   /** The load failed with nothing loaded, so there is nothing to edit. */
   fetchError: string | null;
   notSetUp: boolean;
+  notSetUpTakesFocus: boolean;
   /** A refetch failed over a loaded profile, which stays editable. */
   refreshError: string | null;
   /** Requests the saved profile again after a failed load or refetch. */
@@ -249,6 +251,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveInFlightRef = useRef(false);
   const saveQueuedRef = useRef(false);
   const saveCancelledRef = useRef(false);
+  const [notSetUpBySave, setNotSetUpBySave] = useState(false);
   useLayoutEffect(() => {
     originalProfileRef.current = originalProfile;
     profileRef.current = profile;
@@ -423,6 +426,11 @@ export function useProfilePageView(): ProfilePageViewModel {
           // Photo auto-save queues a follow-up instead of overlapping PATCHes.
           // If this attempt failed, still flush the latest snapshot so a later
           // cover/avatar upload is not dropped with the failed request.
+          if (isWorkerRecordNotSetUpError(result.error)) {
+            setNotSetUpBySave(true);
+            saveFailed = true;
+            break;
+          }
           if (saveQueuedRef.current) {
             continue;
           }
@@ -494,7 +502,8 @@ export function useProfilePageView(): ProfilePageViewModel {
     isLoading,
     isFetching: profileQuery.isFetching,
     fetchError,
-    notSetUp: isWorkerRecordNotSetUpError(profileQuery.error),
+    notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),
+    notSetUpTakesFocus: notSetUpBySave,
     refreshError,
     refetch: profileQuery.refetch,
     profile,

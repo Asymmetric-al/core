@@ -10,7 +10,10 @@ import {
   TaskRow,
   type TaskCompletionControl,
 } from "@asym/missionary/components/task-row";
-import { WorkerRecordNotSetUp } from "@asym/missionary/components/worker-record-not-set-up";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "@asym/missionary/components/worker-record-not-set-up";
 import { BoneyardSkeleton } from "@asym/ui/components/boneyard-skeleton";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
@@ -1208,6 +1211,7 @@ function TasksPageView() {
   if (notSetUp) {
     return (
       <div className="flex flex-col gap-6 pb-20">
+        <WorkerRecordStatus notSetUp />
         <PageHeader
           title="Tasks"
           description="Calls, emails and thank-yous that keep you close to your partners."
@@ -1218,6 +1222,7 @@ function TasksPageView() {
   }
   return (
     <div className="flex flex-col gap-6 pb-20">
+      <WorkerRecordStatus notSetUp={false} />
       <PageHeader
         title="Tasks"
         description="Calls, emails and thank-yous that keep you close to your partners."
