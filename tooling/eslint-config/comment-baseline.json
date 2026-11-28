@@ -1943,7 +1943,7 @@
   "tests/unit/auth/resolve-user-role.test.ts": 12,
   "tests/unit/auth/sign-up-confirmation.test.ts": 2,
   "tests/unit/auth/signout-handler.test.ts": 6,
-  "tests/unit/auth/supabase-response-headers.test.ts": 2,
+  "tests/unit/auth/supabase-response-headers.test.ts": 1,
   "tests/unit/auth/tenant-address-open-redirect.test.ts": 8,
   "tests/unit/auth/tenant-address-public-paths.test.ts": 5,
   "tests/unit/auth/tenant-address-rewrite-origin.test.ts": 4,
