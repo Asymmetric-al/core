@@ -17,7 +17,11 @@ import {
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
   isWorkerRecordNotSetUpError,
 } from "../../../../packages/database/worker-record-state";
-import { WorkerRecordNotSetUp } from "../../../../packages/missionary/components/worker-record-not-set-up";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import {
+  WorkerRecordNotSetUp,
+  WorkerRecordStatus,
+} from "../../../../packages/missionary/components/worker-record-not-set-up";
 
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
@@ -74,11 +78,50 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
     expect(isWorkerRecordNotSetUpError(result.current.error)).toBe(true);
   });
 
-  it("the shared state says the one sentence and offers no Try again", () => {
+  it("the shared state says the one sentence and offers no Try again; the page's live region announces it, so the card is no second status (D-18, fix round C5)", () => {
     render(<WorkerRecordNotSetUp />);
-    expect(screen.getByRole("status").textContent).toBe(
+    expect(screen.getByTestId("worker-record-not-set-up").textContent).toBe(
       WORKER_RECORD_NOT_SET_UP_MESSAGE,
     );
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("fix round C5: the notice takes focus when it replaces the control the person was on (red: focus stays on the removed control, so on the page's body)", () => {
+    render(<WorkerRecordNotSetUp focusOnMount />);
+    expect(document.activeElement).toBe(
+      screen.getByTestId("worker-record-not-set-up"),
+    );
+  });
+
+  it("fix round C5: the page's live region is empty until the answer, then says the sentence (red: there is no such region)", () => {
+    const view = render(<WorkerRecordStatus notSetUp={false} />);
+    const region = screen.getByTestId("worker-record-status");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+    view.rerender(<WorkerRecordStatus notSetUp />);
+    expect(screen.getByTestId("worker-record-status")).toBe(region);
+    expect(region.textContent).toBe(WORKER_RECORD_NOT_SET_UP_MESSAGE);
+    view.rerender(<WorkerRecordStatus notSetUp quiet />);
+    expect(region.textContent).toBe("");
+  });
+
+  it("fix round C5: the pages' query client never retries the not-set-up answer, and still retries a failure (red: three retries, about seven seconds, before the notice)", () => {
+    const retry = getQueryClient().getDefaultOptions().queries?.retry as (
+      failures: number,
+      error: unknown,
+    ) => boolean;
+    expect(
+      retry(
+        0,
+        Object.assign(new Error("not set up"), {
+          status: 409,
+          code: WORKER_RECORD_NOT_SET_UP,
+        }),
+      ),
+    ).toBe(false);
+    expect(retry(0, Object.assign(new Error("down"), { status: 500 }))).toBe(
+      true,
+    );
   });
 });

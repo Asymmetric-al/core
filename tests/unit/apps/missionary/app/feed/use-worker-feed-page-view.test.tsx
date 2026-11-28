@@ -1022,3 +1022,81 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
     expect(result.current.postContent).toBe("<p>Rainy season</p>");
   });
 });
+
+describe("fix round C5: the not-set-up answer anywhere on Updates switches the page to the one notice, with no toast", () => {
+  const REFUSAL = {
+    error:
+      "Your sign-in isn’t connected to a worker record in this organization yet.",
+    code: "WORKER_RECORD_NOT_SET_UP",
+  };
+  const published = {
+    id: "post-1",
+    content: "<p>News</p>",
+    created_at: "2026-11-01T00:00:00.000Z",
+    post_type: "Update",
+    status: "published",
+    visibility: "public",
+    review_state: "approved",
+  };
+  function serve(refused: (url: string, method: string) => boolean) {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (refused(url, method)) return jsonResponse(409, REFUSAL);
+      if (url.startsWith("/api/posts?status=published"))
+        return jsonResponse(200, { posts: [published] });
+      if (url.startsWith("/api/posts?"))
+        return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/follower-requests?"))
+        return jsonResponse(200, {
+          requests: [{ id: "req-1", name: "Pat", status: "pending" }],
+        });
+      return jsonResponse(200, { success: true });
+    });
+  }
+
+  it("a first load whose own updates and follower requests answer it raises no error toast (red: Could not load feed and Could not load follower requests beside the notice)", async () => {
+    serve(
+      (url) =>
+        url.startsWith("/api/posts?status=draft") ||
+        url.startsWith("/api/follower-requests"),
+    );
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.notSetUp).toBe(true));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingRequests).toBe(false));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("an update delete it answers turns to the notice, with no delete error and no toast (red: Couldn’t delete that update)", async () => {
+    serve((url, method) => url === "/api/posts/post-1" && method === "DELETE");
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.posts).toHaveLength(1));
+    act(() => result.current.requestDeletePost("post-1"));
+    await act(() => result.current.confirmDeletePost());
+    expect(result.current.notSetUp).toBe(true);
+    expect(result.current.deleteError).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("a withdrawal it answers turns to the notice with no toast (red: Couldn’t withdraw that update)", async () => {
+    serve((url) => url === "/api/posts/post-1/withdraw");
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.posts).toHaveLength(1));
+    await act(() => result.current.withdrawPost("post-1"));
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("a follower decision it answers turns to the notice with no toast (red: Couldn’t update that request)", async () => {
+    serve(
+      (url, method) =>
+        url === "/api/follower-requests/req-1" && method === "PATCH",
+    );
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
+    await act(() => result.current.handleResolveRequest("req-1", true));
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
