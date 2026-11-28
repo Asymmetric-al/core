@@ -60,9 +60,12 @@ const HELD = {
 
 type Sent = { url: string; method: string; body: unknown };
 
-type Fault = "fail" | "lost";
+type Fault = "fail" | "lost" | "dropped";
 
 const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
+
+const unconfirmed = (name: string) =>
+  `Couldn’t confirm whether your decision on “${name}” went through. Check the update before you try again.`;
 
 function stubServer(
   answers: {
@@ -134,6 +137,7 @@ function stubServer(
         if (answers.review) return answers.review();
         const fault = faults.shift();
         if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+        if (fault === "dropped") throw new TypeError("Failed to fetch");
         const answer = decide(url, body);
         if (answer !== "commit") return answer;
         if (fault === "lost") throw new TypeError("Failed to fetch");
@@ -445,9 +449,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
         screen.queryByRole("button", { name: "Don’t approve Clinic opens" }),
       ).toBeNull(),
     );
-    const notice = await screen.findByText(
-      "Couldn’t confirm whether your decision on “Clinic opens” went through. The list has been refreshed: check the update before you try again.",
-    );
+    const notice = await screen.findByText(unconfirmed("Clinic opens"));
     expect(notice.closest("[role='alert']")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(
@@ -455,33 +457,177 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     ).toBeNull();
   });
 
-  it("says a decision whose answer was lost could not be confirmed, never that nothing was changed, and refreshes the list (WP7 1b, item 3)", async () => {
-    const { fetcher, sent } = stubServer({
-      review: () => {
-        throw new TypeError("Failed to fetch");
-      },
+  describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
+    const unconfirmedAlerts = () =>
+      screen
+        .queryAllByRole("alert")
+        .filter((alert) =>
+          alert.textContent?.includes("Couldn’t confirm whether"),
+        );
+
+    async function rejectWaiting(reason = "Names a partner church") {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: reason } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Don’t approve" }),
+      );
+      return dialog;
+    }
+
+    it("is announced once, by the page's notice, while its update stays in the queue, and the list is reloaded (item 19)", async () => {
+      const { fetcher, faults, sent } = stubServer();
+      faults.push("dropped");
+      mount();
+      await screen.findByText("Waiting update");
+      const before = fetcher.mock.calls.length;
+      await rejectWaiting();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      expect(unconfirmedAlerts()).toHaveLength(1);
+      expect(screen.getByText("Waiting update")).toBeTruthy();
+      expect(sent).toHaveLength(1);
+      await waitFor(() =>
+        expect(fetcher.mock.calls.length).toBeGreaterThan(before + 1),
+      );
     });
-    mount();
-    await screen.findByText("Waiting update");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
-      target: { value: "Names a partner church" },
+
+    it("ends its notice once a later decision on that update is answered (item 19)", async () => {
+      const { faults } = stubServer();
+      faults.push("dropped");
+      mount();
+      await screen.findByText("Waiting update");
+      await rejectWaiting();
+      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      await rejectWaiting();
+      await waitFor(() => expect(unconfirmedAlerts()).toHaveLength(0));
     });
-    const before = fetcher.mock.calls.length;
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Don’t approve" }),
-    );
-    const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toBe(
-      "Couldn’t confirm whether that went through. The list has been refreshed: check the update before you try again.",
-    );
-    expect(sent).toHaveLength(1);
-    await waitFor(() =>
-      expect(fetcher.mock.calls.length).toBeGreaterThan(before + 1),
-    );
+
+    it("keeps one notice for each update whose answer was lost, naming each (item 19)", async () => {
+      const { faults } = stubServer();
+      faults.push("lost", "lost");
+      mount();
+      await screen.findByText("Waiting update");
+      await rejectWaiting();
+      await screen.findByText(unconfirmed("Clinic opens"));
+      fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Withdraw Term two begins",
+        }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: "Shared a location" } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Withdraw update" }),
+      );
+      expect(
+        await screen.findByText(unconfirmed("Term two begins")),
+      ).toBeTruthy();
+      expect(screen.getByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      expect(unconfirmedAlerts()).toHaveLength(2);
+    });
+
+    it("calls a refusal whose words cannot be read a refusal, never unconfirmed (item 20)", async () => {
+      stubServer({ review: () => new Response("not json", { status: 409 }) });
+      mount();
+      await screen.findByText("Waiting update");
+      const dialog = await rejectWaiting();
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        "Nothing was changed. Reload the update and try again.",
+      );
+      expect(unconfirmedAlerts()).toHaveLength(0);
+    });
+
+    it("says the route could not know as unconfirmed, never as the route's own words (item 22)", async () => {
+      stubServer({
+        review: () =>
+          Response.json(
+            {
+              error:
+                "Couldn’t confirm whether that went through. Check the update before you try again.",
+              code: "UNCONFIRMED",
+            },
+            { status: 503 },
+          ),
+      });
+      mount();
+      await screen.findByText("Waiting update");
+      await rejectWaiting();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      expect(unconfirmedAlerts()).toHaveLength(1);
+    });
+
+    it("gives a publication-policy change whose answer was lost a notice of its own (item 22)", async () => {
+      identity.capabilities = ["updates.review", "safety.restrict_publication"];
+      const { faults } = stubServer();
+      faults.push("lost");
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Publication policy for Lee" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: "New to the field" } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save policy" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(
+        await screen.findByText(
+          "Couldn’t confirm whether your change to Lee’s publication policy went through. Check the policy before you try again.",
+        ),
+      ).toBeTruthy();
+      expect(unconfirmedAlerts()).toHaveLength(1);
+    });
+
+    it("titles the rejection dialog from the same read as its words and version (item 21)", async () => {
+      const { queue } = stubServer();
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      queue.waiting = {
+        ...queue.waiting,
+        title: "Clinic reopened",
+        content: "<p>Waiting update, revised</p>",
+        content_version: 3,
+      };
+      await getQueryClient().invalidateQueries({ queryKey: ["moderation"] });
+      await screen.findByText("Waiting update, revised");
+      expect(
+        within(dialog).getByRole("heading", {
+          name: "Don’t approve “Clinic opens”",
+        }),
+      ).toBeTruthy();
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: "Names a partner church" } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Don’t approve" }),
+      );
+      expect(
+        await within(dialog).findByRole("heading", {
+          name: "Don’t approve “Clinic reopened”",
+        }),
+      ).toBeTruthy();
+      expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
+    });
   });
 
   it("withdraws an approved update from All posts with a reason, and offers no withdrawal on one still waiting there", async () => {
