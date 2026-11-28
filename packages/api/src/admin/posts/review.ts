@@ -55,6 +55,15 @@ export const POST = withOperation(
         { error: error.message ?? "This update can’t be reviewed now." },
         { status: 409 },
       );
+    if (error && !error.code)
+      return NextResponse.json(
+        {
+          error:
+            "Couldn’t confirm whether that went through. Check the update before you try again.",
+          code: "UNCONFIRMED",
+        },
+        { status: 503 },
+      );
     if (error)
       return NextResponse.json(
         { error: "Something went wrong. Nothing was changed." },

@@ -75,6 +75,15 @@ export const PUT = withOperation(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
       );
+    if (error && !error.code)
+      return NextResponse.json(
+        {
+          error:
+            "Couldn’t confirm whether that went through. Check the policy before you try again.",
+          code: "UNCONFIRMED",
+        },
+        { status: 503 },
+      );
     if (error)
       return NextResponse.json(
         { error: "Something went wrong. Nothing was changed." },
