@@ -640,3 +640,34 @@ commands owned by `tenant_guard`. `tenant_guard.redeem_account_claim`
 `public.member_care_directory_rows`
 (`20261127090400_wp5_rest2b_care_worker_names.sql`) are replaced, each with
 its owner, security and grantees unchanged.
+
+## Functions added by AL-2678 (WP5 rest, part C)
+
+| Function                                                                                       | Security | EXECUTE grantees (exact)           |
+| ---------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `authz.workspace_assignment(uuid, uuid)`                                                       | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_record(uuid, uuid)`                                               | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_record_write(uuid, uuid, jsonb)`                                  | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_tasks(uuid, uuid)`                                                | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_task_write(uuid, uuid, text, uuid, jsonb)`                        | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_activities(uuid, uuid, uuid[])`                                   | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_activity_create(uuid, uuid, uuid, text, text, text, timestamptz)` | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_follower_requests(uuid, uuid)`                                    | INVOKER  | `postgres` (owner), `service_role` |
+| `public.missionary_workspace_follower_request_write(uuid, uuid, text, uuid, text, text)`       | INVOKER  | `postgres` (owner), `service_role` |
+
+Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
+before granting (`20261127120000_wp5_rest2c_workspace.sql`). The resolver
+answers the worker row a selected missionary membership reaches through its
+login's account link and that link's Party, only when that row's login is the
+membership's and the login holds no other worker row in the organization;
+otherwise NULL. The eight entries take the organization and the membership,
+never a profile or worker id, refuse a caller the resolver cannot place
+(`55000`, hint `worker_record_not_set_up`), scope by the worker's key and
+refuse a write whose row does not carry it (`40001`, hint
+`worker_record_changed`). They stand beside the released `missionary_*`
+handlers, whose names, arguments, answers and grants are unchanged.
+`tenant_guard.own_ministry` and `tenant_guard.add_partner`
+(`20261127120100_wp5_rest2c_command_placement.sql`) and
+`tenant_guard.confirm_worker_security_level`
+(`20261127120200_wp5_rest2c_confirm_not_found.sql`) are replaced, each with
+its owner, security and grantees unchanged.
