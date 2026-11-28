@@ -14,13 +14,6 @@ import {
 
 import type { AuthContext } from "../../../../packages/auth/context";
 
-/**
- * AL-2678, WP5 rest part C: the two-organization fixture of the workspace's
- * PostgREST suite, on real tokens and the local stack. X works in A and in B;
- * Y works in A and Y's worker row has X's login as its id (the profile id and
- * worker id that collide); U holds a live missionary membership in A and no
- * account link (the inventory's state 1).
- */
 export const PEOPLE = ["X", "Y", "U"] as const;
 export type Person = (typeof PEOPLE)[number];
 
@@ -59,7 +52,6 @@ export function workspaceFixture() {
         ...init.headers,
       },
     });
-  // Y's worker row takes X's login as its id: the collision.
   const wY = () => user.X;
   const membership = (who: Person, tenant: "TA" | "TB") =>
     who === "X"
@@ -123,8 +115,6 @@ export function workspaceFixture() {
       throw Error("A disposable local Supabase stack is required");
     process.env.NEXT_PUBLIC_SUPABASE_URL = url;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
-    // Tracked as each is made, so cleanup removes what exists (issue 2835
-    // item 13).
     for (const who of PEOPLE) {
       const credentials = {
         email: `wp5c-${who.toLowerCase()}-${id.TA}@example.test`,
@@ -201,8 +191,6 @@ export function workspaceFixture() {
           (${q("postXB")}, ${q("TB")}, ${u("X")}, ${u("X")}, 'X in B', '<p>B</p>', 'draft', 'public'),
           (${q("postY")}, ${q("TA")}, ${u("Y")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public');
       `);
-      // A task a live writer left with no key (R24): the key trigger off for
-      // this one insert, inside this transaction only.
       await db.query(
         "alter table public.missionary_tasks disable trigger zz_wp5_assignment_key_insert",
       );

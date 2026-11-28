@@ -105,8 +105,6 @@ function fakeAdmin() {
             const record = m.tables.missionaries!.find(
               (candidate) =>
                 args.p_assignment_id === A.M.assignmentId &&
-                // The workspace's entries take no profile id (AL-2678): the
-                // fixture's worker row is the missionary's.
                 candidate.profile_id === PROFILE.M &&
                 candidate.tenant_id === args.p_tenant_id,
             );

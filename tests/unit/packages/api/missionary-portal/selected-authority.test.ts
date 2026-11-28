@@ -238,13 +238,10 @@ beforeEach(() => {
       return donors;
     }
     if (table === "donor_pledges") return query([]);
-    // The placed dashboard reads its gifts and updates by the worker (AL-2678).
     if (table === "donations" || table === "posts") return query([]);
     if (table !== "profiles") throw Error("unscoped access");
     return query({ id, ...expectedProfile });
   });
-  // The workspace's resolver places the caller (AL-2678, WP5 rest part C);
-  // the other entries answer nothing unless a case says otherwise.
   fake.rpc.mockImplementation((fn: string) =>
     query(
       fn === "missionary_workspace_record"

@@ -9,18 +9,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-/**
- * AL-2678, WP5 rest part C: the missionary workspace by assignment, on the
- * migrated database. One committed fixture of two organizations, removed in
- * afterAll; every read and write runs as service_role (the entries' only
- * grantee) inside a transaction that is rolled back, except the two-session
- * cases, which commit nothing of their own.
- *
- * X works in A and in B. Y works in A and Y's worker row has X's login as its
- * id: the profile id and the worker id that collide today. The unplaced
- * memberships are the inventory's states 1 to 6, a staff membership and a
- * revoked one.
- */
 const KEYS = [
   "TA",
   "TB",
@@ -64,7 +52,6 @@ describe.skipIf(!ADMIN_URL)(
       Key,
       string
     >;
-    // Y's worker row takes X's login as its id: the collision.
     const wY = () => id.X;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     const s1 = new pg.Client({ connectionString: ADMIN_URL });
@@ -72,7 +59,6 @@ describe.skipIf(!ADMIN_URL)(
 
     type Failure = { code: string; hint: string | null; message: string };
 
-    /** One statement as service_role in a rolled-back transaction. */
     async function asService<T = Record<string, unknown>>(
       sql: string,
       params: unknown[] = [],
@@ -185,8 +171,6 @@ describe.skipIf(!ADMIN_URL)(
             (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
             (${q("aXB")}, ${q("TB")}, ${q("dXB")}, 'note', 'X in B'),
             (${q("aY")}, ${q("TA")}, ${q("dY")}, 'note', 'Y');`);
-        // A row a live writer left with no key (R24): the key trigger is
-        // bypassed for this one insert, as a writer that predates it would.
         await admin.query("set local session_replication_role = replica");
         await admin.query(
           "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",
@@ -205,7 +189,6 @@ describe.skipIf(!ADMIN_URL)(
       const keyOf = Object.fromEntries(
         keys.rows.map((row) => [row.id, row.key]),
       );
-      // The fixture is what the cases below assume.
       expect(keyOf).toEqual({
         [id.tXA]: id.wXA,
         [id.tXB]: id.wXB,
@@ -413,7 +396,6 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
 
-      // A partner of another worker cannot be named on a new task.
       expect(
         rowsOf(
           await asService(
@@ -444,7 +426,6 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_workspace_follower_request_write($1, $2, 'delete', $3, null, null)",
           [id.TA, id.mYA, id.frXA],
         ],
-        // X's membership in A asked for B's rows.
         [
           "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
           [id.TA, id.mXA, id.tXB, { title: "Taken" }],
@@ -541,7 +522,6 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("set local role service_role");
       await s2.query("begin");
       try {
-        // The re-link holds the ministry_assignment_key lock of (A, X).
         await s2.query(
           "update public.missionaries set profile_id = null where id = $1",
           [id.wXA],
@@ -556,10 +536,6 @@ describe.skipIf(!ADMIN_URL)(
             (error: Failure) => error,
           );
         await waitsOn(admin, pid1, pid2);
-        // Rolled back below: the fixture keeps X's worker; what matters is
-        // that the create saw it commit-equivalent. A rollback would let the
-        // create derive X's key again, so the re-link commits here and is
-        // undone afterwards.
         await s2.query("commit");
         const outcome = await create;
         expect({ code: outcome.code, hint: outcome.hint }).toEqual(CHANGED);

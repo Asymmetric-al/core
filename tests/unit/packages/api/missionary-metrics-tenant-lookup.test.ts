@@ -72,8 +72,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
-// D-18, AL-2678 (WP5 rest part C): a missionary's worker row comes from the
-// workspace's resolver, which answers the resolved organization's row only.
 function resolve(_name: string, args: { p_tenant_id: string }) {
   const row =
     TABLES.missionaries!.find((r) => r.tenant_id === args.p_tenant_id) ?? null;

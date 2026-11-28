@@ -281,8 +281,6 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(state.profileSelects).toEqual([
       "id, email, first_name, last_name, avatar_url",
     ]);
-    // The workspace's server check before the write, then the read back
-    // (AL-2678, WP5 rest part C).
     expect(state.missionarySelects).toEqual([
       "id, bio, tagline, location, phone, cover_url, social_links",
       "id, bio, tagline, location, phone, cover_url, social_links",

@@ -9,12 +9,6 @@ import {
   type Person,
 } from "./helpers/request-scope-reads";
 
-/**
- * AL-2678, WP5 rest part C (ruling 3): a missionary whose sign-in is not
- * connected to a worker record in the organization (a live missionary
- * membership and no account link: the inventory's state 1) meets one plain
- * "not set up" state on every workspace page, never an empty list.
- */
 const env = readAuthMailEnv();
 const SENTENCE =
   "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.";

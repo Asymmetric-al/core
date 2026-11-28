@@ -859,8 +859,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await listed.json()).toEqual({
         legalEntities: [{ id: TA, name: "A" }],
       });
-      // Issue 2835 item 12 (28 November): no worker, no Party and no audit
-      // row is written by the refusal.
       const workers = async () =>
         (
           await db.query(

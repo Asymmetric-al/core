@@ -14,8 +14,6 @@ function fakeDatabase(
   afterRead?: (table: string, rows: Row[]) => void,
 ) {
   return {
-    // The workspace's entries (AL-2678, WP5 rest part C): the fixture holds
-    // one worker row per organization, the caller's.
     rpc(name: string, args: { p_tenant_id: string; p_assignment_id: string }) {
       if (name === "missionary_workspace_record")
         return this.from("missionaries").eq("tenant_id", args.p_tenant_id);

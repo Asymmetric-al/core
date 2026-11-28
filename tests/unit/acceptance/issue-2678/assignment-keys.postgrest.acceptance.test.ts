@@ -185,8 +185,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
              ($1, $5, $1, $7, $5), ($2, $6, $2, $7, $6), ($3, $5, $3, $8, $5), ($4, $5, $4, $8, $5)`,
           [ids.MA, ids.MB, ids.MQ1, ids.MQ2, TA, TB, user.P, user.Q],
         );
-        // D-18, AL-2678 (WP5 rest part C): the service's routes find P's
-        // worker through P's account link in each organization.
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $3, $4, 'invitation'), ($2, $3, $5, 'invitation')",
           [TA, TB, user.P, ids.MA, ids.MB],
@@ -394,9 +392,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         tenantId: TA,
         assignmentId: ids.mPA!,
       };
-      // D-18, AL-2678 (WP5 rest part C): the service writes through the
-      // workspace's entry, which names a donor only under the worker's key,
-      // and step 9 planted MB as DA's key, so the task names no donor.
       const created = (await writeMissionaryTask(scope, "create", null, {
         title: "Call the donor",
         sort_key: 3,

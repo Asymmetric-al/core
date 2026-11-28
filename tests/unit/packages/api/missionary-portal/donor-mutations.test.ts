@@ -61,7 +61,6 @@ function donorTables(update: ReturnType<typeof createUpdateQuery>) {
 function expectOwnedBy(query: { eq: ReturnType<typeof vi.fn> }) {
   expect(query.eq).toHaveBeenCalledWith("id", "donor-1");
   expect(query.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
-  // The worker's key, never a profile id (AL-2678, WP5 rest part C).
   expect(query.eq).toHaveBeenCalledWith("ministry_assignment_id", "worker-1");
 }
 

@@ -24,12 +24,6 @@ vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-/**
- * AL-2678, WP5 rest part C: a workspace page meets the server's 409
- * WORKER_RECORD_NOT_SET_UP as one plain state, never an empty list. Each
- * reader keeps the answer's status and code, and the shared state shows the
- * one sentence. The pages themselves are proved in the browser.
- */
 const NOT_SET_UP_BODY = {
   error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
   code: WORKER_RECORD_NOT_SET_UP,

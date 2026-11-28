@@ -319,8 +319,6 @@ describe("#2256 seams, readers and writers", () => {
     expect([...keys].sort().join(" ")).toBe(
       "bio cover_url location mission_field phone social_links tagline",
     );
-    // D-18, AL-2678 (WP5 rest part C): the route writes through the
-    // workspace's entry; the released writer stays for the running build.
     expect(profile).toMatch(
       /\.rpc\("missionary_workspace_record_write",\s*\{\s*\.\.\.workspaceArgs\(scope\),\s*p_patch: missionaryUpdate,?\s*\}\)/,
     );

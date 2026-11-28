@@ -8,14 +8,6 @@ import {
 } from "../../../../../packages/database/worker-record-state";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
-/**
- * AL-2678, WP5 rest part C: every workspace route makes one server check of
- * the caller's worker row (the database's resolver, through
- * missionary_workspace_record) and scopes by that worker's key. Unplaced,
- * every route answers 409 WORKER_RECORD_NOT_SET_UP with the one sentence,
- * reads and writes alike. The fake answers as the entries do: the not-set-up
- * refusal (55000, hint worker_record_not_set_up) when `placed` is false.
- */
 const fake = vi.hoisted(() => ({
   placed: true,
   role: "missionary" as string,
@@ -27,7 +19,6 @@ const fake = vi.hoisted(() => ({
 }));
 
 const TENANT = "00000000-0000-4000-8000-0000000000c1";
-// The caller's login and profile id; the worker row's id differs.
 const PROFILE = "00000000-0000-4000-8000-0000000000c2";
 const MEMBERSHIP = "00000000-0000-4000-8000-0000000000c3";
 const WORKER = "00000000-0000-4000-8000-0000000000c4";
@@ -134,8 +125,6 @@ function query(
   scalar = false,
 ) {
   const result = { data, error };
-  // A list read gets a list; .single(), .maybeSingle() and a command's
-  // answer get the value itself.
   const listed = {
     data: scalar || data === null || Array.isArray(data) ? data : [data],
     error,

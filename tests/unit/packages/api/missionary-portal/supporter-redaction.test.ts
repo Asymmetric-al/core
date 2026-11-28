@@ -38,7 +38,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
     client: {
       rpc: (name: string) =>
         chain(() => ({
-          // The workspace's resolver places the caller (AL-2678).
           data:
             name === "missionary_workspace_record"
               ? { id: caller }
@@ -479,9 +478,6 @@ const followerRow = (
   access_level: "view",
   created_at: "2026-11-04",
   updated_at: "2026-11-04",
-  // D-18, AL-2678 (WP5 rest part C): the donor is joined in SQL as columns,
-  // never embedded through a hint, so an object and an array embed are the
-  // same row now.
   ...joinedDonor(followerEmbed(donor), wrap),
 });
 function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {

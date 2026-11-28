@@ -575,8 +575,6 @@ describe.skipIf(!ADMIN_URL)(
           giverPid,
           accepting.pid,
         );
-        // Issue 2835 item 12 (28 November): the lock it waits on is the
-        // donor writer's advisory lock, which the acceptance holds.
         const locks = await admin.query(
           `select waiting.classid, waiting.objid
              from pg_catalog.pg_locks as waiting
@@ -697,8 +695,6 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
-        // Issue 2835 item 12: the refusal comes from invite_worker's second
-        // check, after begin_human_command let the call through.
         await c.query("savepoint w5");
         where = await c
           .query(

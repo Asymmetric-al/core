@@ -12,16 +12,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const NOT_SET_UP = { code: "42501", hint: "worker_record_not_set_up" };
 
-/**
- * AL-2678, WP5 rest part C, ruling 3's second condition: no writer leaves a
- * NULL key, or another worker's key, for a caller it can place, and the
- * commands that write a worker's rows (Add Partner, a ministry update and its
- * withdrawal) place a caller exactly as the workspace's resolver does. On the
- * shared fixture (harness.ts): UM works in A on Party pMA, UM2 on pM2.
- *
- * State 5: UM2's account link names UM's Party, whose worker row's login is
- * UM's. State 6: UM's login also holds a second worker row in A.
- */
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: Add Partner and the ministry-update commands place a caller by the workspace's five conditions",
   () => {
