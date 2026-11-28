@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   trim: vi.fn(),
   scan: vi.fn(),
+  client: vi.fn(),
 }));
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: () => ({}),
+  requireWorkflowAdminClient: () => state.client(),
 }));
 vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
   runDispatchRecoveryScan: state.scan,
@@ -21,13 +22,18 @@ import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/
 beforeEach(() => {
   state.trim.mockReset().mockResolvedValue(4);
   state.scan.mockReset().mockResolvedValue({ retried: 0 });
+  state.client.mockReset().mockReturnValue({});
 });
+
+async function oneTick() {
+  return new InngestTestEngine({ function: dispatchRecoveryScan })
+    .execute()
+    .catch((error: unknown) => ({ result: undefined, error }));
+}
 
 describe("the sign-in limits' ended windows go on a schedule that already runs (AL-2671 N4, Y8)", () => {
   it("trims them within one tick of the half-hourly dispatch recovery scan, in the same step", async () => {
-    const { result } = await new InngestTestEngine({
-      function: dispatchRecoveryScan,
-    }).execute();
+    const { result } = await oneTick();
     expect(state.trim).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ retried: 0 });
   });
@@ -37,13 +43,37 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
     const errors = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
-    const { result } = await new InngestTestEngine({
-      function: dispatchRecoveryScan,
-    }).execute();
+    const { result } = await oneTick();
     expect(result).toEqual({ retried: 0 });
     expect(JSON.stringify(errors.mock.calls)).toContain(
       "sign_in_windows_trim_failed",
     );
     errors.mockRestore();
   });
+
+  it.each([
+    [
+      "a scan that throws",
+      () => state.scan.mockRejectedValue(new Error("ledger read failed")),
+      "ledger read failed",
+    ],
+    [
+      "a scan that cannot get its client",
+      () =>
+        state.client.mockImplementation(() => {
+          throw new Error("workflow client unavailable");
+        }),
+      "workflow client unavailable",
+    ],
+  ] as const)(
+    "%s still attempts the trim on that tick, and the scan's error still fails it (N4 closing round, J6)",
+    async (_name, failScan, message) => {
+      failScan();
+      const { error } = await oneTick();
+      expect(state.trim).toHaveBeenCalled();
+      expect(String((error as Error | undefined)?.message ?? error)).toContain(
+        message,
+      );
+    },
+  );
 });

@@ -367,28 +367,54 @@ describe.skipIf(!READY)(
       expect(grants).toBeLessThanOrEqual(10);
     });
 
-    it("refuses the limiter's functions to the publishable key", async () => {
-      for (const [name, body] of [
+    it("refuses each of the limiter's four functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6)", async () => {
+      const email = `n4-rpc-${nonce()}@example.test`;
+      await adminCreate(email);
+      const grant = await fetch(`${API}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: { apikey: ANON, "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: PASSWORD }),
+      });
+      expect(grant.status).toBe(200);
+      const { access_token: signedIn } = (await grant.json()) as {
+        access_token: string;
+      };
+      const calls = [
         [
           "take_sign_in_attempt",
           { p_account: "a@example.test", p_address: "198.18.0.1" },
         ],
         [
-          "record_sign_in_failure",
-          { p_account: "a@example.test", p_address: "198.18.0.1" },
-        ],
-      ] as const) {
-        const response = await fetch(`${API}/rest/v1/rpc/${name}`, {
-          method: "POST",
-          headers: {
-            apikey: ANON,
-            Authorization: `Bearer ${ANON}`,
-            "Content-Type": "application/json",
+          "release_sign_in_attempt",
+          {
+            p_account: "a@example.test",
+            p_address: "198.18.0.1",
+            p_window: new Date().toISOString(),
+            p_cleared: true,
           },
-          body: JSON.stringify(body),
-        });
-        expect(response.status, name).toBeGreaterThanOrEqual(400);
-      }
+        ],
+        ["clear_sign_in_account", { p_account: "a@example.test" }],
+        ["trim_sign_in_windows", {}],
+      ] as const;
+      for (const [caller, bearer, refused] of [
+        ["signed out", ANON, 401],
+        ["signed in", signedIn, 403],
+      ] as const)
+        for (const [name, body] of calls) {
+          const response = await fetch(`${API}/rest/v1/rpc/${name}`, {
+            method: "POST",
+            headers: {
+              apikey: ANON,
+              Authorization: `Bearer ${bearer}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          });
+          const refusal = (await response.json()) as { code?: string };
+          expect([response.status, refusal.code], `${caller}: ${name}`).toEqual(
+            [refused, "42501"],
+          );
+        }
     });
 
     it("changes a password only by the right current one, and the check leaves no extra live session", async () => {
