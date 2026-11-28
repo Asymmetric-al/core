@@ -27,13 +27,30 @@ import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/Fo
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
+const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
+
 beforeEach(() => {
   auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
-  auth.updateUser.mockResolvedValue({ data: {}, error: null });
+  auth.updateUser.mockRejectedValue(
+    new Error("The browser called the provider."),
+  );
+  passwordRoute.mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        String(input).endsWith("/api/auth/password") &&
+        init?.method === "POST"
+      )
+        return passwordRoute(JSON.parse(String(init.body)));
+      throw new Error(`Unexpected request from the screen: ${String(input)}`);
+    }),
+  );
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const type = (label: string, value: string) =>
@@ -218,7 +235,7 @@ describe("choosing a new password", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "don’t match",
     );
-    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(passwordRoute).not.toHaveBeenCalled();
   });
 
   it("saves the password and continues signed in to the app", async () => {
@@ -233,19 +250,138 @@ describe("choosing a new password", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
-    expect(auth.updateUser).toHaveBeenCalledWith({
-      password: "long enough phrase",
+    expect(passwordRoute).toHaveBeenCalledWith({
+      newPassword: "long enough phrase",
     });
+    expect(auth.updateUser).not.toHaveBeenCalled();
     expect(router.refresh).toHaveBeenCalled();
   });
 
-  it("keeps the person on the form when Supabase refuses the password", async () => {
-    auth.updateUser.mockResolvedValue({
-      data: null,
-      error: new Error(
-        "New password should be different from the old password.",
-      ),
+  it("says the save could not be confirmed when the answer is lost, and what to try", async () => {
+    passwordRoute.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(
+      <ResetPasswordScreen
+        appId="donor"
+        recovery={{ email: "ada@example.com", secondsLeft: 3600 }}
+      />,
+    );
+    expect(
+      screen.getByText(/your other devices will be signed out/),
+    ).toBeTruthy();
+    type("New password", "long enough phrase");
+    type("Confirm new password", "long enough phrase");
+    fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.",
+    );
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  describe("the words after a save was sent (N4 closing round, J5)", () => {
+    const UNCONFIRMED =
+      "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+    const NOT_SAVED =
+      "Your new password wasn’t saved. Reload the page and try again.";
+
+    async function saveAnswered(answer: Response) {
+      passwordRoute.mockResolvedValueOnce(answer);
+      render(
+        <ResetPasswordScreen
+          appId="donor"
+          recovery={{ email: "ada@example.com", secondsLeft: 3600 }}
+        />,
+      );
+      type("New password", "long enough phrase");
+      type("Confirm new password", "long enough phrase");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save new password" }),
+      );
+      return screen.findByRole("alert");
+    }
+
+    it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {
+      const alert = await saveAnswered(new Response(null, { status: 404 }));
+      expect(alert.textContent).toBe(NOT_SAVED);
+      expect(router.replace).not.toHaveBeenCalled();
     });
+
+    it("an ended recovery window says the link has expired and offers a new one, never 'Enter your current password.'", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "CURRENT_PASSWORD_REQUIRED",
+            error: "Enter your current password.",
+          },
+          { status: 403 },
+        ),
+      );
+      expect(alert.textContent).toContain("This link has expired");
+      expect(alert.textContent).not.toContain("current password");
+      expect(
+        within(alert)
+          .getByRole("link", { name: "Send a new link" })
+          .getAttribute("href"),
+      ).toBe("/forgot-password");
+    });
+
+    it("a recovery session that ended before the save (signed out, revoked) says the link has expired and offers a new one, never 'Sign in again' (N4 bounded addition, K1)", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "PASSWORD_SIGNED_OUT",
+            error: "Sign in again, then change your password.",
+          },
+          { status: 401 },
+        ),
+      );
+      expect(alert.textContent).toContain("This link has expired");
+      expect(alert.textContent).not.toContain("Sign in again");
+      expect(
+        within(alert)
+          .getByRole("link", { name: "Send a new link" })
+          .getAttribute("href"),
+      ).toBe("/forgot-password");
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    it("a provider that could not be reached reads unavailable, not expired (twin)", async () => {
+      const alert = await saveAnswered(
+        Response.json(
+          {
+            ok: false,
+            code: "PASSWORD_UNAVAILABLE",
+            error:
+              "Your password can’t be changed right now. Try again in a few minutes.",
+          },
+          { status: 503 },
+        ),
+      );
+      expect(alert.textContent).toBe(
+        "Your password can’t be changed right now. Try again in a few minutes.",
+      );
+    });
+
+    it("an unreadable 502 may have saved, so it reads 'couldn't confirm' (twin)", async () => {
+      const alert = await saveAnswered(
+        new Response("Bad Gateway", { status: 502 }),
+      );
+      expect(alert.textContent).toBe(UNCONFIRMED);
+    });
+  });
+
+  it("keeps the person on the form when Core refuses the password, in Core's words", async () => {
+    passwordRoute.mockResolvedValue(
+      Response.json(
+        {
+          ok: false,
+          code: "PASSWORD_UNCHANGED",
+          error: "Choose a password you haven’t used here.",
+        },
+        { status: 400 },
+      ),
+    );
     render(
       <ResetPasswordScreen
         appId="donor"
@@ -257,7 +393,7 @@ describe("choosing a new password", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "different from the old password",
+      "Choose a password you haven’t used here.",
     );
     expect(router.replace).not.toHaveBeenCalled();
   });
@@ -293,7 +429,7 @@ describe("choosing a new password", () => {
     expect(password.hasAttribute("aria-invalid")).toBe(false);
     expect(confirmation.getAttribute("aria-describedby")).toContain(alert.id);
     expect(document.activeElement).toBe(confirmation);
-    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(passwordRoute).not.toHaveBeenCalled();
   });
 
   // Council round 2, B2: the server checks the recovery window when the page
@@ -323,7 +459,7 @@ describe("choosing a new password", () => {
           .getByRole("link", { name: "Send a new link" })
           .getAttribute("href"),
       ).toBe("/forgot-password");
-      expect(auth.updateUser).not.toHaveBeenCalled();
+      expect(passwordRoute).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
       expect(
         screen.getByLabelText("New password").hasAttribute("aria-invalid"),
@@ -350,7 +486,7 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
-      await waitFor(() => expect(auth.updateUser).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(passwordRoute).toHaveBeenCalledTimes(1));
     } finally {
       vi.useRealTimers();
     }
@@ -386,7 +522,7 @@ describe("choosing a new password", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("This link has expired");
-      expect(auth.updateUser).not.toHaveBeenCalled();
+      expect(passwordRoute).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -418,7 +554,7 @@ describe("choosing a new password", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("This link has expired");
-      expect(auth.updateUser).not.toHaveBeenCalled();
+      expect(passwordRoute).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
