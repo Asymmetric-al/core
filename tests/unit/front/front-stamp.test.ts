@@ -175,21 +175,23 @@ describe("front stamp signing and verification", () => {
     ).resolves.toBe(false);
   });
 
-  it("refuses malformed, empty, two-valued, and v2 stamps", async () => {
+  it("refuses malformed, empty, two-valued, relabelled and unknown-version stamps (D-18, N4 1b: v2 is current and names the visitor; at base a v1 signature relabelled v2 was this case)", async () => {
     const key = freshKey(32);
     const valid = await signFrontStamp(ORIGIN, "/admin", key, NOW);
     const parts = valid.split(".");
-    const v2 = `v2.${parts[1]}.${parts[2]}`;
+    const relabelled = `v1.${parts[1]}.${parts[2]}`;
+    const unknown = `v3.${parts[1]}.${parts[2]}`;
 
     for (const bad of [
       null,
       "",
       "not-a-stamp",
-      "v1.abc.def",
-      v2,
+      "v2.abc.def",
+      relabelled,
+      unknown,
       `${valid}, ${valid}`,
       `${valid} ${valid}`,
-      `v1.${parts[1]}.${parts[2]}extra`,
+      `v2.${parts[1]}.${parts[2]}extra`,
     ]) {
       await expect(
         verifyFrontStamp(ORIGIN, "/admin", bad, { key }, NOW),

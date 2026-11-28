@@ -43,7 +43,13 @@ under `/admin/` alike.
    programs. Restoring the annotation breaks the service's typecheck.
 
 3. **What a stamp binds.** A stamp signs the version, the canonical origin the
-   visitor used, the dashboard prefix and the issue time in seconds. It is
+   visitor used, the dashboard prefix, the issue time in seconds and, from
+   version 2 (N4 1b), the visitor's address: the first `x-forwarded-for`
+   entry the platform set on the front's request, sent beside the stamp as
+   `x-asym-front-visitor`. A dashboard admits a stamp only with the visitor it
+   signed and passes that one value downstream as `x-asym-front-visitor`
+   after removing every client copy; a version 1 stamp, which names no
+   visitor, still verifies for one release and never with a visitor. It is
    valid for 60 seconds and 5 seconds ahead. Nothing verifies unless the
    primary key is at least 32 UTF-8 bytes; the previous key only verifies,
    beside a valid primary, and never rescues an absent or short one. A stamp

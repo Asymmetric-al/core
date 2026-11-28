@@ -81,12 +81,14 @@ own password.
    the host platform overwrites that header; every spelling of one address
    gives one key (brackets, port and zone dropped, an IPv4-mapped address
    counted as the IPv4 address), an IPv6 client is counted by its /64, and an
-   entry that is not an address answers `503`, before the limits. With the serve-under-paths switch on, the front's rewrite to the two
-   dashboards does not carry the visitor's address, so every staff and
-   missionary sign-in would share one address count: that is a condition of
-   switching on (the switch-on checklist in `docs/ops/environments.md`), and
-   carrying the visitor's address in the front's signed stamp is the first item
-   of N4's second pull request.
+   entry that is not an address answers `503`, before the limits. With the
+   serve-under-paths switch on, a request the front rewrote to a dashboard
+   carries the platform's address of the visitor in the front's signed stamp
+   (ADR 0017, decision 3), and the limits on that dashboard read it only from
+   there, never from `x-forwarded-for`, which is the front's own; a request
+   that reaches a dashboard directly (the operations address) has no stamped
+   visitor and keeps the platform's `x-forwarded-for`. The donor app and off
+   mode never read the stamp's header (N4 1b).
 
 5. **A new password needs the current one, or a recovery session, used once.**
    The password route checks the current password with a separate, cookie-free

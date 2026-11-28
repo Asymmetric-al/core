@@ -19,7 +19,9 @@ address, no organization and no login.
   address first.
 - **The address key** is the first `x-forwarded-for` entry, which is the
   visitor's own only where the host platform overwrites that header (Vercel
-  does). Every spelling of one address gives one key: brackets, a port and an
+  does). With the serve-under-paths switch on, a dashboard behind the front
+  reads it instead from the front's signed stamp (`x-asym-front-visitor`),
+  never from its own `x-forwarded-for`, which names the front. Every spelling of one address gives one key: brackets, a port and an
   IPv6 zone are dropped, and an IPv4-mapped IPv6 address, dotted or in hex, is
   counted as the IPv4 address. An IPv6 client is counted by its /64, so two
   clients share a key only by sharing an IPv4 address or an IPv6 /64. An entry
