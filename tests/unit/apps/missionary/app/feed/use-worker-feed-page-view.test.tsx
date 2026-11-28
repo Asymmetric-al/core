@@ -1233,4 +1233,181 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     expect(sent).toEqual([R1, R2]);
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  describe("the page never guesses a revision (WP7 1b fix round, V1)", () => {
+    const HOLD =
+      "Your last save went through. Refresh this update before you edit it again.";
+
+    async function editing(srv: ReturnType<typeof server>, list = "drafts") {
+      const view = renderHook(() => useWorkerFeedPageView());
+      await waitFor(() =>
+        expect(
+          list === "drafts"
+            ? view.result.current.drafts
+            : view.result.current.posts,
+        ).toHaveLength(1),
+      );
+      const row =
+        list === "drafts"
+          ? view.result.current.drafts[0]!
+          : view.result.current.posts[0]!;
+      act(() => view.result.current.handleEditDraft(row));
+      return { ...view, srv };
+    }
+
+    it("two tabs: when another tab saved after this tab's autosave, the first tab's next save is refused, not applied, and its writing stays", async () => {
+      const srv = server();
+      srv.afterBareSave(() =>
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
+      );
+      const { result } = await editing(srv);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      act(() => result.current.setPostContent("<p>Two</p>"));
+      await act(async () => {
+        vi.advanceTimersByTime(31_000);
+      });
+      vi.useRealTimers();
+      await waitFor(() => expect(result.current.lastSaved).not.toBeNull());
+      act(() => result.current.setPostContent("<p>Three</p>"));
+      await act(() => result.current.handlePost("draft"));
+      expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      expect(srv.sent).toEqual([R1]);
+      expect(result.current.postContent).toBe("<p>Three</p>");
+      expect(result.current.saveHold?.message).toBe(CHANGED);
+      expect(toast.error).toHaveBeenCalledWith(CHANGED);
+    });
+
+    it("a save queued behind an autosave whose read-back failed goes out with the autosave's revision, never with none", async () => {
+      const srv = server();
+      const { result } = await editing(srv);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      act(() => result.current.setPostContent("<p>Two</p>"));
+      srv.holdNextAnswer();
+      await act(async () => {
+        vi.advanceTimersByTime(31_000);
+      });
+      vi.useRealTimers();
+      await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+      act(() => result.current.setPostContent("<p>Three</p>"));
+      let saving: Promise<void> = Promise.resolve();
+      act(() => {
+        saving = result.current.handlePost("draft");
+      });
+      await act(async () => {
+        srv.heldAnswers[0]!();
+        await saving;
+      });
+      expect(srv.sent).toEqual([R1, R2]);
+      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("confirms an update outside the newest ten by reading it by its id, so its next save is not refused as changed", async () => {
+      const srv = server();
+      const { result } = await editing(srv);
+      for (let i = 1; i <= 10; i += 1)
+        srv.add({
+          ...srv.stored.get("draft-1")!,
+          id: `newer-${i}`,
+          created_at: `2026-11-27T11:${String(i).padStart(2, "0")}:00.000Z`,
+        });
+      act(() => result.current.setPostContent("<p>Two</p>"));
+      await act(() => result.current.handlePost("draft"));
+      const saved = result.current.drafts.find((post) => post.id === "draft-1");
+      act(() => result.current.handleEditDraft(saved!));
+      act(() => result.current.setPostContent("<p>Three</p>"));
+      await act(() => result.current.handlePost("draft"));
+      expect(srv.sent).toEqual([R1, R2]);
+      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("keeps what the missionary types while the save is being confirmed", async () => {
+      const srv = server();
+      const { result } = await editing(srv);
+      act(() => result.current.setPostContent("<p>Two</p>"));
+      srv.deferNextRead("draft");
+      let saving: Promise<void> = Promise.resolve();
+      act(() => {
+        saving = result.current.handlePost("draft");
+      });
+      await waitFor(() => expect(srv.deferred).toHaveLength(1));
+      act(() => result.current.setPostContent("<p>Two, and more</p>"));
+      await act(async () => {
+        srv.deferred[0]!.release();
+        await saving;
+      });
+      expect(result.current.postContent).toBe("<p>Two, and more</p>");
+      expect(result.current.editingPostId).toBe("draft-1");
+      await act(() => result.current.handlePost("draft"));
+      expect(srv.sent).toEqual([R1, R2]);
+      expect(srv.stored.get("draft-1")!.content).toBe("<p>Two, and more</p>");
+    });
+
+    it("keeps an update withdrawn while a read that confirms its save is still in flight", async () => {
+      const srv = server({
+        rows: [
+          {
+            id: "post-1",
+            post_type: "Update",
+            title: "Clinic opens",
+            content: "<p>We opened.</p>",
+            created_at: R1,
+            updated_at: R1,
+            visibility: "public",
+            status: "published",
+            media: [],
+            review_state: "approved",
+          },
+        ],
+      });
+      const { result } = await editing(srv, "posts");
+      act(() => result.current.setPostContent("<p>We opened, edited.</p>"));
+      srv.deferNextRead("published");
+      let saving: Promise<void> = Promise.resolve();
+      act(() => {
+        saving = result.current.handlePost("published");
+      });
+      await waitFor(() => expect(srv.deferred).toHaveLength(1));
+      await act(async () => {
+        await result.current.withdrawPost("post-1");
+      });
+      expect(result.current.posts[0]?.review_state).toBe("withdrawn");
+      await act(async () => {
+        srv.deferred[0]!.release();
+        await saving;
+      });
+      expect(
+        result.current.posts.find((post) => post.id === "post-1")?.review_state,
+      ).toBe("withdrawn");
+    });
+
+    it("holds the update's saves when its save cannot be confirmed, says so, and a refresh that finds the same words lets the next save go with that revision", async () => {
+      const srv = server();
+      const { result } = await editing(srv);
+      const base = fetchMock.getMockImplementation()!;
+      let failNextRead = true;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (failNextRead && String(input).startsWith("/api/posts?status=")) {
+          failNextRead = false;
+          return jsonResponse(500, { error: "unavailable" });
+        }
+        return base(input, init);
+      });
+      act(() => result.current.setPostContent("<p>Two</p>"));
+      await act(() => result.current.handlePost("draft"));
+      expect(result.current.saveHold?.message).toBe(HOLD);
+      expect(result.current.postContent).toBe("<p>Two</p>");
+      act(() => result.current.setPostContent("<p>Three</p>"));
+      await act(() => result.current.handlePost("draft"));
+      expect(srv.sent).toEqual([R1]);
+      expect(toast.error).toHaveBeenCalledWith(HOLD);
+      await act(() => result.current.refreshHeldUpdate());
+      expect(result.current.saveHold).toBeNull();
+      expect(result.current.postContent).toBe("<p>Three</p>");
+      await act(() => result.current.handlePost("draft"));
+      expect(srv.sent).toEqual([R1, R2]);
+      expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+    });
+  });
 });
