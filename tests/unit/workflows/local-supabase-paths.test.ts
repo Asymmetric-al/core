@@ -136,6 +136,22 @@ describe("the local Supabase workflow's path filter", () => {
   );
 
   it.each([
+    "tests/e2e/auth-worker-not-set-up.spec.ts",
+    "packages/missionary/components/worker-record-not-set-up.tsx",
+    "packages/missionary/components/dashboard-home.tsx",
+    "apps/missionary/app/analytics/**",
+    "apps/missionary/app/donors/**",
+    "apps/missionary/app/tasks/**",
+    "apps/missionary/app/feed/**",
+    "apps/missionary/app/profile/**",
+  ])(
+    "starts the not-set-up journey when %s, the journey, the notice or a page it opens, changes (AL-2678 WP5 rest part C, fix round C8; red: the home, analytics, tasks, updates and giving pages are not named)",
+    (file) => {
+      expect(paths).toContain(file);
+    },
+  );
+
+  it.each([
     "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
     "packages/api/src/missionary-portal/**",
   ])(
