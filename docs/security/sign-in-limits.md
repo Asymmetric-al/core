@@ -34,9 +34,16 @@ addresses themselves, for as long as a row lives.
 
 ## How long a row lives
 
-A row lives for its window and is gone within one tick after: the half-hourly
-dispatch recovery scan (`packages/api/src/workflows/functions/dispatch-recovery-scan.ts`)
-calls `public.trim_sign_in_windows()` in its existing step, whether or not anyone
-signs in again, so no row outlives its window by more than about thirty minutes.
-Each attempt also trims up to 200 ended rows as it passes. A trim that fails is
-logged as `sign_in_windows_trim_failed`; it does not fail the scan.
+A row lives for its window. Every half-hourly tick of the dispatch recovery
+scan (`packages/api/src/workflows/functions/dispatch-recovery-scan.ts`) attempts
+`public.trim_sign_in_windows()` in its existing step, whatever the scan itself
+did, and every sign-in attempt removes up to 200 ended rows as it passes. So a
+row outlives its window by at most about thirty minutes **when the next tick's
+trim runs**, whether or not anyone signs in again.
+
+That bound holds only for a tick whose trim ran. A trim that fails is logged as
+`sign_in_windows_trim_failed` and does not fail the scan; a trim also skips a row
+that a sign-in call holds at that moment. A row left either way is removed by the
+next tick whose trim runs, or by the next sign-in attempt. If neither comes (the
+scheduler not running, or the trim failing on every tick, with no sign-ins), the
+row stays until one does.
