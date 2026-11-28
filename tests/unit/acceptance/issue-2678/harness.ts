@@ -246,6 +246,35 @@ export async function waitsOn(
   }
 }
 
+export async function waitsOrSettles(
+  observer: pg.Client,
+  call: Promise<unknown>,
+  waiter: number,
+  holder: number,
+  ms = 10_000,
+) {
+  let settled = false;
+  void call.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  const end = Date.now() + ms;
+  for (;;) {
+    if (settled) return "settled" as const;
+    const r = await observer.query(BLOCKED, [waiter, holder]);
+    if (r.rows[0].blocked) return "waiting" as const;
+    if (Date.now() > end)
+      throw new Error(
+        `backend ${waiter} neither waited on backend ${holder} nor settled within ${ms} ms`,
+      );
+    await tick();
+  }
+}
+
 export async function settlesWithoutWaiting<T>(
   observer: pg.Client,
   call: Promise<T>,

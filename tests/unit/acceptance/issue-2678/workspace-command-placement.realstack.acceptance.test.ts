@@ -4,7 +4,15 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  USERS,
+  backendPid,
+  fixtureIds,
+  fixtureSql,
+  waitsOrSettles,
+} from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -122,5 +130,148 @@ describe.skipIf(!ADMIN_URL)(
         expect(post.rows[0].key).toBe(id.mA);
       });
     });
+
+    type Relink = (c: pg.Client, id: Record<string, string>) => Promise<void>;
+    const RELINKS: Record<string, Relink> = {
+      "staff unlink the caller's worker": async (c, id) => {
+        await c.query(
+          "update public.missionaries set profile_id = null where id = $1",
+          [id.mA],
+        );
+      },
+      "staff move the caller's login to another worker": async (c, id) => {
+        await c.query(
+          "update public.missionaries set profile_id = null where id = $1",
+          [id.mA],
+        );
+        await c.query(
+          "update public.missionaries set profile_id = $2 where id = $1",
+          [id.m2, id.UM],
+        );
+      },
+      "staff add a second worker row for the caller's login": async (c, id) => {
+        const party = randomUUID();
+        await c.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Second row')",
+          [party, id.TA],
+        );
+        await c.query(
+          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
+          [id.TA, party, id.UM],
+        );
+      },
+      "staff set the caller's worker's login to another login": async (
+        c,
+        id,
+      ) => {
+        await c.query(
+          "update public.missionaries set profile_id = $2 where id = $1",
+          [id.mA, id.UM2],
+        );
+      },
+    };
+    const COMMANDS = {
+      "Add Partner": {
+        sql: (id: Record<string, string>) => h.partner(id.TA!, randomUUID()),
+        written:
+          "select count(*)::int n from public.donors where tenant_id = $1 and name = 'Partner Pat'",
+      },
+      "a ministry update": {
+        sql: (id: Record<string, string>) =>
+          `select public.submit_ministry_update('${id.TA}', null, 'Raced', '<p>Words</p>', null, 'public', null, false, null, false) r`,
+        written:
+          "select count(*)::int n from public.posts where tenant_id = $1 and title = 'Raced'",
+      },
+    } as const;
+    const CASES = Object.keys(COMMANDS).flatMap((command) =>
+      Object.keys(RELINKS).map(
+        (relink) => [command, relink] as [keyof typeof COMMANDS, string],
+      ),
+    );
+
+    async function removeFixture(id: Record<string, string>) {
+      for (const sql of [
+        "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+        "delete from public.posts where tenant_id = any($1::uuid[])",
+        "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
+        "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
+        "delete from public.follows where tenant_id = any($1::uuid[])",
+        "delete from public.donor_activities where tenant_id = any($1::uuid[])",
+        "delete from public.donor_pledges where tenant_id = any($1::uuid[])",
+        "delete from public.donations where tenant_id = any($1::uuid[])",
+        "delete from public.giving_target_entity_locks where tenant_id = any($1::uuid[])",
+        "delete from public.account_links where tenant_id = any($1::uuid[])",
+        "delete from public.donors where tenant_id = any($1::uuid[])",
+        "delete from public.missionaries where tenant_id = any($1::uuid[])",
+        "delete from public.parties where tenant_id = any($1::uuid[])",
+        "delete from public.legal_entities where tenant_id = any($1::uuid[])",
+        "delete from authz.memberships where tenant_id = any($1::uuid[])",
+        "delete from public.tenants where id = any($1::uuid[])",
+      ])
+        await db.query(sql, [[id.TA, id.TB]]);
+      await db.query("delete from auth.users where id = any($1::uuid[])", [
+        USERS.map((k) => id[k]),
+      ]);
+    }
+
+    it.each(CASES)(
+      "two sessions: %s while %s and commits is refused 42501 worker_record_not_set_up, and nothing is written: at commit the row's key is the placed worker's and the caller is still its login (C1; red: written with no key or another worker's)",
+      async (command, relink) => {
+        const id: Record<string, string> = fixtureIds();
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        const callerClient = new pg.Client({ connectionString: ADMIN_URL });
+        await db.query(fixtureSql(id as never));
+        let outcome: Promise<{ code: string; hint: string | null }> | null =
+          null;
+        try {
+          await holder.connect();
+          await callerClient.connect();
+          const holderPid = await backendPid(holder);
+          const callerPid = await backendPid(callerClient);
+          await holder.query("begin");
+          await RELINKS[relink]!(holder, id);
+          await callerClient.query("begin");
+          await callerClient.query("set local role authenticated");
+          await callerClient.query(
+            "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+            [
+              JSON.stringify({ sub: id.UM, role: "authenticated" }),
+              JSON.stringify({
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mM,
+              }),
+            ],
+          );
+          await callerClient.query("savepoint raced");
+          outcome = callerClient.query(COMMANDS[command].sql(id)).then(
+            () => ({ code: "answered", hint: null }),
+            (e: { code?: string; hint?: string }) => ({
+              code: e.code ?? "?",
+              hint: e.hint ?? null,
+            }),
+          );
+          await waitsOrSettles(db, outcome, callerPid, holderPid);
+          await holder.query("commit");
+          const got = await outcome;
+          if (got.code !== "answered")
+            await callerClient.query("rollback to savepoint raced");
+          await callerClient.query("reset role");
+          const written = await callerClient.query(COMMANDS[command].written, [
+            id.TA,
+          ]);
+          expect({ outcome: got, written: written.rows[0].n }).toEqual({
+            outcome: NOT_SET_UP,
+            written: 0,
+          });
+        } finally {
+          await holder.query("rollback").catch(() => undefined);
+          if (outcome) await outcome;
+          await callerClient.query("rollback").catch(() => undefined);
+          await holder.end().catch(() => undefined);
+          await callerClient.end().catch(() => undefined);
+          await removeFixture(id);
+        }
+      },
+    );
   },
 );
