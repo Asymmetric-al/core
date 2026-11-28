@@ -83,10 +83,20 @@ function stubServer(
     Response.json({ error }, { status });
   const decide = (url: string, body: unknown): Response | "commit" => {
     const { decision, version, reason } = (body ?? {}) as {
-      decision?: "approve" | "reject" | "withdraw";
-      version?: number;
-      reason?: string;
+      decision?: string;
+      version?: unknown;
+      reason?: unknown;
     };
+    if (
+      !["approve", "reject", "withdraw"].includes(decision ?? "") ||
+      (reason !== undefined &&
+        (typeof reason !== "string" || reason.length > 500)) ||
+      (version !== undefined &&
+        (typeof version !== "number" ||
+          !Number.isInteger(version) ||
+          version < 1))
+    )
+      return refuse(400, "Invalid review");
     if (
       decision !== "approve" &&
       (reason === undefined || normalizesToNothing(reason))
@@ -129,7 +139,19 @@ function stubServer(
         if (fault === "lost") throw new TypeError("Failed to fetch");
         return Response.json({ success: true });
       }
-      return answers.policy?.() ?? Response.json({ success: true });
+      if (answers.policy) return answers.policy();
+      const { mode, reason } = (body ?? {}) as {
+        mode?: unknown;
+        reason?: unknown;
+      };
+      if (mode !== "review" && mode !== "automatic")
+        return refuse(400, "Invalid policy");
+      if (typeof reason !== "string" || normalizesToNothing(reason))
+        return refuse(400, "Give a reason.");
+      const fault = faults.shift();
+      if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+      if (fault === "lost") throw new TypeError("Failed to fetch");
+      return Response.json({ success: true });
     }
     if (url.includes("comments"))
       return Response.json({ comments: [], total: 0 });
