@@ -113,11 +113,15 @@ function fakeProvider(
   options: {
     updateRefusal?: "weak_password" | "same_password";
     refuseFreshSignIn?: boolean;
+    refuseFreshUser?: boolean;
+    failedLogouts?: number;
+    logoutFailure?: "503" | "dropped";
   } = {},
 ) {
   const calls: Call[] = [];
   const issued: string[] = [];
   let stored = CURRENT;
+  let logoutsFailed = 0;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
     const headers = new Headers(init?.headers);
@@ -158,8 +162,28 @@ function fakeProvider(
         { status: 400 },
       );
     }
-    if (url.includes("/auth/v1/logout"))
+    if (url.includes("/auth/v1/logout")) {
+      if (logoutsFailed < (options.failedLogouts ?? 0)) {
+        logoutsFailed += 1;
+        if (options.logoutFailure === "dropped")
+          throw new TypeError("fetch failed");
+        return Response.json(
+          { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
+          { status: 503 },
+        );
+      }
       return new Response(null, { status: 204 });
+    }
+    if (
+      url.endsWith("/auth/v1/user") &&
+      call.method === "GET" &&
+      options.refuseFreshUser &&
+      issued.some((token) => call.auth === `Bearer ${token}`)
+    )
+      return Response.json(
+        { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
+        { status: 403 },
+      );
     if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
       if (options.updateRefusal)
         return Response.json(
@@ -398,6 +422,90 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     const response = await change({ newPassword: NEXT });
     expect(response.status).toBe(401);
     expect(updates()).toEqual([]);
+  });
+
+  describe("a session Core made is ended for real, or the failure is counted (N4 closing round, J2)", () => {
+    const logouts = () =>
+      provider.calls
+        .filter((call) => call.url.includes("/auth/v1/logout"))
+        .map((call) => call.auth);
+
+    function failingLogouts(
+      failedLogouts: number,
+      logoutFailure: "503" | "dropped",
+      extra: Parameters<typeof fakeProvider>[0] = {},
+    ) {
+      provider = fakeProvider({ failedLogouts, logoutFailure, ...extra });
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each(["503", "dropped"] as const)(
+      "a check whose logout fails once (%s) is ended by a second request carrying that session's token, and nothing is logged",
+      async (failure) => {
+        failingLogouts(1, failure);
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(200);
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).not.toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it.each(["503", "dropped"] as const)(
+      "a check whose logout fails twice (%s) is logged as password_check_session_not_ended",
+      async (failure) => {
+        failingLogouts(2, failure);
+        withSession("password");
+        await change({ currentPassword: CURRENT, newPassword: NEXT });
+        const check = `Bearer ${provider.issued[0]}`;
+        expect(logouts()).toEqual([check, check]);
+        expect(JSON.stringify(logged)).toContain(
+          "password_check_session_not_ended",
+        );
+      },
+    );
+
+    it("a recovery session whose end fails once is ended by a second request carrying its token, and nothing is logged", async () => {
+      failingLogouts(1, "503");
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(logouts()).toEqual([
+        `Bearer ${recoveryToken}`,
+        `Bearer ${recoveryToken}`,
+      ]);
+      expect(JSON.stringify(logged)).not.toContain(
+        "recovery_session_not_revoked",
+      );
+    });
+
+    it("a recovery session whose end fails twice is logged as recovery_session_not_revoked", async () => {
+      failingLogouts(2, "dropped");
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(logouts()).toEqual([
+        `Bearer ${recoveryToken}`,
+        `Bearer ${recoveryToken}`,
+      ]);
+      expect(JSON.stringify(logged)).toContain("recovery_session_not_revoked");
+    });
+
+    it("a fresh session that could not be set, whose end fails twice, gets two requests carrying its token and is logged as recovery_fresh_session_not_ended", async () => {
+      failingLogouts(2, "503", { refuseFreshUser: true });
+      const recoveryToken = withSession("recovery", 60);
+      expect((await change({ newPassword: NEXT })).status).toBe(200);
+      expect(sessionInJar()?.access_token).toBe(recoveryToken);
+      const fresh = `Bearer ${provider.issued.at(-1)}`;
+      expect(logouts()).toEqual([fresh, fresh]);
+      expect(JSON.stringify(logged)).toContain(
+        "recovery_fresh_session_not_ended",
+      );
+    });
   });
 
   it("never writes a password to a log", async () => {
