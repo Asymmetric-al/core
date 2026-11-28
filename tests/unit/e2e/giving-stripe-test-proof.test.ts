@@ -931,9 +931,9 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
   it.skipIf(process.platform !== "linux")(
     "a signal to a real Playwright run stops it and its web server: the server's port no longer answers and nothing of the run is alive",
     async () => {
-      mkdirSync("test-results", { recursive: true });
+      mkdirSync(".e2e-logs", { recursive: true });
       const dir = mkdtempSync(
-        path.join(process.cwd(), "test-results", "proof-stop-"),
+        path.join(process.cwd(), ".e2e-logs", "proof-stop-"),
       );
       const free = net.createServer();
       await new Promise<void>((resolve) =>
@@ -951,7 +951,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       );
       writeFileSync(
         path.join(dir, "stop.config.mjs"),
-        `export default { testDir: ".", testMatch: ["hang.spec.mjs"], timeout: 120000, reporter: [["list"]], webServer: { command: "node stub.mjs ${port}", url: "http://127.0.0.1:${port}/", reuseExistingServer: false, timeout: 60000 } };\n`,
+        `export default { testDir: ".", testMatch: ["hang.spec.mjs"], outputDir: "out", timeout: 120000, reporter: [["list"]], webServer: { command: "node stub.mjs ${port}", url: "http://127.0.0.1:${port}/", reuseExistingServer: false, timeout: 60000 } };\n`,
       );
       const log: string[] = [];
       const proof = startProof(
