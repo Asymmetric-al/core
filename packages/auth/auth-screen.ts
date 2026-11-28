@@ -36,11 +36,28 @@ export interface PasswordRecovery {
   secondsLeft: number;
 }
 
-export async function readPasswordRecovery(): Promise<PasswordRecovery | null> {
+export type PasswordRecoveryRead = PasswordRecovery | null | "unavailable";
+
+function providerUnreachable(error: unknown): boolean {
+  const { name, status } = (error ?? {}) as {
+    name?: unknown;
+    status?: unknown;
+  };
+  return (
+    name === "AuthRetryableFetchError" ||
+    (typeof status === "number" &&
+      (status === 0 || status === 429 || status >= 500))
+  );
+}
+
+export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
   const supabase = await createClient(null);
   const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims) {
+  if (error) {
+    return providerUnreachable(error) ? "unavailable" : null;
+  }
+  if (!data?.claims) {
     return null;
   }
 
