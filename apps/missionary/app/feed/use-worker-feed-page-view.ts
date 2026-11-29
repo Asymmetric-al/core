@@ -1002,11 +1002,16 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       else toast.error(REFRESH_FAILED);
       return;
     }
-    if (!stored.row) {
+    const row = stored.row;
+    if (!row) {
       lose(postId, sequence === publishedRequestSequenceRef.current);
       return;
     }
-    requestEditPost(stored.row);
+    const published = row.status === "published";
+    if (sequence === publishedRequestSequenceRef.current)
+      setPosts((prev) => placeSavedPost(prev, row, published));
+    setDrafts((prev) => placeSavedPost(prev, row, !published));
+    requestEditPost(row);
   };
   const confirmEditPost = () => {
     if (pendingEdit) handleEditDraft(pendingEdit);
