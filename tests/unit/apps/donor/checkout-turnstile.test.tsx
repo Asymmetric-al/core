@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -95,5 +101,57 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
     });
     expect(turnstile.reset).toHaveBeenCalledWith("widget-1");
+  });
+});
+
+describe("AL-2681 part C item 53: a security check that could not load offers a way to try again", () => {
+  async function failEveryLoad() {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const current = scripts();
+      expect(current).toHaveLength(1);
+      await act(async () => {
+        current[0]!.dispatchEvent(new Event("error"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_MS);
+      });
+    }
+  }
+
+  it("after three failed loads the page says so and offers to try again, and no charge is claimed either way", async () => {
+    await mount();
+    expect(
+      screen.queryByRole("button", { name: "Try the security check again" }),
+    ).toBeNull();
+    await failEveryLoad();
+    expect(scripts()).toHaveLength(0);
+    expect(
+      screen.getByText("We couldn't load our quick security check."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/charged/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Try the security check again" }),
+    ).toBeTruthy();
+  });
+
+  it("trying again loads the script anew, and the widget renders once it loads", async () => {
+    await mount();
+    await failEveryLoad();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Try the security check again" }),
+      );
+    });
+    const again = scripts();
+    expect(again).toHaveLength(1);
+    const turnstile = fakeTurnstile();
+    install(turnstile);
+    await act(async () => {
+      again[0]!.dispatchEvent(new Event("load"));
+    });
+    expect(turnstile.render).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText("We couldn't load our quick security check."),
+    ).toBeNull();
   });
 });
