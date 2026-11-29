@@ -238,17 +238,6 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
     expect(unreachableChecks()).toEqual([]);
   });
 
-  it("mounts the donation saga outbox catch-up in Mission Control, with its capability", () => {
-    const route = "apps/admin/app/api/donate/outbox/route.ts";
-    expect(existsSync(join(root, route))).toBe(true);
-    expect([...requirements(handlerSources(route)).capabilities]).toContain(
-      "admin.gifts.manage",
-    );
-    expect(
-      existsSync(join(root, "apps/donor/app/api/donate/outbox/route.ts")),
-    ).toBe(false);
-  });
-
   // PR #2720 review (AL-2675): GraphQL's `updateUserRole` ran
   // `atomic_update_user_role_with_audit`, which changed `profiles.role` and
   // nothing else; since WP2a that grants and revokes no application access.

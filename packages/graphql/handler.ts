@@ -1,6 +1,4 @@
-import { parseRequiredIdempotencyKey } from "@asym/api/donate/idempotency";
 import {
-  callerGiftMismatches,
   DONATION_WITH_PARTIES_SELECT,
   SUPPORTER_DONATION_SELECT,
 } from "@asym/api/donations/select";
@@ -24,7 +22,6 @@ import {
 } from "@asym/database/supabase/post-interactions";
 import { createGraphQLError, createSchema, createYoga } from "graphql-yoga";
 
-import { beginGraphQLGiftIntake } from "./gift-intake";
 import {
   addGraphQLMinistryUpdateComment,
   applyGraphQLMinistryUpdateReaction,
@@ -233,12 +230,6 @@ const typeDefs = /* GraphQL */ `
     auditLogs(limit: Int, offset: Int): [AuditLog!]!
   }
 
-  input CreateDonationInput {
-    missionaryId: ID!
-    amount: Int!
-    currency: String
-  }
-
   input UpdateProfileInput {
     firstName: String
     lastName: String
@@ -266,7 +257,6 @@ const typeDefs = /* GraphQL */ `
     prayForPost(postId: ID!): Boolean!
     unprayForPost(postId: ID!): Boolean!
     addComment(postId: ID!, content: String!): Comment!
-    createDonation(input: CreateDonationInput!): Donation!
     updateMissionaryProfile(input: UpdateMissionaryInput!): Missionary!
   }
 `;
@@ -690,106 +680,6 @@ const resolvers = {
 
       revalidatePostTags(args.postId);
       return mapComment(comment, author, auth);
-    },
-
-    createDonation: async (
-      _: unknown,
-      args: {
-        input: { missionaryId: string; amount: number; currency?: string };
-      },
-      ctx: GraphQLContext,
-    ) => {
-      requireRoleClass(ctx.auth, ["donor", "staff"]);
-      const auth = ctx.auth as AuthenticatedContext;
-      const idempotencyKey = parseRequiredIdempotencyKey(ctx.request.headers);
-      if (!idempotencyKey) {
-        throw new Error("Missing required idempotency-key header");
-      }
-
-      const currency = (args.input.currency || "usd").toLowerCase();
-      const begin = await beginGraphQLGiftIntake({
-        rpc: yogaRpc(ctx.supabaseAdmin),
-        tenantId: auth.tenantId,
-        profileId: auth.profileId,
-        actorUserId: auth.userId,
-        missionaryId: args.input.missionaryId,
-        amountCents: args.input.amount,
-        currency,
-        idempotencyKey,
-        ipAddress: ctx.request.headers.get("x-forwarded-for"),
-        userAgent: ctx.request.headers.get("user-agent"),
-      });
-
-      const { data: donation, error } = await ctx.supabaseAdmin
-        .from("donations")
-        .select(DONATION_WITH_PARTIES_SELECT)
-        .eq("id", begin.donationId)
-        .eq("tenant_id", auth.tenantId)
-        .single();
-      // The gift already exists, so tell the client it was created rather than
-      // masking this as a failure that invites a retry under a new key. On a
-      // replay the id may be another donor's gift, so it is not returned.
-      if (error || !donation) {
-        console.error("[graphql] Donation read-back failed", {
-          donationId: begin.donationId,
-          replayed: begin.replayed,
-          error,
-        });
-        throw createGraphQLError(
-          "Donation was created but could not be read back",
-          {
-            extensions: {
-              code: "DONATION_READBACK_FAILED",
-              ...(begin.replayed ? {} : { donationId: begin.donationId }),
-            },
-          },
-        );
-      }
-      // A replayed idempotency key can resolve to another donor's gift or a
-      // different payload. Return none of its data.
-      const mismatched = await callerGiftMismatches(
-        ctx.supabaseAdmin,
-        donation,
-        {
-          profileId: auth.profileId,
-          amountCents: args.input.amount,
-          currency,
-          missionaryId: args.input.missionaryId,
-          fundId: null,
-          ownDonorId: begin.donorId,
-        },
-        { userId: auth.userId, tenantId: auth.tenantId },
-      );
-      if (mismatched === null) {
-        console.error("[graphql] Gift ownership lookup failed", {
-          donationId: begin.donationId,
-          replayed: begin.replayed,
-        });
-        throw createGraphQLError(
-          "Donation was created but could not be read back",
-          {
-            extensions: {
-              code: "DONATION_READBACK_FAILED",
-              ...(begin.replayed ? {} : { donationId: begin.donationId }),
-            },
-          },
-        );
-      }
-      if (mismatched.length > 0) {
-        console.error(
-          "[graphql] Idempotency key replay does not match request",
-          {
-            donationId: begin.donationId,
-            callerProfileId: auth.profileId,
-            mismatched,
-          },
-        );
-        throw createGraphQLError("Idempotency key already used", {
-          extensions: { code: "IDEMPOTENCY_KEY_REUSED" },
-        });
-      }
-
-      return mapDonation(donation);
     },
 
     updateMissionaryProfile: async (

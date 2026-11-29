@@ -37,7 +37,6 @@ import {
   migrationFile,
   psql,
 } from "./harness";
-import { beginGiftIntake } from "../../../../packages/api/src/donate/begin-gift-intake";
 
 const URL_ = process.env.DATABASE_URL ?? "";
 /** Classified columns, and five field_policies rows for each, from the manifest. */
@@ -401,6 +400,25 @@ DELETE FROM public.donors WHERE tenant_id = '${TC}'; DELETE FROM public.parties 
 DELETE FROM public.profiles WHERE id::text LIKE '22540000-0000-4000-8000-000000000c%';
 DELETE FROM auth.users WHERE id::text LIKE '22540000-0000-4000-8000-000000000c%';`;
 
+async function beginDonationSaga(
+  client: pg.Client,
+  args: Record<string, unknown>,
+): Promise<
+  { ok: true; replayed: boolean } | { ok: false; code: string; message: string }
+> {
+  const named = Object.entries(args);
+  try {
+    const r = await client.query(
+      `SELECT public.begin_donation_saga(${named.map(([n], j) => `${n} => $${j + 1}`).join(", ")}) AS data`,
+      named.map(([, v]) => v),
+    );
+    return { ok: true, replayed: r.rows[0].data?.replayed === true };
+  } catch (e) {
+    const err = e as { code?: string; message: string };
+    return { ok: false, code: err.code ?? "", message: err.message };
+  }
+}
+
 async function firstGiftRace(profile: string, round: number) {
   const [lock, a, b] = [0, 1, 2].map(
     () => new pg.Client({ connectionString: URL_ }),
@@ -414,33 +432,17 @@ async function firstGiftRace(profile: string, round: number) {
     );
     await lock!.query("BEGIN; LOCK TABLE public.donors IN SHARE MODE;");
     const gifts = [a, b].map((c, i) =>
-      beginGiftIntake({
-        rpc: async (fn, args) => {
-          const named = Object.entries(args);
-          try {
-            const r = await c!.query(
-              `SELECT public.${fn}(${named.map(([n], j) => `${n} => $${j + 1}`).join(", ")}) AS data`,
-              named.map(([, v]) => v),
-            );
-            return { data: r.rows[0].data, error: null };
-          } catch (e) {
-            const err = e as { code?: string; message: string };
-            return {
-              data: null,
-              error: { code: err.code, message: err.message },
-            };
-          }
-        },
-        tenantId: TC,
-        profileId: profile,
-        actorUserId: profile,
-        missionaryId: null,
-        fundId: null,
-        amountCents: 1000 + i,
-        currency: "usd",
-        idempotencyKey: `acc2254-c15-${round}-${i}`,
-        ipAddress: null,
-        userAgent: "acc2254",
+      beginDonationSaga(c!, {
+        p_tenant_id: TC,
+        p_profile_id: profile,
+        p_actor_user_id: profile,
+        p_missionary_id: null,
+        p_fund_id: null,
+        p_amount: 1000 + i,
+        p_currency: "usd",
+        p_idempotency_key: `acc2254-c15-${round}-${i}`,
+        p_ip_address: null,
+        p_user_agent: "acc2254",
       }),
     );
     for (let t = 0; ; t++) {
@@ -478,12 +480,9 @@ describe.skipIf(!local)(
       for (let round = 1; round <= ROUNDS; round++) {
         const profile = pid(round);
         const results = await firstGiftRace(profile, round);
-        // beginGiftIntake "failed" is what POST /api/donate answers with 500.
         expect(
           results.map((r) =>
-            r.ok
-              ? `ok replayed=${r.replayed}`
-              : `${r.code}: ${"message" in r ? r.message : ""}`,
+            r.ok ? `ok replayed=${r.replayed}` : `${r.code}: ${r.message}`,
           ),
           `round ${round}: no 500 / unique violation`,
         ).toEqual(["ok replayed=false", "ok replayed=false"]);

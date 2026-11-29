@@ -22,17 +22,6 @@ import type * as AuthModule from "../../../../packages/auth/context";
 
 const s = vi.hoisted(() => ({
   auth: null as unknown,
-  intake: null as
-    | null
-    | ((input: {
-        missionaryId: string;
-        amountCents: number;
-        currency: string;
-      }) => Promise<{
-        donationId: string;
-        outboxId: string;
-        replayed: boolean;
-      }>),
 }));
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
@@ -51,19 +40,6 @@ vi.mock("@asym/database/supabase/admin", () => {
     },
   };
 });
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: async () => ({ ok: true, stripe: {} }),
-}));
-vi.mock("../../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: async () => ({ status: "completed" }),
-}));
-vi.mock("../../../../packages/api/src/donate/begin-gift-intake", () => ({
-  beginGiftIntake: async (input: {
-    missionaryId: string;
-    amountCents: number;
-    currency: string;
-  }) => ({ ok: true, ...(await s.intake!(input)) }),
-}));
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),

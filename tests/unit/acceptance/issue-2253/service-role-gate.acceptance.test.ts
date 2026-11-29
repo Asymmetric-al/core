@@ -225,7 +225,7 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
         `export { getAdminClient } from "${FACTORY}";\n${call(1, "createAdminClient")}`,
       ],
       [
-        "packages/api/src/workflows/functions/donation-saga-recovery.ts",
+        "packages/api/src/workflows/functions/money-schedule.ts",
         "workflow_admin_wrapper",
         'export { requireWorkflowAdminClient } from "../admin-client";\nimport { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
       ],
