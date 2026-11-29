@@ -355,7 +355,15 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
       const res = await donorModule.proxy(
         donorRequest(HOME_A, path, {
           method,
-          headers: { [GENERATION]: "99" },
+          headers: {
+            [GENERATION]: "99",
+            ...(method === "POST"
+              ? {
+                  origin: `http://${HOME_A}`,
+                  "sec-fetch-site": "same-origin",
+                }
+              : {}),
+          },
         }),
       );
       expect(res.headers.get("x-middleware-next"), path).toBe("1");
