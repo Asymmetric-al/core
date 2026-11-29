@@ -48,7 +48,7 @@ export async function issueProtectedLink(link: {
   nameGeneration: number;
   surface: ProtectedSurface;
   kind: string;
-  recipientUserId: string;
+  recipientUserId: string | null;
   recipientEmail: string;
   selector: string;
   verifierDigest: Buffer;
@@ -228,7 +228,12 @@ export async function readProtectedLanding(
 }
 
 export type LandingOpening =
-  | { status: "sealed"; recipientUserId: string; sealed: Buffer }
+  | {
+      status: "sealed";
+      recipientUserId: string;
+      sealed: Buffer;
+      awaitsConfirmation: boolean;
+    }
   | { status: "session"; recipientUserId: string; sealed: Buffer }
   | { status: "open"; recipientUserId: string }
   | { status: "refused" };
@@ -245,13 +250,39 @@ export async function openProtectedLanding(
   if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
     if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
-    return { status: answer.status, recipientUserId, sealed };
+    return answer.status === "sealed"
+      ? {
+          status: "sealed",
+          recipientUserId,
+          sealed,
+          awaitsConfirmation: answer.awaits_confirmation === true,
+        }
+      : { status: "session", recipientUserId, sealed };
   }
   if (answer.status === "open") {
     if (!recipientUserId) throw new ProtectedLinksUnavailableError();
     return { status: "open", recipientUserId };
   }
   return { status: "refused" };
+}
+
+export async function homeNameGeneration(
+  tenantId: string,
+  surface: ProtectedSurface,
+): Promise<number | null> {
+  const answer = await callLinks("home_name_generation", {
+    p_tenant_id: tenantId,
+    p_surface: surface,
+  });
+  const generation =
+    typeof answer === "string" && /^[1-9][0-9]*$/.test(answer)
+      ? Number(answer)
+      : answer;
+  return typeof generation === "number" &&
+    Number.isSafeInteger(generation) &&
+    generation > 0
+    ? generation
+    : null;
 }
 
 export async function confirmProtectedLanding(
