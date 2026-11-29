@@ -121,12 +121,22 @@ export function doorwayCookie(
 export const clearLanding = (path: string) =>
   doorwayCookie(LANDING_COOKIE, "", path, 0, "Lax");
 
+export type DoorwaySurface = "donor_account" | "staff" | "missionary";
+
+export function surfaceOfBase(base: string): DoorwaySurface {
+  if (base === "/admin") return "staff";
+  if (base === "/missionary") return "missionary";
+  return "donor_account";
+}
+
 export interface DoorwayContext {
   request: Request;
   selector: string;
   path: string;
   recoveryPath: string;
+  tenantId: string;
   nameGeneration: number;
+  surface: DoorwaySurface;
   landingId: string;
   csrf: string;
 }

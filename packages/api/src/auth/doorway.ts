@@ -19,6 +19,7 @@ import {
   LANDING_COOKIE,
   refusedView,
   replayedView,
+  surfaceOfBase,
   type DoorwayContext,
 } from "./doorway-page";
 import { doorwayProducer } from "./doorway-producers";
@@ -61,14 +62,20 @@ function paths(selector: string) {
   return {
     path: `${base}/auth/link/${selector}`,
     recoveryPath: `${base}/forgot-password`,
+    surface: surfaceOfBase(base),
   };
 }
 
-function served(request: Request): number | null {
+function served(
+  request: Request,
+): { tenantId: string; nameGeneration: number } | null {
   if (!isServeUnderPathsEnabled()) return null;
-  if (readNameTenantState(request.headers).kind !== "valid") return null;
+  const name = readNameTenantState(request.headers);
+  if (name.kind !== "valid") return null;
   const generation = readNameGeneration(request.headers);
-  return generation.kind === "valid" ? generation.generation : null;
+  return generation.kind === "valid"
+    ? { tenantId: name.tenantId, nameGeneration: generation.generation }
+    : null;
 }
 
 type Selector = { params: Promise<{ selector: string }> };
@@ -128,9 +135,9 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
 
 export async function POST(request: Request, route: Selector) {
   const { selector } = await route.params;
-  const nameGeneration = served(request);
-  if (nameGeneration === null) return new Response(null, { status: 404 });
-  const { path, recoveryPath } = paths(selector);
+  const name = served(request);
+  if (name === null) return new Response(null, { status: 404 });
+  const { path, recoveryPath, surface } = paths(selector);
   const form = await readForm(request);
   if (!form || !isLinkSecret(selector) || !trustedPost(request, form))
     return doorwayResponse(refusedView(recoveryPath), { status: 403 });
@@ -138,51 +145,71 @@ export async function POST(request: Request, route: Selector) {
   const csrf = form.get("csrf")!;
   const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
+  const refused = () =>
+    doorwayResponse(refusedView(recoveryPath), {
+      status: 410,
+      cookies: [clearLanding(path)],
+    });
+  const contextFor = (landingId: string): DoorwayContext => ({
+    request,
+    selector,
+    path,
+    recoveryPath,
+    tenantId: name.tenantId,
+    nameGeneration: name.nameGeneration,
+    surface,
+    landingId,
+    csrf,
+  });
 
   try {
     if (step === "redeem") {
       const verifier = form.get("verifier") ?? "";
       if (!isLinkSecret(verifier))
         return doorwayResponse(refusedView(recoveryPath), { status: 400 });
-      const landingId = kept ?? newLandingId();
+      const fresh = newLandingId();
       const answer = await redeemProtectedLink({
         selector,
+        surface,
         verifierDigest: verifierDigest(selector, verifier),
-        nameGeneration,
-        landingDigest: landingDigest(landingId),
+        nameGeneration: name.nameGeneration,
+        existingLandingDigest: kept ? landingDigest(kept) : null,
+        newLandingDigest: landingDigest(fresh),
       });
       if (answer.status === "replayed")
-        return doorwayResponse(replayedView(recoveryPath), { status: 409 });
-      if (answer.status === "refused")
-        return doorwayResponse(refusedView(recoveryPath), {
-          status: 410,
+        return doorwayResponse(replayedView(recoveryPath), {
+          status: 409,
           cookies: [clearLanding(path)],
         });
+      if (answer.status === "refused" || answer.surface !== surface)
+        return refused();
       const producer = doorwayProducer(answer.kind);
-      if (!producer)
-        return doorwayResponse(refusedView(recoveryPath), { status: 410 });
-      const context: DoorwayContext = {
-        request,
-        selector,
-        path,
-        recoveryPath,
-        nameGeneration,
-        landingId,
-        csrf,
-      };
+      if (!producer) return refused();
+      const landingId = answer.status === "redeemed" ? fresh : kept;
+      if (!landingId) return refused();
       if (answer.status === "redeemed") {
-        const credential = openWithVerifier(answer.sealed, selector, verifier);
+        const link = {
+          tenantId: name.tenantId,
+          nameGeneration: name.nameGeneration,
+          surface,
+          kind: answer.kind,
+          selector,
+        };
+        const credential = openWithVerifier(answer.sealed, verifier, link);
         const sealed =
           credential !== null &&
           (await sealProtectedLanding(
-            landingDigest(landingId),
-            nameGeneration,
-            sealWithLanding(credential, landingId),
+            {
+              selector,
+              surface,
+              landingDigest: landingDigest(fresh),
+              nameGeneration: name.nameGeneration,
+            },
+            sealWithLanding(credential, fresh, link),
           ));
-        if (!sealed)
-          return doorwayResponse(refusedView(recoveryPath), { status: 410 });
+        if (!sealed) return refused();
       }
-      return doorwayResponse(producer.landing(context), {
+      return doorwayResponse(producer.landing(contextFor(landingId)), {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,
@@ -195,31 +222,19 @@ export async function POST(request: Request, route: Selector) {
       });
     }
 
-    if (!kept)
-      return doorwayResponse(refusedView(recoveryPath), { status: 410 });
-    const landing = await readProtectedLanding(
-      landingDigest(kept),
-      nameGeneration,
-    );
+    if (!kept) return refused();
+    const landing = await readProtectedLanding({
+      selector,
+      surface,
+      landingDigest: landingDigest(kept),
+      nameGeneration: name.nameGeneration,
+    });
     const producer =
-      landing.status === "live" ? doorwayProducer(landing.kind) : undefined;
-    if (!producer)
-      return doorwayResponse(refusedView(recoveryPath), {
-        status: 410,
-        cookies: [clearLanding(path)],
-      });
-    return await producer.act(
-      {
-        request,
-        selector,
-        path,
-        recoveryPath,
-        nameGeneration,
-        landingId: kept,
-        csrf,
-      },
-      form,
-    );
+      landing.status === "live" && landing.surface === surface
+        ? doorwayProducer(landing.kind)
+        : undefined;
+    if (!producer) return refused();
+    return await producer.act(contextFor(kept), form);
   } catch {
     console.error("[auth] protected_link_unavailable");
     return doorwayUnavailable(recoveryPath);
