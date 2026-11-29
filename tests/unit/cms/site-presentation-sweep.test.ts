@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -279,5 +280,71 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       { id: SITE_3, tenant: TENANT_B },
     ]);
     expect(payload.create).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("AL-2671 (#2874 item 3): small release environment module", () => {
+  const staticImportPattern = /\bfrom\s+["'](\.[^"']+)["']/g;
+
+  function collectRelativeImportGraph(entryFile: string): Set<string> {
+    const visited = new Set<string>();
+    const queue = [path.resolve(entryFile)];
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const source = readFileSync(current, "utf8");
+      for (const match of source.matchAll(staticImportPattern)) {
+        const spec = match[1]!;
+        if (!spec.startsWith(".")) continue;
+        const resolved = path.resolve(path.dirname(current), spec);
+        if (resolved.endsWith(".mjs") || resolved.endsWith(".ts")) {
+          queue.push(resolved);
+        }
+      }
+    }
+    return new Set(
+      [...visited].map((file) =>
+        path.relative(process.cwd(), file).replaceAll("\\", "/"),
+      ),
+    );
+  }
+
+  it("imports RELEASE_ENVIRONMENTS and readDatabaseCa from scripts/release/lib/release-environment.mjs rather than release-database.mjs", () => {
+    for (const file of [
+      "scripts/cms/sweep-site-presentations.mjs",
+      "scripts/cms/lib/postgres.mjs",
+      "scripts/cms/lib/migration-target.mjs",
+    ]) {
+      const text = readFileSync(file, "utf8");
+      expect(text, file).not.toContain("release-database.mjs");
+      expect(text, file).toContain("release-environment.mjs");
+    }
+
+    const graph = collectRelativeImportGraph(
+      "scripts/cms/sweep-site-presentations.mjs",
+    );
+    expect(graph.has("scripts/release/lib/release-environment.mjs")).toBe(true);
+    expect(graph.has("scripts/release/release-database.mjs")).toBe(false);
+    expect(graph.has("scripts/release/lib/login-password.mjs")).toBe(false);
+    expect(graph.has("scripts/release/catalog-gates.mjs")).toBe(false);
+    expect(graph.has("scripts/release/schema-fingerprint.mjs")).toBe(false);
+  });
+
+  it("shares identical ReleaseStop, RELEASE_ENVIRONMENTS and readDatabaseCa exports between the small module and release-database.mjs", async () => {
+    const releaseEnvPath =
+      "../../../scripts/release/lib/release-environment.mjs";
+    const small = (await import(releaseEnvPath)) as {
+      ReleaseStop: typeof Error;
+      RELEASE_ENVIRONMENTS: unknown;
+      readDatabaseCa: (pem: unknown, opts?: { name?: string }) => string;
+    };
+    const release =
+      await import("../../../scripts/release/release-database.mjs");
+    expect(small.ReleaseStop).toBe(release.ReleaseStop);
+    expect(small.RELEASE_ENVIRONMENTS).toBe(release.RELEASE_ENVIRONMENTS);
+    expect(small.readDatabaseCa).toBe(release.readDatabaseCa);
+    expect(small.readDatabaseCa(CA)).toContain("-----BEGIN CERTIFICATE-----");
+    expect(() => small.readDatabaseCa("")).toThrow(small.ReleaseStop);
   });
 });

@@ -20,6 +20,7 @@ import {
   RELEASE_ENVIRONMENTS,
   ROLE_LOGIN_VERIFICATION,
   ReleaseStop,
+  SWEEP_RERUN,
   classifyLoginRefusal,
   gates,
   migrate,
@@ -2334,7 +2335,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     expect(fake.events).not.toContain("sweep");
   });
 
-  it("stops after a sweep that stopped part way, says every write is kept and to re-run the release, and the re-run writes only what is still missing", () => {
+  it("stops after a sweep that stopped part way, says every write is kept and to start a fresh dispatch from branch production, and the next dispatch writes only what is still missing", () => {
     const fake = fakeDatabase({
       sites: [
         { id: S1, tenantId: T1 },
@@ -2345,9 +2346,16 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       write: sites.slice(0, 1),
       status: 1,
     }));
-    expect(() => migrateWith(fake, failing.runCommand)).toThrow(
-      /kept[\s\S]*re-run the release/i,
+    let failureMessage = "";
+    try {
+      migrateWith(fake, failing.runCommand);
+    } catch (error) {
+      failureMessage = (error as Error).message;
+    }
+    expect(failureMessage).toMatch(
+      /kept[\s\S]*next fresh dispatch[\s\S]*fresh dispatch[\s\S]*branch production/i,
     );
+    expect(failureMessage).not.toMatch(/re-run the release|a re-run writes/i);
     const rerun = sweeping(fake);
     migrateWith(fake, rerun.runCommand);
     expect(rerun.children.map((child) => child.sites)).toEqual([
@@ -2548,12 +2556,23 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       message = (error as Error).message;
     }
     const printed = [...lines, message].join("\n");
-    expect(message).toMatch(/kept[\s\S]*re-run the release/i);
+    expect(message).toMatch(
+      /kept[\s\S]*fresh dispatch[\s\S]*branch production/i,
+    );
+    expect(message).not.toMatch(/re-run the release|a re-run writes/i);
     expect(printed).toContain("connect failed");
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     expect(printed).not.toContain(secret);
     expect(printed).not.toContain(passwords.RELEASE_CMS_RUNTIME_PASSWORD);
     expect(printed).not.toMatch(/postgres(?:ql)?:\/\//);
+  });
+
+  it("instructs a fresh dispatch from branch production rather than GitHub's Re-run when the sweep stops (#2874 item 4)", () => {
+    expect(SWEEP_RERUN).toMatch(/fresh dispatch/i);
+    expect(SWEEP_RERUN).toMatch(/branch production/i);
+    expect(SWEEP_RERUN).toMatch(/operation release/i);
+    expect(SWEEP_RERUN).toMatch(/GitHub's Re-run/i);
+    expect(SWEEP_RERUN).not.toMatch(/re-run the release/i);
   });
 
   it("scrubs the cms_runtime password in the percent-encoded form the sweep's PAYLOAD_DATABASE_URI carries (#2839, item zero 3)", () => {
