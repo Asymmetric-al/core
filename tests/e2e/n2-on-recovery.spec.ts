@@ -258,7 +258,7 @@ async function recoverOnName(
   expect(nonce).not.toBe("");
   expect(html).toContain(`<style nonce="${nonce}">`);
   await exactHeaders(look!, nonce);
-  const head = await looking.evaluate(async (target) => {
+  const head = await asking.evaluate(async (target) => {
     const response = await fetch(target, { method: "HEAD" });
     return {
       status: response.status,
