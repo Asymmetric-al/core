@@ -424,6 +424,7 @@ const evaluate = (
     serviceRoleSchemas?: string[];
     serviceRoleExceptions?: unknown;
     ownMinistry?: unknown;
+    anchorFunctions?: object[];
   } = {},
 ) =>
   evaluateTenantRlsCatalog(
@@ -438,6 +439,7 @@ const evaluate = (
       published: more.published ?? [],
       service_role_grants: more.serviceRole ?? [],
       service_role_schemas: more.serviceRoleSchemas ?? [],
+      anchor_functions: more.anchorFunctions ?? [],
     },
     exceptions,
     anonAllowlist,
@@ -3109,6 +3111,42 @@ describe("W8-R41: one reviewed lookup may anchor a worker wrapper's tenant (AL-2
         `WORKER_WRAPPER_ANCHOR_LOOKUP_UNREVIEWED ${sig}`,
       ]),
     );
+  });
+
+  it("AL-2681 part C item 58: another overload of the reviewed lookup beside the reviewed one refuses the wrapper, whatever its arguments or security", () => {
+    const name = "public.resolve_verified_host";
+    for (const other of [
+      "public.resolve_verified_host(p_host character varying)",
+      "public.resolve_verified_host(p_host text, p_surface text DEFAULT 'website'::text)",
+      "public.resolve_verified_host(VARIADIC p_hosts text[])",
+    ])
+      expect(
+        codes(
+          evaluate([], listed(), [lookupDefiner], lanes, allow(lookup), {
+            wrappers: [
+              worker(sig, body("public.resolve_verified_host(p_host)")),
+            ],
+            anchorFunctions: [
+              { function: lookup, name },
+              { function: other, name },
+            ],
+          }),
+        ),
+        other,
+      ).toContain(`WORKER_WRAPPER_ANCHOR_LOOKUP_OVERLOADED ${sig}`);
+  });
+
+  it("AL-2681 part C item 58: the reviewed lookup alone in the catalog is admitted", () => {
+    expect(
+      codes(
+        evaluate([], listed(), [lookupDefiner], lanes, allow(lookup), {
+          wrappers: [worker(sig, body("public.resolve_verified_host(p_host)"))],
+          anchorFunctions: [
+            { function: lookup, name: "public.resolve_verified_host" },
+          ],
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("an unlisted lookup is still a call the wrapper may not make", () => {
