@@ -358,6 +358,14 @@ it("puts an update’s photo between its title and its text", () => {
   expect(photo.compareDocumentPosition(text) & following).toBeTruthy();
 });
 
+it("WP7 2a: loads an update's custody photo from its own address, unoptimized, so the reader's own session reads it", () => {
+  const [anna] = twoPosts();
+  const address = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+  feed.data = [{ ...anna, images: [address] }];
+  render(<DonorFeedPage />);
+  expect(screen.getByAltText("Field update").getAttribute("src")).toBe(address);
+});
+
 it("retains the real reaction bar and targets the selected post relationship", async () => {
   feed.data = twoPosts().map((post) => ({
     ...post,

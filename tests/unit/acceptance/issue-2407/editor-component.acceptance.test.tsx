@@ -125,6 +125,27 @@ describe("#2407a criterion 15 [A] editor component", () => {
     ).toHaveLength(1);
     expect(h.from).not.toHaveBeenCalled();
   });
+  it("WP7 2a: the editor shows an update's custody image at the app's own address and keeps its canonical address in the text", async () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+    try {
+      const ASSET = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+      const value = JSON.stringify({
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "Hello" }] },
+          { type: "image", attrs: { src: `/api/media/${ASSET}` } },
+        ],
+      });
+      const { container } = mount({ imagePurpose: "feed", value });
+      await waitFor(() =>
+        expect(container.querySelector("img")?.getAttribute("src")).toBe(
+          `/missionary/api/media/${ASSET}`,
+        ),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("#2407a criterion 15: without imagePurpose (and without onImageClick) no upload button renders", () => {
     const { container, queryByText } = mount({});
     expect(fileInput(container)).toBeNull();
