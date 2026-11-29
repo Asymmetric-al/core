@@ -21,6 +21,7 @@ import {
   ROLE_LOGIN_VERIFICATION,
   ReleaseStop,
   classifyLoginRefusal,
+  gates,
   migrate,
   payloadMigrate,
   preflight,
@@ -357,6 +358,38 @@ describe("release database steps", () => {
     ).rejects.toThrow(/must not touch/);
     expect(requireDisposable).not.toHaveBeenCalled();
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses development (production's database) in gates and record-heads when RELEASE_ENVIRONMENT is preview (guard)", () => {
+    const development = readReleaseSettings({
+      RELEASE_ENVIRONMENT: "preview",
+      RELEASE_SUPABASE_PROJECT_REF: "pnmlrbgjiqzzsthsoikm",
+      RELEASE_DATABASE_URL: databaseUrl.replace(ref, "pnmlrbgjiqzzsthsoikm"),
+      RELEASE_DATABASE_SSL_CA: CA,
+    });
+    const query = vi.fn();
+    const run = vi.fn();
+    const catalogGates = vi.fn();
+    expect(() =>
+      gates({
+        settings: development,
+        replayFingerprintFile: "/tmp/nonexistent-fingerprint.json",
+        query,
+        catalogGates,
+        log: silent,
+      }),
+    ).toThrow(/must not touch Supabase project pnmlrbgjiqzzsthsoikm/);
+    expect(() =>
+      recordHeads({
+        settings: development,
+        query,
+        run,
+        log: silent,
+      }),
+    ).toThrow(/must not touch Supabase project pnmlrbgjiqzzsthsoikm/);
+    expect(query).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(catalogGates).not.toHaveBeenCalled();
   });
 
   it("lets the preview environment rebuild the preview project, and still keeps the production environment off it (D-18, AL-2678: the fake database answers the seed's new counts, among them Parties, account links and the restricted worker; AL-2679: the settings carry the cms_runtime password the sweep needs)", async () => {

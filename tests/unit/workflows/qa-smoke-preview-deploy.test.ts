@@ -1,6 +1,23 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import {
+  allSteps,
+  evaluateIfCondition,
+  loadWorkflowDocument,
+  workflowJobs,
+  type WorkflowStep,
+} from "../helpers/workflow-yaml";
 
 const workflow = readFileSync(
   ".github/workflows/qa-smoke-preview-deploy.yml",
@@ -284,5 +301,335 @@ describe("the project's CA in qa-smoke-preview-deploy.yml", () => {
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
       );
+  });
+});
+
+describe("preview-database Vercel gate, truthful comment and production refusal (AL-2671)", () => {
+  const doc = loadWorkflowDocument(
+    ".github/workflows/qa-smoke-preview-deploy.yml",
+  );
+  const previewJob = workflowJobs(
+    doc,
+    ".github/workflows/qa-smoke-preview-deploy.yml",
+  )["preview-database"]!;
+  const previewSteps = allSteps(previewJob);
+  const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
+  const VERCEL_STEP_PATTERN =
+    /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|playwright\.development-smoke\.config\.ts/;
+
+  const isVercelOrSmokeStep = (step: WorkflowStep) =>
+    VERCEL_STEP_PATTERN.test(
+      `${step.run ?? ""}\n${JSON.stringify(step.env ?? {})}`,
+    );
+
+  const stepByName = (name: string) =>
+    previewSteps.find((step) => step.name === name);
+
+  function evalStep(
+    step: WorkflowStep,
+    vars: Record<string, string | null>,
+    success = true,
+  ) {
+    return evaluateIfCondition(step.if, {
+      contexts: { vars },
+      status: { success, failure: !success, cancelled: false },
+    });
+  }
+
+  function runPreviewComment(env: Record<string, string>) {
+    const commentStep = stepByName("Comment preview database smoke result");
+    expect(commentStep?.run).toBeTruthy();
+    const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-comment-"));
+    const captured = path.join(dir, "body.md");
+    const ghBin = path.join(dir, "gh");
+    writeFileSync(
+      ghBin,
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        'if [[ "$1" == "api" && "$2" == "--paginate" ]]; then',
+        "  exit 0",
+        "fi",
+        'for arg in "$@"; do',
+        '  if [[ "${arg}" == body=* ]]; then',
+        `    printf '%s' "\${arg#body=}" > "${captured}"`,
+        "  fi",
+        "done",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(ghBin, 0o755);
+    try {
+      const result = spawnSync("bash", ["-c", String(commentStep!.run)], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ""}`,
+          RUNNER_TEMP: dir,
+          GITHUB_REPOSITORY: "Asymmetric-al/core",
+          GH_TOKEN: "test-token",
+          HEAD_SHA: "bf45f6c62c21cfdaed755bf21e9ec95058cf5ebc",
+          PR_NUMBER: "2876",
+          PROJECT_REF: "btewedpsxwsjczvmegby",
+          ...env,
+        },
+      });
+      return {
+        status: result.status,
+        stderr: result.stderr,
+        body: result.status === 0 ? readFileSync(captured, "utf8") : "",
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("never reaches Vercel deployment, Chromium install or hosted smoke while the repository variable is unset or false", () => {
+    const gated = previewSteps.filter(isVercelOrSmokeStep);
+    expect(gated.map((step) => step.name)).toEqual([
+      "Deploy previews on the preview database and check each reads it",
+      "Install Playwright smoke dependencies",
+      "Run headless preview smoke QA on the preview database",
+    ]);
+
+    for (const step of gated) {
+      expect(step.if, step.name).toBeTruthy();
+      expect(String(step.if), step.name).toContain(`vars.${VERCEL_READY_VAR}`);
+      for (const vars of [
+        { [VERCEL_READY_VAR]: null },
+        { [VERCEL_READY_VAR]: "" },
+        { [VERCEL_READY_VAR]: "false" },
+        { [VERCEL_READY_VAR]: "0" },
+      ]) {
+        expect(
+          evalStep(step, vars, true),
+          `${step.name} ${JSON.stringify(vars)}`,
+        ).toBe(false);
+      }
+      expect(
+        evalStep(step, { [VERCEL_READY_VAR]: "true" }, true),
+        step.name,
+      ).toBe(true);
+      expect(
+        evalStep(step, { [VERCEL_READY_VAR]: "true" }, false),
+        step.name,
+      ).toBe(false);
+    }
+
+    const otherSteps = previewSteps.filter(
+      (step) => !isVercelOrSmokeStep(step),
+    );
+    for (const step of otherSteps) {
+      expect(
+        `${step.run ?? ""}\n${JSON.stringify(step.env ?? {})}`,
+        step.name,
+      ).not.toMatch(VERCEL_STEP_PATTERN);
+    }
+  });
+
+  it("keeps every replay and database step unconditional and blocking, and wires all six outcomes into the PR comment", () => {
+    expect(previewJob["continue-on-error"]).toBeUndefined();
+    const requiredSteps = [
+      ["Replay every migration on a fresh database", "replay_migrations"],
+      ["Replay Payload migrations on the fresh database", "replay_payload"],
+      ["Fingerprint the replay", "fingerprint_replay"],
+      ["Rebuild the preview database from this head", "rebuild_database"],
+      [
+        "Catalog gates and schema fingerprint against the replay",
+        "gates_database",
+      ],
+      ["Record the expected migration heads", "record_heads"],
+    ] as const;
+
+    for (const [name, id] of requiredSteps) {
+      const step = stepByName(name);
+      expect(step, name).toBeDefined();
+      expect(step?.id, name).toBe(id);
+      expect(step?.if, name).toBeUndefined();
+      expect(step?.["continue-on-error"], name).toBeUndefined();
+    }
+
+    const commentStep = stepByName("Comment preview database smoke result");
+    expect(commentStep?.if).toBe("always()");
+    expect(commentStep?.env).toMatchObject({
+      VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
+      REPLAY_MIGRATIONS_OUTCOME: "${{ steps.replay_migrations.outcome }}",
+      REPLAY_PAYLOAD_OUTCOME: "${{ steps.replay_payload.outcome }}",
+      FINGERPRINT_REPLAY_OUTCOME: "${{ steps.fingerprint_replay.outcome }}",
+      REBUILD_OUTCOME: "${{ steps.rebuild_database.outcome }}",
+      GATES_OUTCOME: "${{ steps.gates_database.outcome }}",
+      RECORD_HEADS_OUTCOME: "${{ steps.record_heads.outcome }}",
+      DEPLOY_OUTCOME: "${{ steps.deploy_database.outcome }}",
+      SMOKE_OUTCOME: "${{ steps.smoke_database.outcome }}",
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "reports database rehearsal pass and why hosted preview was not deployed when the variable is unset",
+    () => {
+      const { status, stderr, body } = runPreviewComment({
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(status, stderr).toBe(0);
+      expect(body).toContain("Result: DATABASE REHEARSAL PASS");
+      expect(body).toMatch(/Database rehearsal: PASS/);
+      expect(body).toMatch(/Hosted preview: NOT DEPLOYED/);
+      expect(body).toContain(VERCEL_READY_VAR);
+      expect(body).not.toMatch(/^Result: PASS$/m);
+      expect(body).not.toMatch(/hosted smoke passed/i);
+    },
+  );
+
+  it.skipIf(process.platform === "win32").each([
+    [
+      "rebuild failed",
+      {
+        REBUILD_OUTCOME: "failure",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+    ],
+    [
+      "gates skipped",
+      {
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+    ],
+    [
+      "record-heads failed",
+      {
+        RECORD_HEADS_OUTCOME: "failure",
+      },
+    ],
+  ])(
+    "reports FAIL and never claims database rehearsal passed when %s",
+    (_label, override) => {
+      const { status, stderr, body } = runPreviewComment({
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+        ...override,
+      });
+      expect(status, stderr).toBe(0);
+      expect(body).toContain("Result: FAIL");
+      expect(body).toMatch(/Database rehearsal: FAIL/);
+      expect(body).not.toContain("DATABASE REHEARSAL PASS");
+      expect(body).not.toMatch(/Database rehearsal: PASS/);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reports truthful hosted preview outcomes when the variable is true",
+    () => {
+      const base = {
+        VERCEL_ENV_READY: "true",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+      };
+      const deployFailed = runPreviewComment({
+        ...base,
+        DEPLOY_OUTCOME: "failure",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(deployFailed.status, deployFailed.stderr).toBe(0);
+      expect(deployFailed.body).toContain("Result: FAIL");
+      expect(deployFailed.body).toMatch(/Hosted preview: FAIL/);
+
+      const noApps = runPreviewComment({
+        ...base,
+        DEPLOY_OUTCOME: "success",
+        SMOKE_OUTCOME: "success",
+        SMOKE_RESULT: "SKIPPED",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(noApps.status, noApps.stderr).toBe(0);
+      expect(noApps.body).toContain("Result: DATABASE REHEARSAL PASS");
+      expect(noApps.body).toMatch(/Hosted preview: NOT DEPLOYED/);
+      expect(noApps.body).not.toMatch(/^Result: PASS$/m);
+
+      const passed = runPreviewComment({
+        ...base,
+        DEPLOY_OUTCOME: "success",
+        SMOKE_OUTCOME: "success",
+        SMOKE_RESULT: "PASS",
+        ADMIN_URL: "https://admin-preview.example.com",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(passed.status, passed.stderr).toBe(0);
+      expect(passed.body).toContain("Result: PASS");
+      expect(passed.body).toMatch(/Hosted preview: PASS/);
+      expect(passed.body).toContain("https://admin-preview.example.com");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reports SKIPPED rather than PASS from smoke_database when PREVIEW_APPS is empty",
+    () => {
+      const smokeStep = stepByName(
+        "Run headless preview smoke QA on the preview database",
+      );
+      expect(smokeStep?.run).toBeTruthy();
+      const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-smoke-"));
+      const outputFile = path.join(dir, "github-output.txt");
+      writeFileSync(outputFile, "");
+      try {
+        const result = spawnSync("bash", ["-c", String(smokeStep!.run)], {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            GITHUB_OUTPUT: outputFile,
+            PREVIEW_APPS: "   ",
+          },
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(outputFile, "utf8")).toContain("result=SKIPPED");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("pins the job to release-preview and RELEASE_ENVIRONMENT=preview, never production (guard)", () => {
+    expect(previewJob.environment).toBe("release-preview");
+    expect(
+      (previewJob.env as Record<string, unknown>)?.RELEASE_ENVIRONMENT,
+    ).toBe("preview");
+    const serialized = JSON.stringify(previewJob);
+    expect(serialized).not.toContain("release-production");
+    expect(serialized).not.toContain("pnmlrbgjiqzzsthsoikm");
+    expect(serialized).not.toContain('"RELEASE_ENVIRONMENT":"production"');
   });
 });
