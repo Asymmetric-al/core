@@ -9,6 +9,10 @@ import {
   signFrontStamp,
   verifyFrontStamp,
 } from "../../../packages/auth/front";
+import {
+  SIGNED_STAMP_VERSION,
+  VERIFIED_STAMP_VERSIONS,
+} from "../../../packages/auth/front-stamp";
 
 function freshKey(bytes = 32): string {
   return randomBytes(bytes).toString("hex").slice(0, bytes);
@@ -317,4 +321,24 @@ describe("front runtime variables in @asym/env schema", () => {
       ).rejects.toThrow();
     },
   );
+});
+
+describe("the stamp's version across a release (fix round R1)", () => {
+  it("signs a version the same tree verifies, and still verifies the version it stopped signing", async () => {
+    expect(SIGNED_STAMP_VERSION).toBe("v2");
+    expect(VERIFIED_STAMP_VERSIONS).toEqual(["v1", "v2"]);
+    expect(VERIFIED_STAMP_VERSIONS).toContain(SIGNED_STAMP_VERSION);
+    const key = freshKey(32);
+    const stamp = await signFrontStamp(
+      ORIGIN,
+      "/admin",
+      key,
+      NOW,
+      "198.51.100.7",
+    );
+    expect(stamp.split(".")[0]).toBe(SIGNED_STAMP_VERSION);
+    await expect(
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),
+    ).resolves.toBe(true);
+  });
 });
