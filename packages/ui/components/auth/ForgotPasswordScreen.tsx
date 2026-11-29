@@ -35,8 +35,10 @@ const REQUEST_FAILED_MESSAGE =
   "The reset link couldn’t be sent. Try again in a moment.";
 
 /**
- * Asks Supabase Auth to email a password reset link. The link returns to
- * this app on the host the screen was opened on. Success, a rate limit and
+ * Asks Supabase Auth to email a password reset link, which returns to this
+ * app on the host the screen was opened on; with the serve-under-paths switch
+ * on, asks Core's recovery route instead, which mails a link to the
+ * protected-action doorway on the organization's name. Success, a rate limit and
  * every other answer that only an address with an account can get read the
  * same (`answerReadsAsSent`), so the screen does not show who has an account.
  */
