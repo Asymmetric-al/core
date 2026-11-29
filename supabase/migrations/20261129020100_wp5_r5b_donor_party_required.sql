@@ -69,7 +69,7 @@
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261129010000.
+-- 20261129020100.
 --
 -- Down (one transaction): drops NOT NULL on public.donors.party_id and
 -- restores public.donors_fill_party_after_insert_temp() (owner, comment,

@@ -323,7 +323,7 @@ describe.skipIf(!ADMIN_URL)(
       await upAndDown("_wp5_rest2c_confirm_not_found");
     }, 300_000);
 
-    it("20261129010000 (r5b, donors.party_id NOT NULL): refuses with 23502 and changes nothing while any donor has no Party; once clean, the check, the file, a second-run refusal, the Down (nullable party_id and the fill trigger and function restored) and the file again", async () => {
+    it("20261129020100 (r5b, donors.party_id NOT NULL): refuses with 23502 and changes nothing while any donor has no Party; once clean, the check, the file, a second-run refusal, the Down (nullable party_id and the fill trigger and function restored) and the file again", async () => {
       const file = migration("_wp5_r5b_donor_party_required");
       catchUp(file.slice(MIG.length + 1, MIG.length + 15));
 
