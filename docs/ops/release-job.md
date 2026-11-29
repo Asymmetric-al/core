@@ -5,15 +5,19 @@ path that deploys production. It implements section 7.4 and 7.5 of
 [the target architecture](../audits/core-crm-cms-database-target-architecture.md)
 and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
-**State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. Step 8’s migration-preview infrastructure is deferred; step 9 registration is on.
+**State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases (through release 8 on 28–29 November 2026, `bf45f6c62`) are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. For step 8, GitHub environment `release-preview` exists (auto-created 28 November 2026, awaiting its six names); the Vercel `preview-database` custom environment remains deferred on cost (D-38) behind repository variable `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, so `preview-database` runs green as a database rehearsal without Vercel until that variable is set. Step 9 registration is on.
 
 > **Tenant-owned domains (2026-11-24).** The three production domains are Asym's operations hosts. Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`) no tenant is served on them, and package N8 adds a release check through a test tenant domain beside the three project health checks.
 
 ## What it does
 
 `.github/workflows/release.yml` runs on every push to `production` and on
-manual dispatch from `production`. One release runs at a time per database
-and none is ever cancelled.
+manual dispatch from `production`; every job refuses any branch other than
+`production`, so `release.yml` cannot rehearse an unreleased commit on
+`develop`. To rehearse an unreleased commit that carries a migration, use the
+`preview-database` job in `.github/workflows/qa-smoke-preview-deploy.yml`
+([Pull requests that carry a migration](#pull-requests-that-carry-a-migration)).
+One release runs at a time per database and none is ever cancelled.
 
 Do not cancel a run by hand while its step **Migrate** runs. A migration file
 that commits its own transaction with `COMMIT` (at the end of the file or
@@ -93,6 +97,15 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
+   **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
+   release logs** (proved in release 7, issue #2874 item 5). Where a
+   migration logs backfill or correction counts with `RAISE NOTICE` (for
+   example `20261126140000`, `20261126170000`, `20261127060100` and
+   `20261127070000`), do not expect those lines in the Actions log; read the
+   counts after the release from the stored rows with a read-only query
+   (such as `public.audit_logs` where `action = 'donor_preferred_contact_corrected'`,
+   `public.posts` approval/author counts, or `public.funds` fee-cover rows),
+   as release 7 did.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.
@@ -262,13 +275,13 @@ Before any re-run of a failed required check on the release source pull request,
 
 Run from the Actions tab, workflow **Release**, branch `production`:
 
-| Operation                        | Inputs                                                                    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release`                        | `environment: production`, `apps` (`changed` or `all`, default `changed`) | Dispatches a release of the `production` head (always dispatch anew; never re-run an older run). With `apps: all`, builds, checks and promotes every app regardless of its live commit so changed Vercel variables reach users; check that the plan step logged `build` for admin, donor and missionary                                                                                                                                                                           |
-| `set-environment-marker`         | `environment`, `marker`, `confirmation: <ref>:<marker>`                   | Moves the marker forward only: disposable to shared to production. Waits for the owner's approval in the environment `release-owner-approval` (plan 7.5)                                                                                                                                                                                                                                                                                                                          |
-| `first-rebuild`                  | `environment`, `census_signoff`, `confirmation: rebuild <ref>`            | The first rebuild, retryable before either head is recorded on an unmarked or disposable database: put the platform's default privileges back, drop what migrations made, apply every migration, seed, replace the seeded logins' password, Payload migrations, gates, heads. Takes the owner's census sign-off (a link to the issue or comment), or `empty-project` for a new project, which the job checks is empty. Waits for the owner's approval in `release-owner-approval` |
-| `set-cms-role-passwords`         | `environment`                                                             | Makes `cms_owner` and `cms_runtime` log in with the secrets: a role whose secret already logs in is left alone, and one refused for its password is set and verified within the bound. For rotation and after a restore (plan 8.5)                                                                                                                                                                                                                                                |
-| `replace-seeded-login-passwords` | `environment`                                                             | Gives every login that still carries a password the repository publishes `RELEASE_SEED_LOGIN_PASSWORD` instead. Resets nothing and changes no other login. The repair after a rebuild that stopped between its seed and that replacement ([below](#if-seeded-logins-keep-a-published-password))                                                                                                                                                                                   |
+| Operation                        | Inputs                                                                                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release`                        | `environment` (`production` or `preview`, default `production`), `apps` (`changed` or `all`, default `changed`) | Dispatches a release of the `production` head (always dispatch anew; never re-run an older run). On `production`, runs `database` and `deploy`; with `apps: all`, builds, checks and promotes every app regardless of its live commit so changed Vercel variables reach users (check that the plan step logged `build` for admin, donor and missionary). On `preview`, runs `database` (`migrate`, `gates`, `record-heads`) against `release-preview` and skips `deploy` — still from branch `production` only, so it cannot rehearse an unreleased commit on `develop` |
+| `set-environment-marker`         | `environment`, `marker`, `confirmation: <ref>:<marker>`                                                         | Moves the marker forward only: disposable to shared to production. Waits for the owner's approval in the environment `release-owner-approval` (plan 7.5)                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `first-rebuild`                  | `environment`, `census_signoff`, `confirmation: rebuild <ref>`                                                  | The first rebuild, retryable before either head is recorded on an unmarked or disposable database: put the platform's default privileges back, drop what migrations made, apply every migration, seed, replace the seeded logins' password, Payload migrations, gates, heads. Takes the owner's census sign-off (a link to the issue or comment), or `empty-project` for a new project, which the job checks is empty. Waits for the owner's approval in `release-owner-approval`                                                                                       |
+| `set-cms-role-passwords`         | `environment`                                                                                                   | Makes `cms_owner` and `cms_runtime` log in with the secrets: a role whose secret already logs in is left alone, and one refused for its password is set and verified within the bound. For rotation and after a restore (plan 8.5)                                                                                                                                                                                                                                                                                                                                      |
+| `replace-seeded-login-passwords` | `environment`                                                                                                   | Gives every login that still carries a password the repository publishes `RELEASE_SEED_LOGIN_PASSWORD` instead. Resets nothing and changes no other login. The repair after a rebuild that stopped between its seed and that replacement ([below](#if-seeded-logins-keep-a-published-password))                                                                                                                                                                                                                                                                         |
 
 The marker change and the first rebuild run only after a required reviewer of
 the GitHub environment `release-owner-approval` approves the run's
@@ -578,16 +591,58 @@ rather than deploy over them.
 `.github/workflows/qa-smoke-preview-deploy.yml` keeps its per-pull-request
 group, which cancels a superseded run, for pull requests without a migration.
 A pull request that changes `supabase/migrations/` or
-`apps/admin/src/migrations/` instead runs the `preview-database` job, in one
-repository-wide group that never cancels and queues the rest: replay and
-fingerprint, rebuild the `preview` Supabase project from the PR head (only
-where its marker says `disposable`, through `requireDisposableDatabase` and
-the `bun run supabase` wrapper; the scripts refuse the development project
-whatever the configuration says), gates, heads,
-deploy into the Vercel custom environment `preview-database`, check each
-deployment reads the preview project at the migrated heads, then the smoke
-run. The next such pull request starts its rebuild only after this smoke run
-ends. The job holds only the preview project's credentials.
+`apps/admin/src/migrations/` instead runs the `preview-database` job
+(`preview-database-smoke`), in one repository-wide group (`preview-database`)
+that never cancels and queues the rest (`queue: max`).
+
+**Rehearsing an unreleased commit.** `.github/workflows/release.yml` refuses
+any ref other than `production`, so it cannot rehearse an unreleased commit on
+`develop`. The `preview-database` job is the rehearsal path for unreleased
+commits: start it on any non-draft, non-fork pull request based on `develop`
+that carries a migration by adding label `qa:smoke` or by dispatching
+`qa-smoke-preview-deploy.yml` from `develop` with `pr_number` (which also works
+on an already-merged PR). The job runs under GitHub environment
+`release-preview` (`RELEASE_ENVIRONMENT=preview`) and holds only the preview
+project's credentials:
+
+- **Database rehearsal (always runs):** identical runner setup and fresh-DB
+  replay (`--hosted-defaults` + Payload migrations + `replay-fingerprint.json`),
+  then `preview-rebuild` on disposable `btewedpsxwsjczvmegby` (defaults
+  restore, `db reset`, seed, Argon2id demo password, seed counts, CMS role
+  passwords, Payload `cms:migrate`, Site presentation sweep), catalog and
+  fingerprint `gates`, and `record-heads`.
+- **Hosted Vercel preview and smoke (gated):** deploying to the Vercel custom
+  environment `preview-database`, installing Playwright Chromium, and running
+  headless hosted smoke run **only** when repository variable
+  `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` equals `true`. That variable is
+  absent today and stays absent while the Vercel `preview-database` custom
+  environment is deferred on cost (D-38). While it is absent or not `true`,
+  nothing in `preview-database` touches Vercel or Playwright, the job ends
+  green after **Record the expected migration heads**, and its PR comment
+  (`<!-- preview-database-smoke -->`) reports `Result: DATABASE REHEARSAL PASS`
+  and explains that the database rehearsal passed while the hosted preview was
+  not deployed because `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` is not set.
+  If any replay or database step fails or skips, the job fails and the comment
+  reports `Result: FAIL`.
+- **Production-project refusal:** `preview-database` pins
+  `environment: release-preview` and `RELEASE_ENVIRONMENT: preview`.
+  `scripts/release/lib/release-environment.mjs` and
+  `scripts/release/lib/database-target.mjs` forbid `pnmlrbgjiqzzsthsoikm`
+  (development, production's database until WP11) in every step (`preview-rebuild`,
+  `gates`, `record-heads`, `sweep-site-presentations.mjs`, and CMS migration
+  target checks) regardless of what secrets hold, and both `preview-rebuild`
+  and `scripts/supabase-cli.mjs` independently require
+  `platform.environment_kind() = 'disposable'` before any reset.
+- **What `preview-database` proves and cannot prove:** it proves runner setup
+  (Node.js, pinned Supabase CLI, pinned Bun, runtime guard), fresh replay,
+  full-chain hosted `db reset` + seed + Argon2id + CMS role passwords +
+  Payload `cms:migrate` + Site presentation sweep, catalog and fingerprint
+  gates, and `record-heads`. It **cannot** prove incremental `supabase db push`
+  against live rows and locks, `migrate` preflight checks (order, drift,
+  existing Site presentations), production Vercel staging/promotion/`verifyLive`,
+  or Inngest `register-jobs`. (An incremental `migrate` + `gates` + `record-heads`
+  without `deploy` can be run on `preview` only via `release.yml` from branch
+  `production` after merge.)
 
 ### The request-tenant policies: after the first release's apps, never below them
 
@@ -656,10 +711,14 @@ committed, and its version. This section gives them for `20261119135300`,
 the worked example below. Each of `20261125050000` to `20261125050500`
 (WP5 part 1) gives its own three in its header, under "Recovery."; use them
 in place of the example's. `20261126010000`, `20261126020000`,
-`20261126020100`, `20261126020200` and `20261127035000` give their own three
-in their headers too. `20261125010000`, `20261125010100`, `20261125040000`, `20261125070000`,
-`20261125070100` and `20261125080000` give none: work the three out from the
-file, as the worked example does, before any repair.
+`20261126020100`, `20261126020200` and 37 of the 43 newer SQL migrations from
+`20261126030000` through `20261127120200` (33 in release 7 through
+`20261127070100` and 10 in release 8 through `20261127120200`; 206 non-rollback
+SQL files in total) give their own three in their headers under "Recovery." too.
+`20261125010000`, `20261125010100`, `20261125040000`, `20261125070000`,
+`20261125070100`, `20261125080000`, `20261126170000` through `20261126170400`,
+and `20261126190000` give none: work the three out from the file, as the
+worked example does, before any repair.
 
 `20261119135300` sets `lock_timeout` to 5s. If a long reader holds one of the
 fifty tables it alters, it fails fast with `55P03` and nothing is applied;
@@ -728,8 +787,9 @@ already gone). For any such file:
    `COMMIT;` and then, as a separate statement,
    `SELECT pg_notify('pgrst', 'reload schema');` can commit and stop before
    the reload. `20261119135300`, each of `20261125050000` to
-   `20261125050500`, `20261126010000`, `20261126020000`, `20261126020100`
-   and `20261126020200` end so. A later migration's reload covers it; for the
+   `20261125050500`, `20261126010000`, `20261126020000`, `20261126020100`,
+   `20261126020200`, and later migrations that carry a trailing `pg_notify`
+   end so. A later migration's reload covers it; for the
    last migration of a release nothing does, and the API keeps the schema
    from before the file, unless the database has PostgREST's two event
    triggers. The local stack reloads PostgREST by itself, through those two
@@ -772,17 +832,19 @@ already gone). For any such file:
    `tenants`. No call was worked out for `20261119135300`: send its reload
    and go on.
 
-   The table has no row for the four files from `20261126010000` to
-   `20261126020200`, because no reload call has been observed for them yet.
-   For each, send the reload, go on only if its status reads 0, and make no
-   call:
+   The table has no row for `20261126010000` through `20261127120200` (the
+   four files through `20261126020200` plus the 43 newer SQL migrations in
+   releases 7 and 8), because no reload `curl` call has been observed for them.
+   For any file after `20261125050500` that ends with a trailing `pg_notify`,
+   send the reload, go on only if its status reads 0, and make no call:
    - `20261126010000`: `public.worker_public_display_name` keeps its
      signature, so the `20261125050400` call cannot tell a stale cache from
      a loaded one, and no call was worked out for its two new computed-column
      functions, `public.worker_public_name` and
      `public.post_author_public_name`, which are executable by
      `service_role` only (its lines 234-235 and 252-253).
-   - `20261126020000` and `20261126020100`: no call was worked out.
+   - `20261126020000`, `20261126020100`, and the 43 newer SQL migrations
+     (`20261126030000` through `20261127120200`): no reload call was worked out.
    - `20261126020200`: its two Data API functions,
      `public.claim_provider_operation` and
      `public.record_provider_operation_result`, are `VOLATILE`, executable
@@ -790,9 +852,9 @@ already gone). For any such file:
      calls them yet (its header); no call was worked out.
 
    Status 0 shows only that PostgreSQL accepted the notification, not that
-   PostgREST has finished reloading, and for these four files this runbook
-   has no call that shows it. If a request for an object one of these files
-   adds is refused afterwards as not in the schema cache, send the reload
+   PostgREST has finished reloading, and for files after `20261125050500` this
+   runbook has no call that shows it. If a request for an object one of these
+   files adds is refused afterwards as not in the schema cache, send the reload
    again before anything else.
 
    This read-only query shows whether a database has PostgREST's two event
@@ -1019,10 +1081,11 @@ until new builds promote, and stay down if the release stops after `db push`.
   for an older one.
 - A release that carries this part must build all three apps (`admin`, `donor`
   and `missionary`), because the new builds read `funds.system_purpose`.
-- The labelled `preview-database` smoke
-  (`.github/workflows/qa-smoke-preview-deploy.yml`) is the first hosted proof of
-  the chain and its gates, including the tenant-key check against a hosted
-  Supabase catalog.
+- WP3a-1a shipped in place on hosted development/production on 23 November 2026
+  (Release 45136837286) while `release-preview` was unwired. For later
+  migration pull requests, see
+  [Pull requests that carry a migration](#pull-requests-that-carry-a-migration)
+  for the current hosted rehearsal path on `btewedpsxwsjczvmegby`.
 
 #### Timeouts, transaction boundaries and rollback
 
@@ -1331,7 +1394,9 @@ a release that also carries WP6 rest's pull request 1 makes them at once, see
 [Site presentations](#site-presentations-wp6-rest-pull-request-1)):
 New page and the starter gallery refuse with their message, menus need a
 Site, no media upload until part 2c, and Publish is refused. The Users list is
-gone, and the legacy media redirect ends in `404`. `payload_preferences` is
+gone, and `GET /api/media/file/*` still redirects `307` to
+`/web-studio/api/media/file/*` (`apps/admin/lib/legacy-redirects.ts`), which
+answers `404` (tracked in issue #2874 item 9). `payload_preferences` is
 dropped and made again, so stored list settings and pins of the old
 collections are gone. The public site is unchanged.
 
@@ -1457,15 +1522,17 @@ The migrations are committed; the gates, the heads and the deployment did
 not run. Fix what the message names (a refused connection, the pooler's
 limit, a timeout), then retry:
 
-- **A release (`migrate`):** re-run the release. Every presentation the
-  sweep wrote is kept and each write is idempotent: it migrates nothing
-  more, and the sweep hands over only the Sites still without one.
+- **A release (`migrate`):** start a fresh dispatch of **Release** from branch
+  `production` (operation `release`); never use GitHub's **Re-run all jobs** or
+  **Re-run failed jobs** on the stopped run. Every presentation the sweep wrote
+  is kept and each write is idempotent: the next fresh dispatch migrates
+  nothing more, and the sweep hands over only the Sites still without one.
 - **A rebuild:** rebuild again (a first rebuild: dispatch it again with the
   census link, typed confirmation and fresh approval). It starts over: the
   reset removes every presentation and the sweep writes them all again. The
-  stop's own message says every presentation the sweep wrote is kept and a
-  re-run writes only those still missing; that holds for `migrate` only, and
-  for a rebuild only until the next reset.
+  stop's own message says every presentation the sweep wrote is kept and the
+  next fresh dispatch writes only those still missing; that holds for `migrate`
+  only, and for a rebuild only until the next reset.
 
 A stop of the sweep with a runtime error, not a database or connection
 error, points to the runtime the sweep ran on or to the sweep's own code; it
@@ -1482,8 +1549,7 @@ satisfies its `engines`. After any stop of the sweep in a release, whatever
 its cause, fix the cause (on `production`, where it needs a change), then
 dispatch **Release** anew from branch `production` (operation `release`);
 never use **Re-run all jobs** or **Re-run failed jobs** on the stopped run,
-which runs that run's commit and workflow again. "Re-run the release", in the
-bullet above and in the stop's message, means that dispatch.
+which runs that run's commit and workflow again.
 
 **Rollback.** Revert the apps; the presentations stay, since pages key on
 them. Admin never goes below WP6 part 2b's release.
@@ -1595,20 +1661,21 @@ new CA has a new fingerprint, so the recorded one cannot confirm it. Then:
 
 Names only. Values live in GitHub environments and never in the repository.
 
-| Where                                | Name                                                       | Kind     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------ | ---------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment `release-production`     | `RELEASE_SUPABASE_PROJECT_REF`                             | variable | The project production-target deployments use. Until WP11: development, `pnmlrbgjiqzzsthsoikm`                                                                                                                                                                                                                                                                                                                                                                                  |
-|                                      | `RELEASE_DATABASE_URL`                                     | secret   | `postgres` on that project's **session pooler** (`postgres.<ref>@<pooler host>:5432`), `?sslmode=verify-full` and no other SSL option. The password goes in the login part (`postgres.<ref>:<password>@`), percent-encoded, never as a `password=` query parameter, which the job refuses. The pooler host is the one the project's Database settings name: development's is `aws-1-us-east-1.pooler.supabase.com`, the preview project's `aws-0-us-west-2.pooler.supabase.com` |
-|                                      | `RELEASE_CMS_OWNER_PASSWORD`                               | secret   | 32 to 256 printable ASCII characters, no spaces                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-|                                      | `RELEASE_CMS_RUNTIME_PASSWORD`                             | secret   | As above, different from the owner's; the same value goes into the admin app's `PAYLOAD_DATABASE_URI`                                                                                                                                                                                                                                                                                                                                                                           |
-|                                      | `RELEASE_DATABASE_SSL_CA`                                  | secret   | The project's CA certificate, the PEM from its Database settings (the same value as the admin app's `PAYLOAD_DATABASE_SSL_CA`). Every step checks the database's certificate and host name against it                                                                                                                                                                                                                                                                           |
-|                                      | `RELEASE_SEED_LOGIN_PASSWORD`                              | secret   | 32 to 72 printable ASCII characters, no spaces: the password every seeded login gets on a hosted rebuild                                                                                                                                                                                                                                                                                                                                                                        |
-| Environment `release-preview`        | the same six names                                         |          | The preview project's values: `RELEASE_SUPABASE_PROJECT_REF` is `btewedpsxwsjczvmegby`, the production-named project, which is the disposable preview project until WP11. `RELEASE_SEED_LOGIN_PASSWORD` takes the same value as in `release-production`                                                                                                                                                                                                                         |
-| Environment `release-owner-approval` | none                                                       |          | Holds no secret. Its required reviewer (the owner) approves each marker change and each first rebuild                                                                                                                                                                                                                                                                                                                                                                           |
-| Repository (exist today)             | `VERCEL_TOKEN`, `VERCEL_ORG_ID`                            | secret   | Unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-|                                      | `VERCEL_{ADMIN,DONOR,MISSIONARY}_PROJECT_ID`               | secret   | Unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-|                                      | `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET` | secret   | Unchanged; used as a header to reach staged and preview deployments. The admin value is also the job-function registration's proof: the register step sends it                                                                                                                                                                                                                                                                                                                  |
-| Repository or `release-production`   | `RELEASE_REGISTER_JOB_FUNCTIONS`                           | variable | `true` once Inngest is configured in production; unset otherwise                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Where                                | Name                                                                                                                                                                                                | Kind                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment `release-production`     | `RELEASE_SUPABASE_PROJECT_REF`                                                                                                                                                                      | variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | The project production-target deployments use. Until WP11: development, `pnmlrbgjiqzzsthsoikm`                                                                                                                                                                                                                                                                                                                                                                                  |
+|                                      | `RELEASE_DATABASE_URL`                                                                                                                                                                              | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `postgres` on that project's **session pooler** (`postgres.<ref>@<pooler host>:5432`), `?sslmode=verify-full` and no other SSL option. The password goes in the login part (`postgres.<ref>:<password>@`), percent-encoded, never as a `password=` query parameter, which the job refuses. The pooler host is the one the project's Database settings name: development's is `aws-1-us-east-1.pooler.supabase.com`, the preview project's `aws-0-us-west-2.pooler.supabase.com` |
+|                                      | `RELEASE_CMS_OWNER_PASSWORD`                                                                                                                                                                        | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 32 to 256 printable ASCII characters, no spaces                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|                                      | `RELEASE_CMS_RUNTIME_PASSWORD`                                                                                                                                                                      | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | As above, different from the owner's; the same value goes into the admin app's `PAYLOAD_DATABASE_URI`                                                                                                                                                                                                                                                                                                                                                                           |
+|                                      | `RELEASE_DATABASE_SSL_CA`                                                                                                                                                                           | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The project's CA certificate, the PEM from its Database settings (the same value as the admin app's `PAYLOAD_DATABASE_SSL_CA`). Every step checks the database's certificate and host name against it                                                                                                                                                                                                                                                                           |
+|                                      | `RELEASE_SEED_LOGIN_PASSWORD`                                                                                                                                                                       | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 32 to 72 printable ASCII characters, no spaces: the password every seeded login gets on a hosted rebuild                                                                                                                                                                                                                                                                                                                                                                        |
+| Environment `release-preview`        | `RELEASE_SUPABASE_PROJECT_REF` (variable); `RELEASE_DATABASE_URL`, `RELEASE_CMS_OWNER_PASSWORD`, `RELEASE_CMS_RUNTIME_PASSWORD`, `RELEASE_DATABASE_SSL_CA`, `RELEASE_SEED_LOGIN_PASSWORD` (secrets) | Values for disposable preview project `btewedpsxwsjczvmegby` (us-west-2, pooler `aws-0-us-west-2.pooler.supabase.com`): `RELEASE_SUPABASE_PROJECT_REF` is `btewedpsxwsjczvmegby` (must differ from `release-production`); `RELEASE_DATABASE_URL` is that project's session-pooler URI from Supabase Database settings (`postgres.btewedpsxwsjczvmegby:<pct-pw>@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full`, no `sslrootcert` or `password=`); `RELEASE_CMS_OWNER_PASSWORD` and `RELEASE_CMS_RUNTIME_PASSWORD` are freshly generated 32–256 printable ASCII passwords (distinct from `release-production` and from each other); `RELEASE_DATABASE_SSL_CA` is the project's CA PEM (`Supabase Root 2021 CA`, from Database -> SSL settings); `RELEASE_SEED_LOGIN_PASSWORD` takes the same value as in `release-production` and `QA_PREVIEW_TEST_PASSWORD` |
+| Environment `release-owner-approval` | none                                                                                                                                                                                                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Holds no secret. Its required reviewer (the owner) approves each marker change and each first rebuild                                                                                                                                                                                                                                                                                                                                                                           |
+| Repository (exist today)             | `VERCEL_TOKEN`, `VERCEL_ORG_ID`                                                                                                                                                                     | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|                                      | `VERCEL_{ADMIN,DONOR,MISSIONARY}_PROJECT_ID`                                                                                                                                                        | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Unchanged                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|                                      | `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET`                                                                                                                                          | secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Unchanged; used as a header to reach staged and preview deployments. The admin value is also the job-function registration's proof: the register step sends it                                                                                                                                                                                                                                                                                                                  |
+| Repository                           | `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`                                                                                                                                                         | variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `true` only once the Vercel `preview-database` custom environment exists and is wired in all three projects; absent today and stays absent while deferred on cost (D-38), keeping `preview-database` green as a database rehearsal without touching Vercel                                                                                                                                                                                                                      |
+| Repository or `release-production`   | `RELEASE_REGISTER_JOB_FUNCTIONS`                                                                                                                                                                    | variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `true` once Inngest is configured in production; unset otherwise                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 The cms_owner login is derived from `RELEASE_DATABASE_URL` (same host,
 `cms_owner.<ref>`, `sslmode=verify-full`), so the job holds one connection
@@ -1744,7 +1811,7 @@ below follow those decisions.
    the run.
 6. **Point the applications at rebuilt development.** Change the Production Supabase URL, anon key and service role key together on admin, donor and missionary. The release checks the project ref in `NEXT_PUBLIC_SUPABASE_URL` directly and proves `SUPABASE_SERVICE_ROLE_KEY` by effect through `platform_health` on each staged deployment; it refuses to promote a mismatch. It verifies neither `NEXT_PUBLIC_SUPABASE_ANON_KEY` nor the admin Payload URI/CA pair before promotion. After deployment, sign in on each domain and open Web Studio by hand. Settings do not reach an existing deployment.
 
-   - Inspect project entries **and team shared variables**, by name, linked project, target, branch and custom-environment id. Remove project-level `SUPABASE_DB_URL` entries in the dashboard or with `vercel env rm` from a directory linked to the project. Separately unlink any team-shared entry from every application environment it reaches; deleting a project entry does not remove a team link. Four project entries and one shared entry were found at switch-on. An empty `target` does not cancel a custom-environment link. Until the verifier reads team links, the project-only `bun run verify:runtime-connection-strings` must report READY but is not sufficient; read back both inventories without values.
+   - Inspect project entries **and team shared variables**, by name, linked project, target, branch and custom-environment id. Remove project-level `SUPABASE_DB_URL` entries in the dashboard or with `vercel env rm` from a directory linked to the project. Separately unlink any team-shared entry from every application environment it reaches; deleting a project entry does not remove a team link. Four project entries and one shared entry were found at switch-on. An empty `target` does not cancel a custom-environment link. `bun run verify:runtime-connection-strings` (`scripts/verify/runtime-connection-strings.mjs`) reads both project entries (`/v10/projects/<project>/env`) and paginated team-shared variables (`/v1/env`) and must report `READY`; still read back both inventories by name without values when auditing links.
    - In admin Production and `core-development` set `PAYLOAD_DATABASE_URI` to `postgresql://cms_runtime.<ref>:<RELEASE_CMS_RUNTIME_PASSWORD>@<pooler host>:5432/postgres?sslmode=verify-full` (development pooler: `aws-1-us-east-1.pooler.supabase.com`), with no other SSL option. Set `PAYLOAD_DATABASE_SSL_CA` beside it to the project CA certificate, the PEM from its Database settings. A protected deployment refuses a pooler URL without that pair; Web Studio refuses to start while `PAYLOAD_MIGRATION_DATABASE_URI` is set (`apps/admin/src/cms/payload-database-config.ts`). Test one login first. Never put `PAYLOAD_MIGRATION_DATABASE_URI` in the application. For a branch-scoped Preview entry that refuses replacement, verify that the Git branch is gone and has no open PR; remove that entry’s URI and CA rather than leaving the old privileged login. Leave unrelated variables alone.
    - Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on all three projects in each environment: Inngest Production for Vercel Production, Inngest Development for `core-development`. Keys alone do not register functions. Set donor’s `CMS_BASE_URL` to that environment’s admin origin. Check the app, site and donor origins against the [development addresses](./environments.md#51-canonical-development-urls); no staging aliases.
    - Set the three GitHub `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET` entries from the corresponding bypass Vercel exposes to the deployment (`isEnvVar`), not another protection bypass. Separate credential lookup from the input supplying the value. A secret list date, a 200 without detail or a successful probe using a local copy does not verify GitHub’s copy. GitHub secrets cannot be read back. Prove its copies by a workflow that consumes them: the release job checks `status: "ok"`, deployment ID, commit and project ref on each project. In the operator’s detailed health read-back, inspect the disposable marker and both migration heads. Never log the header or its value.
@@ -1765,59 +1832,84 @@ below follow those decisions.
    4. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    5. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    6. Sign in on all three production domains and check the expected landing and tenant scope.
-   7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. At switch-on: seven declared plus two SDK failure handlers; three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 7 (`#2860`, `money-schedule`), `packages/api/src/workflows/serve.ts` declares eight functions plus two SDK failure handlers, with four half-hour recovery schedules (at switch-on: seven declared plus two SDK failure handlers; three half-hour recovery schedules). An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
-   10. Signed in on the staff domain, drive one conversation through the assistant panel: open it, send one message and wait for the answer. The session's creation (`POST /eve/v1/session`) answers `202`, its stream (`GET /eve/v1/session/<id>/stream`) answers `200` and never `403`, and the answer appears in the panel. No other check drives the panel; issue #2796 was found only this way. The check writes one conversation on production's database: an Eve session and its row in `eve_session_ownership`.
+   10. Signed in on the staff domain, drive one conversation through the assistant panel: open it, send one message and wait for the answer. The session's creation (`POST /eve/v1/session`) answers `202`, its stream (`GET /eve/v1/session/<id>/stream`) answers `200` and never `403`, and the answer appears in the panel. No other check drives the panel; issue #2796 was found only this way. The check writes one conversation on production's database (an Eve session and its row in `eve_session_ownership`) and spends paid model time, so it requires owner leave when avoiding production writes or paid model spend.
 
-   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production. The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, `gitMetadata`, and `buildMachine: "turbo"` for admin. Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA and the deployment ID; check that `development-<app>.asymmetric.al` serves that ID. Then read `/api/health` (require `ok` and the released commit) and `/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses. No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions.
+   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production. The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, `gitMetadata`, and `buildMachine: "turbo"` for admin. Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA and the deployment ID; check that `development-<app>.asymmetric.al` serves that ID. Then read `/api/health` (require `ok` and the released commit) and `/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses. No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 
    Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. Return each app to the deployment ID you noted before the release with Vercel _Instant Rollback_ on that deployment, following the [partial-promotion recovery procedure](#if-a-promotion-fails-part-way), only when that build is compatible with the current database (plan 7.4) and never below the first release named under the request-tenant policies above; otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
 
-8. **The `preview` Supabase project.** No project is created: a third
-   project would raise the Supabase bill. The preview project is the
-   production-named project, `btewedpsxwsjczvmegby` (us-west-2, pooler host
-   `aws-0-us-west-2.pooler.supabase.com`).
-   Create the GitHub environment `release-preview` with no branch rule and
-   no required reviewer (pull-request runs use it), and give it the six
-   names with the preview project's values, except
-   `RELEASE_SEED_LOGIN_PASSWORD`, which takes the same value as in
-   `release-production`. Set the repository secrets `QA_PREVIEW_TEST_EMAIL`
-   to `demo-owner@givehope.test` and `QA_PREVIEW_TEST_PASSWORD` to that
-   value: the preview smoke runs, on the development database and on the
-   preview database alike, sign in with that pair, and a rebuilt database
-   holds only the seeded logins, with that password. The project predates
-   WP1 and holds the census's fixtures, so its first rebuild takes the
-   census sign-off (D-15), not `empty-project`: dispatch **Release** with
-   operation `first-rebuild`, environment `preview`, `census_signoff` the
-   sign-off link, confirmation `rebuild btewedpsxwsjczvmegby`, and approve
-   its `owner-approval` job. Use the workflow so the rebuild cannot start if
-   either replay migration step or fingerprint capture fails. Take a logical backup
-   of the project first, and remove what the reset leaves behind
-   ([What the first rebuild does not remove](#what-the-first-rebuild-does-not-remove)).
-   Done on 18 November 2026: the first rebuild ran directly, the legacy
-   objects are removed, SSL enforcement is on, the project is named
-   `preview`, and the gates pass with nothing differing.
-   The Vercel side has a cost limit. Vercel Pro includes one custom
-   environment per project, and `core-development` already holds it in
-   `admin`, `donor` and `missionary`; a second costs a pack of five at $50
-   a month per project. So `preview-database` is created only in a slot
-   that is free, never by buying a pack, and the choice of how to free one
-   is made before this step. In each Vercel project the custom environment
-   `preview-database` has no branch tracking and holds the Preview
-   environment's variables but with the preview project's
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY` and (admin) `PAYLOAD_DATABASE_URI` as
-   `cms_runtime` with `PAYLOAD_DATABASE_SSL_CA`, as in step 6, and no
-   `SUPABASE_DB_URL`.
-   Check: label two pull requests that each carry a migration with
-   `qa:smoke`; the second's `preview-database-smoke` job waits until the
-   first's smoke run ends, and each posts a _Preview Database Smoke QA_
-   comment naming the preview project. Development's recorded heads
-   (`platform_health()`) are unchanged.
-   Undo: delete the custom environments and the GitHub environment. The
-   rebuild of the project has no undo.
-9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Do not shorten the three schedules on Free: the enforced 50,000-execution monthly cap can stop every function, including event-driven ones. D-141 in the implementation record gives the arithmetic.
+8. **The `preview` Supabase project and release rehearsal.** No third Supabase
+   project is created: a third project would raise the Supabase bill. The
+   preview project is the production-named project, `btewedpsxwsjczvmegby`
+   (us-west-2, pooler host `aws-0-us-west-2.pooler.supabase.com`).
+
+   - **GitHub environment `release-preview`:** already exists (auto-created
+     on 28 November 2026 with no branch rule and no required reviewer, which
+     pull-request runs require; keep those rules open). Wire its six names (one
+     variable and five secrets, listed in
+     [Secrets and variables](#secrets-and-variables), never values in source or
+     logs): `RELEASE_SUPABASE_PROJECT_REF` = `btewedpsxwsjczvmegby`;
+     `RELEASE_DATABASE_URL` = that project's session-pooler URI from Database
+     settings with `sslmode=verify-full`; freshly generated
+     `RELEASE_CMS_OWNER_PASSWORD` and `RELEASE_CMS_RUNTIME_PASSWORD` distinct
+     from `release-production` and from each other; `RELEASE_DATABASE_SSL_CA`
+     = the project's CA PEM (`Supabase Root 2021 CA`, from Database -> SSL);
+     and `RELEASE_SEED_LOGIN_PASSWORD` = the same value held in
+     `release-production` and `QA_PREVIEW_TEST_PASSWORD`.
+   - **Repository smoke secrets:** `QA_PREVIEW_TEST_EMAIL`
+     (`demo-owner@givehope.test`) and `QA_PREVIEW_TEST_PASSWORD` were already
+     set on 22 November 2026.
+   - **First rebuild (completed, permanently closed):** the project's one-off
+     `first-rebuild` completed on 18 November 2026 (`wp16-hosted-proofs.md`:
+     legacy objects removed, SSL enforcement on, project named `preview`,
+     gates passing). Recorded migration heads permanently close `first-rebuild`
+     on that project; do not dispatch `first-rebuild` again. Future resets run
+     through `preview-database` (`preview-rebuild`) on a disposable database.
+   - **Rehearsing before a production release:** before a production release
+     that introduces unexercised release-job steps (such as new runner setup,
+     sweep code, or migration tooling), rehearse the candidate commit through
+     the `preview-database` job in `.github/workflows/qa-smoke-preview-deploy.yml`
+     (via label `qa:smoke` or `workflow_dispatch` on a non-draft, non-fork
+     `develop` PR carrying a migration). Remember that `release.yml` refuses
+     any branch other than `production` and therefore cannot rehearse an
+     unreleased commit; see
+     [Pull requests that carry a migration](#pull-requests-that-carry-a-migration)
+     for what `preview-database` proves and cannot prove, and how it refuses
+     `pnmlrbgjiqzzsthsoikm` in every step.
+   - **Vercel `preview-database` custom environment (deferred behind a variable):**
+     Vercel Pro includes one custom environment per project, and
+     `core-development` already holds it in `admin`, `donor` and `missionary`;
+     a second costs a pack of five at $50 a month per project ($150/month
+     total, D-38). So `preview-database` is created only in a free slot, never
+     by buying a pack. Repository variable
+     `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` gates Vercel deployment,
+     Playwright Chromium installation, and hosted smoke in `preview-database`.
+     While it is unset (today's state), `preview-database` ends green after
+     **Record the expected migration heads** without touching Vercel, and its
+     PR comment reports `Result: DATABASE REHEARSAL PASS` and explains why
+     the hosted preview was not deployed. Only if a free slot is later wired
+     with each project's `preview-database` custom environment (no branch
+     tracking; Preview variables overridden with `btewedpsxwsjczvmegby`'s
+     `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+     `SUPABASE_SERVICE_ROLE_KEY`, admin `PAYLOAD_DATABASE_URI` as `cms_runtime`
+     with `PAYLOAD_DATABASE_SSL_CA`, and no `SUPABASE_DB_URL`) should an owner
+     set `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY=true`.
+   - **Check:** label a migration PR with `qa:smoke` (or dispatch
+     `qa-smoke-preview-deploy.yml` from `develop` with `pr_number`). While
+     `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` is unset, `preview-database`
+     ends green after `record-heads`, skips Vercel and Playwright, posts a
+     _Preview Database Smoke QA_ comment reporting `DATABASE REHEARSAL PASS`
+     naming `btewedpsxwsjczvmegby`, and leaves development's recorded heads
+     (`platform_health()`) unchanged. With two migration PRs labelled together,
+     the second waits behind the first under `queue: max`.
+   - **Undo:** remove `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` (and any
+     custom environments if later created) or clear `release-preview`. Each
+     `preview-rebuild` reset of `btewedpsxwsjczvmegby` has no undo.
+
+9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Do not shorten the four half-hour schedules on Free: the enforced 50,000-execution monthly cap can stop every function, including event-driven ones. D-141 in the implementation record gives the arithmetic.
 
 **Turning the whole job off.** Disable the workflow
 (`gh workflow disable release.yml`), set `production: true` again in each
@@ -1868,7 +1960,13 @@ changes a password only when its secret is refused.
 
 Seen on 22 November: first rebuild of development, fingerprint equality with CI, and Vercel staging, health checks and promotion without a rebuild. On development the full signed-in run showed routing, refusal, admin shell equality, caller-token reads, Web Studio origin checks, editor save, Secure cookie and session renewal. Only one missionary tenant was available; the media refresh renewed the session but missed the scorer’s expected status. No Blob upload, hosted rollback, private-schema inspection or operator enrolment/script test ran. See the [implementation record](../audits/core-crm-cms-database-implementation-record.md), D-145.
 
-Still unobserved here: a deployment into the `preview-database` custom environment and preview queue contention under GitHub’s `queue: max`. A hosted ordinary push with pending SQL migrations is no longer in that list: on 25 November 2026 Release run 45580217127 applied thirteen (`20261125010000` to `20261126010000`). Distinguish the two still unobserved from the following hosted proofs:
+Still unobserved here: a first full hosted `preview-database` database rehearsal once `release-preview`'s six names are wired, a deployment into the deferred Vercel `preview-database` custom environment (gated behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`), and preview queue contention under GitHub’s `queue: max`. Ordinary hosted pushes with pending SQL and Payload migrations, the Site presentation sweep, proof-gated Inngest registration, and the Bun/Node runtime guard have now been observed across releases 6, 7 and 8:
+
+- Release 6 (25 November 2026, run 45580217127): applied thirteen SQL migrations (`20261125010000` to `20261126010000`).
+- Release 7 (28 November 2026, `b0eaaea17`, runs 46123681859 and 46126624727): applied 36 SQL migrations (`20261126020000` to `20261127070100`) and the forward-only Payload migration `20261125_120829_clean_baseline`, exercised the Site presentation sweep and proof-gated Inngest registration (8 declared functions, 4 half-hour schedules), and verified 23 signed-in pages. Run 46123681859 also exposed the `supabase/setup-cli` Bun 1.3.10 downgrade failure (`SyntaxError: Export named 'argon2Sync' not found in module 'node:crypto'`) during the sweep; PR #2873 pinned Bun last and added the `--runtime` guard.
+- Release 8 (28–29 November 2026, `bf45f6c62`, run 46195851423): applied 10 SQL migrations (`20261127090000` to `20261127120200`), 0 Payload migrations, ran green in a single run with the `--runtime` guard, and verified 24 signed-in pages via Core sign-in.
+
+Distinguish the still-unobserved items above from the following hosted proofs:
 
 - Seen: the CMS role migration applied by hosted `postgres`, which holds
   CREATEROLE but is not a superuser. Proved first on Supabase's own Postgres
