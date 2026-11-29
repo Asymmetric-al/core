@@ -867,7 +867,8 @@ describe("release database steps", () => {
   it("migrate and set-cms-role-passwords: an unrecognised refusal says what to run next", () => {
     const refusal = 'FATAL:  too many connections for role "cms_owner"';
     const fake = fakeDatabase({ cmsRefusal: refusal });
-    expect(() =>
+    let migrateError = "";
+    try {
       migrate({
         settings: settings(),
         env: passwords,
@@ -875,10 +876,14 @@ describe("release database steps", () => {
         run: fake.run,
         runCommand: vi.fn(() => ({ status: 0 })),
         log: silent,
-      }),
-    ).toThrow(
-      /Supabase migrations may already be applied.*before Payload.*nothing was deployed.*re-run the release/s,
+      });
+    } catch (error) {
+      migrateError = error instanceof Error ? error.message : String(error);
+    }
+    expect(migrateError).toMatch(
+      /Supabase migrations may already be applied.*before Payload.*nothing was deployed.*fresh dispatch.*branch production.*operation release.*GitHub's Re-run/s,
     );
+    expect(migrateError).not.toMatch(/re-run the release/i);
     expect(() =>
       setCmsRolePasswords({
         settings: settings(),
@@ -910,12 +915,13 @@ describe("release database steps", () => {
     );
   });
 
-  it("migrate: when a new CMS role password never logs in, says nothing was deployed and to re-run the release", () => {
+  it("migrate: when a new CMS role password never logs in, says nothing was deployed and to start a fresh production dispatch", () => {
     const fake = fakeDatabase({ cmsNeverAccept: true });
     const runCommand = vi.fn((_command: string, _args: string[]) => ({
       status: 0,
     }));
-    expect(() =>
+    let migrateError = "";
+    try {
       migrate({
         settings: settings(),
         env: passwords,
@@ -924,10 +930,14 @@ describe("release database steps", () => {
         runCommand,
         sleep: () => {},
         log: silent,
-      }),
-    ).toThrow(
-      /password was set.*release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed.*re-run the release/s,
+      });
+    } catch (error) {
+      migrateError = error instanceof Error ? error.message : String(error);
+    }
+    expect(migrateError).toMatch(
+      /password was set.*release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed.*Wait two minutes.*fresh dispatch.*branch production.*operation release.*GitHub's Re-run/s,
     );
+    expect(migrateError).not.toMatch(/re-run the release/i);
     expect(runCommand.mock.calls.some(([command]) => command === "bun")).toBe(
       false,
     );
