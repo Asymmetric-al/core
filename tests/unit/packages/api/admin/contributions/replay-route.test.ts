@@ -169,6 +169,24 @@ describe("admin contributions replay route", () => {
     );
   });
 
+  it("AL-2681 part C-2a: a donation saga outbox row is no replay target: refused as a missing target, with nothing processed", async () => {
+    const POST = await loadPostRoute();
+
+    const response = await POST(
+      createJsonRequest({
+        donationSagaOutboxId: "22222222-2222-4222-8222-222222222222",
+      }),
+    );
+    const payload = (await response.json()) as { error?: string };
+
+    expect({ status: response.status, error: payload.error }).toEqual({
+      status: 400,
+      error: "Missing replay target.",
+    });
+    expect(processDonationSagaOutboxEventMock).not.toHaveBeenCalled();
+    expect(revalidateAdminContributionsCacheMock).not.toHaveBeenCalled();
+  });
+
   it("returns 410 when replaying a retired staged-gift CRM posting", async () => {
     const POST = await loadPostRoute();
 

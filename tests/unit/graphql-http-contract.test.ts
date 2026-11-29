@@ -228,6 +228,23 @@ describe("product GraphQL HTTP contract with the actual Yoga runtime", () => {
     expect(seams.from).not.toHaveBeenCalled();
   });
 
+  it("AL-2681 part C-2a: has no createDonation mutation: refused before execution, with no RPC or read", async () => {
+    const { body } = await execute(
+      donationMutation,
+      { input: { missionaryId: "missionary-a", amount: 12_345 } },
+      { "idempotency-key": "gift-attempt-a" },
+    );
+    expect(body.data).toBeUndefined();
+    expect(
+      body.errors?.map((e) => e.message.split(" Did you mean")[0]).sort(),
+    ).toEqual([
+      'Cannot query field "createDonation" on type "Mutation".',
+      'Unknown type "CreateDonationInput".',
+    ]);
+    expect(seams.rpc).not.toHaveBeenCalled();
+    expect(seams.from).not.toHaveBeenCalled();
+  });
+
   it("denies a donor's privileged mutation before RPC transport", async () => {
     const { body } = await execute(
       'mutation { updateUserRole(input: { userId: "profile-b", role: admin }) { id } }',
