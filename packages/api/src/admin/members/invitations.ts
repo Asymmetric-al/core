@@ -1,6 +1,14 @@
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  deliveryOf,
+  INVITATION_SENDER_REFUSALS,
+  mailInvitationLink,
+  readInvitationSender,
+} from "../../auth/invitation-link";
+import { visitorAddress } from "../../auth/sign-in-answers";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -166,6 +174,17 @@ export const POST = withOperation(
       );
     }
 
+    const sender = isServeUnderPathsEnabled()
+      ? await readInvitationSender(ctx.tenantId)
+      : null;
+    if (sender === "unavailable" || (isServeUnderPathsEnabled() && !sender))
+      return NextResponse.json(
+        INVITATION_SENDER_REFUSALS[
+          sender === "unavailable" ? "unavailable" : "unready"
+        ],
+        { status: 503, headers: INVITATION_RESPONSE_HEADERS },
+      );
+
     const client = sessionClient as unknown as InvitationsRpcClient;
     const { data, error } = await client.rpc("invite_member", {
       p_tenant_id: ctx.tenantId,
@@ -193,6 +212,35 @@ export const POST = withOperation(
               : error?.message || "Could not create invitation",
         },
         { status, headers: INVITATION_RESPONSE_HEADERS },
+      );
+    }
+
+    if (sender) {
+      const outcome = await mailInvitationLink({
+        tenantId: ctx.tenantId,
+        email: parsed.data.email,
+        role: data.role,
+        invitation: {
+          selector: data.selector,
+          verifier: data.verifier,
+          expiresAt: data.expires_at,
+        },
+        visitor: visitorAddress(request),
+        sender,
+      });
+      return NextResponse.json(
+        {
+          invitation: {
+            invitation_id: data.invitation_id,
+            tenant_id: data.tenant_id,
+            expires_at: data.expires_at,
+            role: data.role,
+            staff_role: data.staff_role,
+            is_tenant_admin: data.is_tenant_admin,
+          },
+          delivery: deliveryOf(outcome),
+        },
+        { status: 201, headers: INVITATION_RESPONSE_HEADERS },
       );
     }
 

@@ -1,7 +1,12 @@
 import { APP_BASE_PATHS } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
-import { invitationMail, sendAuthMail, type AuthSender } from "./auth-mail";
+import {
+  invitationMail,
+  readAuthSender,
+  sendAuthMail,
+  type AuthSender,
+} from "./auth-mail";
 import { linkOrigin } from "./link-request";
 import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
 import { hasHardSuppression } from "../identity/auth-mail-store";
@@ -27,6 +32,31 @@ export interface InvitationDelivery {
 }
 
 export type InvitationMailOutcome = "sent" | "not-sent" | "unavailable";
+
+export const INVITATION_SENDER_REFUSALS = {
+  unready: {
+    error:
+      "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
+    code: "INVITATION_MAIL_UNAVAILABLE",
+  },
+  unavailable: {
+    error: "We can’t send invitations right now. Try again in a few minutes.",
+    code: "INVITATION_UNAVAILABLE",
+  },
+} as const;
+
+export async function readInvitationSender(
+  tenantId: string,
+): Promise<AuthSender | null | "unavailable"> {
+  try {
+    return await readAuthSender(tenantId);
+  } catch {
+    return "unavailable";
+  }
+}
+
+export const deliveryOf = (outcome: InvitationMailOutcome) =>
+  outcome === "sent" ? "mailed" : "not-mailed";
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);

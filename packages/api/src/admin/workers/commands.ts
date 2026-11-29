@@ -1,4 +1,5 @@
 import { hasContextCapability } from "@asym/auth/context";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 
 import {
@@ -33,6 +34,13 @@ import {
   type WorkersRpcClient,
 } from "./contract";
 import { normalizesToNothing } from "./safety-text";
+import {
+  deliveryOf,
+  INVITATION_SENDER_REFUSALS,
+  mailInvitationLink,
+  readInvitationSender,
+} from "../../auth/invitation-link";
+import { visitorAddress } from "../../auth/sign-in-answers";
 import { withOperation } from "../../shared/with-operation";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -305,6 +313,16 @@ export const POST_INVITE = withWorkersWrite(
       if (!prepared.ok) return prepared.response;
       if (prepared.row.has_login) return workerError("HAS_LOGIN");
       const { email, reason } = prepared.body;
+      const sender = isServeUnderPathsEnabled()
+        ? await readInvitationSender(auth.tenantId)
+        : null;
+      if (sender === "unavailable" || (isServeUnderPathsEnabled() && !sender))
+        return NextResponse.json(
+          INVITATION_SENDER_REFUSALS[
+            sender === "unavailable" ? "unavailable" : "unready"
+          ],
+          { status: 503, headers: INVITATION_HEADERS },
+        );
       const { data, error } = await prepared.client.rpc("invite_worker", {
         p_tenant_id: auth.tenantId,
         p_email: email,
@@ -325,13 +343,32 @@ export const POST_INVITE = withWorkersWrite(
         !sameId(parsed.data.party_id, prepared.row.party_id)
       )
         return workersOutcomeUnknown("invite", null, requestId);
-      return NextResponse.json(
-        {
+      const invitation = {
+        invitationId: parsed.data.invitation_id,
+        email,
+        expiresAt: parsed.data.expires_at,
+      };
+      if (sender) {
+        const outcome = await mailInvitationLink({
+          tenantId: auth.tenantId,
+          email,
+          role: "missionary",
           invitation: {
-            invitationId: parsed.data.invitation_id,
-            email,
+            selector: parsed.data.selector,
+            verifier: parsed.data.verifier,
             expiresAt: parsed.data.expires_at,
           },
+          visitor: visitorAddress(request),
+          sender,
+        });
+        return NextResponse.json(
+          { invitation, delivery: deliveryOf(outcome) },
+          { status: 201, headers: INVITATION_HEADERS },
+        );
+      }
+      return NextResponse.json(
+        {
+          invitation,
           invitePath: `/invite/${parsed.data.selector}#${parsed.data.verifier}`,
         },
         { status: 201, headers: INVITATION_HEADERS },
