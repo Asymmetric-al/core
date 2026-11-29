@@ -20,6 +20,7 @@ const published = {
   title: "New classroom",
   content: "<p>We opened it.</p>",
   created_at: "2026-11-01T10:00:00.000Z",
+  updated_at: "2026-11-01T10:00:00.000Z",
   visibility: "partners_only",
   status: "published",
   media: [{ url: "https://images.unsplash.com/photo-1", type: "image" }],

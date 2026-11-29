@@ -431,6 +431,7 @@ describe("composer autosave", () => {
     status: "published",
     media: [],
     created_at: "2026-01-29T12:00:00Z",
+    updated_at: "2026-01-29T12:00:00Z",
   };
   const draft = { ...published, id: "post-draft", status: "draft" };
 
@@ -671,6 +672,7 @@ describe("saving moves a post to the list for its saved status", () => {
     status: "published",
     media: [],
     created_at: "2026-01-29T12:00:00Z",
+    updated_at: "2026-01-29T12:00:00Z",
   };
   const draft = { ...live, id: "post-draft", status: "draft" };
 
@@ -1553,7 +1555,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("holds the update's saves when its save cannot be confirmed, says so, and a refresh that finds the same words lets the next save go with that revision", async () => {
-      const srv = server();
+      const srv = server({ answerRevision: false });
       const { result } = await editing(srv);
       const base = fetchMock.getMockImplementation()!;
       let failNextRead = true;
@@ -1630,7 +1632,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     }
 
     it("14: a new update whose save cannot be confirmed keeps its hold through a remount of the page, so its next save is held and never sent without a revision", async () => {
-      const srv = server({ rows: [] });
+      const srv = server({ rows: [], answerRevision: false });
       const view = remountable();
       await waitFor(() =>
         expect(view.result.current.isLoadingDrafts).toBe(false),
@@ -1655,7 +1657,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("14: a revision a refresh confirmed outlives a remount of the page, so the next save goes with it", async () => {
-      const srv = server();
+      const srv = server({ answerRevision: false });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1807,7 +1809,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("18: a save that ends held raises no success toast, so the hold's message is its one announcement", async () => {
-      server();
+      server({ answerRevision: false });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1817,7 +1819,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("2835 item 1: a create's confirming read that the not-set-up answer meets turns the page to the notice, with no stand-in row, no toast, and the writing kept", async () => {
-      server({ rows: [], refuse: (url) => url.includes("&id=") });
+      server({
+        rows: [],
+        answerRevision: false,
+        refuse: (url) => url.includes("&id="),
+      });
       const view = remountable();
       await waitFor(() =>
         expect(view.result.current.isLoadingDrafts).toBe(false),
@@ -1834,7 +1840,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("2835 item 1: Refresh update that the not-set-up answer meets turns the page to the notice, with no toast and the writing kept", async () => {
       let refusing = false;
-      server({ refuse: (url) => refusing && url.includes("&id=") });
+      server({
+        answerRevision: false,
+        refuse: (url) => refusing && url.includes("&id="),
+      });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1974,34 +1983,27 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
       });
 
-      it("F1: an update stored without a revision opens with no hold; its first save goes without one and the next with the revision that save gave it", async () => {
+      it("F1, since WP7 1e: an update read without a revision (none is stored since 20261129060000) is never saved without one", async () => {
         const srv = server({ rows: [unrevised({ id: "draft-1" })], bare: [] });
         const view = await editingDraft();
-        expect(view.result.current.saveHold).toBeNull();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.saveHold).toBeNull();
-        act(() =>
-          view.result.current.handleEditDraft(view.result.current.drafts[0]!),
-        );
-        act(() => view.result.current.setPostContent("<p>Three</p>"));
-        await act(() => view.result.current.handlePost("draft"));
-        expect(srv.sent).toEqual([null, srv.sent[1]]);
-        expect(typeof srv.sent[1]).toBe("string");
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+        expect(srv.sent).not.toContain(null);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+        expect(view.result.current.postContent).toBe("<p>Two</p>");
       });
 
-      it("F1: a confirming read that finds the same words stored without a revision does not call the update changed", async () => {
-        const srv = server({ rows: [unrevised({ id: "draft-1" })] });
-        srv.afterBareSave(() => {
-          (srv.stored.get("draft-1") as { updated_at: unknown }).updated_at =
-            null;
+      it("F1, since WP7 1e: an update read without a revision is held, never called changed, and never saved without one", async () => {
+        const srv = server({
+          rows: [unrevised({ id: "draft-1" })],
+          answerRevision: false,
         });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.saveHold).toBeNull();
+        expect(view.result.current.saveHold?.changed ?? false).toBe(false);
         expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+        expect(srv.sent).not.toContain(null);
       });
 
       it("F1: Reload on a changed hold whose stored update has no revision loads it and ends the hold, so Reload does not loop", async () => {
@@ -2043,7 +2045,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
 
       it("F2: writing typed while Refresh reads stays unsaved writing", async () => {
-        const srv = server();
+        const srv = server({ answerRevision: false });
         const view = await editingDraft();
         failIdReads(1);
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2131,7 +2133,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
 
       it("F3: “Draft saved” is not shown beside a hold or beside the not-set-up notice", async () => {
-        server();
+        server({ answerRevision: false });
         const view = await editingDraft();
         failIdReads(1);
         act(() => view.result.current.setPostContent("<p>Two</p>"));
