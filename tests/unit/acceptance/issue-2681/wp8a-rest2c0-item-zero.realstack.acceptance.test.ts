@@ -6,9 +6,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  accountClosedEvent,
   admitHosts,
   attemptGift,
+  begin,
+  begun,
+  claim,
   configRead,
+  makeDue,
+  report,
+  requestRow,
   feeFund,
   inTx,
   role,
@@ -337,6 +344,75 @@ describe.skipIf(!ADMIN_URL)(
         expect(body).toMatch(
           /:=\s*pg_catalog\.clock_timestamp\(\)\s*-\s*INTERVAL '10 minutes'/,
         );
+      }));
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 part C fix round F7, item 56: a provider result of unknown reported after a disconnect read its waiting set stays linked to the disconnect task (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    const APPLY_SQL = "SELECT public.apply_account_event($1, 1, NULL) AS r";
+
+    const linksOf = async (tenant: string, operation: string) => {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT l.task_id AS task, t.issue_type, l.relationship
+             FROM public.mission_control_task_links AS l
+             JOIN public.mission_control_tasks AS t ON t.id = l.task_id AND t.tenant_id = l.tenant_id
+            WHERE l.tenant_id = $1 AND l.record_id = $2`,
+          [tenant, operation],
+        )
+      ).rows;
+    };
+
+    it("a first send claimed, the disconnect links it while sending, then its result comes back unknown: it stays linked to that task, its outcome unknown, and it is never sent again", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const hosts = await admitHosts(db, fx.A);
+        await feeFund(db, fx.A);
+        const gift = begun(
+          await begin(db, {
+            host: hosts.site,
+            lines: [{ fund: fx.A.fund, amount: 1500 }],
+          }),
+        );
+        expect(await claim(db, gift.operation_id)).toMatchObject({
+          outcome: "claimed",
+        });
+        const eventId = await accountClosedEvent(db, fx.A);
+        await role(db, "service_role");
+        const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
+          task_id: string;
+          status: string;
+        };
+        await role(db, null);
+        expect(applied.status).toBe("disconnected");
+        const linked = [
+          {
+            task: applied.task_id,
+            issue_type: "payment_account_disconnected",
+            relationship: "provider_request_outcome_unknown_disconnected",
+          },
+        ];
+        expect(await linksOf(fx.A.tenant, gift.operation_id)).toEqual(linked);
+        await report(db, gift.operation_id, 1, {
+          result: "unknown",
+          retry_delay_seconds: 30,
+          error_code: "stripe_timeout",
+        });
+        expect(await linksOf(fx.A.tenant, gift.operation_id)).toEqual(linked);
+        expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          outcome_unknown: true,
+        });
+        await makeDue(db, gift.operation_id);
+        expect(await claim(db, gift.operation_id)).toMatchObject({
+          outcome: "binding_inactive",
+        });
       }));
   },
 );
