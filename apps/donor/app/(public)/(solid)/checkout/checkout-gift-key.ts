@@ -11,7 +11,13 @@ export type GiftKeyInputs = {
   sourceSiteId: string | null;
 };
 
-type StoredKey = { key: string; at: number; handedOut: boolean };
+type StoredKey = {
+  key: string;
+  at: number;
+  handedOut: boolean;
+  known: boolean;
+  target: string | null;
+};
 
 type KeyRead =
   | { state: "missing" }
@@ -21,8 +27,10 @@ type KeyRead =
 type Held = {
   key: string;
   name: string;
+  target: string | null;
   stored: boolean;
   handedOut: boolean;
+  known: boolean;
   lost: boolean;
 };
 
@@ -123,6 +131,8 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
       key: value.key,
       at: value.at,
       handedOut: value.handedOut === true,
+      known: value.known === true,
+      target: typeof value.target === "string" ? value.target : null,
     },
   };
 }
@@ -190,6 +200,7 @@ export function createGiftBook(
     shared: StorageLike | null,
     given: {
       tab?: StorageLike | null;
+      target?: string | null;
       now?: number;
       newKey?: () => string;
     } = {},
@@ -204,8 +215,10 @@ export function createGiftBook(
       keep({
         key: remembered.key,
         name,
+        target: given.target ?? null,
         stored: found.state === "found" && found.entry.key === remembered.key,
         handedOut: true,
+        known: found.state === "found" && found.entry.known,
         lost: false,
       });
       return { key: remembered.key, reused: true };
@@ -216,17 +229,22 @@ export function createGiftBook(
         keep({
           key: found.entry.key,
           name,
+          target: found.entry.target ?? given.target ?? null,
           stored: true,
           handedOut: found.entry.handedOut,
+          known: found.entry.known,
           lost: false,
         });
         return { key: found.entry.key, reused: true };
       }
       const key = (given.newKey ?? (() => crypto.randomUUID()))();
+      const target = given.target ?? null;
       const entry: StoredKey = {
         key,
         at: given.now ?? Date.now(),
         handedOut: false,
+        known: false,
+        target,
       };
       if (found.state === "missing" && write(shared, name, entry)) {
         await settle();
@@ -235,8 +253,10 @@ export function createGiftBook(
           keep({
             key: back.entry.key,
             name,
+            target: back.entry.target ?? target,
             stored: true,
             handedOut: back.entry.handedOut,
+            known: back.entry.known,
             lost: false,
           });
           return { key: back.entry.key, reused: true };
@@ -244,13 +264,23 @@ export function createGiftBook(
         keep({
           key,
           name,
+          target,
           stored: back.state === "found",
           handedOut: false,
+          known: false,
           lost: false,
         });
         return { key, reused: false };
       }
-      keep({ key, name, stored: false, handedOut: false, lost: false });
+      keep({
+        key,
+        name,
+        target,
+        stored: false,
+        handedOut: false,
+        known: false,
+        lost: false,
+      });
       return { key, reused: false };
     });
   }
@@ -311,9 +341,35 @@ export function createGiftBook(
     return found.state === "unreadable" || found.entry.handedOut;
   }
 
-  function anyHandedOut(shared: ListedStorage | null): boolean {
-    if ([...held.values()].some((entry) => entry.handedOut)) return true;
-    return (listKeys(shared) ?? []).some(([, entry]) => entry.handedOut);
+  async function markKnown(shared: ListedStorage | null, key: string) {
+    const mine = byKey(key);
+    if (mine) mine.known = true;
+    if (mine && !mine.stored) return;
+    const name =
+      mine?.name ??
+      (listKeys(shared) ?? []).find(([, entry]) => entry.key === key)?.[0];
+    if (!name) return;
+    await exclusive(name, async () => {
+      const found = readKey(shared, name);
+      if (found.state === "found" && found.entry.key === key)
+        write(shared, name, { ...found.entry, known: true });
+    });
+  }
+
+  function unknownPaymentFor(
+    shared: ListedStorage | null,
+    target: string | null,
+  ): boolean {
+    if (!target) return false;
+    const unsettled = (entry: {
+      target: string | null;
+      handedOut: boolean;
+      known: boolean;
+    }) => entry.target === target && entry.handedOut && !entry.known;
+    if ([...held.values()].some(unsettled)) return true;
+    return (listKeys(shared) ?? []).some(
+      ([name, entry]) => !held.has(name) && unsettled(entry),
+    );
   }
 
   function forget(shared: ListedStorage | null, key: string) {
@@ -333,7 +389,8 @@ export function createGiftBook(
     markHandedOut,
     mayHavePayment,
     paymentMayExistFor,
-    anyHandedOut,
+    markKnown,
+    unknownPaymentFor,
     forget,
     clear: () => held.clear(),
   };

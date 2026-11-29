@@ -163,6 +163,9 @@ async function retrieve(
   return heldOf(result.paymentIntent);
 }
 
+const targetId = (target: CheckoutTarget | null) =>
+  target ? `${target.kind}:${target.id}` : null;
+
 function holdsPaymentFor(target: CheckoutTarget | null): boolean {
   if (typeof window === "undefined") return false;
   const stored = rememberedPayment(safeStorage("session"));
@@ -271,6 +274,7 @@ function GiveForm(props: {
 
   const settle = (payment: HeldPayment, key: string, replayed = false) => {
     const result = outcomeOf(payment);
+    if (result.final) void pageGifts.markKnown(safeStorage("local"), key);
     if (payment.status === "canceled") {
       forgetGiftKey(safeStorage("local"), key);
       forgetPayment(safeStorage("session"));
@@ -337,6 +341,7 @@ function GiveForm(props: {
       const shared = safeStorage("local");
       const { key, reused } = await pageGifts.keyFor(giftInputs(), shared, {
         tab,
+        target: targetId(props.client.link.target),
       });
       const held = rememberedPayment(tab);
       if (held?.key === key) {
@@ -403,6 +408,7 @@ function GiveForm(props: {
         }
         const completed = refusal.error === "gift_already_completed";
         const mayHavePayment = pageGifts.mayHavePayment(shared, key);
+        if (completed) void pageGifts.markKnown(shared, key);
         if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
         setOutcome({
           key,
@@ -633,6 +639,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           forgetGiftKey(safeStorage("local"), stored.key);
           forgetPayment(safeStorage("session"));
         }
+        if (FINAL_STATES.has(payment.status))
+          void pageGifts.markKnown(safeStorage("local"), stored.key);
         setHeld({ ...outcomeOf(payment), key: stored.key });
       })
       .catch(() => {
@@ -672,7 +680,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           typeof publishableKey !== "string" ||
           typeof account !== "string"
         ) {
-          setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
+          setPaymentMayExist(
+            pageGifts.unknownPaymentFor(
+              safeStorage("local"),
+              targetId(link.target),
+            ),
+          );
           setConfig({ state: "unavailable" });
           return;
         }
@@ -691,7 +704,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       })
       .catch(() => {
         if (!active) return;
-        setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
+        setPaymentMayExist(
+          pageGifts.unknownPaymentFor(
+            safeStorage("local"),
+            targetId(link.target),
+          ),
+        );
         setConfig({ state: "unavailable" });
       });
     return () => {
@@ -714,13 +732,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     let active = true;
     void stripePromise?.then((stripe) => {
       if (!active || stripe) return;
-      setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
+      setPaymentMayExist(
+        pageGifts.unknownPaymentFor(
+          safeStorage("local"),
+          targetId(link.target),
+        ),
+      );
       setStripeFailed(true);
     });
     return () => {
       active = false;
     };
-  }, [stripePromise]);
+  }, [stripePromise, link.target]);
 
   const cents = typedCents ?? lastCents;
   const total = cents + feeCents(cents, coverFees);
