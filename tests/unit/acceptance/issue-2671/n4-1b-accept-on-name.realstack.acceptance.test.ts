@@ -254,6 +254,87 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual({ ok: false, code: "42501" });
     });
 
+    it("a retry is answered as the first only while what the first granted still stands: a revoked membership or a suspended organization answers 42501 (fix round R4)", async () => {
+      const { user, mail } = await login();
+      const link = await invitation(mail);
+      const first = await committed(user, onThisName, (c) => accept(c, link));
+      expect(first.ok, JSON.stringify(first)).toBe(true);
+      await admin.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+
+      const { user: second, mail: secondMail } = await login();
+      const secondLink = await invitation(secondMail);
+      const secondFirst = await committed(second, onThisName, (c) =>
+        accept(c, secondLink),
+      );
+      expect(secondFirst.ok, JSON.stringify(secondFirst)).toBe(true);
+      await admin.query(
+        "update public.tenants set status = 'suspended' where id = $1",
+        [tenant],
+      );
+      try {
+        expect(
+          await committed(second, onThisName, (c) => accept(c, secondLink)),
+        ).toEqual({ ok: false, code: "42501" });
+      } finally {
+        await admin.query(
+          "update public.tenants set status = 'active' where id = $1",
+          [tenant],
+        );
+      }
+      expect(
+        await committed(second, onThisName, (c) => accept(c, secondLink)),
+      ).toEqual(secondFirst);
+    });
+
+    it("a worker invitation's retry answers 42501 once the login is no longer tied to that worker (fix round R4)", async () => {
+      const { user, mail } = await login();
+      const link = await workerInvitation(mail);
+      const first = await committed(user, onThisName, (c) => accept(c, link));
+      expect(first.ok, JSON.stringify(first)).toBe(true);
+      await admin.query(
+        "delete from public.account_links where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      await admin.query(
+        "update public.missionaries set profile_id = null where tenant_id = $1 and party_id = $2",
+        [tenant, link.party],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+    });
+
+    it("two acceptances by the same login at once: the one that waited on the first is answered as the first, never 42501 (fix round R5)", async () => {
+      const { user, mail } = await login();
+      const link = await invitation(mail);
+      const a = await session(user, onThisName);
+      const b = await session(user, onThisName);
+      try {
+        const firstAnswer = await accept(a, link);
+        expect(firstAnswer.ok, JSON.stringify(firstAnswer)).toBe(true);
+        const waiting = accept(b, link);
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        const blocked = await admin.query(
+          "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%accept_membership_invitation%'",
+        );
+        expect(blocked.rows[0].n).toBeGreaterThanOrEqual(1);
+        await a.query("commit");
+        const secondAnswer = await waiting;
+        expect(secondAnswer).toEqual(firstAnswer);
+        await b.query("commit");
+      } finally {
+        await finish(a);
+        await finish(b);
+      }
+      expect(await memberships(user)).toHaveLength(1);
+    });
+
     it("a login already holding an active plain missionary membership is tied to the worker it was invited as and keeps its one membership", async () => {
       const { user, mail } = await login();
       await admin.query(
