@@ -744,10 +744,12 @@ jobs:
       # access lists never equal the target's and the fingerprint gate stops
       # every hosted release (WP1.6; scripts/sql/hosted-default-privileges.sql).
       - name: Replay every migration on a fresh database
+        id: replay_migrations
         env:
           DATABASE_URL: ${{ env.REPLAY_DATABASE_URL }}
         run: node scripts/verify/supabase-migrations.mjs --hosted-defaults
       - name: Replay Payload migrations on the fresh database
+        id: replay_payload
         env:
           PAYLOAD_DATABASE_URI: ${{ env.REPLAY_DATABASE_URL }}
           PAYLOAD_SECRET: release-replay-payload-secret # pragma: allowlist secret
@@ -756,12 +758,14 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
         run: bun run cms:migrate
       - name: Fingerprint the replay
+        id: fingerprint_replay
         run: >-
           node scripts/release/schema-fingerprint.mjs capture
           --database-url-env REPLAY_DATABASE_URL
           --out "$RUNNER_TEMP/replay-fingerprint.json"
 
       - name: Rebuild the preview database from this head
+        id: rebuild_database
         env:
           RELEASE_DATABASE_URL: ${{ secrets.RELEASE_DATABASE_URL }}
           RELEASE_CMS_OWNER_PASSWORD: ${{ secrets.RELEASE_CMS_OWNER_PASSWORD }}
@@ -770,19 +774,25 @@ jobs:
           RELEASE_SEED_LOGIN_PASSWORD: ${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}
         run: node scripts/release/release-database.mjs preview-rebuild
       - name: Catalog gates and schema fingerprint against the replay
+        id: gates_database
         env:
           RELEASE_DATABASE_URL: ${{ secrets.RELEASE_DATABASE_URL }}
           RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}
           RELEASE_REPLAY_FINGERPRINT: ${{ runner.temp }}/replay-fingerprint.json
         run: node scripts/release/release-database.mjs gates
       - name: Record the expected migration heads
+        id: record_heads
         env:
           RELEASE_DATABASE_URL: ${{ secrets.RELEASE_DATABASE_URL }}
           RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}
         run: node scripts/release/release-database.mjs record-heads
 
+      # Vercel preview-database custom environments are deferred on cost (D-38,
+      # AL-2671). Until PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is set to true,
+      # the job finishes green after record-heads as a database rehearsal.
       - name: Deploy previews on the preview database and check each reads it
         id: deploy_database
+        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         env:
           CORE_PREVIEW_CUSTOM_ENVIRONMENT: preview-database
           CORE_PREVIEW_GIT_BRANCH: ${{ needs.deploy.outputs.head_ref }}
@@ -813,10 +823,12 @@ jobs:
           done
 
       - name: Install Playwright smoke dependencies
+        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         run: bunx playwright install --with-deps chromium
 
       - name: Run headless preview smoke QA on the preview database
         id: smoke_database
+        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         env:
           QA_ADMIN_BASE_URL: ${{ steps.deploy_database.outputs.admin }}
           QA_DONOR_BASE_URL: ${{ steps.deploy_database.outputs.donor }}
@@ -830,7 +842,9 @@ jobs:
         run: |
           set -euo pipefail
           result="PASS"
+          ran=0
           for app in ${PREVIEW_APPS}; do
+            ran=1
             set +e
             PLAYWRIGHT_REPORT_DIR="playwright-report/pr-preview-smoke-${app}" \
               PLAYWRIGHT_OUTPUT_DIR="test-results/pr-preview-smoke-${app}" \
@@ -848,6 +862,10 @@ jobs:
               result="FAIL"
             fi
           done
+          if [[ "${ran}" -eq 0 ]]; then
+            echo "result=SKIPPED" >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
           echo "result=${result}" >>"${GITHUB_OUTPUT}"
           [[ "${result}" == "PASS" ]]
 
@@ -858,27 +876,78 @@ jobs:
           HEAD_SHA: ${{ needs.deploy.outputs.head_sha }}
           PR_NUMBER: ${{ needs.deploy.outputs.pr_number }}
           PROJECT_REF: ${{ vars.RELEASE_SUPABASE_PROJECT_REF }}
-          RESULT: ${{ steps.smoke_database.outputs.result || 'NOT RUN' }}
+          VERCEL_ENV_READY: ${{ vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY }}
+          REPLAY_MIGRATIONS_OUTCOME: ${{ steps.replay_migrations.outcome }}
+          REPLAY_PAYLOAD_OUTCOME: ${{ steps.replay_payload.outcome }}
+          FINGERPRINT_REPLAY_OUTCOME: ${{ steps.fingerprint_replay.outcome }}
+          REBUILD_OUTCOME: ${{ steps.rebuild_database.outcome }}
+          GATES_OUTCOME: ${{ steps.gates_database.outcome }}
+          RECORD_HEADS_OUTCOME: ${{ steps.record_heads.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy_database.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke_database.outcome }}
+          SMOKE_RESULT: ${{ steps.smoke_database.outputs.result }}
           ADMIN_URL: ${{ steps.deploy_database.outputs.admin }}
           DONOR_URL: ${{ steps.deploy_database.outputs.donor }}
           MISSIONARY_URL: ${{ steps.deploy_database.outputs.missionary }}
         shell: bash
         run: |
           set -euo pipefail
+          db_ok="true"
+          for outcome in \
+            "${REPLAY_MIGRATIONS_OUTCOME:-}" \
+            "${REPLAY_PAYLOAD_OUTCOME:-}" \
+            "${FINGERPRINT_REPLAY_OUTCOME:-}" \
+            "${REBUILD_OUTCOME:-}" \
+            "${GATES_OUTCOME:-}" \
+            "${RECORD_HEADS_OUTCOME:-}"; do
+            if [[ "${outcome}" != "success" ]]; then
+              db_ok="false"
+            fi
+          done
+          vercel_enabled="false"
+          if [[ "${VERCEL_ENV_READY,,}" == "true" ]]; then
+            vercel_enabled="true"
+          fi
+          if [[ "${db_ok}" != "true" ]]; then
+            overall_result="FAIL"
+            db_summary="FAIL (replay/migrations=${REPLAY_MIGRATIONS_OUTCOME:-not run}, replay/payload=${REPLAY_PAYLOAD_OUTCOME:-not run}, fingerprint=${FINGERPRINT_REPLAY_OUTCOME:-not run}, rebuild=${REBUILD_OUTCOME:-not run}, gates=${GATES_OUTCOME:-not run}, record-heads=${RECORD_HEADS_OUTCOME:-not run})"
+            if [[ "${vercel_enabled}" != "true" ]]; then
+              hosted_summary="NOT DEPLOYED (skipped; repository variable PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true)"
+            else
+              hosted_summary="NOT RUN (skipped because the database rehearsal did not pass)"
+            fi
+          else
+            db_summary="PASS (rebuilt, catalog and fingerprint gates passed, expected heads recorded)"
+            if [[ "${vercel_enabled}" != "true" ]]; then
+              overall_result="DATABASE REHEARSAL PASS"
+              hosted_summary="NOT DEPLOYED (repository variable PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true; Vercel preview-database environment is not wired yet)"
+            elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "PASS" ]]; then
+              overall_result="PASS"
+              hosted_summary="PASS (deployed to preview-database and smoke QA passed)"
+            elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "SKIPPED" ]]; then
+              overall_result="DATABASE REHEARSAL PASS"
+              hosted_summary="NOT DEPLOYED (no app surface changed in this pull request)"
+            else
+              overall_result="FAIL"
+              hosted_summary="FAIL (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run}, smoke-result=${SMOKE_RESULT:-NOT RUN})"
+            fi
+          fi
           body_file="${RUNNER_TEMP}/preview-database-smoke.md"
           cat >"${body_file}" <<BODY
           # Preview Database Smoke QA
 
-          This pull request carries a migration, so its preview ran on the
+          This pull request carries a migration, so its database rehearsal ran on the
           disposable preview Supabase project, rebuilt from this head.
 
-          Result: ${RESULT}
+          Result: ${overall_result}
+          Database rehearsal: ${db_summary}
+          Hosted preview: ${hosted_summary}
           Commit: ${HEAD_SHA}
           Preview project: ${PROJECT_REF}
 
-          - Admin: ${ADMIN_URL:-skipped}
-          - Donor: ${DONOR_URL:-skipped}
-          - Missionary: ${MISSIONARY_URL:-skipped}
+          - Admin: ${ADMIN_URL:-not deployed}
+          - Donor: ${DONOR_URL:-not deployed}
+          - Missionary: ${MISSIONARY_URL:-not deployed}
 
           No secrets were printed. Development was not touched.
 
