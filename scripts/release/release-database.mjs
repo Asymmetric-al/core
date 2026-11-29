@@ -29,14 +29,13 @@
 // command line. The job's own psql queries (lib/postgres.mjs) take the
 // connection from PG* variables and the values they need from named variables.
 import { spawnSync } from "node:child_process";
-import { X509Certificate, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  ENVIRONMENT_MARKERS,
   RELEASE_DATABASE_CONTRACT,
   isForwardMarkerChange,
   parseReleaseHealth,
@@ -56,16 +55,18 @@ import {
   readSeedExpectations,
 } from "../verify/seed-counts.mjs";
 import { runCatalogGates } from "./catalog-gates.mjs";
-import {
-  KNOWN_PROJECT_REFS,
-  assertDatabaseTarget,
-} from "./lib/database-target.mjs";
+import { assertDatabaseTarget } from "./lib/database-target.mjs";
 import { readAppliedMigrations } from "./lib/ledgers.mjs";
 import {
   argon2idVerifier,
   assertLoginPassword,
 } from "./lib/login-password.mjs";
 import { queryJson, runPsql } from "./lib/postgres.mjs";
+import {
+  RELEASE_ENVIRONMENTS,
+  ReleaseStop,
+  readDatabaseCa,
+} from "./lib/release-environment.mjs";
 import { assertRolePassword, scramSha256Verifier } from "./lib/scram.mjs";
 import {
   checkMigrationOrder,
@@ -84,33 +85,12 @@ const repoRoot = path.resolve(
   "..",
 );
 
-/**
- * What each release environment may touch. Until WP11 the production-target
- * deployments use the development database (plan 12, "The production-named
- * project until WP11"), so the production job refuses the preview project,
- * the production-named project that serves as the disposable preview
- * database; WP11 changes that line. The preview environment refuses
- * development, the shared database, whatever its configuration says.
- */
-export const RELEASE_ENVIRONMENTS = Object.freeze({
-  production: Object.freeze({
-    markers: ENVIRONMENT_MARKERS,
-    forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.preview]),
-    rebuild: "first-only",
-  }),
-  preview: Object.freeze({
-    markers: Object.freeze(["disposable"]),
-    forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.development]),
-    rebuild: "disposable",
-  }),
-});
+export { RELEASE_ENVIRONMENTS, ReleaseStop, readDatabaseCa };
 
 export const CMS_ROLES = Object.freeze({
   cms_owner: "RELEASE_CMS_OWNER_PASSWORD",
   cms_runtime: "RELEASE_CMS_RUNTIME_PASSWORD",
 });
-
-export class ReleaseStop extends Error {}
 
 /**
  * WP1.1's reset rule (scripts/lib/environment-marker.mjs, on its branch until
@@ -203,65 +183,6 @@ export function readReleaseSettings(env = process.env) {
  * (payloadMigrate). The rest of the address is left as it was, byte for byte.
  * A loopback address is left alone. `remove` deletes the file.
  */
-const PEM_CERTIFICATE =
-  /-----BEGIN CERTIFICATE-----\n[\s\S]*?\n-----END CERTIFICATE-----/g;
-
-/**
- * Review M3: what RELEASE_DATABASE_SSL_CA holds, read before anything is
- * written: exactly one PEM certificate and nothing else, a CA, valid now.
- * Node's X509Certificate reads only the first certificate of a bundle, so the
- * blocks are counted first. A stop says what was found (how many, the
- * subject, the dates, the SHA-256 fingerprint), never the content. No
- * fingerprint is pinned here: the runbook gives it for the owner to compare,
- * and a rotation by Supabase must not need a release of ours. Returns the one
- * certificate as a PEM block. `name` is what the messages call the PEM's
- * holder: the CMS runner reads the file PGSSLROOTCERT names with this same
- * check (scripts/cms/lib/postgres.mjs, assertProjectCaFile).
- */
-export function readDatabaseCa(
-  pem,
-  { now = new Date(), name = "RELEASE_DATABASE_SSL_CA" } = {},
-) {
-  const text = String(pem ?? "")
-    .replace(/\r\n/g, "\n")
-    .trim();
-  const blocks = text.match(PEM_CERTIFICATE) ?? [];
-  if (blocks.length === 0)
-    stop(
-      `${name} holds no PEM certificate. Set it to the project's CA certificate, the PEM from its Database settings.`,
-    );
-  if (blocks.length > 1)
-    stop(
-      `${name} holds ${blocks.length} certificates; it must hold exactly one, the project's CA.`,
-    );
-  if (text !== blocks[0])
-    stop(
-      `${name} holds something besides one certificate. It must hold the project's CA certificate and nothing else.`,
-    );
-  let certificate;
-  try {
-    certificate = new X509Certificate(blocks[0]);
-  } catch (error) {
-    stop(
-      `${name}'s certificate cannot be read (${error?.code ?? "not a certificate"}).`,
-    );
-  }
-  const found = `subject ${certificate.subject.replace(/\n/g, ", ")}, SHA-256 ${certificate.fingerprint256}`;
-  if (!certificate.ca)
-    stop(
-      `${name} holds a certificate that is not a CA (${found}). Set it to the project's CA certificate from its Database settings.`,
-    );
-  if (now < new Date(certificate.validFrom))
-    stop(
-      `${name}'s CA is not valid until ${certificate.validFrom} (${found}).`,
-    );
-  if (now > new Date(certificate.validTo))
-    stop(
-      `${name}'s CA expired on ${certificate.validTo} (${found}). Take the current CA from the project's Database settings and follow "If the CA is rotated or expires" in docs/ops/release-job.md.`,
-    );
-  return `${blocks[0]}\n`;
-}
-
 export function withDatabaseCaFile(
   settings,
   { tempRoot = process.env.RUNNER_TEMP || os.tmpdir(), now = new Date() } = {},
@@ -571,7 +492,7 @@ function sweepEnvironment(settings, runtime, secret) {
 }
 
 export const SWEEP_RERUN =
-  'This release stopped after its migrations, before the gates, the heads and the deployment. Re-run the release: every write of the sweep is idempotent (docs/ops/release-job.md, "If the Site presentation sweep stops").';
+  'This release stopped after its migrations, before the gates, the heads and the deployment. Start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub\'s Re-run: every write of the sweep is idempotent (docs/ops/release-job.md, "If the Site presentation sweep stops").';
 
 export function sweepSitePresentations({
   settings,
@@ -624,7 +545,7 @@ export function sweepSitePresentations({
   for (const line of printed) log(line);
   if (result.error || result.status !== 0)
     stop(
-      `The Site presentation sweep stopped (exit ${result.status ?? result.error?.code ?? "unknown"}${printed.length ? `: ${printed.at(-1)}` : ""}). Every presentation it wrote is kept, and a re-run writes only those still missing. ${next}`,
+      `The Site presentation sweep stopped (exit ${result.status ?? result.error?.code ?? "unknown"}${printed.length ? `: ${printed.at(-1)}` : ""}). Every presentation it wrote is kept, and the next fresh dispatch writes only those still missing. ${next}`,
     );
   const after = judgeSitePresentations(
     readSitePresentationState({ databaseUrl: settings.databaseUrl, query }),

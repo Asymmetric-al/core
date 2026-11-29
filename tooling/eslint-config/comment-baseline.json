@@ -1265,7 +1265,7 @@
   "scripts/release/migration-heads.mjs": 9,
   "scripts/release/production.mjs": 1,
   "scripts/release/release-blockers.mjs": 8,
-  "scripts/release/release-database.mjs": 102,
+  "scripts/release/release-database.mjs": 100,
   "scripts/release/schema-fingerprint.mjs": 22,
   "scripts/release/vercel-release.mjs": 31,
   "scripts/repair-workspace-links.mjs": 15,
