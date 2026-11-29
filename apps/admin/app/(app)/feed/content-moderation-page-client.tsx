@@ -45,16 +45,16 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
 } from "./update-review-controls";
 import {
+  authorName,
   ModerationNotice,
   useModerationFeed,
-  type ModerationAuthor,
   type ModerationPost,
   type ModerationPostsResponse,
   type PublicationMode,
@@ -99,13 +99,6 @@ function staffLabel(value: string | null | undefined, fallback: string) {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : fallback;
 }
 
-function authorName(author: ModerationAuthor | null) {
-  return (
-    author?.full_name?.trim() ||
-    [author?.first_name, author?.last_name].filter(Boolean).join(" ").trim() ||
-    "Unknown person"
-  );
-}
 function bodyText(content: string) {
   const parsed = parseContent(content);
   if (typeof parsed === "string")
@@ -398,27 +391,53 @@ function Posts({
 }
 
 export default function ContentModerationPage() {
-  const [notice, setNotice] = useState<string | null>(null);
+  const id = useId();
+  const [notices, setNotices] = useState<
+    ReadonlyMap<string, { text: string; times: number }>
+  >(() => new Map());
+  const [actions] = useState(() => {
+    const sent = new Map<string, number>();
+    return {
+      announce: (key: string, notice: string) =>
+        setNotices((current) =>
+          new Map(current).set(key, {
+            text: notice,
+            times: (current.get(key)?.times ?? 0) + 1,
+          }),
+        ),
+      settle: (key: string) =>
+        setNotices((current) => {
+          if (!current.has(key)) return current;
+          const next = new Map(current);
+          next.delete(key);
+          return next;
+        }),
+      begin: (key: string) => {
+        const turn = (sent.get(key) ?? 0) + 1;
+        sent.set(key, turn);
+        return () => sent.get(key) === turn;
+      },
+    };
+  });
   return (
-    <ModerationNotice value={setNotice}>
+    <ModerationNotice value={actions}>
       <ModerationQueuePage
-        notice={
-          notice ? (
-            <Alert variant="warning">
-              <AlertTitle>A decision could not be confirmed</AlertTitle>
-              <AlertDescription>
-                <p>{notice}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setNotice(null)}
-                >
-                  Dismiss
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null
-        }
+        notice={[...notices].map(([key, notice], index) => (
+          <Alert key={`${key}:${notice.times}`} variant="warning">
+            <AlertTitle>Not confirmed</AlertTitle>
+            <AlertDescription>
+              <p id={`${id}-notice-${index}`}>{notice.text}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={() => actions.settle(key)}
+              >
+                Dismiss
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ))}
       />
     </ModerationNotice>
   );

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NextRequest } from "next/server";
+
 import {
+  admitOperatorArea,
   isOperationsAddress,
   isOperatorAreaPath,
   OPERATOR_AREA_ROOT,
@@ -116,8 +119,12 @@ describe("AL-2675 WP2c part 2a, T1: which requests come from an operations addre
     ).toBe(false);
   });
 
-  it.each(["x-asym-front-stamp", "x-asym-front-origin"])(
-    "refuses a listed host that carries %s, valid or not",
+  it.each([
+    "x-asym-front-stamp",
+    "x-asym-front-origin",
+    "x-asym-front-visitor",
+  ])(
+    "refuses a listed host that carries %s, valid or not (fix round R9 adds the visitor)",
     (header) => {
       expect(
         isOperationsAddress(
@@ -269,4 +276,23 @@ describe("AL-2675 WP2c part 2a, T1: OPERATIONS_NAMES read at run time", () => {
     ).toEqual(["ops.example:443"]);
     expect(logged).toEqual([]);
   });
+});
+
+describe("the operator area refuses every front header alike (fix round R9)", () => {
+  it.each([
+    "x-asym-front-stamp",
+    "x-asym-front-origin",
+    "x-asym-front-visitor",
+  ])(
+    "a request for the area at the operations address that carries %s is not found",
+    async (header) => {
+      const response = await admitOperatorArea(
+        new NextRequest("http://ops.example.test/operator", {
+          headers: { host: "ops.example.test", [header]: "x" },
+        }),
+        { OPERATIONS_NAMES: "ops.example.test" },
+      );
+      expect(response?.status).toBe(404);
+    },
+  );
 });

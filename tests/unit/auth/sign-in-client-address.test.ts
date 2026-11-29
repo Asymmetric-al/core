@@ -84,11 +84,27 @@ describe("the visitor the front's stamp carried, on a dashboard (N4 1b, issue 28
     },
   );
 
-  it("on, a request that reached the dashboard directly (the operations address) has no stamped visitor and keeps the platform's x-forwarded-for (guard)", () => {
+  it("on, a request that reached the dashboard directly at the operations address keeps the platform's x-forwarded-for (fix round R2; base: any request without a stamped visitor did)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    expect(keyFrom({ "x-forwarded-for": "198.51.100.9" })).toBe("198.51.100.9");
+    vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
+    expect(
+      keyFrom({ host: "ops.example.test", "x-forwarded-for": "198.51.100.9" }),
+    ).toBe("198.51.100.9");
   });
+
+  it.each(["/admin", "/missionary"])(
+    "on, under %s, a request with no stamped visitor that is not the operations address has no key, never the front's x-forwarded-for (fix round R2)",
+    (base) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
+      expect(
+        keyFrom({ host: "admin.internal.test", "x-forwarded-for": "10.0.0.1" }),
+      ).toBeNull();
+      expect(keyFrom({ "x-forwarded-for": "10.0.0.1" })).toBeNull();
+    },
+  );
 
   it.each([
     ["on, on the donor app", "1", ""],

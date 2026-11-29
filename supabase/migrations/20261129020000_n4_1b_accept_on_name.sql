@@ -8,8 +8,11 @@
 --    accepted, after the same constant-time verifier check as
 --    private.resolve_invitation_for_caller, it answers that acceptance as it
 --    was answered: the invitation's fields and the membership, revived flag
---    and worker its audit row recorded. Anything else answers NULL. It takes
---    no lock and writes nothing.
+--    and worker its audit row recorded, while what it granted still stands:
+--    that membership active and not revoked, the organization active, and
+--    for a worker invitation the login still tied to that worker (its row
+--    names the login and their account link exists). Anything else answers
+--    NULL. It takes no lock and writes nothing.
 -- 2. tenant_guard.accept_membership_invitation: its text from
 --    20261127090300 with four changes.
 --    a. When the request names an organization (x-asym-tenant, which the
@@ -19,7 +22,9 @@
 --       written. A request naming none (the switch off) is accepted as
 --       before.
 --    b. A retry by the login that accepted, whose first answer was lost, is
---       answered as the first, through item 1, under the same name rule.
+--       answered as the first, through item 1, under the same name rule; so
+--       is one that overlapped the first: after the invitation's locked
+--       read, an invitation no longer issued asks item 1 before it refuses.
 --    c. An invitation naming a Party reads the Party and refuses any
 --       isolation level but READ COMMITTED (25001) before it locks the
 --       organization's row (issue 2835 item 11: at REPEATABLE READ the lock
@@ -41,8 +46,11 @@
 -- lock_timeout stops a run rather than queue it.
 --
 -- What the running build does: nothing sends x-asym-tenant to acceptance
--- yet, so every acceptance it makes is answered as before; a retry it sends
--- after a lost answer now succeeds.
+-- yet, so every acceptance it makes is answered as before, except that a
+-- retry it sends after a lost answer now succeeds while the acceptance still
+-- stands, and a worker invitation accepted by a login that already holds the
+-- active missionary membership it grants now ties that login to the worker
+-- instead of answering 23505.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
 -- next run at CREATE FUNCTION private.accepted_invitation_answer (42723),
@@ -65,7 +73,7 @@
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
 --   CREATE OR REPLACE FUNCTION tenant_guard.accept_membership_invitation(
---   \lines 445-692 of 20261127090300_wp5_rest2b_worker_invitations.sql
+--   \lines 446-692 of 20261127090300_wp5_rest2b_worker_invitations.sql
 --   RESET ROLE;
 --   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   DROP FUNCTION private.accepted_invitation_answer(TEXT, TEXT, UUID);
@@ -161,7 +169,29 @@ BEGIN
    ORDER BY a.created_at DESC, a.id DESC
    LIMIT 1;
 
-  IF v_details IS NULL THEN
+  IF v_details IS NULL
+     OR NOT EXISTS (
+          SELECT 1 FROM public.tenants AS t
+           WHERE t.id = v_inv.tenant_id AND t.status = 'active')
+     OR NOT EXISTS (
+          SELECT 1 FROM authz.memberships AS m
+           WHERE m.tenant_id = v_inv.tenant_id
+             AND m.id = (v_details ->> 'membership_id')::UUID
+             AND m.user_id = p_caller_id
+             AND m.is_active
+             AND m.revoked_at IS NULL)
+     OR (v_inv.party_id IS NOT NULL AND NOT (
+          EXISTS (
+            SELECT 1 FROM public.missionaries AS w
+             WHERE w.tenant_id = v_inv.tenant_id
+               AND w.id = (v_details ->> 'worker_id')::UUID
+               AND w.party_id = v_inv.party_id
+               AND w.profile_id = p_caller_id)
+          AND EXISTS (
+            SELECT 1 FROM public.account_links AS al
+             WHERE al.tenant_id = v_inv.tenant_id
+               AND al.party_id = v_inv.party_id
+               AND al.user_id = p_caller_id))) THEN
     RETURN NULL;
   END IF;
 
@@ -187,8 +217,9 @@ $$;
 
 COMMENT ON FUNCTION private.accepted_invitation_answer(TEXT, TEXT, UUID) IS
   'Retry reader for accept_membership_invitation (AL-2671 N4 1b; issue 2835 item 3). For an invitation the same login accepted, '
-  'after the constant-time verifier check, answers that acceptance as it was answered, from the invitation and its audit row; '
-  'NULL for anything else. No lock, no write.';
+  'after the constant-time verifier check, answers that acceptance as it was answered, from the invitation and its audit row, '
+  'while the membership it names is active and not revoked, the organization is active and, for a worker invitation, the login '
+  'is still tied to that worker; NULL for anything else. No lock, no write.';
 
 ALTER FUNCTION private.accepted_invitation_answer(TEXT, TEXT, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.accepted_invitation_answer(TEXT, TEXT, UUID)
@@ -305,6 +336,13 @@ BEGIN
   WHERE i.tenant_id = v_match.tenant_id
     AND i.id = v_match.invitation_id
     FOR UPDATE;
+
+  IF FOUND AND v_inv.status <> 'issued' THEN
+    v_prior := private.accepted_invitation_answer(p_selector, p_verifier, v_actor);
+    IF v_prior IS NOT NULL AND (v_prior ->> 'tenant_id')::UUID = v_match.tenant_id THEN
+      RETURN v_prior;
+    END IF;
+  END IF;
 
   IF NOT FOUND
      OR v_inv.status <> 'issued'
@@ -467,7 +505,7 @@ COMMENT ON FUNCTION tenant_guard.accept_membership_invitation(TEXT, TEXT) IS
   'refuses platform operators and issuer self-acceptance, verifies selector, verifier digest, '
   'live status, expiry, and caller confirmed email before entering the tenant or locking any row; '
   'when the request names an organization (x-asym-tenant: the verified name''s, with the switch on) refuses another organization''s invitation (42501) before entering it; '
-  'answers a retry by the login that accepted as the first (private.accepted_invitation_answer); '
+  'answers a retry by the login that accepted as the first (private.accepted_invitation_answer), also one that overlapped the first; '
   'revives revoked same-role rows cleanly. An invitation that names a worker''s Party is accepted only at READ COMMITTED (25001, checked before the organization''s row is locked), '
   'under the donor writer''s lock taken after the organization''s row and before the caller''s memberships, and ties the login to that worker '
   'through private.accept_worker_invitation (login set where NULL, account link ''invitation''), refusing a worker with a login (55006) '

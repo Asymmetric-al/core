@@ -1,5 +1,9 @@
 import { FRONT_VISITOR_HEADER } from "@asym/auth/front-stamp";
 import {
+  isOperationsAddress,
+  operationsNamesFromEnv,
+} from "@asym/auth/operator-area";
+import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
@@ -80,15 +84,18 @@ function clientKey(entry: string): string | null {
     .join(":")}::/64`;
 }
 
-function stampedVisitor(request: Request): string | null {
-  if (!isServeUnderPathsEnabled() || appBasePath() === "") return null;
-  return request.headers.get(FRONT_VISITOR_HEADER);
+function behindTheFront(request: Request): boolean {
+  return (
+    isServeUnderPathsEnabled() &&
+    appBasePath() !== "" &&
+    !isOperationsAddress(request.headers, operationsNamesFromEnv(process.env))
+  );
 }
 
 export function signInClientAddress(request: Request): string | null {
-  const first =
-    stampedVisitor(request) ??
-    request.headers.get("x-forwarded-for")?.split(",")[0];
+  const first = behindTheFront(request)
+    ? request.headers.get(FRONT_VISITOR_HEADER)
+    : request.headers.get("x-forwarded-for")?.split(",")[0];
   return first ? clientKey(first) : null;
 }
 

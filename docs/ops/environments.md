@@ -273,14 +273,14 @@ Set `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` to the HTTPS development or
 Supabase-specific development values must resolve to project ref
 `pnmlrbgjiqzzsthsoikm`:
 
-| Variable                        | Admin | Donor | Missionary | Notes                                                                         |
-| ------------------------------- | ----- | ----- | ---------- | ----------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Yes   | Yes   | Yes        | `https://pnmlrbgjiqzzsthsoikm.supabase.co`                                    |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes   | Yes   | Yes        | Client-safe key from the development Supabase project                         |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Yes   | Yes   | Yes        | Server-only key from the development Supabase project                         |
-| `SUPABASE_DB_URL`               | No    | No    | No         | Release-only; remove project and team-shared entries that reach any app.      |
-| `PAYLOAD_DATABASE_URI`          | Yes   | No    | No         | Restricted `cms_runtime` role on the development session pooler; verify-full. |
-| `PAYLOAD_DATABASE_SSL_CA`       | Yes   | No    | No         | Development project CA used to verify the pooler.                             |
+| Variable                        | Admin | Donor | Missionary | Notes                                                                                                      |
+| ------------------------------- | ----- | ----- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Yes   | Yes   | Yes        | `https://pnmlrbgjiqzzsthsoikm.supabase.co`                                                                 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes   | Yes   | Yes        | Client-safe key from the development Supabase project                                                      |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Yes   | Yes   | Yes        | Server-only key from the development Supabase project                                                      |
+| `SUPABASE_DB_URL`               | No    | No    | No         | Release-only; remove project entries and unlink team-shared entries from every app environment they reach. |
+| `PAYLOAD_DATABASE_URI`          | Yes   | No    | No         | Restricted `cms_runtime` role on the development session pooler; verify-full.                              |
+| `PAYLOAD_DATABASE_SSL_CA`       | Yes   | No    | No         | Development project CA used to verify the pooler.                                                          |
 
 On admin also set `PAYLOAD_SECRET`. Payload and the Web Studio tenant cookie take their signing key from it; if it is unset, the admin app throws outside local development and tests (`apps/admin/src/cms/payload-secret.ts`). Donor and missionary do not use it.
 
@@ -622,7 +622,7 @@ switch state even on the donor project, whose health URL never changes.
 4. On the shared origin verify that a sign-in or sign-out in each app clears the prior person's Web Studio clipboard when admin opens.
 5. No operator is on the list without a verified factor when the switch goes on: list the operators (`scripts/platform/operators.mjs list`) and check each one's verified TOTP factor in the project's Auth users ([platform operators](platform-operators.md#owner-steps-for-a-hosted-project), steps 2 and 3).
 6. Record hosted observations 0–13, including upload, provider paths and the rollback floor, as passed or unobserved. The N3 implementation has no hosted observations from this window.
-7. Core's sign-in limits count by the visitor's address. With the switch on, the front signs the platform's address of the visitor into the stamp of every request it rewrites to the two dashboards, and a dashboard counts by that stamped address only ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), N4 1b). Before switching on, the front and both dashboards run a build that carries it: a dashboard on an older build counts every front-rewritten sign-in as the front's own address.
+7. Core's sign-in limits count by the visitor's address. With the switch on, the front signs the platform's address of the visitor into the stamp of every request it rewrites to the two dashboards, and a dashboard counts by that stamped address only ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), N4 1b). A dashboard answers `403` to a stamp of a version it does not verify, so the switch goes on only when donor and both dashboards run a build that verifies the version donor signs (`v2` from N4 1b).
 8. The switch-on release, and any later switch-off, is dispatched by hand by the coordinator and watched to its end: after a stop or a cancelled run, dispatch again until `plan` logs every app in the release's state and the run passes. Follow [Release job](release-job.md#if-a-promotion-fails-part-way).
 
 ### 5.9 The operator area's operations address (`OPERATIONS_NAMES`)

@@ -92,6 +92,14 @@ Signed-in reads follow `authz.current_tenant_id()`. Since the second release of 
 
 **Realtime:** since the second release of WP2b no tenant table is in `supabase_realtime`, `funds` included (plan 5.2): a subscription would need a read policy that ignores the active tenant. The catalog gate fails a published tenant table.
 
+## `posts`: the columns an anonymous caller reads (AL-2680)
+
+`posts` is not one of the five tables, but it is the tenant table the public ministry website reads without a login. Since WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql:404-429`) `anon` holds no table-wide `SELECT` on `public.posts`, only `SELECT` on these eighteen columns, the ones that existed before that file:
+
+`id`, `tenant_id`, `missionary_id`, `ministry_assignment_id`, `title`, `content`, `media`, `image_url`, `type`, `post_type`, `status`, `visibility`, `like_count`, `prayer_count`, `fires_count`, `comment_count`, `created_at`, `updated_at`.
+
+Its one policy, `posts anonymous approved read` (`TO anon`), admits a row only when `review_state = 'approved' AND status = 'published' AND visibility = 'public' AND NOT worker_withheld`. It names no tenant, so an approved public update of any organization is readable. `anon` cannot read the eight review columns (`review_state`, `author_user_id`, `reviewed_by`, `reviewed_by_assignment_id`, `reviewed_at`, `review_reason`, `worker_withheld`, `content_version`), and a `select *` from `anon` is refused (`42501`). A column added later reaches `anon` only through a migration that grants it by name.
+
 ## Live names and the pre-assert
 
 The migration drops the legacy policies by the names it finds in `pg_policies`, never with `IF EXISTS`. Before dropping, a pre-assert checks each table: at least one policy, and every policy is `public read` or `tanstack browser read`, `SELECT`, qual `true`, no `WITH CHECK`, roles within `{anon, authenticated}`. Anything else (an extra policy, a missing policy, another command or role) raises, naming the table and what it found. The deploy stops and Samson rules; the accepted set is never widened silently.

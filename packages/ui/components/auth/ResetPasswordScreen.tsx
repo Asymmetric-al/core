@@ -28,7 +28,7 @@ import {
   AuthMessage,
   AuthShell,
 } from "./auth-primitives";
-import { ButtonLink } from "../shadcn/button";
+import { Button, ButtonLink } from "../shadcn/button";
 
 /** Matches registration and the change-password form. */
 const MIN_PASSWORD_LENGTH = 8;
@@ -160,9 +160,9 @@ function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
         </AuthCardHeader>
         <AuthCardContent>
           <div className="flex flex-col gap-3">
-            <ButtonLink render={<Link href={PASSWORD_RECOVERY_PATHS.reset} />}>
+            <Button type="button" onClick={() => window.location.reload()}>
               Try again
-            </ButtonLink>
+            </Button>
             <ButtonLink variant="ghost" render={<Link href={loginHref} />}>
               Back to sign in
             </ButtonLink>

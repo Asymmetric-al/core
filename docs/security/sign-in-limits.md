@@ -21,7 +21,10 @@ address, no organization and no login.
   visitor's own only where the host platform overwrites that header (Vercel
   does). With the serve-under-paths switch on, a dashboard behind the front
   reads it instead from the front's signed stamp (`x-asym-front-visitor`),
-  never from its own `x-forwarded-for`, which names the front. Every spelling of one address gives one key: brackets, a port and an
+  never from its own `x-forwarded-for`, which names the front: a request there
+  that carries no stamped visitor has no address key and is answered as
+  unavailable. Only a request that reaches a dashboard directly at the
+  operations address keeps the platform's `x-forwarded-for`. Every spelling of one address gives one key: brackets, a port and an
   IPv6 zone are dropped, and an IPv4-mapped IPv6 address, dotted or in hex, is
   counted as the IPv4 address. An IPv6 client is counted by its /64, so two
   clients share a key only by sharing an IPv4 address or an IPv6 /64. An entry

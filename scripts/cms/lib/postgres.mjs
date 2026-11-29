@@ -12,7 +12,7 @@ import {
   libpqQueryEntries,
 } from "../../../packages/env/src/database-url.mjs";
 import { requirePsqlHonoursRequireAuth } from "../../lib/psql.mjs";
-import { readDatabaseCa } from "../../release/release-database.mjs";
+import { readDatabaseCa } from "../../release/lib/release-environment.mjs";
 import { LOCAL_DATABASE_URL } from "./local-data.mjs";
 
 /**

@@ -85,10 +85,11 @@ own password.
    serve-under-paths switch on, a request the front rewrote to a dashboard
    carries the platform's address of the visitor in the front's signed stamp
    (ADR 0017, decision 3), and the limits on that dashboard read it only from
-   there, never from `x-forwarded-for`, which is the front's own; a request
-   that reaches a dashboard directly (the operations address) has no stamped
-   visitor and keeps the platform's `x-forwarded-for`. The donor app and off
-   mode never read the stamp's header (N4 1b).
+   there, never from `x-forwarded-for`, which is the front's own: a request
+   there with no stamped visitor has no address key and is answered as
+   unavailable. Only a request that reaches a dashboard directly at the
+   operations address keeps the platform's `x-forwarded-for`. The donor app
+   and off mode never read the stamp's header (N4 1b and its fix round).
 
 5. **A new password needs the current one, or a recovery session, used once.**
    The password route checks the current password with a separate, cookie-free

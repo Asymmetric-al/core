@@ -26,9 +26,8 @@ describe.skipIf(!ADMIN_URL)(
     let replay: Replay;
 
     beforeAll(async () => {
-      replay = await new Replay(ADMIN_URL!, false).build(
-        (file) => file >= REVIEW,
-      );
+      replay = new Replay(ADMIN_URL!, false);
+      await replay.build((file) => file >= REVIEW);
       const db = await replay.db();
       await db.query("begin");
       await db.query(fixtureSql(id));
@@ -47,9 +46,9 @@ describe.skipIf(!ADMIN_URL)(
     it("B-115 and reads.10: a restriction open while the migration starts commits first, and every post that existed starts approved with its author, the restricted worker's withheld", async () => {
       const restrictor = new pg.Client({ connectionString: replay.url });
       const migrator = new pg.Client({ connectionString: replay.url });
-      await restrictor.connect();
-      await migrator.connect();
       try {
+        await restrictor.connect();
+        await migrator.connect();
         const restrictorPid = await backendPid(restrictor);
         const migratorPid = await backendPid(migrator);
         await restrictor.query("begin");

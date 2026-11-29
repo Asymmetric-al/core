@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
+import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -74,6 +75,15 @@ export const PUT = withOperation(
       return NextResponse.json(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
+      );
+    if (error && !provesRollback(error.code))
+      return NextResponse.json(
+        {
+          error:
+            "Couldn’t confirm whether that went through. Check the policy before you try again.",
+          code: "UNCONFIRMED",
+        },
+        { status: 503 },
       );
     if (error)
       return NextResponse.json(

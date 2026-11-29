@@ -44,7 +44,10 @@ export interface StackValues {
   dbUrl: string;
 }
 
-export function stackValuesFromStatus(output: string): StackValues {
+export function stackValuesFromStatus(
+  output: string,
+  workdirVariable = "N2_ON_SUPABASE_WORKDIR",
+): StackValues {
   const reported: Record<string, string> = {};
   for (const line of output.split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
@@ -55,7 +58,7 @@ export function stackValuesFromStatus(output: string): StackValues {
   );
   if (missing.length > 0) {
     throw new Error(
-      `the local Supabase stack did not report ${missing.join(", ")}; start it with \`bun run supabase -- start --workdir <scratch copy>\` and set N2_ON_SUPABASE_WORKDIR`,
+      `the local Supabase stack did not report ${missing.join(", ")}; start it with \`bun run supabase -- start --workdir <scratch copy>\` and set ${workdirVariable}`,
     );
   }
   const values = {
