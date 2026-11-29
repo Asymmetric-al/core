@@ -88,7 +88,7 @@ export function DonorsPageHeader() {
       <React.Suspense fallback={null}>
         <OpenAddPartnerFromLink
           onOpen={openAdd}
-          paused={view.status.notSetUp}
+          paused={view.status.notSetUp || view.status.isLoading}
         />
       </React.Suspense>
     </PageHeader>

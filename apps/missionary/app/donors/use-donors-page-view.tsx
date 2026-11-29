@@ -160,10 +160,13 @@ function useDonorsPageView(): DonorsPageViewModel {
     setRefusedAt(Date.now());
     void refetchDonors();
   }, [refetchDonors]);
+  const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
+  if (refusedAt === null && firstReadRefused)
+    setRefusedAt(donorsQuery.dataUpdatedAt);
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
-    isWorkerRecordNotSetUpError(donorsQuery.error);
-  useAskAgainWhile(notSetUp, () => void refetchDonors());
+    firstReadRefused;
+  useAskAgainWhile(notSetUp, () => refetchDonors({ cancelRefetch: false }));
   const donors = React.useMemo(
     () =>
       (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),

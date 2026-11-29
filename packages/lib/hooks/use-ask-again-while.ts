@@ -6,17 +6,27 @@ export const ASK_AGAIN_EVERY_MS = 30_000;
 
 export function useAskAgainWhile(
   active: boolean,
-  ask: () => void,
+  ask: () => unknown,
   everyMs = ASK_AGAIN_EVERY_MS,
 ) {
   const askRef = useRef(ask);
+  const askingRef = useRef(false);
   useEffect(() => {
     askRef.current = ask;
   }, [ask]);
   useEffect(() => {
     if (!active) return;
     const again = () => {
-      if (document.visibilityState !== "hidden") askRef.current();
+      if (askingRef.current || document.visibilityState === "hidden") return;
+      askingRef.current = true;
+      const done = () => {
+        askingRef.current = false;
+      };
+      try {
+        void Promise.resolve(askRef.current()).then(done, done);
+      } catch {
+        done();
+      }
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);

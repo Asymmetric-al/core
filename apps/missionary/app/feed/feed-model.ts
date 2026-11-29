@@ -181,7 +181,7 @@ export function typedPost(
   };
 }
 
-export type Hold = { words: SavedWords; changed: boolean };
+export type Hold = { words: SavedWords; changed: boolean; refresh?: boolean };
 
 export type Ledger = {
   holds: Readonly<Record<string, Hold>>;
@@ -206,4 +206,25 @@ export function boundLedger(ledger: Ledger, open: string | null): Ledger {
     revisions: onlyEntry(ledger.revisions, open),
     gone: ledger.gone.slice(-LEDGER_GONE_LIMIT),
   };
+}
+
+export function rememberGone(gone: readonly string[], postId: string) {
+  return (gone.includes(postId) ? gone : [...gone, postId]).slice(
+    -LEDGER_GONE_LIMIT,
+  );
+}
+
+export type DraftMove = {
+  postId: string;
+  read: number;
+  apply: (list: Post[]) => Post[];
+};
+
+export function recordDraftMove(
+  moves: readonly DraftMove[],
+  move: DraftMove,
+  readsUnderWay: number,
+): DraftMove[] {
+  if (readsUnderWay <= 0) return [];
+  return [...moves.filter((entry) => entry.postId !== move.postId), move];
 }

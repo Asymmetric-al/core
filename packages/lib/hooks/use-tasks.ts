@@ -67,6 +67,7 @@ export interface TaskFilters {
 interface UseTasksOptions {
   donorId?: string | null;
   autoFetch?: boolean;
+  askAgain?: boolean;
 }
 
 interface UseTasksReturn {
@@ -125,7 +126,7 @@ function taskPayloadFromFormData(
 }
 
 export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
-  const { donorId, autoFetch = true } = options;
+  const { donorId, autoFetch = true, askAgain = true } = options;
   const { profile } = useAuth();
   const mountedRef = useRef(true);
   const initialFetchDone = useRef(false);
@@ -185,7 +186,8 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     if (!result.ok) {
       setError(result.error.message);
-      setNotSetUp(isWorkerRecordNotSetUpError(result.error));
+      const refused = isWorkerRecordNotSetUpError(result.error);
+      setNotSetUp((earlier) => earlier || refused);
       console.error("Tasks fetch error:", result.error);
     } else {
       setNotSetUp(false);
@@ -203,7 +205,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     }
   }, [fetchTasks, autoFetch, profile?.id]);
 
-  useAskAgainWhile(notSetUp, () => void fetchTasks());
+  useAskAgainWhile(notSetUp && askAgain, () => fetchTasks());
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {

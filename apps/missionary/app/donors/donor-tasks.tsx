@@ -78,7 +78,7 @@ export function DonorTasks({
     reopenTask,
     deleteTask,
     refresh,
-  } = useTasks({ donorId });
+  } = useTasks({ donorId, askAgain: !paused });
   React.useEffect(() => {
     if (notSetUp) onNotSetUp?.();
   }, [notSetUp, onNotSetUp]);

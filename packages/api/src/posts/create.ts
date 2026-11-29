@@ -72,7 +72,11 @@ export async function createMissionaryPost({
     console.error("[posts] save_ministry_update returned no id", data);
     return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
   }
-  const bound = saved.revision ? { revision: saved.revision } : {};
+  const revision = saved.revision;
+  if (!revision) {
+    console.error("[posts] save_ministry_update named no revision", data);
+    return { ok: true, post: { id: saved.id } };
+  }
 
   const { data: post, error: readError } = await supabase
     .from("posts")
@@ -81,8 +85,8 @@ export async function createMissionaryPost({
     .single();
   if (readError || !post) {
     console.error("[posts] reading back a submitted update failed", readError);
-    return { ok: true, post: { id: saved.id }, ...bound };
+    return { ok: true, post: { id: saved.id }, revision };
   }
 
-  return { ok: true, post: post as unknown as FeedPostRow, ...bound };
+  return { ok: true, post: post as unknown as FeedPostRow, revision };
 }
