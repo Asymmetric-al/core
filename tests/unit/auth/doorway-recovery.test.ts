@@ -1,0 +1,502 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  sets: [] as Array<{
+    name: string;
+    value: string;
+    options?: Record<string, unknown>;
+  }>,
+  open: vi.fn(),
+  confirm: vi.fn(),
+  consume: vi.fn(),
+  advance: vi.fn(),
+  redeem: vi.fn(),
+  clear: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://doorway-fixture.supabase.co",
+    key: "fixture-anon-key",
+    keyType: "anon",
+  }),
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
+    set: (name: string, value: string, options?: Record<string, unknown>) => {
+      h.sets.push({ name, value, options });
+      if (value) h.jar.set(name, value);
+      else h.jar.delete(name);
+    },
+  }),
+}));
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  openProtectedLanding: h.open,
+  confirmProtectedLanding: h.confirm,
+  consumeProtectedLanding: h.consume,
+  advanceLoginLinkEpoch: h.advance,
+}));
+vi.mock("../../../packages/api/src/auth/auth-links", () => ({
+  redeemProviderToken: h.redeem,
+  visitorForwardingFetch: () => undefined,
+}));
+vi.mock(
+  "../../../packages/api/src/identity/sign-in-limits",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    clearSignInAccount: h.clear,
+  }),
+);
+
+import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
+import {
+  landingDigest,
+  newLandingId,
+  sealWithLanding,
+} from "../../../packages/api/src/auth/link-seal";
+
+const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+const SELECTOR = "s".repeat(43);
+const USER = {
+  id: "2d4c6b8a-0f1e-4d3c-9b2a-1e0f9d8c7b6a",
+  aud: "authenticated",
+  role: "authenticated",
+  email: "recover@example.test",
+  app_metadata: {},
+  user_metadata: {},
+  created_at: "2026-11-01T00:00:00Z",
+};
+const HASH = "pkce_7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
+const LINK = {
+  tenantId: TENANT,
+  nameGeneration: 7,
+  surface: "staff",
+  kind: "recovery",
+  selector: SELECTOR,
+};
+const now = () => Math.floor(Date.now() / 1000);
+const part = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwt = (method: string) =>
+  [
+    part({ alg: "HS256", typ: "JWT" }),
+    part({
+      sub: USER.id,
+      email: USER.email,
+      aud: "authenticated",
+      role: "authenticated",
+      session_id: `s-${method}`,
+      exp: now() + 3600,
+      amr: [{ method, timestamp: now() }],
+    }),
+    "c2ln",
+  ].join(".");
+
+type Call = { method: string; url: string; body: string };
+
+function provider(
+  options: {
+    saveRefusal?: string;
+    userOutageOn?: number;
+    logoutFails?: boolean;
+    signInFails?: boolean;
+  } = {},
+) {
+  const calls: Call[] = [];
+  let userReads = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const call = {
+        method: init?.method ?? "GET",
+        url,
+        body: String(init?.body ?? ""),
+      };
+      calls.push(call);
+      if (url.endsWith("/auth/v1/user") && call.method === "GET") {
+        userReads += 1;
+        if (userReads === options.userOutageOn)
+          return Response.json({ message: "down" }, { status: 503 });
+        return Response.json(USER);
+      }
+      if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
+        if (options.saveRefusal)
+          return Response.json(
+            { code: 422, error_code: options.saveRefusal, msg: "refused" },
+            { status: 422 },
+          );
+        return Response.json(USER);
+      }
+      if (url.includes("/auth/v1/logout"))
+        return options.logoutFails
+          ? Response.json({ message: "down" }, { status: 503 })
+          : new Response(null, { status: 204 });
+      if (url.includes("grant_type=password"))
+        return options.signInFails
+          ? Response.json({ message: "down" }, { status: 503 })
+          : Response.json({
+              access_token: jwt("password"),
+              token_type: "bearer",
+              expires_in: 3600,
+              expires_at: now() + 3600,
+              refresh_token: "fresh",
+              user: USER,
+            });
+      return Response.json({}, { status: 404 });
+    }),
+  );
+  return calls;
+}
+
+function context(landingId: string) {
+  return {
+    request: new Request("https://a.example.test/admin/auth/link/x", {
+      method: "POST",
+      headers: { "x-asym-front-visitor": "198.51.100.40" },
+    }),
+    selector: SELECTOR,
+    path: "/admin/auth/link/sss",
+    recoveryPath: "/admin/forgot-password",
+    tenantId: TENANT,
+    nameGeneration: 7,
+    surface: "staff" as const,
+    landingId,
+    csrf: "c".repeat(43),
+  };
+}
+
+const keyOf = (landing: string) => ({
+  selector: SELECTOR,
+  surface: "staff",
+  landingDigest: landingDigest(landing),
+  nameGeneration: 7,
+});
+
+const form = (password: string) =>
+  new URLSearchParams({ step: "password", password });
+
+const sealedFor = (landing: string) => ({
+  status: "sealed",
+  recipientUserId: USER.id,
+  sealed: sealWithLanding(HASH, landing, LINK),
+});
+
+const session = () => ({
+  accessToken: jwt("otp"),
+  refreshToken: "otp-refresh",
+  userId: USER.id,
+});
+
+const landingCleared = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .some((cookie) => cookie.startsWith("asym_landing=;"));
+
+const authCookies = () =>
+  Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
+
+function holdSession(method: string) {
+  const held = {
+    access_token: jwt(method),
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: now() + 3600,
+    refresh_token: "held-refresh",
+    user: USER,
+  };
+  h.jar.set(
+    "sb-doorway-fixture-auth-token",
+    `base64-${Buffer.from(JSON.stringify(held)).toString("base64url")}`,
+  );
+}
+
+const recoverySession = () => ({ ...session(), accessToken: jwt("recovery") });
+
+beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+  h.jar.clear();
+  h.sets.length = 0;
+  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
+    fn.mockReset();
+  h.confirm.mockResolvedValue(true);
+  h.consume.mockResolvedValue(true);
+  h.advance.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the password is typed after the link is pressed)", () => {
+  it("refuses a password too short or empty without opening the landing", async () => {
+    provider();
+    const landing = newLandingId();
+    for (const password of ["", "short"]) {
+      const response = await recoveryProducer.act(
+        context(landing),
+        form(password),
+      );
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain('name="password"');
+    }
+    expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it("redeems the provider token only now, confirms the landing once its session stands, saves the typed password through that session, uses the landing once and signs the person in afresh on the asked surface", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    const key = h.open.mock.calls[0]![0];
+    expect(key).toMatchObject({
+      selector: SELECTOR,
+      surface: "staff",
+      nameGeneration: 7,
+    });
+    expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
+    expect(h.redeem).toHaveBeenCalledWith("recovery", HASH, "198.51.100.40");
+    expect(h.confirm).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
+    const save = calls.find((c) => c.method === "PUT")!;
+    expect(JSON.parse(save.body)).toMatchObject({
+      password: "a long new phrase",
+    });
+    expect(h.consume).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
+    expect(h.advance).not.toHaveBeenCalled();
+    expect(h.clear).toHaveBeenCalledWith(USER.email);
+    expect(calls.some((c) => c.url.includes("grant_type=password"))).toBe(true);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/admin");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-store, no-transform, max-age=0",
+    );
+    expect(response.headers.getSetCookie().join("\n")).toMatch(
+      /asym_landing=; Path=\/admin\/auth\/link\/sss; Max-Age=0/,
+    );
+  });
+
+  it("asks again with the provider's true reason when it refuses the password, and uses nothing", async () => {
+    provider({ saveRefusal: "same_password" });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain(
+      "Choose a password you haven’t used here.",
+    );
+    expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("refuses a landing whose provider token is no longer good, that names someone else, or whose seal belongs to another link, and confirms nothing", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValueOnce("refused");
+    const expired = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(expired.status).toBe(410);
+    h.redeem.mockResolvedValueOnce({
+      ...session(),
+      userId: "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a",
+    });
+    const someoneElse = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(someoneElse.status).toBe(410);
+    h.open.mockResolvedValue({
+      status: "sealed",
+      recipientUserId: USER.id,
+      sealed: sealWithLanding(HASH, landing, {
+        ...LINK,
+        surface: "missionary",
+      }),
+    });
+    const elsewhere = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(elsewhere.status).toBe(410);
+    expect(h.redeem).toHaveBeenCalledTimes(2);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("refuses a landing the records refuse", async () => {
+    provider();
+    h.open.mockResolvedValue({ status: "refused" });
+    const response = await recoveryProducer.act(
+      context(newLandingId()),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.redeem).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried again, and nothing after the save leaves a recovery session behind", () => {
+  it("answers a provider outage while redeeming the token with 503, keeps the landing and confirms nothing, and the same landing then succeeds", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValueOnce("unavailable");
+    const down = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(down.status).toBe(503);
+    expect(landingCleared(down)).toBe(false);
+    expect(h.confirm).not.toHaveBeenCalled();
+    h.redeem.mockResolvedValueOnce(session());
+    const retried = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(retried.status).toBe(303);
+    expect(h.confirm).toHaveBeenCalledOnce();
+  });
+
+  it("answers an outage while reading the person with 503 and keeps the landing cookie, never 410", async () => {
+    provider({ userOutageOn: 2 });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const down = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(down.status).toBe(503);
+    expect(landingCleared(down)).toBe(false);
+    expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("after the save, a failing landing use, a failing sign-out and a failing sign-in still end the recovery session, clear the landing and advance the epoch", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    provider({ logoutFails: true, signInFails: true });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    h.consume.mockRejectedValue(new Error("store down"));
+    h.clear.mockRejectedValue(new Error("limits down"));
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    expect(landingCleared(response)).toBe(true);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
+    expect(authCookies()).toEqual([]);
+    expect(error).toHaveBeenCalledWith("[auth] recovery_landing_not_consumed");
+    expect(error).toHaveBeenCalledWith("[auth] recovery_session_not_ended");
+  });
+
+  it("after the save, a landing the records no longer use still advances the epoch", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    h.consume.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
+  });
+});
+
+describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a refusal, and a confirmation outage can be tried again", () => {
+  it("ends the recovery session it just made when the landing cannot be confirmed, and answers 410", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    h.confirm.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(landingCleared(response)).toBe(true);
+    expect(authCookies()).toEqual([]);
+    expect(calls.some((c) => c.url.includes("/auth/v1/logout"))).toBe(true);
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("answers a confirmation outage with 503 and keeps the landing; the retry uses the recovery session it already holds, never the spent token, and finishes", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    h.confirm.mockRejectedValueOnce(new Error("store down"));
+    const down = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(down.status).toBe(503);
+    expect(landingCleared(down)).toBe(false);
+    expect(authCookies()).not.toEqual([]);
+    h.confirm.mockResolvedValue(true);
+    const retried = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(retried.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+  });
+
+  it("never lets a session that is not a recovery session stand in for the link's token (guard)", async () => {
+    provider();
+    holdSession("password");
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
+  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when the sign-out throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { AuthClient } = await import("@supabase/supabase-js");
+    vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
+      new Error("sign-out failed"),
+    );
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    h.confirm.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.sets).toContainEqual({
+      name: "sb-doorway-fixture-auth-token",
+      value: "",
+      options: { path: "/", maxAge: 0, expires: new Date(0) },
+    });
+    expect(authCookies()).toEqual([]);
+  });
+});

@@ -92,11 +92,26 @@ function behindTheFront(request: Request): boolean {
   );
 }
 
-export function signInClientAddress(request: Request): string | null {
+function rawVisitor(request: Request): string | null {
   const first = behindTheFront(request)
     ? request.headers.get(FRONT_VISITOR_HEADER)
     : request.headers.get("x-forwarded-for")?.split(",")[0];
+  return first?.trim() || null;
+}
+
+export function signInClientAddress(request: Request): string | null {
+  const first = rawVisitor(request);
   return first ? clientKey(first) : null;
+}
+
+export function visitorAddress(request: Request): string | null {
+  const first = rawVisitor(request);
+  const key = first ? clientKey(first) : null;
+  if (!first || !key) return null;
+  if (!key.endsWith("::/64")) return key;
+  const text = BRACKETED.exec(first)?.[1] ?? first;
+  const zone = text.indexOf("%");
+  return zone > 0 ? text.slice(0, zone) : text;
 }
 
 export function noStoreJson(body: unknown, status = 200): NextResponse {

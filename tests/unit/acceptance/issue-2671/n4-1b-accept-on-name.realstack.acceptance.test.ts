@@ -13,9 +13,18 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 type Outcome =
   { ok: true; r: Record<string, unknown> } | { ok: false; code?: string };
 
+function answerRow(result: pg.QueryResult): Record<string, unknown> {
+  const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;
+  if (typeof answer !== "object" || answer === null || Array.isArray(answer))
+    throw new Error(
+      `expected one object answer, got ${JSON.stringify(result.rows)}`,
+    );
+  return answer as Record<string, unknown>;
+}
+
 const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
   call.then(
-    (r) => ({ ok: true as const, r: r.rows[0].r as Record<string, unknown> }),
+    (r) => ({ ok: true as const, r: answerRow(r) }),
     (e: { code?: string }) => ({ ok: false as const, code: e.code }),
   );
 
@@ -35,6 +44,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
         [user, mail],
       );
+      users.push(user);
       await admin.query(
         "insert into public.profiles (id, user_id) values ($1, $1) on conflict (id) do nothing",
         [user],
@@ -42,7 +52,6 @@ describe.skipIf(!ADMIN_URL)(
       await admin.query("delete from authz.memberships where user_id = $1", [
         user,
       ]);
-      users.push(user);
       return { user, mail };
     }
 
@@ -108,7 +117,13 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      return (answer as { r: Record<string, unknown> }).r;
+      const issued = (answer as { r: Record<string, unknown> }).r;
+      expect(issued).toMatchObject({
+        selector: expect.any(String),
+        verifier: expect.any(String),
+        invitation_id: expect.any(String),
+      });
+      return issued;
     }
 
     async function workerInvitation(email: string) {
@@ -132,7 +147,13 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      return { party, ...(answer as { r: Record<string, unknown> }).r };
+      const issued = (answer as { r: Record<string, unknown> }).r;
+      expect(issued).toMatchObject({
+        selector: expect.any(String),
+        verifier: expect.any(String),
+        invitation_id: expect.any(String),
+      });
+      return { party, ...issued };
     }
 
     const accept = (c: pg.Client, link: Record<string, unknown>) =>
@@ -292,6 +313,40 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(secondFirst);
     });
 
+    it("a retry answers 42501 once the grant it would report has changed: the administrator flag cleared, or the sub-role moved, without revoking the membership (issue 2877 item 13)", async () => {
+      const { user, mail } = await login();
+      const by = await staff();
+      const issued = await committed(by, onThisName, (c) =>
+        outcome(
+          c.query(
+            "select public.invite_member($1, $2, 'staff', 'development', true, 'A second administrator') as r",
+            [tenant, mail],
+          ),
+        ),
+      );
+      expect(issued.ok, JSON.stringify(issued)).toBe(true);
+      const link = (issued as { r: Record<string, unknown> }).r;
+      const first = await committed(user, onThisName, (c) => accept(c, link));
+      expect(first).toMatchObject({ ok: true, r: { is_tenant_admin: true } });
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        first,
+      );
+      await admin.query(
+        "update authz.memberships set is_tenant_admin = false where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+      await admin.query(
+        "update authz.memberships set is_tenant_admin = true, staff_role = 'finance' where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+    });
+
     it("a worker invitation's retry answers 42501 once the login is no longer tied to that worker (fix round R4)", async () => {
       const { user, mail } = await login();
       const link = await workerInvitation(mail);
@@ -318,12 +373,20 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const firstAnswer = await accept(a, link);
         expect(firstAnswer.ok, JSON.stringify(firstAnswer)).toBe(true);
+        const pidOf = async (c: pg.Client) =>
+          Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
+        const [pidA, pidB] = [await pidOf(a), await pidOf(b)];
         const waiting = accept(b, link);
-        await new Promise((resolve) => setTimeout(resolve, 750));
-        const blocked = await admin.query(
-          "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like '%accept_membership_invitation%'",
-        );
-        expect(blocked.rows[0].n).toBeGreaterThanOrEqual(1);
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+          const blockers = (
+            await admin.query("select pg_blocking_pids($1) as pids", [pidB])
+          ).rows[0].pids as number[];
+          if (blockers.map(Number).includes(pidA)) break;
+          if (Date.now() > deadline)
+            throw new Error("session B was never blocked by session A");
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
         await a.query("commit");
         const secondAnswer = await waiting;
         expect(secondAnswer).toEqual(firstAnswer);

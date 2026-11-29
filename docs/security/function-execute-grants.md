@@ -753,8 +753,9 @@ invitation the same login has already accepted, after the same constant-time
 verifier check as `private.resolve_invitation_for_caller`, it answers that
 acceptance as it was answered, from the invitation and its audit row, while
 what it granted still stands: the membership it names active and not revoked,
-the organization active and, for a worker invitation, the login still tied to
-that worker.
+holding the role, staff sub-role and administrator flag the invitation granted
+(`20261129050100`, issue 2877 item 13), the organization active and, for a
+worker invitation, the login still tied to that worker.
 `tenant_guard.accept_membership_invitation` is replaced with its owner,
 security and grantees unchanged: when the request's `x-asym-tenant` names an
 organization it refuses another organization's invitation (42501) before it
@@ -782,3 +783,49 @@ three functions. It also replaces `public.take_intake_attempt` (a bucket that
 already holds the attempt is not asked for capacity; rows are stored at the
 clock's time) and `public.purge_intake_attempts` (its cutoff computed once),
 each with its owner, security and grantees unchanged.
+
+## Functions added by AL-2671 (N4 2a, the doorway and recovery)
+
+| Function                                                                                               | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------- |
+| `public.admit_recovery_recipient(bigint, text)`                                                        | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.issue_protected_link(bigint, text, text, uuid, text, text, bytea, bytea, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.redeem_protected_link(text, text, bytea, bigint, bytea, bytea)`                                | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.seal_protected_landing(text, text, bytea, bigint, bytea)`                                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.read_protected_landing(text, text, bytea, bigint)`                                             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.open_protected_landing(text, text, bytea, bigint, text)`                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.confirm_protected_landing(text, text, bytea, bigint, text, uuid)`                              | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.consume_protected_landing(text, text, bytea, bigint, text, uuid)`                              | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.admit_recovery_recipient(uuid, bigint, text)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.issue_protected_link(uuid, bigint, text, text, uuid, text, text, bytea, bytea, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.redeem_protected_link(uuid, text, text, bytea, bigint, bytea, bytea)`                    | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.seal_protected_landing(uuid, text, text, bytea, bigint, bytea)`                          | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.read_protected_landing(uuid, text, text, bytea, bigint)`                                 | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.open_protected_landing(uuid, text, text, bytea, bigint, text)`                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.confirm_protected_landing(uuid, text, text, bytea, bigint, text, uuid)`                  | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.consume_protected_landing(uuid, text, text, bytea, bigint, text, uuid)`                  | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.advance_login_link_epoch(uuid)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.login_recovery_unused(uuid, timestamptz)`                                                      | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.take_link_issuance(text, text)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.take_link_issuance_lease(text)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.release_link_issuance_lease(text, uuid)`                                                       | DEFINER  | `postgres` (owner), `service_role`     |
+| `private.login_link_epoch(uuid)`                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.advance_login_link_epoch(uuid)`                                                               | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.login_by_email(text)`                                                                         | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261129050000_n4_2a_protected_action_links.sql` revokes `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting. The public link
+wrappers take no organization: issuance and the recovery recipient check read
+it from the verified name's `public.site_domains` row by its generation
+(service_role reads two columns of that table, `generation` and `tenant_id`),
+every later call from the link's own row by its selector (service_role reads
+`selector` and `tenant_id` of `public.protected_action_links`). Every landing
+call names the selector, the surface and the landing digest together. Each
+`tenant_guard` command enters the link's organization first and re-checks the
+name (its generation, the surface among its surfaces, the organization's home,
+active or, for staff, ready), the expiry, the status and the login's epoch. A
+recovery link goes only to an active, unrevoked member who is not a platform
+operator; `private.login_by_email` finds the login by its address for that
+check. The issuance lease functions keep one issuance per login at a time.
+`20261129050100_n4_2a_retry_answer_grant.sql` replaces
+`private.accepted_invitation_answer` with its owner and grantees unchanged.

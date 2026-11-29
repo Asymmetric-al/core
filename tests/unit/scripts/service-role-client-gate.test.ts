@@ -34,6 +34,34 @@ const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
     [s.kind, s.line].join(":"),
   );
 
+describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is a counted key site", () => {
+  const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+  it("counts the secret key's name as a service_role_key site, and nothing else that ends in SECRET_KEY", () => {
+    expect(lines(`const k = process.env.${key};`)).toEqual([
+      "service_role_key:1",
+    ]);
+    expect(
+      lines("const s = process.env.STRIPE_SECRET_KEY; const t = 'SECRET_KEY';"),
+    ).toEqual([]);
+  });
+
+  it("allows the Auth module one secret-key site and the readiness check its second, both under the ruling", () => {
+    const rows = parseCeilingRows(CEILING_ROWS).rows;
+    expect(
+      rows.find(
+        (row: { file: string }) =>
+          row.file === "packages/api/src/auth/auth-links.ts",
+      ),
+    ).toMatchObject({ kind: "service_role_key", count: 1, ruling: "D-266-Q2" });
+    expect(
+      rows.find(
+        (row: { file: string }) =>
+          row.file === "scripts/verify/vercel-production-readiness.mjs",
+      ),
+    ).toMatchObject({ kind: "service_role_key", count: 2, ruling: "D-266-Q2" });
+  });
+});
+
 describe("frozen ceiling", () => {
   it.each(["donor", "missionary"])(
     "counts the %s portal operation adapter",

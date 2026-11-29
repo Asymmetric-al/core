@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
+import { keySetWatch } from "./password-recovery-session";
 import { redirectInTenant } from "./tenant-server";
 
 import type { AppId } from "./demo-login";
@@ -54,16 +55,19 @@ function providerRefusedTheSession(error: unknown): boolean {
 
 export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
+  const keySet = keySetWatch();
   let read;
   try {
-    const supabase = await createClient(null);
+    const supabase = await createClient(null, { fetch: keySet.fetch });
     read = await supabase.auth.getClaims();
   } catch {
     return "unavailable";
   }
   const { data, error } = read;
   if (error) {
-    return providerRefusedTheSession(error) ? null : "unavailable";
+    return keySet.failed || !providerRefusedTheSession(error)
+      ? "unavailable"
+      : null;
   }
   if (!data?.claims) {
     return null;

@@ -1,0 +1,292 @@
+import { getAdminClient } from "@asym/database/supabase/admin";
+
+export class ProtectedLinksUnavailableError extends Error {
+  constructor() {
+    super("Core's protected links are unavailable.");
+    this.name = "ProtectedLinksUnavailableError";
+  }
+}
+
+export type ProtectedSurface = "donor_account" | "staff" | "missionary";
+
+const bytea = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
+
+const base64Bytes = (value: unknown): Buffer | null =>
+  typeof value === "string" && value !== ""
+    ? Buffer.from(value.replace(/\s+/g, ""), "base64")
+    : null;
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
+async function callLinks(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { client } = getAdminClient();
+  if (!client) throw new ProtectedLinksUnavailableError();
+  try {
+    const { data, error } = await client.rpc(name, args);
+    if (error) throw new ProtectedLinksUnavailableError();
+    return data;
+  } catch {
+    throw new ProtectedLinksUnavailableError();
+  }
+}
+
+async function answerOf(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const data = await callLinks(name, args);
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new ProtectedLinksUnavailableError();
+  return data as Record<string, unknown>;
+}
+
+export async function issueProtectedLink(link: {
+  nameGeneration: number;
+  surface: ProtectedSurface;
+  kind: string;
+  recipientUserId: string;
+  recipientEmail: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_protected_link", {
+    p_name_generation: link.nameGeneration,
+    p_surface: link.surface,
+    p_kind: link.kind,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  });
+  if (answer.issued !== true) return null;
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+  return { host, expiresAt };
+}
+
+export type Redemption =
+  | {
+      status: "redeemed";
+      kind: string;
+      surface: string;
+      sealed: Buffer;
+      landingSeconds: number;
+    }
+  | { status: "resumed"; kind: string; surface: string; landingSeconds: number }
+  | { status: "replayed" }
+  | { status: "refused" };
+
+export async function redeemProtectedLink(link: {
+  selector: string;
+  surface: ProtectedSurface;
+  verifierDigest: Buffer;
+  nameGeneration: number;
+  existingLandingDigest: Buffer | null;
+  newLandingDigest: Buffer;
+}): Promise<Redemption> {
+  const answer = await answerOf("redeem_protected_link", {
+    p_selector: link.selector,
+    p_surface: link.surface,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_name_generation: link.nameGeneration,
+    p_existing_landing_digest: link.existingLandingDigest
+      ? bytea(link.existingLandingDigest)
+      : null,
+    p_new_landing_digest: bytea(link.newLandingDigest),
+  });
+  const kind = text(answer.kind);
+  const surface = text(answer.surface);
+  const landingSeconds =
+    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+      ? answer.landing_seconds
+      : null;
+  if (answer.status === "redeemed") {
+    const sealed = base64Bytes(answer.sealed_credential);
+    if (!kind || !surface || !sealed || landingSeconds === null)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "redeemed", kind, surface, sealed, landingSeconds };
+  }
+  if (answer.status === "resumed") {
+    if (!kind || !surface || landingSeconds === null)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "resumed", kind, surface, landingSeconds };
+  }
+  if (answer.status === "replayed") return { status: "replayed" };
+  return { status: "refused" };
+}
+
+export interface LandingKey {
+  selector: string;
+  surface: ProtectedSurface;
+  landingDigest: Buffer;
+  nameGeneration: number;
+}
+
+const landingArgs = (key: LandingKey) => ({
+  p_selector: key.selector,
+  p_surface: key.surface,
+  p_landing_digest: bytea(key.landingDigest),
+  p_name_generation: key.nameGeneration,
+});
+
+export async function sealProtectedLanding(
+  key: LandingKey,
+  sealedCredential: Buffer,
+): Promise<boolean> {
+  const answer = await answerOf("seal_protected_landing", {
+    ...landingArgs(key),
+    p_sealed_credential: bytea(sealedCredential),
+  });
+  return answer.status === "sealed";
+}
+
+export type LandingRead =
+  | {
+      status: "live";
+      state: "redeemed" | "opened";
+      kind: string;
+      surface: string;
+    }
+  | { status: "refused" };
+
+export async function readProtectedLanding(
+  key: LandingKey,
+): Promise<LandingRead> {
+  const answer = await answerOf("read_protected_landing", landingArgs(key));
+  const kind = text(answer.kind);
+  const surface = text(answer.surface);
+  if (
+    answer.status === "live" &&
+    (answer.state === "redeemed" || answer.state === "opened") &&
+    kind &&
+    surface
+  )
+    return { status: "live", state: answer.state, kind, surface };
+  return { status: "refused" };
+}
+
+export type LandingOpening =
+  | { status: "sealed"; recipientUserId: string; sealed: Buffer }
+  | { status: "open"; recipientUserId: string }
+  | { status: "refused" };
+
+export async function openProtectedLanding(
+  key: LandingKey,
+  kind: string,
+): Promise<LandingOpening> {
+  const answer = await answerOf("open_protected_landing", {
+    ...landingArgs(key),
+    p_kind: kind,
+  });
+  const recipientUserId = text(answer.recipient_user_id);
+  if (answer.status === "sealed") {
+    const sealed = base64Bytes(answer.sealed_credential);
+    if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
+    return { status: "sealed", recipientUserId, sealed };
+  }
+  if (answer.status === "open") {
+    if (!recipientUserId) throw new ProtectedLinksUnavailableError();
+    return { status: "open", recipientUserId };
+  }
+  return { status: "refused" };
+}
+
+export async function confirmProtectedLanding(
+  key: LandingKey,
+  kind: string,
+  recipientUserId: string,
+): Promise<boolean> {
+  const answer = await answerOf("confirm_protected_landing", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+  });
+  return answer.status === "opened";
+}
+
+export async function consumeProtectedLanding(
+  key: LandingKey,
+  kind: string,
+  recipientUserId: string,
+): Promise<boolean> {
+  const answer = await answerOf("consume_protected_landing", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+  });
+  return answer.status === "landed";
+}
+
+export async function admitRecoveryRecipient(
+  nameGeneration: number,
+  email: string,
+): Promise<boolean> {
+  return (
+    (await callLinks("admit_recovery_recipient", {
+      p_name_generation: nameGeneration,
+      p_email: email,
+    })) === true
+  );
+}
+
+const LEASE_TOKEN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export async function takeLinkIssuanceLease(
+  account: string,
+): Promise<string | null> {
+  const token = await callLinks("take_link_issuance_lease", {
+    p_account: account,
+  });
+  if (token === null) return null;
+  if (typeof token !== "string" || !LEASE_TOKEN.test(token))
+    throw new ProtectedLinksUnavailableError();
+  return token;
+}
+
+export async function releaseLinkIssuanceLease(
+  account: string,
+  token: string,
+): Promise<void> {
+  await callLinks("release_link_issuance_lease", {
+    p_account: account,
+    p_token: token,
+  });
+}
+
+export async function advanceLoginLinkEpoch(userId: string): Promise<void> {
+  await callLinks("advance_login_link_epoch", { p_user_id: userId });
+}
+
+export async function loginRecoveryUnused(
+  userId: string,
+  startedAt: Date,
+): Promise<boolean> {
+  return (
+    (await callLinks("login_recovery_unused", {
+      p_user_id: userId,
+      p_started_at: startedAt.toISOString(),
+    })) === true
+  );
+}
+
+export async function takeLinkIssuance(
+  account: string,
+  address: string,
+): Promise<boolean> {
+  return (
+    (await callLinks("take_link_issuance", {
+      p_account: account,
+      p_address: address,
+    })) === true
+  );
+}

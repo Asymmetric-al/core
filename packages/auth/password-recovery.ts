@@ -17,7 +17,7 @@ export function passwordRecoveryRedirectUrl(origin: string): string {
   ).toString();
 }
 
-export function passwordRecoverySecondsLeft(
+export function passwordRecoveryStartedAt(
   amr: unknown,
   nowSeconds: number,
 ): number | null {
@@ -45,6 +45,14 @@ export function passwordRecoverySecondsLeft(
     }
   }
 
+  return latest;
+}
+
+export function passwordRecoverySecondsLeft(
+  amr: unknown,
+  nowSeconds: number,
+): number | null {
+  const latest = passwordRecoveryStartedAt(amr, nowSeconds);
   if (latest === null) {
     return null;
   }
