@@ -1,0 +1,1293 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import AxeBuilder from "@axe-core/playwright";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
+import pg from "pg";
+
+import {
+  createDonorLogin,
+  createGivingWorld,
+  givingCounts,
+  givingReadback,
+  journeyAccounts,
+  origin,
+  paymentIntentsOn,
+  removeDonorLogin,
+  removeGivingWorld,
+  removeLeftWorlds,
+  signInOnHome,
+  stubStripeAtTheNetwork,
+  type GivingAccounts,
+  type GivingWorld,
+} from "./helpers/guest-giving";
+
+const DB_URL = process.env.GUEST_GIVING_E2E_DB_URL ?? "";
+const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";
+const EVIDENCE = process.env.GIVING_PROOF_EVIDENCE_DIR ?? "";
+
+const WORDS = {
+  notStarted:
+    "Your payment didn't start, and your card wasn't charged. Please try again.",
+  unconfirmed:
+    "We could not confirm what happened to your payment. Check your card or bank statement before you give again.",
+  oneEntity:
+    "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
+  received: "Your gift was received.",
+  alreadyReceived:
+    "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
+  signInUnconfirmed:
+    "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.",
+  claim: "Verify your email to claim your giving history.",
+  lostConnection:
+    "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
+  monthly:
+    "Monthly giving isn't available online yet. You can give once now instead.",
+  configUnavailable:
+    "Giving here is unavailable right now. Nothing was charged.",
+  declined:
+    "Your card was declined, and you haven't been charged. Check the card details or try another card.",
+};
+
+async function waitForChallenge(page: Page) {
+  await page.waitForFunction(
+    () =>
+      Array.from(
+        document.querySelectorAll<HTMLInputElement>(
+          'input[name="cf-turnstile-response"]',
+        ),
+      ).some((input) => input.value.length > 0),
+    undefined,
+    { timeout: 120_000 },
+  );
+}
+
+let db: pg.Client;
+let world: GivingWorld;
+
+function proofAccounts(): GivingAccounts {
+  return {
+    A1: process.env.GIVING_PROOF_ACCOUNT_A1 ?? "",
+    A2: process.env.GIVING_PROOF_ACCOUNT_A2 ?? "",
+    B1: process.env.GIVING_PROOF_ACCOUNT_B1 ?? "",
+  };
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  test.skip(
+    !DB_URL,
+    "GUEST_GIVING_E2E_DB_URL names the local stack's database",
+  );
+  db = new pg.Client({ connectionString: DB_URL });
+  await db.connect();
+  const accounts = LEVEL_2 ? proofAccounts() : journeyAccounts();
+  if (LEVEL_2) await removeLeftWorlds(db, accounts);
+  world = await createGivingWorld(db, accounts);
+});
+
+test.afterAll(async () => {
+  if (!db) return;
+  try {
+    if (world && LEVEL_2 && EVIDENCE)
+      writeFileSync(
+        path.join(EVIDENCE, "db-readback.json"),
+        JSON.stringify(
+          { tenants: world.tenants, rows: await givingReadback(db, world) },
+          null,
+          2,
+        ),
+      );
+    if (world) await removeGivingWorld(db, world);
+  } finally {
+    await db.end();
+  }
+});
+
+const checkoutUrl = (host: string, query: string) =>
+  `${origin(host)}/checkout?${query}`;
+
+function donatePosts(page: Page) {
+  const posts: Array<Record<string, unknown>> = [];
+  page.on("request", (request: Request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/donate"
+    )
+      posts.push(JSON.parse(request.postData() ?? "{}"));
+  });
+  return posts;
+}
+
+type Challenged = Window & {
+  turnstile?: { reset: (widget?: string) => void };
+  __resets?: number;
+};
+
+async function countResets(page: Page) {
+  await page.waitForFunction(
+    () => Boolean((window as Challenged).turnstile),
+    undefined,
+    { timeout: 120_000 },
+  );
+  await page.evaluate(() => {
+    const counted = window as Challenged;
+    const api = counted.turnstile!;
+    const reset = api.reset.bind(api);
+    counted.__resets = 0;
+    api.reset = (widget?: string) => {
+      counted.__resets = (counted.__resets ?? 0) + 1;
+      return reset(widget);
+    };
+  });
+}
+
+async function typeGuest(
+  page: Page,
+  email: string,
+  names: [string, string] = ["Ada", "Lovelace"],
+) {
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("First name").fill(names[0]);
+  await page.getByLabel("Last name").fill(names[1]);
+}
+
+async function answerIntake(
+  page: Page,
+  account: string,
+  repeat?: { status: number; error: string },
+) {
+  const secrets = new Map<string, string>();
+  await page.context().route("**/api/donate", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = JSON.parse(route.request().postData() ?? "{}") as {
+      key?: string;
+      lines?: Array<{ amountCents?: number }>;
+    };
+    const key = String(body.key);
+    if (repeat && secrets.has(key))
+      return route.fulfill({
+        status: repeat.status,
+        contentType: "application/json",
+        body: JSON.stringify({ error: repeat.error }),
+      });
+    if (!secrets.has(key))
+      secrets.set(
+        key,
+        [`pi_j${secrets.size + 1}`, "secret", "journey"].join("_"),
+      );
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        intakeId: "00000000-0000-4000-8000-000000000001",
+        clientSecret: secrets.get(key),
+        connectedAccountId: account,
+        amountCents: body.lines?.[0]?.amountCents ?? 0,
+      }),
+    });
+  });
+}
+
+async function planStripe(
+  page: Page,
+  plan: Record<string, unknown>,
+  thisPageOnly = false,
+) {
+  const install = (value: Record<string, unknown>) => {
+    (window as Window & { __stripeStubPlan?: unknown }).__stripeStubPlan =
+      value;
+  };
+  if (thisPageOnly) await page.addInitScript(install, plan);
+  else await page.context().addInitScript(install, plan);
+}
+
+type StubLog = {
+  confirms: Array<{ clientSecret?: string }>;
+  refused: string[];
+  retrieves: number;
+};
+
+const stubLog = (page: Page) =>
+  page.evaluate(
+    () => (window as Window & { __stripeStub?: StubLog }).__stripeStub!,
+  );
+
+const DECLINED = { error: { type: "card_error", code: "card_declined" } };
+const LOST = { error: { type: "api_connection_error" } };
+
+test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at the network)", () => {
+  test.skip(LEVEL_2, "Level 2 runs the real Payment Element instead");
+
+  let escaped: string[] = [];
+  test.beforeEach(async ({ page }) => {
+    escaped = await stubStripeAtTheNetwork(page);
+  });
+  test.afterEach(() => {
+    expect(escaped, "no request left for Stripe").toEqual([]);
+  });
+
+  test("a website-only name asks only for email, name, Stripe's element and an unticked anonymity choice, and loads Stripe on the connected account with cards only", async ({
+    page,
+  }) => {
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    await expect(page.getByText(WORDS.oneEntity)).toBeVisible();
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page.getByLabel("First name")).toBeVisible();
+    await expect(page.getByLabel("Last name")).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", {
+        name: "Give anonymously to the missionary and the public",
+      }),
+    ).not.toBeChecked();
+    await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
+    for (const absent of [/country/i, /postal/i, /zip/i, /bank/i, /wallet/i])
+      await expect(page.getByLabel(absent)).toHaveCount(0);
+    await expect(
+      page.locator('meta[name="referrer"][content="no-referrer"]'),
+    ).toHaveCount(1);
+    const stub = await page.evaluate(
+      () =>
+        (
+          window as Window & {
+            __stripeStub?: {
+              loads: Array<{ key: string; options: Record<string, unknown> }>;
+              elements: Array<Record<string, unknown>>;
+            };
+          }
+        ).__stripeStub,
+    );
+    expect(stub?.loads[0]?.options).toEqual({
+      stripeAccount: world.accounts.A1,
+    });
+    expect(stub?.elements[0]).toMatchObject({
+      mode: "payment",
+      currency: "usd",
+      amount: 2500,
+      allowedPaymentMethodTypes: ["card"],
+    });
+    await page.getByLabel("Email").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("First name")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Last name")).toBeFocused();
+    const scan = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .exclude("iframe")
+      .analyze();
+    expect(
+      scan.violations.filter(
+        (v) => v.impact === "critical" || v.impact === "serious",
+      ),
+    ).toEqual([]);
+  });
+
+  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, the key now held, says it could not confirm", async ({
+    page,
+  }) => {
+    const before = await givingCounts(db, world.tenants.A);
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=30`),
+    );
+    await countResets(page);
+    await typeGuest(page, `guest-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    expect(posts).toHaveLength(0);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await page.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect.poll(() => posts.length).toBe(2);
+    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    expect(posts[0]).toMatchObject({
+      paymentMethod: "card",
+      isAnonymous: false,
+      surface: "website",
+    });
+    expect(Object.keys(posts[0]?.contact as object).sort()).toEqual([
+      "email",
+      "firstName",
+      "lastName",
+    ]);
+    const after = await givingCounts(db, world.tenants.A);
+    expect(after.gifts - before.gifts).toBe(1);
+    expect(after.keys - before.keys).toBe(1);
+    expect(after.requests - before.requests).toBe(1);
+  });
+
+  test("two pages of one browser with the same gift send one key: one gift", async ({
+    page,
+  }) => {
+    const before = await givingCounts(db, world.tenants.A);
+    const second = await page.context().newPage();
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=40`,
+    );
+    const firstPosts = donatePosts(page);
+    const secondPosts = donatePosts(second);
+    const email = `tabs-${Date.now()}@example.test`;
+    for (const tab of [page, second]) {
+      await tab.goto(url);
+      await typeGuest(tab, email);
+      await waitForChallenge(tab);
+    }
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.unconfirmed)).toBeVisible();
+    expect(firstPosts).toHaveLength(1);
+    expect(secondPosts).toHaveLength(1);
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    const after = await givingCounts(db, world.tenants.A);
+    expect(after.gifts - before.gifts).toBe(1);
+    expect(after.keys - before.keys).toBe(1);
+    await second.close();
+  });
+
+  test("a monthly link says monthly is unavailable and shows a payment only after Give once instead", async ({
+    page,
+  }) => {
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `fund_id=${world.funds.A1}&amount=20&frequency=monthly`,
+      ),
+    );
+    await expect(page.getByText(WORDS.monthly)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Give once instead" }).click();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
+  });
+
+  test("a designation of another organization gets no account and no payment", async ({
+    page,
+  }) => {
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.B1}&amount=20`),
+    );
+    await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
+  });
+
+  test("a lost answer from a payment that went through ends in received; the thank-you says only that, and a reload reads the payment's state from Stripe.js without asking our server", async ({
+    page,
+  }) => {
+    const heldSecret = ["pi_journey", "secret", "held"].join("_");
+    await page.addInitScript(() => {
+      (window as Window & { __stripeStubPlan?: unknown }).__stripeStubPlan = {
+        confirm: { error: { type: "api_connection_error" } },
+        retrieve: { paymentIntent: { status: "succeeded" } },
+      };
+    });
+    await page.route("**/api/donate", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              intakeId: "00000000-0000-4000-8000-000000000001",
+              clientSecret: heldSecret,
+              connectedAccountId: world.accounts.A1,
+              amountCents: 2000,
+            }),
+          })
+        : route.continue(),
+    );
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).hostname.endsWith(".localhost"))
+        sent.push(`${request.url()} ${request.postData() ?? ""}`);
+    });
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=20`),
+    );
+    await typeGuest(page, `thanks-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    await expect(page.getByText(WORDS.lostConnection)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { __stripeStub?: { retrieves: number } })
+            .__stripeStub?.retrieves ?? 0,
+      ),
+    ).toBeGreaterThanOrEqual(1);
+    expect(sent.filter((line) => line.includes(heldSecret))).toEqual([]);
+    expect(page.url()).not.toContain("secret");
+  });
+
+  test("the amount is typed: select, type, clear, type again and tab away; the form stays and Give waits for a valid amount", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    await typeGuest(page, `typed-${Date.now()}@example.test`);
+    const amount = page.getByLabel("Amount (USD)");
+    await amount.click();
+    await amount.press("ControlOrMeta+a");
+    await amount.pressSequentially("50");
+    await expect(
+      page.getByRole("button", { name: "Give $50.00" }),
+    ).toBeVisible();
+    await amount.press("ControlOrMeta+a");
+    await amount.press("Backspace");
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give/ })).toBeDisabled();
+    await amount.pressSequentially("7.5");
+    await amount.press("Tab");
+    await expect(amount).toHaveValue("7.50");
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: "Give $7.50" }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect(posts[0]?.lines).toEqual([
+      { fundId: world.funds.A1, amountCents: 750 },
+    ]);
+  });
+
+  test("a declined card, then a second card in the same tab: the same open payment is confirmed, with no second request", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    await planStripe(page, { confirms: [DECLINED] });
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=26`),
+    );
+    await typeGuest(page, `second-card-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.declined)).toBeVisible();
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect(posts).toHaveLength(1);
+    const log = await stubLog(page);
+    expect(log.confirms.map((c) => c.clientSecret)).toEqual([
+      log.confirms[0]!.clientSecret,
+      log.confirms[0]!.clientSecret,
+    ]);
+  });
+
+  test("a declined card, then a corrected e-mail, then a second card: the card is tried under a new key", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    await planStripe(page, { confirms: [DECLINED] });
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=27`),
+    );
+    await countResets(page);
+    const stamp = Date.now();
+    await typeGuest(page, `corrected-${stamp}@exmaple.test`);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.declined)).toBeVisible();
+    await page.getByLabel("Email").fill(`corrected-${stamp}@example.test`);
+    await page.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.key).not.toBe(posts[0]?.key);
+    const log = await stubLog(page);
+    expect(log.confirms).toHaveLength(2);
+    expect(log.confirms[1]!.clientSecret).not.toBe(
+      log.confirms[0]!.clientSecret,
+    );
+  });
+
+  test("two pages of one browser with two different gifts, then the first gift again in a new page: the first gift's key is sent again", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    await planStripe(page, { confirms: [LOST] });
+    const email = `two-gifts-${Date.now()}@example.test`;
+    const first = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=40`,
+    );
+    const second = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=41`,
+    );
+    const keys: unknown[] = [];
+    for (const url of [first, second, first]) {
+      const tab = await page.context().newPage();
+      const posts = donatePosts(tab);
+      await tab.goto(url);
+      await typeGuest(tab, email);
+      await waitForChallenge(tab);
+      await tab.getByRole("button", { name: /^Give \$/ }).click();
+      await expect.poll(() => posts.length).toBe(1);
+      keys.push(posts[0]?.key);
+      await tab.close();
+    }
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+  });
+
+  test("after a gift a reload shows the same thank-you; a guest who leaves both names empty can give", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=28`),
+    );
+    await typeGuest(page, `reload-${Date.now()}@example.test`, ["", ""]);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect((await stubLog(page)).refused).toEqual([]);
+    await page.reload();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveCount(0);
+    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+  });
+
+  test("a hand-off from a website to the home is the account surface, and its sign-in keeps the gift", async ({
+    page,
+  }) => {
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=29`),
+    );
+    const handOff = page.getByRole("link", { name: "Give signed in" });
+    await expect(handOff).toBeVisible();
+    const target = new URL((await handOff.getAttribute("href"))!);
+    expect(target.host).toBe(world.hosts.homeA);
+    expect(target.searchParams.get("sourceSiteId")).toBe(world.sites.siteA);
+    const reads: Array<Record<string, unknown>> = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname === "/api/checkout/config" &&
+        url.hostname === world.hosts.homeA
+      )
+        reads.push(JSON.parse(request.postData() ?? "{}"));
+    });
+    await page.goto(
+      `${origin(world.hosts.homeA)}${target.pathname}${target.search}`,
+    );
+    const signIn = page.getByRole("link", {
+      name: "Sign in to give from your account",
+    });
+    await expect(signIn).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveCount(0);
+    const next = new URL(
+      (await signIn.getAttribute("href"))!,
+      origin(world.hosts.homeA),
+    ).searchParams.get("next")!;
+    expect(
+      Object.fromEntries(new URL(next, origin(world.hosts.homeA)).searchParams),
+    ).toEqual({
+      fund_id: world.funds.A1,
+      amount: "29.00",
+      coverFees: "0",
+      sourceSiteId: world.sites.siteA,
+    });
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    expect(reads[0]).toMatchObject({
+      surface: "donor_account",
+      sourceSiteId: world.sites.siteA,
+    });
+  });
+
+  test("a gift that completed in a closed tab, then this gift again in a new tab: the page says a gift with these details was already received, and Give again makes a second gift under a second key with a second payment", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1, {
+      status: 409,
+      error: "gift_already_completed",
+    });
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=32`,
+    );
+    const email = `again-${Date.now()}@example.test`;
+    const first = await page.context().newPage();
+    await planStripe(first, { confirms: [LOST] }, true);
+    const firstPosts = donatePosts(first);
+    await first.goto(url);
+    await typeGuest(first, email);
+    await waitForChallenge(first);
+    await first.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(first.getByText(WORDS.lostConnection)).toBeVisible();
+    await first.close();
+    const posts = donatePosts(page);
+    await page.goto(url);
+    await countResets(page);
+    await typeGuest(page, email);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.alreadyReceived)).toBeVisible();
+    await page.getByRole("button", { name: "Give again" }).click();
+    await page.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect.poll(() => posts.length).toBe(2);
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect(posts[0]?.key).toBe(firstPosts[0]?.key);
+    expect(posts[1]?.key).not.toBe(posts[0]?.key);
+    const log = await stubLog(page);
+    expect(log.confirms).toHaveLength(1);
+  });
+
+  test("a gift received in one tab, then the same gift in a second tab: the same key, the paid payment's replay refused, nothing more charged, already received; Give again makes a new gift", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=34`,
+    );
+    const email = `twice-${Date.now()}@example.test`;
+    const firstPosts = donatePosts(page);
+    await page.goto(url);
+    await typeGuest(page, email);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    const second = await page.context().newPage();
+    const secondPosts = donatePosts(second);
+    await second.goto(url);
+    await countResets(second);
+    await typeGuest(second, email);
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.alreadyReceived)).toBeVisible();
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    expect((await stubLog(second)).confirms).toHaveLength(1);
+    await second.getByRole("button", { name: "Give again" }).click();
+    await second.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect.poll(() => secondPosts.length).toBe(2);
+    await expect(second.getByText(WORDS.received)).toBeVisible();
+    expect(secondPosts[1]?.key).not.toBe(firstPosts[0]?.key);
+    await second.close();
+  });
+
+  test("after Give at the bottom of the form the thank-you is on screen below the header and holds focus, and so is the one a reload shows", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await answerIntake(page, world.accounts.A1);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=36`),
+    );
+    await typeGuest(page, `in-view-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    const give = page.getByRole("button", { name: /^Give \$/ });
+    await give.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await give.click();
+    const thanks = page.getByRole("status").filter({ hasText: WORDS.received });
+    await expect(thanks).toBeInViewport();
+    await expect(thanks).toBeFocused();
+    const nav = await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .boundingBox();
+    const box = await thanks.boundingBox();
+    expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);
+    await expect(page.getByLabel("Amount (USD)")).toHaveCount(0);
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    );
+    await page.reload();
+    const held = page.getByRole("status").filter({ hasText: WORDS.received });
+    await expect(held).toBeInViewport();
+    await expect(held).toBeFocused();
+  });
+
+  test("a gift's key held from a closed tab and no payment in this one: a 401 says we could not confirm and offers sign-in only", async ({
+    page,
+  }) => {
+    const email = `held-401-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    try {
+      await answerIntake(page, world.accounts.A1, {
+        status: 401,
+        error: "sign_in_required",
+      });
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      const url = checkoutUrl(
+        world.hosts.homeA,
+        `fund_id=${world.funds.A1}&amount=33`,
+      );
+      const first = await page.context().newPage();
+      await planStripe(first, { confirms: [LOST] }, true);
+      const firstPosts = donatePosts(first);
+      await first.goto(url);
+      await expect(first.getByText(`Giving as ${email}`)).toBeVisible();
+      await waitForChallenge(first);
+      await first.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(first.getByText(WORDS.lostConnection)).toBeVisible();
+      await first.close();
+      const posts = donatePosts(page);
+      await page.goto(url);
+      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Give as a guest instead" }),
+      ).toBeVisible();
+      await waitForChallenge(page);
+      await page.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(page.getByText(WORDS.signInUnconfirmed)).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Sign in again" }),
+      ).toBeVisible();
+      await expect(page.getByText("Give as a guest instead")).toHaveCount(0);
+      await expect(page.getByText(/wasn't charged/)).toHaveCount(0);
+      expect(posts[0]?.key).toBe(firstPosts[0]?.key);
+    } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
+  test("a signed-in gift on the home confirms with the e-mail the page shows, and is received", async ({
+    page,
+  }) => {
+    const email = `signed-in-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    try {
+      await answerIntake(page, world.accounts.A1);
+      const posts = donatePosts(page);
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      await page.goto(
+        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=31`),
+      );
+      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+      await waitForChallenge(page);
+      await page.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(page.getByText(WORDS.received)).toBeVisible();
+      expect(posts[0]).toMatchObject({ mode: "signed_in", contact: { email } });
+      const log = await stubLog(page);
+      expect(log.refused).toEqual([]);
+    } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
+  test("a world an interrupted proof left behind is removed before the next run, and an account bound in a tenant the proof did not make stops it with a sentence", async () => {
+    const left = await createGivingWorld(db, journeyAccounts());
+    await removeLeftWorlds(db, left.accounts);
+    const remaining = await db.query(
+      "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
+      [[left.tenants.A, left.tenants.B]],
+    );
+    expect(remaining.rows[0].n).toBe(0);
+    const foreign = await createGivingWorld(db, journeyAccounts());
+    const slug = `ministry-${foreign.tenants.A.slice(0, 8)}`;
+    await db.query("UPDATE public.tenants SET slug = $2 WHERE id = $1", [
+      foreign.tenants.A,
+      slug,
+    ]);
+    try {
+      await expect(removeLeftWorlds(db, foreign.accounts)).rejects.toThrow(
+        `the TEST account ${foreign.accounts.A1} is already bound in tenant ${slug}, which this proof did not make`,
+      );
+      const kept = await db.query(
+        "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
+        [[foreign.tenants.A, foreign.tenants.B]],
+      );
+      expect(kept.rows[0].n).toBe(2);
+    } finally {
+      await removeGivingWorld(db, foreign);
+    }
+  });
+});
+
+async function enterCard(page: Page, number: string) {
+  const frame = page
+    .frameLocator('iframe[title="Secure payment input frame"]')
+    .first();
+  await frame.locator('input[name="number"]').fill(number);
+  await frame.locator('input[name="expiry"]').fill("12 / 34");
+  await frame.locator('input[name="cvc"]').fill("123");
+  const postal = frame.locator('input[name="postalCode"]');
+  if (await postal.count()) await postal.fill("10001");
+}
+
+async function completeCardCheck(page: Page) {
+  const find = async (): Promise<Locator | null> => {
+    for (const frame of page.frames()) {
+      const button = frame.getByRole("button", { name: /complete/i });
+      if (await button.count().catch(() => 0)) return button.first();
+    }
+    return null;
+  };
+  await expect
+    .poll(async () => (await find()) !== null, { timeout: 120_000 })
+    .toBe(true);
+  let clicks = 0;
+  await expect
+    .poll(
+      async () => {
+        const button = await find();
+        if (!button) return true;
+        clicks += 1;
+        await button.click({ timeout: 5_000 }).catch(() => undefined);
+        return false;
+      },
+      { timeout: 120_000, intervals: [1_500] },
+    )
+    .toBe(true);
+  if (EVIDENCE)
+    writeFileSync(
+      path.join(EVIDENCE, "card-check-clicks.json"),
+      JSON.stringify({ clicks }),
+    );
+}
+
+async function shot(page: Page, name: string) {
+  if (!EVIDENCE) return;
+  mkdirSync(path.join(EVIDENCE, "screenshots"), { recursive: true });
+  await page.screenshot({
+    path: path.join(EVIDENCE, "screenshots", `${name}.png`),
+    fullPage: true,
+  });
+}
+
+async function giveWithCard(
+  page: Page,
+  url: string,
+  email: string,
+  card: string,
+) {
+  await page.goto(url);
+  await typeGuest(page, email);
+  await enterCard(page, card);
+  await waitForChallenge(page);
+  await page.getByRole("button", { name: /^Give \$/ }).click();
+}
+
+type IntakeAnswer = {
+  clientSecret?: unknown;
+  connectedAccountId?: unknown;
+  amountCents?: unknown;
+};
+
+function intakeAnswers(page: Page) {
+  const answers: Array<Promise<IntakeAnswer>> = [];
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/donate" &&
+      response.status() === 200
+    )
+      answers.push(response.json().catch(() => ({})) as Promise<IntakeAnswer>);
+  });
+  return answers;
+}
+
+const RECORDED_PAID = `SELECT d.status, d.provider_account_ref, d.livemode, d.amount::int AS amount, d.currency,
+       (SELECT p.provider_account_ref
+          FROM public.payment_observations AS p
+         WHERE p.tenant_id = d.tenant_id
+           AND p.donation_id = d.id
+           AND p.effect_kind = 'succeeded'
+           AND p.payment_object_id = d.stripe_payment_intent_id
+         LIMIT 1) AS paid_on
+  FROM public.donations AS d
+ WHERE d.stripe_payment_intent_id = $1
+   AND d.tenant_id = $2
+   AND d.intake_format = 'line_based'`;
+
+const NAMES_B1 = `SELECT
+  (SELECT count(*)::int FROM public.donations AS d
+    WHERE d.tenant_id = ANY($1::uuid[])
+      AND (d.fund_id = $2 OR d.provider_account_ref = $3)) AS donations,
+  (SELECT count(*)::int FROM public.donation_intake_lines AS l
+    WHERE l.tenant_id = ANY($1::uuid[]) AND l.fund_id = $2) AS intake_lines,
+  (SELECT count(*)::int FROM public.donation_intake_requests AS r
+    WHERE r.tenant_id = ANY($1::uuid[])
+      AND (EXISTS (SELECT 1 FROM public.donations AS d
+                    WHERE d.id = r.donation_id
+                      AND (d.fund_id = $2 OR d.provider_account_ref = $3))
+        OR EXISTS (SELECT 1 FROM public.donation_intake_lines AS l
+                    WHERE l.donation_id = r.donation_id AND l.fund_id = $2))) AS intake_requests,
+  (SELECT count(*)::int FROM public.donation_saga_outbox AS o
+    WHERE o.tenant_id = ANY($1::uuid[])
+      AND (o.fund_id = $2 OR o.provider_account_ref = $3)) AS provider_requests`;
+
+const isIntake = (response: Response) =>
+  response.request().method() === "POST" &&
+  new URL(response.url()).pathname === "/api/donate";
+
+async function expectRecordedPaid(
+  answers: Array<Promise<IntakeAnswer>>,
+  account: string,
+  gifts: number,
+) {
+  const received = await Promise.all(answers);
+  for (const answer of received)
+    expect(answer.connectedAccountId).toBe(account);
+  const intents = new Map<string, unknown>();
+  for (const answer of received)
+    intents.set(
+      String(answer.clientSecret ?? "").split("_secret_")[0]!,
+      answer.amountCents,
+    );
+  expect(intents.size).toBe(gifts);
+  for (const [intent, amount] of intents) {
+    expect(intent).toMatch(/^pi_[A-Za-z0-9]+$/);
+    await expect
+      .poll(
+        async () =>
+          (await db.query(RECORDED_PAID, [intent, world.tenants.A])).rows,
+        { timeout: 120_000 },
+      )
+      .toEqual([
+        {
+          status: "completed",
+          provider_account_ref: account,
+          paid_on: account,
+          livemode: false,
+          amount,
+          currency: "usd",
+        },
+      ]);
+  }
+}
+
+test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () => {
+  test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1", "opt-in only");
+
+  test("C01 a guest gives on a website-only name and on the home @level2", async ({
+    page,
+  }) => {
+    const answers = intakeAnswers(page);
+    for (const host of [world.hosts.siteA, world.hosts.homeA]) {
+      await giveWithCard(
+        page,
+        checkoutUrl(host, `fund_id=${world.funds.A1}&amount=11`),
+        `c01-${Date.now()}@example.test`,
+        "4242424242424242",
+      );
+      await expect(page.getByText(WORDS.received)).toBeVisible({
+        timeout: 120_000,
+      });
+      const thanks = page
+        .getByRole("status")
+        .filter({ hasText: WORDS.received });
+      await expect(thanks).toBeInViewport();
+      await expect(thanks).toBeFocused();
+      await shot(page, `c01-${host.split(".")[0]}`);
+    }
+    await expectRecordedPaid(answers, world.accounts.A1, 2);
+  });
+
+  test("C05 a designation of the second entity pays on that entity's account @level2", async ({
+    page,
+  }) => {
+    const answers = intakeAnswers(page);
+    await giveWithCard(
+      page,
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A2}&amount=12`),
+      `c05-${Date.now()}@example.test`,
+      "4242424242424242",
+    );
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    await shot(page, "c05-second-entity");
+    await expectRecordedPaid(answers, world.accounts.A2, 1);
+  });
+
+  test("C07 a designation of another organization is refused before any payment @level2", async ({
+    page,
+  }) => {
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.B1}&amount=13`),
+    );
+    await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+    await shot(page, "c07-other-organization");
+    const touched = await db.query(NAMES_B1, [
+      [world.tenants.A, world.tenants.B],
+      world.funds.B1,
+      world.accounts.B1,
+    ]);
+    expect(touched.rows).toEqual([
+      {
+        donations: 0,
+        intake_lines: 0,
+        intake_requests: 0,
+        provider_requests: 0,
+      },
+    ]);
+  });
+
+  test("C17 a second tab's Give while the first gift's outcome is unknown makes no second payment, and a Give after it was received charges nothing @level2", async ({
+    page,
+  }) => {
+    const since = Math.floor(Date.now() / 1000) - 5;
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=14`,
+    );
+    const email = `c17-${Date.now()}@example.test`;
+    const second = await page.context().newPage();
+    const firstPosts = donatePosts(page);
+    const secondPosts = donatePosts(second);
+    const answers = intakeAnswers(page);
+    const secondAnswers = intakeAnswers(second);
+    for (const tab of [page, second]) {
+      await tab.goto(url);
+      await typeGuest(tab, email);
+      await enterCard(tab, "4242424242424242");
+      await waitForChallenge(tab);
+    }
+    const firstSent = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/donate",
+      { timeout: 120_000 },
+    );
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await firstSent;
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect.poll(() => secondPosts.length, { timeout: 120_000 }).toBe(1);
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    const trueHere = [
+      WORDS.received,
+      WORDS.alreadyReceived,
+      WORDS.notStarted,
+      WORDS.unconfirmed,
+      WORDS.lostConnection,
+    ];
+    const sentenceOf = async (tab: Page) => {
+      for (const words of trueHere)
+        if (
+          await tab
+            .getByText(words)
+            .isVisible()
+            .catch(() => false)
+        )
+          return words;
+      return null;
+    };
+    await expect
+      .poll(
+        async () =>
+          (await Promise.all([page, second].map(sentenceOf))).every(Boolean),
+        { timeout: 120_000 },
+      )
+      .toBe(true);
+    const shownNow = await Promise.all([page, second].map(sentenceOf));
+    const inView = await Promise.all(
+      [page, second].map((tab, i) =>
+        tab.getByText(shownNow[i]!).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= window.innerHeight;
+        }),
+      ),
+    );
+    if (EVIDENCE)
+      writeFileSync(
+        path.join(EVIDENCE, "c17-observed.json"),
+        JSON.stringify({ shownNow, inView }, null, 2),
+      );
+    await shot(page, "c17-first-tab");
+    await shot(second, "c17-second-tab");
+    expect(
+      shownNow.filter((words) => words === WORDS.received).length,
+    ).toBeGreaterThanOrEqual(1);
+    await expectRecordedPaid(
+      [...answers, ...secondAnswers],
+      world.accounts.A1,
+      1,
+    );
+    for (const [i, tab] of [page, second].entries()) {
+      if (shownNow[i] !== WORDS.notStarted && shownNow[i] !== WORDS.unconfirmed)
+        continue;
+      const posts = i === 0 ? firstPosts : secondPosts;
+      await waitForChallenge(tab);
+      await tab.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(tab.getByText(WORDS.alreadyReceived)).toBeVisible({
+        timeout: 120_000,
+      });
+      expect(posts.length).toBe(2);
+      expect(posts[1]?.key).toBe(firstPosts[0]?.key);
+      await shot(tab, `c17-tried-again-${i}`);
+    }
+    const third = await page.context().newPage();
+    const thirdPosts = donatePosts(third);
+    const thirdAnswers = intakeAnswers(third);
+    await third.goto(url);
+    await typeGuest(third, email);
+    await enterCard(third, "4242424242424242");
+    await waitForChallenge(third);
+    await third.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(third.getByText(WORDS.alreadyReceived)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(thirdPosts[0]?.key).toBe(firstPosts[0]?.key);
+    await shot(third, "c17-after-received");
+    await expectRecordedPaid(
+      [...answers, ...secondAnswers, ...thirdAnswers],
+      world.accounts.A1,
+      1,
+    );
+    const charged = (await paymentIntentsOn(world.accounts.A1, since)).filter(
+      (intent) => intent.amount === 1400,
+    );
+    expect(charged).toHaveLength(1);
+    await second.close();
+    await third.close();
+  });
+
+  test("C24 a declined card keeps the payment open, and a good card on the same payment in the same tab is received with no second request @level2", async ({
+    page,
+  }) => {
+    const posts = donatePosts(page);
+    const answers = intakeAnswers(page);
+    await giveWithCard(
+      page,
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=15`),
+      `c24-${Date.now()}@example.test`,
+      "4000000000000002",
+    );
+    await expect(page.getByText(WORDS.declined)).toBeVisible({
+      timeout: 120_000,
+    });
+    await shot(page, "c24-declined");
+    await enterCard(page, "4242424242424242");
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(posts).toHaveLength(1);
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
+    await shot(page, "c24-retried");
+  });
+
+  test("C24 a card that asks for a check is received once the check passes, and the run records whether the check left the page @level2", async ({
+    page,
+  }) => {
+    const pages: string[] = [];
+    const answers = intakeAnswers(page);
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) pages.push(frame.url());
+    });
+    await giveWithCard(
+      page,
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=16`),
+      `c24-3ds-${Date.now()}@example.test`,
+      "4000002500003155",
+    );
+    await completeCardCheck(page);
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    await shot(page, "c24-card-check");
+    const left = pages.some(
+      (url) => new URL(url).hostname !== world.hosts.siteA,
+    );
+    if (EVIDENCE)
+      writeFileSync(
+        path.join(EVIDENCE, "card-check-navigation.json"),
+        JSON.stringify(
+          {
+            leftThePage: left,
+            mainFrameAddresses: pages.map((url) => {
+              const parsed = new URL(url);
+              return `${parsed.origin}${parsed.pathname}`;
+            }),
+          },
+          null,
+          2,
+        ),
+      );
+    expect(page.url()).not.toContain("client_secret");
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
+  });
+
+  test("C30 a signed-in gift on the home is received @level2", async ({
+    page,
+  }) => {
+    const email = `c30-${Date.now()}@example.test`;
+    const password = `Proof-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    const answers = intakeAnswers(page);
+    try {
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      await page.goto(
+        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=17`),
+      );
+      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+      await enterCard(page, "4242424242424242");
+      await waitForChallenge(page);
+      await page.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(page.getByText(WORDS.received)).toBeVisible({
+        timeout: 120_000,
+      });
+      await shot(page, "c30-signed-in");
+      await expectRecordedPaid(answers, world.accounts.A1, 1);
+    } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
+  test("C31 a typed amount is the amount charged, and a reload after success shows the same thank-you @level2", async ({
+    page,
+  }) => {
+    const posts = donatePosts(page);
+    const answers = intakeAnswers(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    await typeGuest(page, `c31-${Date.now()}@example.test`);
+    const amount = page.getByLabel("Amount (USD)");
+    await amount.click();
+    await amount.press("ControlOrMeta+a");
+    await amount.pressSequentially("18.5");
+    await amount.press("Tab");
+    await expect(amount).toHaveValue("18.50");
+    await enterCard(page, "4242424242424242");
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: "Give $18.50" }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(posts[0]?.lines).toEqual([
+      { fundId: world.funds.A1, amountCents: 1850 },
+    ]);
+    expect((await Promise.all(answers))[0]?.amountCents).toBe(1850);
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
+    await page.reload();
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    await shot(page, "c31-typed-and-reloaded");
+  });
+});
