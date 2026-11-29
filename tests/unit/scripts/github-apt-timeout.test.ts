@@ -107,12 +107,38 @@ fi
 exec /usr/bin/date "$@"`,
     "apt-get": `printf 'apt-get %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 case "$1" in update|install) operation="$1" ;; *) exit 95 ;; esac
+if [ "$operation" = "install" ]; then
+  case " $* " in
+    *" -f "*|*" --fix-broken "*)
+      if [ -f "$FIXTURE_STATE/dpkg-interrupted" ]; then
+        printf "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\\n" >&2
+        exit 100
+      fi
+      fix_status=0
+      if [ -f "$FIXTURE_STATE/apt-fix-broken-status" ]; then read -r fix_status < "$FIXTURE_STATE/apt-fix-broken-status"; fi
+      exit "\${fix_status:-0}"
+      ;;
+  esac
+fi
 counter="$FIXTURE_STATE/$operation-count"
 count=0
 if [ -f "$counter" ]; then read -r count < "$counter"; fi
 count=$((count + 1))
 printf '%s\\n' "$count" > "$counter"
 status=$(sed -n "\${count}p" "$FIXTURE_STATE/$operation-statuses")
+if [ "$operation" = "install" ]; then
+  if [ -f "$FIXTURE_STATE/dpkg-interrupted" ]; then
+    printf "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\\n" >&2
+    exit 100
+  fi
+  if [ "$count" -eq 1 ] && [ -f "$FIXTURE_STATE/interrupt-dpkg-on-first-install" ]; then
+    printf '1\\n' > "$FIXTURE_STATE/dpkg-interrupted"
+    if [ -f "$FIXTURE_STATE/unpack-failure-output" ]; then
+      printf 'Unpacking fixture-package (1.0) ...\\n'
+      printf 'dpkg: error processing archive fixture.deb (--unpack)\\n' >&2
+    fi
+  fi
+fi
 if [ "$operation" = "update" ] && [ -f "$FIXTURE_STATE/unattributable-error" ]; then
   printf 'E: Could not get lock /var/lib/apt/lists/lock. It is held by process 42\\n' >&2
   exit "\${status:-100}"
@@ -303,6 +329,16 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
   fi
 fi
 exit "\${status:-0}"`,
+    dpkg: `printf 'dpkg %s\\n' "$*" >> "$FIXTURE_STATE/calls"
+if [ "\${1:-}" = "--configure" ] && [ "\${2:-}" = "-a" ]; then
+  repair_status=0
+  if [ -f "$FIXTURE_STATE/dpkg-repair-status" ]; then read -r repair_status < "$FIXTURE_STATE/dpkg-repair-status"; fi
+  if [ "\${repair_status:-0}" -eq 0 ]; then
+    rm -f "$FIXTURE_STATE/dpkg-interrupted"
+  fi
+  exit "\${repair_status:-0}"
+fi
+exit 94`,
     sleep: `printf 'sleep %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 if [ -f "$FIXTURE_STATE/sleep-advances-clock" ] && [ -f "$FIXTURE_STATE/clock" ] && [[ "\${1:-}" =~ ^[0-9]+$ ]]; then
   IFS='. ' read -r now_sec _ < "$FIXTURE_STATE/clock"
@@ -343,6 +379,10 @@ fi`,
       timeoutAdvances,
       sleepAdvancesClock = false,
       dateEpochs,
+      interruptDpkgOnFirstInstall = false,
+      unpackFailureOutput = false,
+      dpkgRepairStatus,
+      aptFixBrokenStatus,
       env = {},
     }: {
       script?: AptScript;
@@ -355,6 +395,10 @@ fi`,
       timeoutAdvances?: number[];
       sleepAdvancesClock?: boolean;
       dateEpochs?: number[];
+      interruptDpkgOnFirstInstall?: boolean;
+      unpackFailureOutput?: boolean;
+      dpkgRepairStatus?: number;
+      aptFixBrokenStatus?: number;
       env?: Record<string, string>;
     } = {}) {
       writeFileSync(path.join(stateDir, "calls"), "");
@@ -364,6 +408,38 @@ fi`,
       rmSync(path.join(stateDir, "index-ready"), { force: true });
       rmSync(path.join(stateDir, "timeout-count"), { force: true });
       rmSync(path.join(stateDir, "date-count"), { force: true });
+      rmSync(path.join(stateDir, "dpkg-interrupted"), { force: true });
+      if (interruptDpkgOnFirstInstall) {
+        writeFileSync(
+          path.join(stateDir, "interrupt-dpkg-on-first-install"),
+          "1\n",
+        );
+      } else {
+        rmSync(path.join(stateDir, "interrupt-dpkg-on-first-install"), {
+          force: true,
+        });
+      }
+      if (unpackFailureOutput) {
+        writeFileSync(path.join(stateDir, "unpack-failure-output"), "1\n");
+      } else {
+        rmSync(path.join(stateDir, "unpack-failure-output"), { force: true });
+      }
+      if (dpkgRepairStatus !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "dpkg-repair-status"),
+          `${dpkgRepairStatus}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "dpkg-repair-status"), { force: true });
+      }
+      if (aptFixBrokenStatus !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "apt-fix-broken-status"),
+          `${aptFixBrokenStatus}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "apt-fix-broken-status"), { force: true });
+      }
       if (timeoutAdvances !== undefined) {
         writeFileSync(
           path.join(stateDir, "timeout-advances"),
@@ -906,23 +982,36 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("recovers from an install timeout with a fresh index refresh before one bounded retry", () => {
-      const result = aptFixture().run({ script, installStatuses: [124, 0] });
+    it("recovers from an install timeout by repairing dpkg state and refreshing the index before one bounded retry", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        interruptDpkgOnFirstInstall: true,
+      });
 
-      expect({ status: result.status, calls: result.calls }).toEqual({
+      expect({
+        status: result.status,
+        mentionsRepair: /repair/i.test(`${result.stdout}\n${result.stderr}`),
+        calls: result.calls,
+      }).toEqual({
         status: 0,
+        mentionsRepair: true,
         calls: [
           ...updateCalls,
           ...installCalls,
+          "timeout --kill-after=10s 240s dpkg --configure -a",
+          "dpkg --configure -a",
           "sleep 5",
           ...updateCalls,
+          "timeout --kill-after=10s 240s apt-get install -f -y",
+          "apt-get install -f -y",
           ...installCalls,
         ],
       });
     });
 
     it("propagates a second install failure without a third attempt and names the install and source", () => {
-      const result = aptFixture().run({ script, installStatuses: [124, 100] });
+      const result = aptFixture().run({ script, installStatuses: [100, 100] });
 
       expect({
         status: result.status,
@@ -942,6 +1031,69 @@ describeLinux.each(installCases)(
         ],
         namesInstall: true,
         namesSourceHostOnly: true,
+      });
+    });
+
+    it("repairs interrupted package state after a non-timeout unpack failure before retrying", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [100, 0],
+        interruptDpkgOnFirstInstall: true,
+        unpackFailureOutput: true,
+      });
+
+      expect({
+        status: result.status,
+        mentionsRepair: /repair/i.test(`${result.stdout}\n${result.stderr}`),
+        ranDpkgConfigure: result.calls.includes("dpkg --configure -a"),
+        ranAptFixBroken: result.calls.includes("apt-get install -f -y"),
+      }).toEqual({
+        status: 0,
+        mentionsRepair: true,
+        ranDpkgConfigure: true,
+        ranAptFixBroken: true,
+      });
+    });
+
+    it("stops and names dpkg --configure -a if interrupted package repair fails", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        interruptDpkgOnFirstInstall: true,
+        dpkgRepairStatus: 2,
+      });
+
+      expect({
+        status: result.status,
+        namesRepair: result.stderr.includes("dpkg --configure -a"),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 2,
+        namesRepair: true,
+        installCount: 1,
+      });
+    });
+
+    it("stops and names apt-get install -f if broken-package repair fails before retry", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        interruptDpkgOnFirstInstall: true,
+        aptFixBrokenStatus: 100,
+      });
+
+      expect({
+        status: result.status,
+        namesRepair: result.stderr.includes("apt-get install -f"),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 100,
+        namesRepair: true,
+        installCount: 1,
       });
     });
 
