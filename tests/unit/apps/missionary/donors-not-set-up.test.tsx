@@ -264,20 +264,19 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     expect(seen.current!.tagEditor.selectedTags).toEqual(["monthly", "prayer"]);
   });
 
-  it("F6: after a refusal the notice offers Try again, which asks the server; an answer newer than the refusal brings the page back and an older one does not (red: the notice stayed for the page's lifetime)", async () => {
+  it("F6: after a refusal the page asks the server again by itself and the notice offers nothing (fix round C5; the not-set-up journey); an answer older than the refusal leaves the notice, a newer one brings the page back (red: the notice stayed for the page's lifetime)", async () => {
     const view = render(page(<DonorsPageContent />));
     act(() => seen.current!.donors.selectById("unset-a"));
     act(() => seen.current!.noteComposer.open("call"));
     act(() => seen.current!.noteComposer.setNoteInput("Called to thank"));
     await act(() => seen.current!.noteComposer.save());
     expect(seen.current!.status.notSetUp).toBe(true);
+    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledTimes(1));
     view.rerender(page(<DonorsPageContent />));
     expect(seen.current!.status.notSetUp).toBe(true);
-    fixture.refetch.mockImplementation(async () => {
-      fixture.updatedAt = Date.now() + 60_000;
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fixture.updatedAt = Date.now() + 60_000;
     view.rerender(page(<DonorsPageContent />));
     await waitFor(() => expect(seen.current!.status.notSetUp).toBe(false));
     expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
