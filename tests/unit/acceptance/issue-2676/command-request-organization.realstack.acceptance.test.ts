@@ -628,7 +628,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(multiple.message).toMatch(/several live assignments/);
       }));
 
-    it("leaves pre-membership accept_membership_invitation untouched with no headers and with x-asym-tenant: A", () =>
+    it("serves pre-membership accept_membership_invitation with no headers, refuses x-asym-tenant: A for B's invitation writing nothing, then serves it on B (AL-2671 N4 1b; base served A)", () =>
       withFixture(async (f) => {
         const invitee1 = randomUUID();
         const invitee2 = randomUUID();
@@ -687,6 +687,7 @@ describe.skipIf(!ADMIN_URL)(
           tenant_id: f.tenantB,
         });
 
+        const before = await captureState(f);
         const acceptOtherTenant = await invoke(
           "authenticated",
           invitee2,
@@ -695,8 +696,27 @@ describe.skipIf(!ADMIN_URL)(
           [token2.selector, token2.verifier],
           true,
         );
-        expect(acceptOtherTenant.code, acceptOtherTenant.message).toBeNull();
-        expect(acceptOtherTenant.rows[0]!.result).toMatchObject({
+        expect(acceptOtherTenant.code).toBe("42501");
+        expect(acceptOtherTenant.message).toBe(
+          "Invitation is invalid or no longer available",
+        );
+        expect(await captureState(f)).toEqual(before);
+        const invitee2Memberships = await db.query(
+          "select count(*)::int as n from authz.memberships where user_id = $1",
+          [invitee2],
+        );
+        expect(invitee2Memberships.rows[0]!.n).toBe(0);
+
+        const acceptOwnTenant = await invoke(
+          "authenticated",
+          invitee2,
+          { "x-asym-tenant": f.tenantB },
+          "select public.accept_membership_invitation($1::text, $2::text) as result",
+          [token2.selector, token2.verifier],
+          true,
+        );
+        expect(acceptOwnTenant.code, acceptOwnTenant.message).toBeNull();
+        expect(acceptOwnTenant.rows[0]!.result).toMatchObject({
           tenant_id: f.tenantB,
         });
       }));

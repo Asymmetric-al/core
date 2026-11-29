@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
+  FRONT_VISITOR_HEADER,
   frontNotFound,
   frontRefusal,
 } from "./front";
@@ -98,7 +99,8 @@ export function isOperationsAddress(
   if (names.length === 0) return false;
   if (
     headers.get(FRONT_STAMP_HEADER) !== null ||
-    headers.get(FRONT_ORIGIN_HEADER) !== null
+    headers.get(FRONT_ORIGIN_HEADER) !== null ||
+    headers.get(FRONT_VISITOR_HEADER) !== null
   ) {
     return false;
   }
@@ -225,7 +227,8 @@ export async function admitOperatorArea(
   if (!isOperatorAreaPath(pathname)) return null;
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
-    request.headers.has(FRONT_ORIGIN_HEADER)
+    request.headers.has(FRONT_ORIGIN_HEADER) ||
+    request.headers.has(FRONT_VISITOR_HEADER)
   ) {
     return frontNotFound();
   }
