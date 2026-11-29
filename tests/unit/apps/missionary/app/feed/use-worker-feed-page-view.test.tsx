@@ -1873,5 +1873,277 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(view.result.current.notSetUp).toBe(true);
       expect(view.result.current.notSetUpTakesFocus).toBe(true);
     });
+
+    describe("the fix round of pull request 2884 (F1 to F3)", () => {
+      const unrevised = (row: Partial<Row> & { id: string }): Row =>
+        ({
+          post_type: "Update",
+          title: "Clinic",
+          content: "<p>One</p>",
+          created_at: R1,
+          updated_at: null,
+          visibility: "public",
+          status: "draft",
+          media: [],
+          ...row,
+        }) as unknown as Row;
+
+      function otherTabAfterCreate(srv: ReturnType<typeof server>) {
+        const base = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (input, init) => {
+          const answer = await base(input, init);
+          if (String(input) === "/api/posts" && init?.method === "POST")
+            srv.otherTab([...srv.stored.keys()].at(-1)!, {
+              content: "<p>Other tab</p>",
+            });
+          return answer;
+        });
+      }
+
+      it("F1: a create whose confirming read settles in the page that was left holds the page that replaced it, so its next save is not sent and another tab's words stay", async () => {
+        const srv = server({ rows: [] });
+        const view = remountable();
+        await waitFor(() =>
+          expect(view.result.current.isLoadingDrafts).toBe(false),
+        );
+        otherTabAfterCreate(srv);
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>New</p>"));
+        let saving: Promise<void> = Promise.resolve();
+        act(() => {
+          saving = view.result.current.handlePost("draft");
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        const id = [...srv.stored.keys()][0]!;
+        act(() => view.remount());
+        await waitFor(() =>
+          expect(view.result.current.isLoadingDrafts).toBe(false),
+        );
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await saving;
+        });
+        expect(view.result.current.editingPostId).toBe(id);
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent).toEqual([]);
+        expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("F1: autosave in the page that replaced the one holding a create sends nothing", async () => {
+        const srv = server({ rows: [] });
+        const view = remountable();
+        await waitFor(() =>
+          expect(view.result.current.isLoadingDrafts).toBe(false),
+        );
+        otherTabAfterCreate(srv);
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>New</p>"));
+        let saving: Promise<void> = Promise.resolve();
+        act(() => {
+          saving = view.result.current.handlePost("draft");
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        const id = [...srv.stored.keys()][0]!;
+        act(() => view.remount());
+        await waitFor(() =>
+          expect(view.result.current.drafts.map((d) => d.id)).toEqual([id]),
+        );
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await saving;
+        });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(srv.sent).toEqual([]);
+        expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("F1: an update stored without a revision opens with no hold; its first save goes without one and the next with the revision that save gave it", async () => {
+        const srv = server({ rows: [unrevised({ id: "draft-1" })], bare: [] });
+        const view = await editingDraft();
+        expect(view.result.current.saveHold).toBeNull();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold).toBeNull();
+        act(() =>
+          view.result.current.handleEditDraft(view.result.current.drafts[0]!),
+        );
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent).toEqual([null, srv.sent[1]]);
+        expect(typeof srv.sent[1]).toBe("string");
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      });
+
+      it("F1: a confirming read that finds the same words stored without a revision does not call the update changed", async () => {
+        const srv = server({ rows: [unrevised({ id: "draft-1" })] });
+        srv.afterBareSave(() => {
+          (srv.stored.get("draft-1") as { updated_at: unknown }).updated_at =
+            null;
+        });
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold).toBeNull();
+        expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+      });
+
+      it("F1: Reload on a changed hold whose stored update has no revision loads it and ends the hold, so Reload does not loop", async () => {
+        const srv = server();
+        srv.afterBareSave(() => {
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+          (srv.stored.get("draft-1") as { updated_at: unknown }).updated_at =
+            null;
+        });
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        await act(() => view.result.current.refreshHeldUpdate());
+        if (view.result.current.pendingEdit)
+          act(() => view.result.current.confirmEditPost());
+        expect(view.result.current.postContent).toBe("<p>Other tab</p>");
+        expect(view.result.current.saveHold).toBeNull();
+      });
+
+      it("F2: a save that ends in a changed hold leaves the writing unsaved, so Reload and Edit ask before they replace it", async () => {
+        const srv = server();
+        srv.afterBareSave(() =>
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
+        );
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        expect(view.result.current.hasUnsavedWriting).toBe(true);
+        act(() =>
+          view.result.current.requestEditPost(view.result.current.drafts[0]!),
+        );
+        expect(view.result.current.pendingEdit?.id).toBe("draft-1");
+        act(() => view.result.current.cancelEditPost());
+        await act(() => view.result.current.refreshHeldUpdate());
+        expect(view.result.current.pendingEdit?.id).toBe("draft-1");
+        expect(view.result.current.postContent).toBe("<p>Two</p>");
+      });
+
+      it("F2: writing typed while Refresh reads stays unsaved writing", async () => {
+        const srv = server();
+        const view = await editingDraft();
+        failIdReads(1);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(HOLD);
+        expect(view.result.current.hasUnsavedWriting).toBe(false);
+        srv.deferNextRead("draft");
+        let refreshing: Promise<void> = Promise.resolve();
+        act(() => {
+          refreshing = view.result.current.refreshHeldUpdate();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        act(() => view.result.current.setPostContent("<p>Typed</p>"));
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await refreshing;
+        });
+        expect(view.result.current.saveHold).toBeNull();
+        expect(view.result.current.postContent).toBe("<p>Typed</p>");
+        expect(view.result.current.hasUnsavedWriting).toBe(true);
+      });
+
+      it("F3: a save of a deleted draft that finishes after another draft was opened says nothing", async () => {
+        const srv = server({
+          rows: [
+            unrevised({ id: "draft-1", updated_at: R1 }),
+            unrevised({
+              id: "draft-2",
+              title: "Second",
+              created_at: R2,
+              updated_at: R2,
+            }),
+          ],
+        });
+        srv.afterBareSave(() => srv.remove("draft-1"));
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
+        const first = view.result.current.drafts.find(
+          (d) => d.id === "draft-1",
+        )!;
+        const second = view.result.current.drafts.find(
+          (d) => d.id === "draft-2",
+        )!;
+        act(() => view.result.current.handleEditDraft(first));
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        srv.deferNextRead("draft");
+        let saving: Promise<void> = Promise.resolve();
+        act(() => {
+          saving = view.result.current.handlePost("draft");
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        act(() => view.result.current.handleEditDraft(second));
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await saving;
+        });
+        expect(view.result.current.editingPostId).toBe("draft-2");
+        expect(toast.info).not.toHaveBeenCalledWith(GONE);
+      });
+
+      it("F3: a queued save of an update the page already knows is gone puts no hold back and says nothing about a hold", async () => {
+        const srv = server();
+        srv.afterBareSave(() => srv.remove("draft-1"));
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.holdNextAnswer();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        let saving: Promise<void> = Promise.resolve();
+        act(() => {
+          saving = view.result.current.handlePost("draft");
+        });
+        await act(async () => {
+          srv.heldAnswers[0]!();
+          await saving;
+        });
+        expect(view.result.current.saveHold).toBeNull();
+        expect(toast.error).not.toHaveBeenCalledWith(HOLD);
+        expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+      });
+
+      it("F3: “Draft saved” is not shown beside a hold or beside the not-set-up notice", async () => {
+        server();
+        const view = await editingDraft();
+        failIdReads(1);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(HOLD);
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("F3: “Draft saved” is not shown beside the not-set-up notice a create's confirming read met", async () => {
+        server({ rows: [], refuse: (url) => url.includes("&id=") });
+        const view = remountable();
+        await waitFor(() =>
+          expect(view.result.current.isLoadingDrafts).toBe(false),
+        );
+        act(() => view.result.current.setPostContent("<p>New</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.notSetUp).toBe(true);
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+    });
   });
 });
