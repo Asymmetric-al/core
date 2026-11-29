@@ -339,15 +339,30 @@ describe.skipIf(!ADMIN_URL)(
         surface: "staff",
       });
       expect(typeof first.sealed_credential).toBe("string");
+      expect(first.landing_seconds).toBeGreaterThan(890);
+      expect(first.landing_seconds).toBeLessThanOrEqual(900);
       const again = await redeem(link, generationA, mine);
       expect(again).toEqual({
         status: "resumed",
         kind: "recovery",
         surface: "staff",
+        landing_seconds: expect.any(Number),
       });
+      expect(again.landing_seconds).toBeLessThanOrEqual(
+        first.landing_seconds as number,
+      );
       expect(await redeem(link, generationA, landing())).toEqual({
         status: "replayed",
       });
+    });
+
+    it("ends a landing no later than its link: a link with five minutes left lands for five minutes, not fifteen", async () => {
+      const who = await login();
+      const link = await issue(who, { lifetime: 300 });
+      const answer = await redeem(link, generationA, landing());
+      expect(answer.status).toBe("redeemed");
+      expect(answer.landing_seconds).toBeLessThanOrEqual(300);
+      expect(answer.landing_seconds).toBeGreaterThan(290);
     });
 
     it("lets two sessions press one link at once and redeems it for exactly one", async () => {
