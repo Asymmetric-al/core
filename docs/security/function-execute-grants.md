@@ -765,3 +765,37 @@ invitation's locked read, an invitation no longer issued asks the reader before
 it refuses); a worker invitation's READ COMMITTED check comes
 before the organization's lock; and a login already holding the membership a
 worker invitation grants keeps it when tied to the worker.
+
+## Functions added by AL-2671 (N4 2a, the doorway and recovery)
+
+| Function                                                                                               | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------- |
+| `public.issue_protected_link(bigint, text, text, uuid, text, text, bytea, bytea, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.redeem_protected_link(text, bytea, bigint, bytea)`                                             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.seal_protected_landing(bytea, bigint, bytea)`                                                  | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.read_protected_landing(bytea, bigint)`                                                         | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.open_protected_landing(bytea, bigint, text)`                                                   | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.consume_protected_landing(bytea, bigint, text, uuid)`                                          | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_protected_link(uuid, bigint, text, text, uuid, text, text, bytea, bytea, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.redeem_protected_link(uuid, text, bytea, bigint, bytea)`                                 | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.seal_protected_landing(uuid, bytea, bigint, bytea)`                                      | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.read_protected_landing(uuid, bytea, bigint)`                                             | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.open_protected_landing(uuid, bytea, bigint, text)`                                       | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.consume_protected_landing(uuid, bytea, bigint, text, uuid)`                              | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.advance_login_link_epoch(uuid)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.login_recovery_unused(uuid, timestamptz)`                                                      | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.take_link_issuance(text, text)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `private.login_link_epoch(uuid)`                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.advance_login_link_epoch(uuid)`                                                               | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261129030000_n4_2a_protected_action_links.sql` revokes `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting. The public link
+wrappers take no organization: issuance reads it from the verified name's
+`public.site_domains` row by its generation (service_role reads two columns of
+that table, `generation` and `tenant_id`), every later call from the link's own
+row by its selector or landing digest (service_role reads `selector`,
+`landing_digest` and `tenant_id` of `public.protected_action_links`). Each
+`tenant_guard` command enters the link's organization first and re-checks the
+name's generation, the expiry, the status and the login's epoch.
+`20261129030100_n4_2a_retry_answer_grant.sql` replaces
+`private.accepted_invitation_answer` with its owner and grantees unchanged.
