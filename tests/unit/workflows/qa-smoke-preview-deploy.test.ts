@@ -399,20 +399,25 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
         { [VERCEL_READY_VAR]: "" },
         { [VERCEL_READY_VAR]: "false" },
         { [VERCEL_READY_VAR]: "0" },
+        { [VERCEL_READY_VAR]: "1" },
+        { [VERCEL_READY_VAR]: "yes" },
+        { [VERCEL_READY_VAR]: " true " },
       ]) {
         expect(
           evalStep(step, vars, true),
           `${step.name} ${JSON.stringify(vars)}`,
         ).toBe(false);
       }
-      expect(
-        evalStep(step, { [VERCEL_READY_VAR]: "true" }, true),
-        step.name,
-      ).toBe(true);
-      expect(
-        evalStep(step, { [VERCEL_READY_VAR]: "true" }, false),
-        step.name,
-      ).toBe(false);
+      for (const truthy of ["true", "TRUE", "True"]) {
+        expect(
+          evalStep(step, { [VERCEL_READY_VAR]: truthy }, true),
+          `${step.name} ${truthy} success`,
+        ).toBe(true);
+        expect(
+          evalStep(step, { [VERCEL_READY_VAR]: truthy }, false),
+          `${step.name} ${truthy} failure`,
+        ).toBe(false);
+      }
     }
 
     const otherSteps = previewSteps.filter(
@@ -451,6 +456,7 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
     const commentStep = stepByName("Comment preview database smoke result");
     expect(commentStep?.if).toBe("always()");
     expect(commentStep?.env).toMatchObject({
+      JOB_STATUS: "${{ job.status }}",
       VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
       REPLAY_MIGRATIONS_OUTCOME: "${{ steps.replay_migrations.outcome }}",
       REPLAY_PAYLOAD_OUTCOME: "${{ steps.replay_payload.outcome }}",
@@ -493,12 +499,64 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
 
   it.skipIf(process.platform === "win32").each([
     [
+      "replay migrations failed",
+      {
+        REPLAY_MIGRATIONS_OUTCOME: "failure",
+        REPLAY_PAYLOAD_OUTCOME: "skipped",
+        FINGERPRINT_REPLAY_OUTCOME: "skipped",
+        REBUILD_OUTCOME: "skipped",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+      "replay/migrations",
+      ["replay/payload", "fingerprint", "rebuild", "gates", "record-heads"],
+      true,
+    ],
+    [
+      "replay payload failed",
+      {
+        REPLAY_PAYLOAD_OUTCOME: "failure",
+        FINGERPRINT_REPLAY_OUTCOME: "skipped",
+        REBUILD_OUTCOME: "skipped",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+      "replay/payload",
+      ["fingerprint", "rebuild", "gates", "record-heads"],
+      true,
+    ],
+    [
+      "fingerprint failed",
+      {
+        FINGERPRINT_REPLAY_OUTCOME: "failure",
+        REBUILD_OUTCOME: "skipped",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+      "fingerprint",
+      ["rebuild", "gates", "record-heads"],
+      true,
+    ],
+    [
       "rebuild failed",
       {
         REBUILD_OUTCOME: "failure",
         GATES_OUTCOME: "skipped",
         RECORD_HEADS_OUTCOME: "skipped",
       },
+      "rebuild",
+      ["gates", "record-heads"],
+      true,
+    ],
+    [
+      "gates failed",
+      {
+        GATES_OUTCOME: "failure",
+        RECORD_HEADS_OUTCOME: "skipped",
+      },
+      "gates",
+      ["record-heads"],
+      false,
     ],
     [
       "gates skipped",
@@ -506,17 +564,24 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
         GATES_OUTCOME: "skipped",
         RECORD_HEADS_OUTCOME: "skipped",
       },
+      "none",
+      ["gates", "record-heads"],
+      false,
     ],
     [
       "record-heads failed",
       {
         RECORD_HEADS_OUTCOME: "failure",
       },
+      "record-heads",
+      [],
+      false,
     ],
   ])(
-    "reports FAIL and never claims database rehearsal passed when %s",
-    (_label, override) => {
+    "reports FAIL, names the failed step and skipped steps, and never claims rebuilt on pre-rebuild failure when %s",
+    (_label, override, expectedFailed, expectedNotRun, forbidRebuilt) => {
       const { status, stderr, body } = runPreviewComment({
+        JOB_STATUS: "failure",
         VERCEL_ENV_READY: "",
         REPLAY_MIGRATIONS_OUTCOME: "success",
         REPLAY_PAYLOAD_OUTCOME: "success",
@@ -535,8 +600,67 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
       expect(status, stderr).toBe(0);
       expect(body).toContain("Result: FAIL");
       expect(body).toMatch(/Database rehearsal: FAIL/);
+      expect(body).toContain(`failed: ${expectedFailed}`);
+      if (expectedNotRun.length > 0) {
+        expect(body).toContain(`did not run: ${expectedNotRun.join(", ")}`);
+      } else {
+        expect(body).toContain("did not run: none");
+      }
+      if (forbidRebuilt) {
+        expect(body).not.toMatch(/\brebuilt\b/i);
+      }
       expect(body).not.toContain("DATABASE REHEARSAL PASS");
       expect(body).not.toMatch(/Database rehearsal: PASS/);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "reports CANCELLED truthfully for both mid-database and post-record-heads cancellations",
+    () => {
+      const midDb = runPreviewComment({
+        JOB_STATUS: "cancelled",
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "cancelled",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(midDb.status, midDb.stderr).toBe(0);
+      expect(midDb.body).toContain("Result: CANCELLED");
+      expect(midDb.body).toMatch(/Database rehearsal: CANCELLED/);
+      expect(midDb.body).toContain("cancelled: rebuild");
+      expect(midDb.body).toContain("did not run: gates, record-heads");
+      expect(midDb.body).not.toMatch(/\brebuilt\b/i);
+      expect(midDb.body).not.toContain("DATABASE REHEARSAL PASS");
+
+      const afterHeads = runPreviewComment({
+        JOB_STATUS: "cancelled",
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(afterHeads.status, afterHeads.stderr).toBe(0);
+      expect(afterHeads.body).toContain("Result: CANCELLED");
+      expect(afterHeads.body).not.toContain("Result: DATABASE REHEARSAL PASS");
+      expect(afterHeads.body).not.toMatch(/^Result: PASS$/m);
     },
   );
 
@@ -579,19 +703,22 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
       expect(noApps.body).toMatch(/Hosted preview: NOT DEPLOYED/);
       expect(noApps.body).not.toMatch(/^Result: PASS$/m);
 
-      const passed = runPreviewComment({
-        ...base,
-        DEPLOY_OUTCOME: "success",
-        SMOKE_OUTCOME: "success",
-        SMOKE_RESULT: "PASS",
-        ADMIN_URL: "https://admin-preview.example.com",
-        DONOR_URL: "",
-        MISSIONARY_URL: "",
-      });
-      expect(passed.status, passed.stderr).toBe(0);
-      expect(passed.body).toContain("Result: PASS");
-      expect(passed.body).toMatch(/Hosted preview: PASS/);
-      expect(passed.body).toContain("https://admin-preview.example.com");
+      for (const truthy of ["true", "TRUE", "True"]) {
+        const passed = runPreviewComment({
+          ...base,
+          VERCEL_ENV_READY: truthy,
+          DEPLOY_OUTCOME: "success",
+          SMOKE_OUTCOME: "success",
+          SMOKE_RESULT: "PASS",
+          ADMIN_URL: "https://admin-preview.example.com",
+          DONOR_URL: "",
+          MISSIONARY_URL: "",
+        });
+        expect(passed.status, passed.stderr).toBe(0);
+        expect(passed.body).toContain("Result: PASS");
+        expect(passed.body).toMatch(/Hosted preview: PASS/);
+        expect(passed.body).toContain("https://admin-preview.example.com");
+      }
     },
   );
 

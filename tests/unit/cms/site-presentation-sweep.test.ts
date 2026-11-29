@@ -284,7 +284,8 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
 });
 
 describe("AL-2671 (#2874 item 3): small release environment module", () => {
-  const staticImportPattern = /\bfrom\s+["'](\.[^"']+)["']/g;
+  const relativeImportPattern =
+    /\b(?:from\s+|import\s*\(\s*)["'](\.[^"']+)["']/g;
 
   function collectRelativeImportGraph(entryFile: string): Set<string> {
     const visited = new Set<string>();
@@ -294,7 +295,7 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
       if (visited.has(current)) continue;
       visited.add(current);
       const source = readFileSync(current, "utf8");
-      for (const match of source.matchAll(staticImportPattern)) {
+      for (const match of source.matchAll(relativeImportPattern)) {
         const spec = match[1]!;
         if (!spec.startsWith(".")) continue;
         const resolved = path.resolve(path.dirname(current), spec);
