@@ -254,7 +254,7 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(sent(1).key).not.toBe(sent(0).key);
   });
 
-  it("hands a not-set-up answer to the page, with no toast; the dialog closes and the details stay in the form (WP7 1d, issue 2835 item 2; red: 'This form was already used for a different partner', false in that state)", async () => {
+  it("hands a not-set-up answer to the page, with no toast; under the page's notice the dialog is gone, and when the page comes back the details are still in the form (WP7 1d, issue 2835 item 2; pull request 2884 F5: the dialog no longer closes itself, the page hides it)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     boundary.fetch.mockResolvedValueOnce(
       answer(409, {
@@ -264,19 +264,35 @@ describe("AddPartnerDialog public form behavior", () => {
       }),
     );
     const onNotSetUp = vi.fn();
-    render(
-      <AddPartnerDialog
-        onNotSetUp={onNotSetUp}
-        trigger={<Button>Open partner</Button>}
-      />,
-    );
+    function Page() {
+      const [open, setOpen] = React.useState(false);
+      const [notSetUp, setNotSetUp] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setNotSetUp(false)}>
+            Repair
+          </button>
+          <AddPartnerDialog
+            open={open && !notSetUp}
+            onOpenChange={setOpen}
+            onNotSetUp={() => {
+              onNotSetUp();
+              setNotSetUp(true);
+            }}
+            trigger={<Button>Open partner</Button>}
+          />
+        </>
+      );
+    }
+    render(<Page />);
     await openDialog();
     fillValidFields("Unconnected partner");
     await submit();
     await waitFor(() => expect(onNotSetUp).toHaveBeenCalledTimes(1));
     expect(boundary.error).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await openDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Repair" }));
+    await screen.findByRole("dialog");
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "Unconnected partner",
     );
