@@ -74,15 +74,23 @@ afterEach(() => {
 });
 
 describe("auth form pending submissions", () => {
-  it("marks the shared browser when registration immediately establishes a session", async () => {
+  it("with the switch on, registration makes no session in the browser: it asks Core, and the landing step that signs the person in marks the shared origin (N4 2b, ruling D4; base: the browser's sign-up marked it)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     try {
       auth.signUp.mockResolvedValueOnce({ data: { session: {} }, error: null });
-      renderRegistration();
+      render(<RegisterScreen appId="donor" enabled />);
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "fixture@example.test" },
+      });
       fireEvent.click(screen.getByRole("button", { name: "Create account" }));
       await waitFor(() =>
-        expect(document.cookie).toContain("asym_clipboard_reset=1"),
+        expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+          expect.stringMatching(/\/api\/auth\/registration$/),
+          expect.objectContaining({ method: "POST" }),
+        ),
       );
+      expect(auth.signUp).not.toHaveBeenCalled();
+      expect(document.cookie).not.toContain("asym_clipboard_reset=1");
     } finally {
       document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
       vi.unstubAllEnvs();

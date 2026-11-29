@@ -291,6 +291,24 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     );
   });
 
+  it("marks the shared origin's session change when the landing step signs the person in, so an earlier session's clipboard is cleared (N4 2b)", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    const marker = response.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith("asym_clipboard_reset=1;"));
+    expect(marker).toBeDefined();
+    expect(marker).toContain("Path=/;");
+    expect(marker).not.toMatch(/HttpOnly/i);
+  });
+
   it("asks again with the provider's true reason when it refuses the password, and uses nothing", async () => {
     provider({ saveRefusal: "same_password" });
     const landing = newLandingId();
