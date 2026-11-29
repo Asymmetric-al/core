@@ -1,1 +1,1 @@
-export { GET, POST } from "@asym/api/donations";
+export { GET } from "@asym/api/donations";

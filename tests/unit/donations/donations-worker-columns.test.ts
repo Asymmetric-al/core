@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GET, POST } from "../../../packages/api/src/donations";
+import { GET } from "../../../packages/api/src/donations";
 import { DONATION_WITH_PARTIES_SELECT } from "../../../packages/api/src/donations/select";
 
 import type * as AuthModule from "../../../packages/auth/context";
@@ -155,20 +155,6 @@ vi.mock("@asym/database/supabase/admin", () => {
   return { getAdminClient: () => ({ client, error: null }) };
 });
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-vi.mock("../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: async () => ({ ok: true, stripe: {} }),
-}));
-vi.mock("../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: async () => ({ status: "completed" }),
-}));
-vi.mock("../../../packages/api/src/donate/begin-gift-intake", () => ({
-  beginGiftIntake: async () => ({
-    ok: true,
-    donationId: "gift-1",
-    outboxId: "outbox-1",
-    replayed: false,
-  }),
-}));
 
 const donor: AuthContext = {
   userId: "profile-d",
@@ -180,7 +166,7 @@ const donor: AuthContext = {
   isAuthenticated: true,
 };
 
-const request = (method: "GET" | "POST", body?: object) =>
+const request = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
     headers: { "content-type": "application/json", "idempotency-key": "k-1" },
@@ -216,21 +202,6 @@ describe("AL-2678 r1 (Q4): a donor's donations responses carry none of a worker'
       [],
     );
     expect(Object.keys(worker.profile).sort()).toEqual(["avatar_url", "id"]);
-  });
-
-  it("POST /api/donations returns the created gift with none of the worker's private columns", async () => {
-    const response = await POST(
-      request("POST", { missionaryId: "missionary-1", amount: 2500 }),
-    );
-    const body = (await response.json()) as {
-      donation: { missionary: Row & { profile: Row } } | null;
-    };
-    expect(response.status, JSON.stringify(body)).toBe(201);
-    const worker = body.donation!.missionary;
-    expect(worker.worker_public_name).toBe("Cedar");
-    expect(PRIVATE_WORKER_COLUMNS.filter((column) => column in worker)).toEqual(
-      [],
-    );
   });
 });
 

@@ -1,16 +1,16 @@
 /**
- * #2269 (U): the five donations reads through a real supabase-js client whose
+ * #2269 (U): the donations reads through a real supabase-js client whose
  * fetch is a PostgREST-shaped stub. Covers what runs in every unit job: the
- * select each site sends, the OQ1 donor mapping (profiled and guest), the
- * no-row paths, the success read-backs and the double-gift guard (a failed
- * read-back after the gift exists). The other injected error paths live in
- * the Acceptance (P) suite.
+ * select each site sends, the OQ1 donor mapping (profiled and guest) and the
+ * no-row paths. AL-2681 part C-2a retires the two writers whose read-backs
+ * this file also covered. The other injected error paths live in the
+ * Acceptance (P) suite.
  */
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GET, POST } from "../../../packages/api/src/donations";
+import { GET } from "../../../packages/api/src/donations";
 import {
   DONATION_WITH_PARTIES_SELECT,
   SUPPORTER_DONATION_SELECT,
@@ -30,12 +30,6 @@ const s = vi.hoisted(() => ({
   /** Makes every donations request fail with develop's real PGRST200 body. */
   failDonations: false,
   failLinks: false,
-  intake: vi.fn(() => ({
-    donationId: "gift-1",
-    outboxId: "outbox-1",
-    replayed: false,
-  })),
-  saga: vi.fn(() => ({ status: "completed" })),
 }));
 
 vi.mock("@asym/auth/context", async (orig) => ({
@@ -84,18 +78,6 @@ vi.mock("@asym/database/supabase/admin", () => {
   return { getAdminClient: () => ({ client, error: null }) };
 });
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-vi.mock("../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: async () => ({ ok: true, stripe: {} }),
-}));
-vi.mock("../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: async () => s.saga(),
-}));
-vi.mock("../../../packages/api/src/donate/begin-gift-intake", () => ({
-  beginGiftIntake: async (i: Row) => ({ ok: true, ...s.intake(i) }),
-}));
-vi.mock("../../../packages/graphql/gift-intake", () => ({
-  beginGraphQLGiftIntake: async (i: Row) => s.intake(i),
-}));
 
 const T = "tenant-a";
 const date = "2026-10-24T00:00:00.000Z";
@@ -132,8 +114,6 @@ const donation = (id: string, donor: Row) => ({
 });
 const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 const guest = { id: "donor-2", profile: null };
-const claimed = { id: "donor-c", profile: null };
-const otherDonor = { id: "donor-9", profile: profile("profile-x", "donor") };
 
 const as = (profileId: string, role: string): AuthContext => ({
   userId: profileId,
@@ -159,7 +139,7 @@ async function gql(query: string): Promise<Gql> {
   );
   return (await res.json()) as Gql;
 }
-const rest = (method: "GET" | "POST", body?: object) =>
+const rest = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
     headers: { "content-type": "application/json", "idempotency-key": "k-1" },
@@ -182,12 +162,6 @@ beforeEach(() => {
   s.failDonations = false;
   s.failLinks = false;
 });
-/** One intake, no write besides it, and the PostgREST error text never sent. */
-function expectSingleGift(body: string) {
-  expect(s.intake).toHaveBeenCalledTimes(1);
-  expect(s.methods.every((m) => m === "GET")).toBe(true);
-  expect(body).not.toMatch(/PGRST|relationship|schema cache/i);
-}
 
 describe("#2269 GraphQL donations reads (U)", () => {
   it("myDonations maps a profiled donor and returns null donor for a guest (C2; D-18, AL-2678 WP5 rest: the donor is found through the caller's account link and its Party)", async () => {
@@ -359,84 +333,6 @@ describe("#2269 GraphQL donations reads (U)", () => {
     expect(r.data).toBeNull();
     expect(r.errors?.[0]?.extensions?.code).toBe("DONATIONS_QUERY_FAILED");
   });
-
-  it("createDonation (uppercase ids, currency) returns the read-back donation with its donor (C6)", async () => {
-    s.auth = as("profile-d", "donor");
-    s.tables.set("donations", [donation("gift-1", profiled)]);
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${missionary.id.toUpperCase()}", amount: 2500, currency: "USD" }) { ${FIELDS} } }`,
-    );
-    expect(r.errors).toBeUndefined();
-    // The intake gets the currency lowercased, as the saga stores it.
-    expect(s.intake).toHaveBeenCalledWith(
-      expect.objectContaining({ currency: "usd" }),
-    );
-    expect(r.data?.createDonation).toEqual({
-      id: "gift-1",
-      amount: 2500,
-      donor: { id: "profile-d", email: "profile-d@example.invalid" },
-      missionary: mappedMissionary,
-    });
-    expect(donationsRequest().searchParams.get("id")).toBe("eq.gift-1");
-  });
-
-  it("createDonation by a claimed donor whose row has no profile returns the gift: the caller's account link and its Party name that donor (AL-2678 WP5 rest, fix round F2; red: IDEMPOTENCY_KEY_REUSED)", async () => {
-    s.auth = as("profile-c", "donor");
-    s.tables.set("donations", [donation("gift-1", claimed)]);
-    s.tables.set("account_links", [{ party_id: "party-c" }]);
-    s.tables.set("donors", [{ id: claimed.id }]);
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: 2500 }) { id amount } }`,
-    );
-    expect(r.errors).toBeUndefined();
-    expect(r.data?.createDonation).toEqual({ id: "gift-1", amount: 2500 });
-  });
-
-  it("createDonation is still refused when the caller's link names another donor than the gift's (fix round F2, guard)", async () => {
-    s.auth = as("profile-c", "donor");
-    s.tables.set("donations", [donation("gift-1", claimed)]);
-    s.tables.set("account_links", [{ party_id: "party-c" }]);
-    s.tables.set("donors", [{ id: "donor-other" }]);
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: 2500 }) { id } }`,
-    );
-    expect(r.errors?.[0]?.extensions).toEqual({
-      code: "IDEMPOTENCY_KEY_REUSED",
-    });
-    expect(JSON.stringify(r)).not.toContain("gift-1");
-  });
-
-  it("createDonation with a failed read-back raises DONATION_READBACK_FAILED with the donationId (T1)", async () => {
-    [s.auth, s.failDonations] = [as("profile-d", "donor"), true];
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: 2500 }) { id } }`,
-    );
-    expect(r.data).toBeNull();
-    expect(r.errors).toEqual([
-      expect.objectContaining({
-        message: "Donation was created but could not be read back",
-        extensions: { code: "DONATION_READBACK_FAILED", donationId: "gift-1" },
-      }),
-    ]);
-    expectSingleGift(JSON.stringify(r));
-    expect(s.saga).not.toHaveBeenCalled();
-  });
-
-  it("createDonation replay with a failed read-back returns no donationId (C8b)", async () => {
-    [s.auth, s.failDonations] = [as("profile-d", "donor"), true];
-    s.intake.mockReturnValueOnce({
-      donationId: "gift-1",
-      outboxId: "outbox-1",
-      replayed: true,
-    });
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: 2500 }) { id } }`,
-    );
-    expect(r.errors?.[0]?.extensions).toEqual({
-      code: "DONATION_READBACK_FAILED",
-    });
-    expect(JSON.stringify(r)).not.toContain("gift-1");
-  });
 });
 
 describe("#2269 REST /api/donations (U)", () => {
@@ -459,188 +355,4 @@ describe("#2269 REST /api/donations (U)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ donations: [] });
   });
-
-  it("POST (uppercase ids, currency) returns 201 { donation, donationId } when the read-back succeeds (C5)", async () => {
-    s.auth = as("profile-d", "donor");
-    s.tables.set("donations", [donation("gift-1", profiled)]);
-    const res = await POST(
-      rest("POST", {
-        missionaryId: missionary.id.toUpperCase(),
-        amount: 2500,
-        currency: " USD ",
-      }),
-    );
-    expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({
-      donation: donation("gift-1", profiled),
-      donationId: "gift-1",
-    });
-    expect(donationsRequest().searchParams.get("id")).toBe("eq.gift-1");
-  });
-
-  it("POST by a claimed donor whose row has no profile answers 201 with the gift: the caller's account link and its Party name that donor (AL-2678 WP5 rest, fix round F2; red: 409)", async () => {
-    s.auth = as("profile-c", "donor");
-    s.tables.set("donations", [donation("gift-1", claimed)]);
-    s.tables.set("account_links", [{ party_id: "party-c" }]);
-    s.tables.set("donors", [{ id: claimed.id }]);
-    const res = await POST(
-      rest("POST", { missionaryId: missionary.id, amount: 2500 }),
-    );
-    expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({
-      donation: donation("gift-1", claimed),
-      donationId: "gift-1",
-    });
-  });
-
-  it('POST with a failed read-back after the saga still answers 201 { donation: null, donationId, readBack: "failed" } (T1)', async () => {
-    [s.auth, s.failDonations] = [as("profile-d", "donor"), true];
-    const res = await POST(
-      rest("POST", { missionaryId: missionary.id, amount: 2500 }),
-    );
-    const body = await res.text();
-    expect(res.status).toBe(201);
-    expect(JSON.parse(body)).toEqual({
-      donation: null,
-      donationId: "gift-1",
-      readBack: "failed",
-    });
-    expectSingleGift(body);
-    expect(s.saga).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("#2269 C8: a replayed key whose gift is not the caller's request (U)", () => {
-  it.each([
-    ["REST POST", "another donor's gift", otherDonor, 2500, {}],
-    ["REST POST", "a different amount", profiled, 99, {}],
-    ["REST POST", "a fund gift", profiled, 2500, { fund_id: "fund-1" }],
-    ["GraphQL createDonation", "another donor's gift", otherDonor, 2500, {}],
-    ["GraphQL createDonation", "a different amount", profiled, 99, {}],
-    [
-      "GraphQL createDonation",
-      "a fund gift",
-      profiled,
-      2500,
-      { fund_id: "fund-1" },
-    ],
-  ] as const)(
-    "%s with %s answers IDEMPOTENCY_KEY_REUSED and none of the gift's data",
-    async (via, _case, donor, amount, extra) => {
-      s.auth = as("profile-d", "donor");
-      s.tables.set("donations", [{ ...donation("gift-1", donor), ...extra }]);
-      let body: string;
-      if (via === "REST POST") {
-        const res = await POST(
-          rest("POST", { missionaryId: missionary.id, amount }),
-        );
-        body = await res.text();
-        expect([res.status, JSON.parse(body)]).toEqual([
-          409,
-          { error: "Idempotency key already used" },
-        ]);
-      } else {
-        const r = await gql(
-          `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: ${amount} }) { id } }`,
-        );
-        body = JSON.stringify(r);
-        expect(r.data).toBeNull();
-        expect(r.errors).toEqual([
-          expect.objectContaining({
-            message: "Idempotency key already used",
-            extensions: { code: "IDEMPOTENCY_KEY_REUSED" },
-          }),
-        ]);
-      }
-      expect(body).not.toMatch(/gift-1|donor-|profile-|@example/);
-      expect(donationsRequest().searchParams.get("tenant_id")).toBe(`eq.${T}`);
-    },
-  );
-});
-
-describe("WP5 rest 2 item zero (e): a failed ownership lookup is an outcome not known, never a key conflict (U)", () => {
-  const claimedGift = () => {
-    s.auth = as("profile-c", "donor");
-    s.tables.set("donations", [donation("gift-1", claimed)]);
-    s.failLinks = true;
-  };
-
-  it.each([false, true])(
-    "REST POST (replayed: %s) by a claimed donor whose lookup fails answers 201 with the read-back-failed shape, the id only when not replayed (red: 409 Idempotency key already used)",
-    async (replayed) => {
-      claimedGift();
-      s.intake.mockReturnValueOnce({
-        donationId: "gift-1",
-        outboxId: "outbox-1",
-        replayed,
-      });
-      const res = await POST(
-        rest("POST", { missionaryId: missionary.id, amount: 2500 }),
-      );
-      const body = await res.text();
-      expect([res.status, JSON.parse(body)]).toEqual([
-        201,
-        replayed
-          ? { donation: null, readBack: "failed" }
-          : { donation: null, donationId: "gift-1", readBack: "failed" },
-      ]);
-      expect(body).not.toMatch(/already used|timeout|57014/);
-      expect(s.saga).toHaveBeenCalledTimes(replayed ? 0 : 1);
-    },
-  );
-
-  it.each([false, true])(
-    "GraphQL createDonation (replayed: %s) by a claimed donor whose lookup fails raises DONATION_READBACK_FAILED, the id only when not replayed (red: IDEMPOTENCY_KEY_REUSED)",
-    async (replayed) => {
-      claimedGift();
-      s.intake.mockReturnValueOnce({
-        donationId: "gift-1",
-        outboxId: "outbox-1",
-        replayed,
-      });
-      const r = await gql(
-        `mutation { createDonation(input: { missionaryId: "${missionary.id}", amount: 2500 }) { id } }`,
-      );
-      expect(r.data).toBeNull();
-      expect(r.errors?.[0]?.extensions).toEqual(
-        replayed
-          ? { code: "DONATION_READBACK_FAILED" }
-          : { code: "DONATION_READBACK_FAILED", donationId: "gift-1" },
-      );
-      expect(JSON.stringify(r)).not.toMatch(/already used|timeout|57014/);
-    },
-  );
-});
-
-describe("#2269 C8: a REST replay is confirmed before its saga runs (U)", () => {
-  it.each([
-    [
-      "another donor's gift",
-      [donation("gift-1", otherDonor)],
-      409,
-      { error: "Idempotency key already used" },
-    ],
-    [
-      "a gift that can't be read back",
-      [],
-      201,
-      { donation: null, readBack: "failed" },
-    ],
-  ] as const)(
-    "a replay resolving to %s never runs the saga or returns its ids",
-    async (_case, rows, status, json) => {
-      s.auth = as("profile-d", "donor");
-      s.tables.set("donations", [...rows]);
-      s.intake.mockReturnValueOnce({
-        donationId: "gift-1",
-        outboxId: "outbox-1",
-        replayed: true,
-      });
-      const res = await POST(
-        rest("POST", { missionaryId: missionary.id, amount: 2500 }),
-      );
-      expect([res.status, await res.json()]).toEqual([status, json]);
-      expect(s.saga).not.toHaveBeenCalled();
-    },
-  );
 });

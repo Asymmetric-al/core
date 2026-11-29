@@ -426,91 +426,15 @@ describe("product GraphQL HTTP contract with the actual Yoga runtime", () => {
       expect(query.filters).toContainEqual(["tenant_id", "tenant-a"]);
   });
 
-  it.each([1.5, 2_147_483_648, "12345"])(
-    "rejects a non-Int donation amount %s before mutation transport",
-    async (amount) => {
-      const { response, body } = await execute(
-        donationMutation,
-        { input: { missionaryId: "missionary-a", amount } },
-        { "idempotency-key": "gift-attempt-a" },
-      );
-      expect(response.status).toBe(400);
-      expect(body.errors?.length).toBeGreaterThan(0);
-      expect(seams.rpc).not.toHaveBeenCalled();
-      expect(seams.from).not.toHaveBeenCalled();
-    },
-  );
-
-  it("rejects unknown input fields before mutation transport", async () => {
+  it("rejects unknown input fields before mutation transport (AL-2681 part C-2a: shown on the profile mutation, since createDonation is retired)", async () => {
     const { response, body } = await execute(
-      donationMutation,
-      {
-        input: {
-          missionaryId: "missionary-a",
-          amount: 12_345,
-          tenantId: "tenant-b",
-        },
-      },
-      { "idempotency-key": "gift-attempt-a" },
+      "mutation Update($input: UpdateProfileInput!) { updateMyProfile(input: $input) { id } }",
+      { input: { firstName: "Ada", tenantId: "tenant-b" } },
     );
     expect(response.status).toBe(400);
     expect(body.errors?.length).toBeGreaterThan(0);
     expect(seams.rpc).not.toHaveBeenCalled();
     expect(seams.from).not.toHaveBeenCalled();
-  });
-
-  it("requires an idempotency header before admitting a donation", async () => {
-    const { body } = await execute(donationMutation, {
-      input: { missionaryId: "missionary-a", amount: 12_345 },
-    });
-    expect(body.errors).toHaveLength(1);
-    expect(seams.rpc).not.toHaveBeenCalled();
-    expect(seams.from).not.toHaveBeenCalled();
-  });
-
-  it("preserves quoted cents, currency and command identity across replayed requests", async () => {
-    const variables = {
-      input: { missionaryId: "missionary-a", amount: 12_345, currency: "USD" },
-    };
-    const headers = { "idempotency-key": "gift-attempt-a" };
-    const first = await execute(donationMutation, variables, headers);
-    seams.rpc.mockResolvedValue({
-      data: {
-        donation_id: "donation-a",
-        outbox_id: "outbox-a",
-        replayed: true,
-      },
-      error: null,
-    });
-    const replay = await execute(donationMutation, variables, headers);
-    expect(first.body.errors).toBeUndefined();
-    expect(first.body).toEqual({
-      data: {
-        createDonation: {
-          id: "donation-a",
-          tenantId: "tenant-a",
-          amount: 12_345,
-          currency: "usd",
-          status: "pending",
-          createdAt: date,
-        },
-      },
-    });
-    expect(replay.body).toEqual(first.body);
-    expect(seams.rpc).toHaveBeenCalledTimes(2);
-    for (const call of seams.rpc.mock.calls) {
-      expect(call).toEqual([
-        "begin_donation_saga",
-        expect.objectContaining({
-          p_tenant_id: "tenant-a",
-          p_profile_id: "profile-a",
-          p_actor_user_id: "user-a",
-          p_amount: 12_345,
-          p_currency: "usd",
-          p_idempotency_key: "gift-attempt-a",
-        }),
-      ]);
-    }
   });
 
   it.each([

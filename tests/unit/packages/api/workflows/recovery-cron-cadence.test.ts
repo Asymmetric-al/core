@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
-import { donationSagaRecoveryScan } from "../../../../../packages/api/src/workflows/functions/donation-saga-recovery";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 import { stripeEventRecoveryScan } from "../../../../../packages/api/src/workflows/functions/stripe-event-processing";
 
@@ -45,11 +44,6 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
     {
       name: "workflow-dispatch-recovery-scan",
       fn: dispatchRecoveryScan,
-      stepsPerRun: 1,
-    },
-    {
-      name: "donation-saga-recovery-scan",
-      fn: donationSagaRecoveryScan,
       stepsPerRun: 1,
     },
     {
