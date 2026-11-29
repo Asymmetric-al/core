@@ -1,7 +1,7 @@
 -- AL-2671 (N4, pull request 2a; brief stage5/n4.md PR 2 invariants 1 to 4, 6,
--- 9 and 11; issue 2877 item 9): protected-action link records on the
--- organization's verified name, the login's link epoch, and Core's limits on
--- link issuance.
+-- 9 and 11; issue 2877 item 9; fix round F1 to F6): protected-action link
+-- records on the organization's verified home name, the login's link epoch,
+-- and Core's limits and leases on link issuance.
 --
 -- public.protected_action_links holds one row per link. A link is bound to
 -- its organization, the verified name it was issued on (host and the name's
@@ -11,11 +11,19 @@
 -- verifier (the verifier itself lives only in the link's fragment), and the
 -- provider credential sealed under a key only the verifier opens. After the
 -- verifier is redeemed the credential is sealed again under the landing
--- session's random id, whose digest alone is stored; the cookie holds the id.
--- So the table and every server secret together open no credential. A newer
--- link of a kind for a recipient replaces the older; a change of the login's
--- epoch ends every link and landing issued before it; the name's generation
--- moving ends every link issued on the older one.
+-- session's random id, which the server mints at that redemption and whose
+-- digest alone is stored; the cookie holds the id. So the table and every
+-- server secret together open no credential. A newer link of a kind for a
+-- recipient replaces the older; a change of the login's epoch ends every link
+-- and landing issued before it; the name's generation moving, or the name
+-- ceasing to be the organization's home, ends every link issued on it.
+--
+-- A name serves a link's surface as the verified-name lookup admits it: the
+-- surface is among the name's surfaces, the name is the organization's home
+-- (its donor_portal_hosts row), and its state is active, or ready for staff.
+-- A recovery link goes only to an active, unrevoked member of the name's
+-- organization who is not a platform operator; public.admit_recovery_recipient
+-- answers that before any provider call, and issuance checks it again.
 --
 -- private.login_link_epochs counts each login's epoch. A recovery landing
 -- advances it when its password is saved, and so do Core's password changes;
@@ -24,16 +32,22 @@
 --
 -- private.link_issuance_windows limits issuance: 3 links per account and 10
 -- per client address in a fifteen-minute window, keys stored as digests.
+-- private.link_issuance_leases lets one issuance at a time hold a login (two
+-- minutes at most), because the provider keeps one recovery token per login.
 --
 -- The tenant_guard commands enter the link's organization; their public
 -- wrappers, executable by service_role alone, take no organization: issuance
--- reads it from the verified name's stored row by its generation (service_role
--- reads two columns of public.site_domains, generation and tenant_id; the
--- command checks the name is ready or active and serves the surface), every
--- later call from the link's own row by its selector or landing digest.
+-- and the recipient check read it from the verified name's stored row by its
+-- generation (service_role reads two columns of public.site_domains,
+-- generation and tenant_id), every later call from the link's own row by its
+-- selector. Every landing call names the selector, the surface and the landing
+-- digest together.
 --
--- Locks: none on an existing object. lock_timeout stops a run rather than
--- queue it.
+-- Locks: the foreign keys take SHARE ROW EXCLUSIVE on auth.users and
+-- public.tenants; the column grant on public.site_domains and the schema grant
+-- on tenant_guard rewrite their catalog rows; the field_policies insert takes
+-- ROW EXCLUSIVE on public.field_policies. lock_timeout = '5s' stops a run
+-- rather than let it queue behind them.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
 -- run at its first CREATE (private.login_link_epochs, 42P07), rolling back.
@@ -44,28 +58,34 @@
 --
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DELETE FROM public.field_policies WHERE record_type =
--- 'protected_action_links'; DROP FUNCTION public.take_link_issuance(text,
+-- 'protected_action_links'; DROP FUNCTION
+-- public.release_link_issuance_lease(text, uuid),
+-- public.take_link_issuance_lease(text), public.take_link_issuance(text,
 -- text), public.login_recovery_unused(uuid, timestamptz),
 -- public.advance_login_link_epoch(uuid),
--- public.consume_protected_landing(bytea, bigint, text, uuid),
--- tenant_guard.consume_protected_landing(uuid, bytea, bigint, text, uuid),
--- public.open_protected_landing(bytea, bigint, text),
--- tenant_guard.open_protected_landing(uuid, bytea, bigint, text),
--- public.read_protected_landing(bytea, bigint),
--- tenant_guard.read_protected_landing(uuid, bytea, bigint),
--- public.seal_protected_landing(bytea, bigint, bytea),
--- tenant_guard.seal_protected_landing(uuid, bytea, bigint, bytea),
--- public.redeem_protected_link(text, bytea, bigint, bytea),
--- tenant_guard.redeem_protected_link(uuid, text, bytea, bigint, bytea),
+-- public.admit_recovery_recipient(bigint, text),
+-- tenant_guard.admit_recovery_recipient(uuid, bigint, text),
+-- public.consume_protected_landing(text, text, bytea, bigint, text, uuid),
+-- tenant_guard.consume_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
+-- public.confirm_protected_landing(text, text, bytea, bigint, text, uuid),
+-- tenant_guard.confirm_protected_landing(uuid, text, text, bytea, bigint, text, uuid),
+-- public.open_protected_landing(text, text, bytea, bigint, text),
+-- tenant_guard.open_protected_landing(uuid, text, text, bytea, bigint, text),
+-- public.read_protected_landing(text, text, bytea, bigint),
+-- tenant_guard.read_protected_landing(uuid, text, text, bytea, bigint),
+-- public.seal_protected_landing(text, text, bytea, bigint, bytea),
+-- tenant_guard.seal_protected_landing(uuid, text, text, bytea, bigint, bytea),
+-- public.redeem_protected_link(text, text, bytea, bigint, bytea, bytea),
+-- tenant_guard.redeem_protected_link(uuid, text, text, bytea, bigint, bytea, bytea),
 -- public.issue_protected_link(bigint, text, text, uuid, text, text, bytea,
 -- bytea, integer), tenant_guard.issue_protected_link(uuid, bigint, text, text,
--- uuid, text, text, bytea, bytea, integer),
+-- uuid, text, text, bytea, bytea, integer), private.login_by_email(text),
 -- private.advance_login_link_epoch(uuid), private.login_link_epoch(uuid);
 -- REVOKE SELECT (generation, tenant_id) ON public.site_domains FROM
 -- service_role;
--- DROP TABLE public.protected_action_links, private.link_issuance_windows,
--- private.login_link_epochs; then NOTIFY pgrst, 'reload schema'. Links the
--- dropped build issued die with it.
+-- DROP TABLE public.protected_action_links, private.link_issuance_leases,
+-- private.link_issuance_windows, private.login_link_epochs; then NOTIFY pgrst,
+-- 'reload schema'. Links the dropped build issued die with it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -99,6 +119,18 @@ CREATE INDEX link_issuance_windows_window_idx ON private.link_issuance_windows (
 ALTER TABLE private.link_issuance_windows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.link_issuance_windows FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.link_issuance_windows FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TABLE private.link_issuance_leases (
+  account_digest TEXT NOT NULL
+    CONSTRAINT link_issuance_leases_pkey PRIMARY KEY
+    CONSTRAINT link_issuance_leases_digest_check CHECK (account_digest ~ '^[0-9a-f]{64}$'),
+  token UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE private.link_issuance_leases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.link_issuance_leases FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.link_issuance_leases FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TABLE public.protected_action_links (
   id UUID NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
@@ -157,7 +189,7 @@ ALTER TABLE public.protected_action_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.protected_action_links FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.protected_action_links FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.protected_action_links TO tenant_guard;
-GRANT SELECT (selector, landing_digest, tenant_id) ON public.protected_action_links TO service_role;
+GRANT SELECT (selector, tenant_id) ON public.protected_action_links TO service_role;
 CREATE POLICY protected_action_links_guard ON public.protected_action_links
   FOR ALL TO tenant_guard
   USING (tenant_id = tenant_guard.current_tenant_id())
@@ -194,6 +226,23 @@ $$;
 ALTER FUNCTION private.advance_login_link_epoch(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.advance_login_link_epoch(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.advance_login_link_epoch(UUID) TO tenant_guard;
+
+CREATE FUNCTION private.login_by_email(p_email TEXT)
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT CASE WHEN pg_catalog.count(*) = 1 THEN (pg_catalog.array_agg(u.id))[1] END
+    FROM auth.users AS u
+   WHERE u.email = public.normalize_email(p_email)
+     AND u.is_sso_user IS NOT TRUE;
+$$;
+
+ALTER FUNCTION private.login_by_email(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.login_by_email(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.login_by_email(TEXT) TO tenant_guard;
 
 CREATE FUNCTION public.advance_login_link_epoch(p_user_id UUID)
 RETURNS BIGINT
@@ -290,10 +339,104 @@ ALTER FUNCTION public.take_link_issuance(TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.take_link_issuance(TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.take_link_issuance(TEXT, TEXT) TO service_role;
 
+CREATE FUNCTION public.take_link_issuance_lease(p_account TEXT)
+RETURNS UUID
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_account TEXT;
+  v_digest TEXT;
+  v_token UUID;
+BEGIN
+  v_account := public.normalize_email(p_account);
+  IF (v_account IS NOT NULL AND pg_catalog.char_length(v_account) <= 320) IS NOT TRUE THEN
+    RAISE EXCEPTION 'link_issuance_lease_account_required'
+      USING ERRCODE = '22023',
+            DETAIL = 'A lease holds one login, by its address.';
+  END IF;
+  v_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_account, 'UTF8')), 'hex');
+
+  DELETE FROM private.link_issuance_leases AS l
+   WHERE l.account_digest IN (
+           SELECT o.account_digest
+             FROM private.link_issuance_leases AS o
+            WHERE o.expires_at <= pg_catalog.now() AND o.account_digest <> v_digest
+            LIMIT 200
+              FOR UPDATE SKIP LOCKED
+         );
+
+  INSERT INTO private.link_issuance_leases AS l (account_digest, token, expires_at)
+  VALUES (v_digest, pg_catalog.gen_random_uuid(), pg_catalog.now() + INTERVAL '2 minutes')
+  ON CONFLICT (account_digest) DO UPDATE
+    SET token = EXCLUDED.token, expires_at = EXCLUDED.expires_at
+    WHERE l.expires_at <= pg_catalog.now()
+  RETURNING l.token INTO v_token;
+  RETURN v_token;
+END;
+$$;
+
+ALTER FUNCTION public.take_link_issuance_lease(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.take_link_issuance_lease(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.take_link_issuance_lease(TEXT) TO service_role;
+
+CREATE FUNCTION public.release_link_issuance_lease(p_account TEXT, p_token UUID)
+RETURNS VOID
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  DELETE FROM private.link_issuance_leases AS l
+   WHERE l.account_digest = pg_catalog.encode(
+           pg_catalog.sha256(pg_catalog.convert_to(public.normalize_email(p_account), 'UTF8')), 'hex')
+     AND l.token = p_token;
+$$;
+
+ALTER FUNCTION public.release_link_issuance_lease(TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.release_link_issuance_lease(TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.release_link_issuance_lease(TEXT, UUID) TO service_role;
+
 GRANT SELECT (generation, tenant_id) ON public.site_domains TO service_role;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+CREATE FUNCTION tenant_guard.admit_recovery_recipient(
+  p_tenant_id UUID,
+  p_name_generation BIGINT,
+  p_email TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user UUID;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF NOT EXISTS (
+       SELECT 1 FROM public.site_domains AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.generation = p_name_generation
+          AND d.state IN ('ready', 'active')) THEN
+    RETURN false;
+  END IF;
+  v_user := private.login_by_email(p_email);
+  RETURN v_user IS NOT NULL
+     AND NOT private.is_platform_operator(v_user)
+     AND EXISTS (
+       SELECT 1 FROM authz.memberships AS m
+        WHERE m.tenant_id = p_tenant_id
+          AND m.user_id = v_user
+          AND m.is_active
+          AND m.revoked_at IS NULL);
+END;
+$$;
 
 CREATE FUNCTION tenant_guard.issue_protected_link(
   p_tenant_id UUID,
@@ -324,8 +467,11 @@ BEGIN
     FROM public.site_domains AS d
    WHERE d.tenant_id = p_tenant_id
      AND d.generation = p_name_generation
-     AND d.state IN ('ready', 'active')
-     AND p_surface = ANY (d.surfaces);
+     AND p_surface = ANY (d.surfaces)
+     AND (d.state = 'active' OR (p_surface = 'staff' AND d.state = 'ready'))
+     AND EXISTS (
+           SELECT 1 FROM public.donor_portal_hosts AS h
+            WHERE h.tenant_id = d.tenant_id AND h.primary_domain = d.host);
   v_email := public.normalize_email(p_recipient_email);
   IF v_host IS NULL
      OR v_email IS NULL
@@ -333,6 +479,17 @@ BEGIN
      OR p_sealed_credential IS NULL
      OR p_lifetime_seconds IS NULL
      OR p_lifetime_seconds NOT BETWEEN 60 AND 3600 THEN
+    RETURN pg_catalog.jsonb_build_object('issued', false);
+  END IF;
+  IF p_kind = 'recovery' AND (
+       private.login_by_email(v_email) IS DISTINCT FROM p_recipient_user_id
+       OR private.is_platform_operator(p_recipient_user_id)
+       OR NOT EXISTS (
+            SELECT 1 FROM authz.memberships AS m
+             WHERE m.tenant_id = p_tenant_id
+               AND m.user_id = p_recipient_user_id
+               AND m.is_active
+               AND m.revoked_at IS NULL)) THEN
     RETURN pg_catalog.jsonb_build_object('issued', false);
   END IF;
 
@@ -368,9 +525,11 @@ $$;
 CREATE FUNCTION tenant_guard.redeem_protected_link(
   p_tenant_id UUID,
   p_selector TEXT,
+  p_surface TEXT,
   p_verifier_digest BYTEA,
   p_name_generation BIGINT,
-  p_landing_digest BYTEA
+  p_existing_landing_digest BYTEA,
+  p_new_landing_digest BYTEA
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -381,6 +540,7 @@ AS $$
 DECLARE
   v_link public.protected_action_links;
   v_live BOOLEAN;
+  v_landing_expires TIMESTAMPTZ;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
@@ -390,7 +550,8 @@ BEGIN
   IF v_link.id IS NULL
      OR p_verifier_digest IS NULL
      OR pg_catalog.sha256(v_link.verifier_digest) <> pg_catalog.sha256(p_verifier_digest)
-     OR v_link.name_generation IS DISTINCT FROM p_name_generation THEN
+     OR v_link.name_generation IS DISTINCT FROM p_name_generation
+     OR v_link.surface IS DISTINCT FROM p_surface THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
 
@@ -398,14 +559,18 @@ BEGIN
               SELECT 1 FROM public.site_domains AS d
                WHERE d.tenant_id = p_tenant_id
                  AND d.generation = v_link.name_generation
-                 AND d.state IN ('ready', 'active'))
+                 AND v_link.surface = ANY (d.surfaces)
+                 AND (d.state = 'active' OR (v_link.surface = 'staff' AND d.state = 'ready'))
+                 AND EXISTS (
+                       SELECT 1 FROM public.donor_portal_hosts AS h
+                        WHERE h.tenant_id = d.tenant_id AND h.primary_domain = d.host))
             AND private.login_link_epoch(v_link.recipient_user_id) = v_link.recipient_epoch;
 
   IF v_link.status IN ('redeemed', 'opened') THEN
-    IF v_live
-       AND v_link.landing_expires_at > pg_catalog.now()
-       AND p_landing_digest IS NOT NULL
-       AND v_link.landing_digest = p_landing_digest THEN
+    IF NOT v_live OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second' THEN
+      RETURN pg_catalog.jsonb_build_object('status', 'refused');
+    END IF;
+    IF p_existing_landing_digest IS NOT NULL AND v_link.landing_digest = p_existing_landing_digest THEN
       RETURN pg_catalog.jsonb_build_object(
         'status', 'resumed',
         'kind', v_link.kind,
@@ -421,19 +586,21 @@ BEGIN
 
   IF v_link.status <> 'issued'
      OR NOT v_live
-     OR v_link.expires_at <= pg_catalog.now()
-     OR p_landing_digest IS NULL
-     OR pg_catalog.octet_length(p_landing_digest) <> 32 THEN
+     OR v_link.expires_at < pg_catalog.now() + INTERVAL '1 second'
+     OR p_new_landing_digest IS NULL
+     OR pg_catalog.octet_length(p_new_landing_digest) <> 32
+     OR p_new_landing_digest IS NOT DISTINCT FROM p_existing_landing_digest THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
 
+  v_landing_expires := LEAST(v_link.expires_at, pg_catalog.now() + INTERVAL '15 minutes');
   UPDATE public.protected_action_links AS l
      SET status = 'redeemed',
          redeemed_at = pg_catalog.now(),
          sealed_credential = NULL,
          seal_version = NULL,
-         landing_digest = p_landing_digest,
-         landing_expires_at = LEAST(v_link.expires_at, pg_catalog.now() + INTERVAL '15 minutes')
+         landing_digest = p_new_landing_digest,
+         landing_expires_at = v_landing_expires
    WHERE l.tenant_id = p_tenant_id AND l.id = v_link.id;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -441,14 +608,15 @@ BEGIN
     'kind', v_link.kind,
     'surface', v_link.surface,
     'sealed_credential', pg_catalog.encode(v_link.sealed_credential, 'base64'),
-    'landing_seconds', pg_catalog.floor(pg_catalog.date_part('epoch',
-      LEAST(v_link.expires_at, pg_catalog.now() + INTERVAL '15 minutes') - pg_catalog.now()))::INTEGER
+    'landing_seconds', pg_catalog.floor(pg_catalog.date_part('epoch', v_landing_expires - pg_catalog.now()))::INTEGER
   );
 END;
 $$;
 
 CREATE FUNCTION tenant_guard.seal_protected_landing(
   p_tenant_id UUID,
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT,
   p_sealed_credential BYTEA
@@ -465,14 +633,17 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
     FROM public.protected_action_links AS l
-   WHERE l.tenant_id = p_tenant_id AND l.landing_digest = p_landing_digest
+   WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector
    FOR UPDATE;
   IF v_link.id IS NULL
+     OR p_landing_digest IS NULL
+     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.status <> 'redeemed'
      OR v_link.sealed_credential IS NOT NULL
      OR p_sealed_credential IS NULL
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
-     OR v_link.landing_expires_at <= pg_catalog.now() THEN
+     OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second' THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   UPDATE public.protected_action_links AS l
@@ -484,6 +655,8 @@ $$;
 
 CREATE FUNCTION tenant_guard.read_protected_landing(
   p_tenant_id UUID,
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT
 )
@@ -499,16 +672,23 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
     FROM public.protected_action_links AS l
-   WHERE l.tenant_id = p_tenant_id AND l.landing_digest = p_landing_digest;
+   WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector;
   IF v_link.id IS NULL
+     OR p_landing_digest IS NULL
+     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.status NOT IN ('redeemed', 'opened')
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
-     OR v_link.landing_expires_at <= pg_catalog.now()
+     OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second'
      OR NOT EXISTS (
           SELECT 1 FROM public.site_domains AS d
            WHERE d.tenant_id = p_tenant_id
              AND d.generation = v_link.name_generation
-             AND d.state IN ('ready', 'active'))
+             AND v_link.surface = ANY (d.surfaces)
+             AND (d.state = 'active' OR (v_link.surface = 'staff' AND d.state = 'ready'))
+             AND EXISTS (
+                   SELECT 1 FROM public.donor_portal_hosts AS h
+                    WHERE h.tenant_id = d.tenant_id AND h.primary_domain = d.host))
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
@@ -520,6 +700,8 @@ $$;
 
 CREATE FUNCTION tenant_guard.open_protected_landing(
   p_tenant_id UUID,
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT,
   p_kind TEXT
@@ -536,18 +718,24 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
     FROM public.protected_action_links AS l
-   WHERE l.tenant_id = p_tenant_id AND l.landing_digest = p_landing_digest
-   FOR UPDATE;
+   WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector;
   IF v_link.id IS NULL
+     OR p_landing_digest IS NULL
+     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status NOT IN ('redeemed', 'opened')
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
-     OR v_link.landing_expires_at <= pg_catalog.now()
+     OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second'
      OR NOT EXISTS (
           SELECT 1 FROM public.site_domains AS d
            WHERE d.tenant_id = p_tenant_id
              AND d.generation = v_link.name_generation
-             AND d.state IN ('ready', 'active'))
+             AND v_link.surface = ANY (d.surfaces)
+             AND (d.state = 'active' OR (v_link.surface = 'staff' AND d.state = 'ready'))
+             AND EXISTS (
+                   SELECT 1 FROM public.donor_portal_hosts AS h
+                    WHERE h.tenant_id = d.tenant_id AND h.primary_domain = d.host))
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
@@ -557,22 +745,18 @@ BEGIN
   IF v_link.seal_version IS DISTINCT FROM 2 THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  UPDATE public.protected_action_links AS l
-     SET status = 'opened',
-         opened_at = pg_catalog.now(),
-         sealed_credential = NULL,
-         seal_version = NULL
-   WHERE l.tenant_id = p_tenant_id AND l.id = v_link.id;
   RETURN pg_catalog.jsonb_build_object(
-    'status', 'opened',
+    'status', 'sealed',
     'recipient_user_id', v_link.recipient_user_id,
     'sealed_credential', pg_catalog.encode(v_link.sealed_credential, 'base64')
   );
 END;
 $$;
 
-CREATE FUNCTION tenant_guard.consume_protected_landing(
+CREATE FUNCTION tenant_guard.confirm_protected_landing(
   p_tenant_id UUID,
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT,
   p_kind TEXT,
@@ -590,14 +774,63 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
     FROM public.protected_action_links AS l
-   WHERE l.tenant_id = p_tenant_id AND l.landing_digest = p_landing_digest
+   WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector
    FOR UPDATE;
   IF v_link.id IS NULL
+     OR p_landing_digest IS NULL
+     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR v_link.surface IS DISTINCT FROM p_surface
+     OR v_link.kind IS DISTINCT FROM p_kind
+     OR v_link.status <> 'redeemed'
+     OR v_link.seal_version IS DISTINCT FROM 2
+     OR v_link.recipient_user_id IS DISTINCT FROM p_recipient_user_id
+     OR v_link.name_generation IS DISTINCT FROM p_name_generation
+     OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second'
+     OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
+    RETURN pg_catalog.jsonb_build_object('status', 'refused');
+  END IF;
+  UPDATE public.protected_action_links AS l
+     SET status = 'opened',
+         opened_at = pg_catalog.now(),
+         sealed_credential = NULL,
+         seal_version = NULL
+   WHERE l.tenant_id = p_tenant_id AND l.id = v_link.id;
+  RETURN pg_catalog.jsonb_build_object('status', 'opened');
+END;
+$$;
+
+CREATE FUNCTION tenant_guard.consume_protected_landing(
+  p_tenant_id UUID,
+  p_selector TEXT,
+  p_surface TEXT,
+  p_landing_digest BYTEA,
+  p_name_generation BIGINT,
+  p_kind TEXT,
+  p_recipient_user_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_link public.protected_action_links;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  SELECT l.* INTO v_link
+    FROM public.protected_action_links AS l
+   WHERE l.tenant_id = p_tenant_id AND l.selector = p_selector
+   FOR UPDATE;
+  IF v_link.id IS NULL
+     OR p_landing_digest IS NULL
+     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status <> 'opened'
      OR v_link.recipient_user_id IS DISTINCT FROM p_recipient_user_id
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
-     OR v_link.landing_expires_at <= pg_catalog.now()
+     OR v_link.landing_expires_at < pg_catalog.now() + INTERVAL '1 second'
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
@@ -609,28 +842,57 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION tenant_guard.admit_recovery_recipient(UUID, BIGINT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.admit_recovery_recipient(UUID, BIGINT, TEXT) TO service_role;
 REVOKE ALL ON FUNCTION tenant_guard.issue_protected_link(UUID, BIGINT, TEXT, TEXT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.issue_protected_link(UUID, BIGINT, TEXT, TEXT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.redeem_protected_link(UUID, TEXT, BYTEA, BIGINT, BYTEA)
+REVOKE ALL ON FUNCTION tenant_guard.redeem_protected_link(UUID, TEXT, TEXT, BYTEA, BIGINT, BYTEA, BYTEA)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.redeem_protected_link(UUID, TEXT, BYTEA, BIGINT, BYTEA) TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.seal_protected_landing(UUID, BYTEA, BIGINT, BYTEA)
+GRANT EXECUTE ON FUNCTION tenant_guard.redeem_protected_link(UUID, TEXT, TEXT, BYTEA, BIGINT, BYTEA, BYTEA)
+  TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.seal_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, BYTEA)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.seal_protected_landing(UUID, BYTEA, BIGINT, BYTEA) TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.read_protected_landing(UUID, BYTEA, BIGINT)
+GRANT EXECUTE ON FUNCTION tenant_guard.seal_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, BYTEA)
+  TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.read_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_protected_landing(UUID, BYTEA, BIGINT) TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.open_protected_landing(UUID, BYTEA, BIGINT, TEXT)
+GRANT EXECUTE ON FUNCTION tenant_guard.read_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.open_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.open_protected_landing(UUID, BYTEA, BIGINT, TEXT) TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.consume_protected_landing(UUID, BYTEA, BIGINT, TEXT, UUID)
+GRANT EXECUTE ON FUNCTION tenant_guard.open_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT)
+  TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.confirm_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.consume_protected_landing(UUID, BYTEA, BIGINT, TEXT, UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.confirm_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
+  TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.consume_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.consume_protected_landing(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
+  TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.admit_recovery_recipient(p_name_generation BIGINT, p_email TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant UUID;
+BEGIN
+  SELECT d.tenant_id INTO v_tenant FROM public.site_domains AS d WHERE d.generation = p_name_generation;
+  IF v_tenant IS NULL THEN
+    RETURN false;
+  END IF;
+  RETURN tenant_guard.admit_recovery_recipient(v_tenant, p_name_generation, p_email);
+END;
+$$;
 
 CREATE FUNCTION public.issue_protected_link(
   p_name_generation BIGINT,
@@ -665,9 +927,11 @@ $$;
 
 CREATE FUNCTION public.redeem_protected_link(
   p_selector TEXT,
+  p_surface TEXT,
   p_verifier_digest BYTEA,
   p_name_generation BIGINT,
-  p_landing_digest BYTEA
+  p_existing_landing_digest BYTEA,
+  p_new_landing_digest BYTEA
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -682,11 +946,16 @@ BEGIN
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  RETURN tenant_guard.redeem_protected_link(v_tenant, p_selector, p_verifier_digest, p_name_generation, p_landing_digest);
+  RETURN tenant_guard.redeem_protected_link(
+    v_tenant, p_selector, p_surface, p_verifier_digest, p_name_generation,
+    p_existing_landing_digest, p_new_landing_digest
+  );
 END;
 $$;
 
 CREATE FUNCTION public.seal_protected_landing(
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT,
   p_sealed_credential BYTEA
@@ -700,15 +969,22 @@ AS $$
 DECLARE
   v_tenant UUID;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.landing_digest = p_landing_digest;
+  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.selector = p_selector;
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  RETURN tenant_guard.seal_protected_landing(v_tenant, p_landing_digest, p_name_generation, p_sealed_credential);
+  RETURN tenant_guard.seal_protected_landing(
+    v_tenant, p_selector, p_surface, p_landing_digest, p_name_generation, p_sealed_credential
+  );
 END;
 $$;
 
-CREATE FUNCTION public.read_protected_landing(p_landing_digest BYTEA, p_name_generation BIGINT)
+CREATE FUNCTION public.read_protected_landing(
+  p_selector TEXT,
+  p_surface TEXT,
+  p_landing_digest BYTEA,
+  p_name_generation BIGINT
+)
 RETURNS JSONB
 LANGUAGE plpgsql
 VOLATILE
@@ -718,15 +994,21 @@ AS $$
 DECLARE
   v_tenant UUID;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.landing_digest = p_landing_digest;
+  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.selector = p_selector;
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  RETURN tenant_guard.read_protected_landing(v_tenant, p_landing_digest, p_name_generation);
+  RETURN tenant_guard.read_protected_landing(v_tenant, p_selector, p_surface, p_landing_digest, p_name_generation);
 END;
 $$;
 
-CREATE FUNCTION public.open_protected_landing(p_landing_digest BYTEA, p_name_generation BIGINT, p_kind TEXT)
+CREATE FUNCTION public.open_protected_landing(
+  p_selector TEXT,
+  p_surface TEXT,
+  p_landing_digest BYTEA,
+  p_name_generation BIGINT,
+  p_kind TEXT
+)
 RETURNS JSONB
 LANGUAGE plpgsql
 VOLATILE
@@ -736,15 +1018,19 @@ AS $$
 DECLARE
   v_tenant UUID;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.landing_digest = p_landing_digest;
+  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.selector = p_selector;
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  RETURN tenant_guard.open_protected_landing(v_tenant, p_landing_digest, p_name_generation, p_kind);
+  RETURN tenant_guard.open_protected_landing(
+    v_tenant, p_selector, p_surface, p_landing_digest, p_name_generation, p_kind
+  );
 END;
 $$;
 
-CREATE FUNCTION public.consume_protected_landing(
+CREATE FUNCTION public.confirm_protected_landing(
+  p_selector TEXT,
+  p_surface TEXT,
   p_landing_digest BYTEA,
   p_name_generation BIGINT,
   p_kind TEXT,
@@ -759,34 +1045,75 @@ AS $$
 DECLARE
   v_tenant UUID;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.landing_digest = p_landing_digest;
+  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.selector = p_selector;
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
-  RETURN tenant_guard.consume_protected_landing(v_tenant, p_landing_digest, p_name_generation, p_kind, p_recipient_user_id);
+  RETURN tenant_guard.confirm_protected_landing(
+    v_tenant, p_selector, p_surface, p_landing_digest, p_name_generation, p_kind, p_recipient_user_id
+  );
 END;
 $$;
 
+CREATE FUNCTION public.consume_protected_landing(
+  p_selector TEXT,
+  p_surface TEXT,
+  p_landing_digest BYTEA,
+  p_name_generation BIGINT,
+  p_kind TEXT,
+  p_recipient_user_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant UUID;
+BEGIN
+  SELECT l.tenant_id INTO v_tenant FROM public.protected_action_links AS l WHERE l.selector = p_selector;
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('status', 'refused');
+  END IF;
+  RETURN tenant_guard.consume_protected_landing(
+    v_tenant, p_selector, p_surface, p_landing_digest, p_name_generation, p_kind, p_recipient_user_id
+  );
+END;
+$$;
+
+ALTER FUNCTION public.admit_recovery_recipient(BIGINT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.admit_recovery_recipient(BIGINT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admit_recovery_recipient(BIGINT, TEXT) TO service_role;
 ALTER FUNCTION public.issue_protected_link(BIGINT, TEXT, TEXT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.issue_protected_link(BIGINT, TEXT, TEXT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_protected_link(BIGINT, TEXT, TEXT, UUID, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-ALTER FUNCTION public.redeem_protected_link(TEXT, BYTEA, BIGINT, BYTEA) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.redeem_protected_link(TEXT, BYTEA, BIGINT, BYTEA) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.redeem_protected_link(TEXT, BYTEA, BIGINT, BYTEA) TO service_role;
-ALTER FUNCTION public.seal_protected_landing(BYTEA, BIGINT, BYTEA) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.seal_protected_landing(BYTEA, BIGINT, BYTEA) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.seal_protected_landing(BYTEA, BIGINT, BYTEA) TO service_role;
-ALTER FUNCTION public.read_protected_landing(BYTEA, BIGINT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_protected_landing(BYTEA, BIGINT) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_protected_landing(BYTEA, BIGINT) TO service_role;
-ALTER FUNCTION public.open_protected_landing(BYTEA, BIGINT, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.open_protected_landing(BYTEA, BIGINT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.open_protected_landing(BYTEA, BIGINT, TEXT) TO service_role;
-ALTER FUNCTION public.consume_protected_landing(BYTEA, BIGINT, TEXT, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.consume_protected_landing(BYTEA, BIGINT, TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.consume_protected_landing(BYTEA, BIGINT, TEXT, UUID) TO service_role;
+ALTER FUNCTION public.redeem_protected_link(TEXT, TEXT, BYTEA, BIGINT, BYTEA, BYTEA) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.redeem_protected_link(TEXT, TEXT, BYTEA, BIGINT, BYTEA, BYTEA)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.redeem_protected_link(TEXT, TEXT, BYTEA, BIGINT, BYTEA, BYTEA) TO service_role;
+ALTER FUNCTION public.seal_protected_landing(TEXT, TEXT, BYTEA, BIGINT, BYTEA) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.seal_protected_landing(TEXT, TEXT, BYTEA, BIGINT, BYTEA)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.seal_protected_landing(TEXT, TEXT, BYTEA, BIGINT, BYTEA) TO service_role;
+ALTER FUNCTION public.read_protected_landing(TEXT, TEXT, BYTEA, BIGINT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_protected_landing(TEXT, TEXT, BYTEA, BIGINT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_protected_landing(TEXT, TEXT, BYTEA, BIGINT) TO service_role;
+ALTER FUNCTION public.open_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.open_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.open_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT) TO service_role;
+ALTER FUNCTION public.confirm_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.confirm_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) TO service_role;
+ALTER FUNCTION public.consume_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.consume_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.consume_protected_landing(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) TO service_role;
 
 INSERT INTO public.field_policies (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'protected_action_links', f.field_key, s.surface, false, false, false, f.category::public.field_sensitivity_category
