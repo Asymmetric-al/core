@@ -5,6 +5,7 @@ import {
 import { clientEnv } from "@asym/env";
 import { pageMetadata } from "@asym/lib/seo";
 import { headers } from "next/headers";
+import { Suspense } from "react";
 
 import { CheckoutPageClient, type CheckoutSurface } from "./checkout-client";
 import {
@@ -12,6 +13,7 @@ import {
   readCheckoutLink,
   type CheckoutSearchParams,
 } from "./checkout-targets";
+import CheckoutLoading from "./loading";
 
 import type { Metadata } from "next";
 
@@ -82,11 +84,17 @@ async function signedInEmail(): Promise<string | null> {
   }
 }
 
-export default async function CheckoutPage({
-  searchParams,
-}: {
-  searchParams: Promise<CheckoutSearchParams>;
-}) {
+type CheckoutPageProps = { searchParams: Promise<CheckoutSearchParams> };
+
+export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
+  return (
+    <Suspense fallback={<CheckoutLoading />}>
+      <CheckoutRequest searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const [params, requestHeaders] = await Promise.all([searchParams, headers()]);
   const link = readCheckoutLink(params);
   const facts = await hostFacts(requestHeaders.get("host")?.trim() ?? "");

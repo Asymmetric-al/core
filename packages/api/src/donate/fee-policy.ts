@@ -17,6 +17,11 @@ import { MoneyError, parseMoneyToMinorUnits } from "../money";
 
 export type GiftPaymentMethod = "card" | "ach" | "wallet";
 
+export const USD_GIFT_BOUNDS_CENTS = Object.freeze({
+  min: 50,
+  max: 99_999_999,
+});
+
 export class GiftProcessingFeePolicyError extends Error {
   constructor(message: string) {
     super(message);

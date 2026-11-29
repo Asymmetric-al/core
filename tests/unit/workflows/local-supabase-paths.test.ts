@@ -353,3 +353,15 @@ describe("#2845 item 2 (AL-2675 WP2c rest): a helper the operator journey import
     ).toBe(false);
   });
 });
+
+describe("AL-2681 part C item zero, item 58: the guest giving journeys start when the routes they drive change", () => {
+  it.each([
+    "apps/donor/app/api/donate/route.ts",
+    "apps/donor/app/api/checkout/config/route.ts",
+  ])("%s is in the path filter", (file) => {
+    expect(
+      paths.some((pattern) => matchesPattern(pattern, file)),
+      `${file} is a mount the guest giving journeys post to`,
+    ).toBe(true);
+  });
+});

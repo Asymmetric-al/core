@@ -392,6 +392,7 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
       "public.donor_portal_hosts",
       "public.sites",
       "public.giving_source_codes",
+      "private.intake_rate_attempts",
     ])
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,

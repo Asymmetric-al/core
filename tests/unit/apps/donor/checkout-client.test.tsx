@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -314,6 +315,7 @@ type Answer = { status: number; body: unknown };
 let calls: Call[] = [];
 let donateAnswers: Answer[] = [];
 let configAnswer: Answer;
+let configGate: Promise<void> | null;
 let verified: Set<string>;
 let completedKeys: Set<string>;
 let completeNextKey: boolean;
@@ -385,6 +387,14 @@ function typeInto(input: HTMLElement, text: string) {
 
 const donates = () => calls.filter((c) => c.url === "/api/donate");
 
+async function alerted() {
+  return waitFor(() => {
+    const region = screen.getByRole("alert");
+    expect(region.textContent).not.toBe("");
+    return region;
+  });
+}
+
 beforeEach(() => {
   calls = [];
   verified = new Set();
@@ -409,6 +419,7 @@ beforeEach(() => {
   stripe.paymentElementOptions = [];
   stripe.failLoad = false;
   stripe.retrieveGate = null;
+  configGate = null;
   stripe.submit.mockClear();
   turnstile.resets = 0;
   turnstile.issued = 0;
@@ -427,6 +438,7 @@ beforeEach(() => {
       >;
       calls.push({ url, body });
       if (url === "/api/checkout/config") {
+        if (configGate) await configGate;
         if (configAnswer.status === 0) throw new TypeError("Failed to fetch");
         return new Response(JSON.stringify(configAnswer.body), {
           status: configAnswer.status,
@@ -1308,7 +1320,7 @@ describe("AL-2681 closing round Q6: smaller things", () => {
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
     fireEvent.click(giveButton());
-    const alert = await screen.findByRole("alert");
+    const alert = await alerted();
     expect(alert.textContent).toMatch(/Your sign-in has ended/);
     expect(alert.textContent).not.toMatch(/guest/i);
   });
@@ -1364,7 +1376,7 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
     async (_name, status, body) => {
       donateAnswers = [created(), { status, body }];
       await secondTab();
-      const alert = await screen.findByRole("alert");
+      const alert = await alerted();
       expect(alert.textContent).toBe(UNCONFIRMED_ONLY);
       expect(donates()).toHaveLength(2);
       expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
@@ -1376,7 +1388,7 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
     await secondTab({}, false, () => {
       turnstile.withhold = true;
     });
-    const alert = await screen.findByRole("alert");
+    const alert = await alerted();
     expect(alert.textContent).toBe(UNCONFIRMED_ONLY);
     expect(donates()).toHaveLength(1);
   });
@@ -1387,7 +1399,7 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
       { status: 401, body: { error: "sign_in_required" } },
     ];
     await secondTab({ isHome: true, signedInEmail: "dana@example.test" }, true);
-    const alert = await screen.findByRole("alert");
+    const alert = await alerted();
     expect(alert.textContent).toContain(SIGN_IN_UNCONFIRMED);
     expect(
       within(alert).getByRole("link", { name: "Sign in again" }),
@@ -1424,7 +1436,7 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
       },
       true,
     );
-    const alert = await screen.findByRole("alert");
+    const alert = await alerted();
     expect(alert.textContent).toContain(SIGN_IN_UNCONFIRMED);
     expect(screen.queryByText("Give as a guest instead")).toBeNull();
     expect(screen.queryByText(SAYS_NOT_CHARGED)).toBeNull();
@@ -1779,7 +1791,7 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     donateAnswers = [notStarted, notStarted];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+    expect((await alerted()).textContent).toBe(NOT_STARTED);
     await waitFor(() =>
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
@@ -1820,7 +1832,7 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     await fillAndGive();
     await waitFor(() => expect(donates()).toHaveLength(2));
     expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
-    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+    expect((await alerted()).textContent).toBe(NOT_STARTED);
   });
 
   it("a 401 for a key no payment was handed out for: the usual sign-in sentence, with the guest way", async () => {
@@ -1837,7 +1849,7 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     newPage();
     render(<CheckoutPageClient {...props(signedIn)} />);
     await giveIn(true);
-    const alert = await screen.findByRole("alert");
+    const alert = await alerted();
     expect(alert.textContent).toContain(
       "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account, or give as a guest.",
     );
@@ -1940,7 +1952,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     try {
       render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
-      expect((await screen.findByRole("alert")).textContent).toBe(NOT_STORED);
+      expect((await alerted()).textContent).toBe(NOT_STORED);
       expect(donates()).toEqual([]);
       expect(stripe.confirms).toEqual([]);
     } finally {
@@ -1952,7 +1964,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     Reflect.deleteProperty(navigator, "locks");
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(NO_LOCKS);
+    expect((await alerted()).textContent).toBe(NO_LOCKS);
     expect(donates()).toEqual([]);
     expect(stripe.confirms).toEqual([]);
   });
@@ -1962,7 +1974,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
-      expect((await screen.findByRole("alert")).textContent).toBe(NOT_STORED);
+      expect((await alerted()).textContent).toBe(NOT_STORED);
       expect(stripe.confirms).toEqual([]);
       expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
       first.unmount();
@@ -1984,12 +1996,12 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
-      expect((await screen.findByRole("alert")).textContent).toBe(NOT_STORED);
+      expect((await alerted()).textContent).toBe(NOT_STORED);
       first.unmount();
       newPage();
       render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
-      expect((await screen.findByRole("alert")).textContent).toBe(NOT_STORED);
+      expect((await alerted()).textContent).toBe(NOT_STORED);
       expect(donates()).toEqual([]);
       expect(stripe.confirms).toEqual([]);
     } finally {
@@ -2023,7 +2035,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     );
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(OPEN_ELSEWHERE);
+    expect((await alerted()).textContent).toBe(OPEN_ELSEWHERE);
     expect(donates()).toEqual([]);
     letGo();
     await waitFor(() =>
@@ -2153,9 +2165,7 @@ describe("AL-2681 part C fix round F4: no fallback to 'wasn't charged' when a pa
     });
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      UNCONFIRMED_ONLY,
-    );
+    expect((await alerted()).textContent).toBe(UNCONFIRMED_ONLY);
   });
 
   it("with no payment handed out for the gift, the same error says the payment did not start", async () => {
@@ -2164,15 +2174,260 @@ describe("AL-2681 part C fix round F4: no fallback to 'wasn't charged' when a pa
     });
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+    expect((await alerted()).textContent).toBe(NOT_STARTED);
   });
 
   it("a replayed payment's confirmation refused with a bare validation error says we could not confirm", async () => {
     stripe.outcomes = ["bare_validation"];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      UNCONFIRMED_ONLY,
+    expect((await alerted()).textContent).toBe(UNCONFIRMED_ONLY);
+  });
+});
+
+describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page", () => {
+  const PENDING =
+    "Your payment is processing. You don't need to keep this page open.";
+  const NOT_STARTED =
+    "Your payment didn't start, and your card wasn't charged. Please try again.";
+  const NO_LOCKS =
+    "This browser can't keep a gift from being paid twice, so this page can't take a payment. Please give from a current browser.";
+  const OPEN_ELSEWHERE =
+    "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.";
+  const CHECKING = "Checking your earlier payment…";
+  const BOUNDS = "Online gifts must be between $0.50 and $999,999.99.";
+  const holdPayment = (secret: string, key = "k-held") =>
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key,
+        clientSecret: secret,
+        account: "acct_held",
+        publishableKey: "pk_test_held",
+        target: { kind: "fund", id: FUND },
+      }),
     );
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("item 62: a payment left processing offers no Give again, and its key and the tab's payment stay", async () => {
+    stripe.outcomes = ["processing"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(PENDING);
+    expect(screen.queryByRole("button", { name: "Give again" })).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    expect(storedGiftKeys()).toHaveLength(1);
+  });
+
+  it("item 62: a restored payment that is processing offers no Give again either", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "processing" });
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(PENDING);
+    expect(screen.queryByRole("button", { name: "Give again" })).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+  });
+
+  it("item 62: a received gift still offers Give again", async () => {
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText("Your gift was received.");
+    expect(screen.getByRole("button", { name: "Give again" })).toBeTruthy();
+  });
+
+  it("item 63: a corrupt gift record in this browser turns the unavailable sentence into the one that says we could not confirm", async () => {
+    window.localStorage.setItem(`${GIFT_KEY_PREFIX}corrupt`, "{not json");
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+  });
+
+  it("item 64: two presses of Give in one tick start one attempt and never say the gift is open elsewhere", async () => {
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    const form = giveButton().closest("form")!;
+    act(() => {
+      for (const press of [1, 2])
+        form.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: press > 0 }),
+        );
+    });
+    await screen.findByText("Your gift was received.");
+    expect(stripe.submit).toHaveBeenCalledTimes(1);
+    expect(donates()).toHaveLength(1);
+    expect(screen.queryByText(OPEN_ELSEWHERE)).toBeNull();
+  });
+
+  it("item 64: a form that goes away while its claim settles lets the gift's lock go and sends nothing", async () => {
+    const page = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(pageLocks.held.size).toBe(1), { interval: 1 });
+    page.unmount();
+    await sleep(120);
+    expect(pageLocks.held.size).toBe(0);
+    expect(donates()).toEqual([]);
+  });
+
+  it("items 57 and 64: while a payment this tab holds is read, no form is shown and Give cannot be pressed; a received payment then shows only the thank-you", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    let release!: () => void;
+    stripe.retrieveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    render(<CheckoutPageClient {...props()} />);
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await sleep(60);
+    expect(screen.getByText(CHECKING)).toBeTruthy();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    release();
+    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByText(CHECKING)).toBeNull();
+  });
+
+  it("item 57 and fix round F6: an amount outside what the intake takes is never given to the card form; Give stays enabled and, pressed, sends nothing and takes the donor to the amount, which states the server's bounds", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 10,
+            monthly: false,
+            coverFees: false,
+            sourceSiteId: null,
+          },
+        })}
+      />,
+    );
+    await fill();
+    expect(screen.getByText(BOUNDS)).toBeTruthy();
+    expect(giveButton()).toHaveProperty("disabled", false);
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByLabelText("Amount (USD)"),
+      ),
+    );
+    expect(stripe.submit).not.toHaveBeenCalled();
+    expect(pageLocks.held.size).toBe(0);
+    expect(donates()).toEqual([]);
+    typeInto(screen.getByLabelText("Amount (USD)"), "1000000");
+    expect(screen.getByText(BOUNDS)).toBeTruthy();
+    expect(giveButton()).toHaveProperty("disabled", false);
+    typeInto(screen.getByLabelText("Amount (USD)"), "999999.99");
+    await waitFor(() => expect(screen.queryByText(BOUNDS)).toBeNull());
+    const amounts = stripe.elementsOptions.map(
+      (options) => (options as { amount: number }).amount,
+    );
+    expect(
+      amounts.every((amount) => amount >= 50 && amount <= 99_999_999),
+    ).toBe(true);
+    expect(amounts.at(-1)).toBe(99_999_999);
+  });
+
+  it("fix round F2: while a payment this tab holds is read, the amount, the fee choice and the hand-off link are hidden too", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    let release!: () => void;
+    stripe.retrieveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    render(
+      <CheckoutPageClient
+        {...props({ homeHost: "home.example.test", siteId: SITE })}
+      />,
+    );
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await sleep(60);
+    expect(screen.getByText(CHECKING)).toBeTruthy();
+    expect(screen.queryByLabelText("Amount (USD)")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /card fee/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+    release();
+    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+  });
+
+  it("fix round F2: a refresh that hands the page the same designation in a new object does not read the held payment again", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    const view = render(<CheckoutPageClient {...props()} />);
+    await screen.findByText("Your gift was received.");
+    view.rerender(<CheckoutPageClient {...props()} />);
+    await sleep(60);
+    expect(stripe.retrieved).toHaveLength(1);
+  });
+
+  it("item 67: a restored unpaid payment does not hide another payment of this designation whose outcome is unknown", async () => {
+    await aPaymentWasHandedOut();
+    holdPayment("pi_2_secret_other");
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    expect(screen.queryByText(NOT_STARTED)).toBeNull();
+  });
+
+  it("item 67: with no other payment of this designation, a restored unpaid payment keeps its own sentence", async () => {
+    holdPayment("pi_2_secret_other");
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(NOT_STARTED)).toBeTruthy();
+  });
+
+  it("item 68: a lock API that refuses the request takes no payment and says the browser cannot, never that the gift is open elsewhere", async () => {
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: () =>
+          Promise.reject(
+            new DOMException("Locks are blocked.", "SecurityError"),
+          ),
+      },
+    });
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect((await alerted()).textContent).toBe(NO_LOCKS);
+    expect(donates()).toEqual([]);
+  });
+
+  it("item 68: an intake answering another account for a new key marks nothing and keeps no payment: a later failed read says nothing was charged", async () => {
+    donateAnswers = [created(SECRET, "acct_moved")];
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(ACCOUNT_CHANGED);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    first.unmount();
+    newPage();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+  });
+
+  it("item 69: the form's alert region is on the page before any message, and the message is put into it", async () => {
+    donateAnswers = [{ status: 503, body: { error: "payment_not_started" } }];
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    const region = screen.getByRole("alert");
+    expect(region.textContent).toBe("");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(region.textContent).toBe(NOT_STARTED));
+    expect(screen.getByRole("alert")).toBe(region);
+  });
+
+  it("item 69: the page's alert region is there while the config is read, and the unavailable sentence is put into it", async () => {
+    let release!: () => void;
+    configGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(<CheckoutPageClient {...props()} />);
+    const region = await screen.findByRole("alert");
+    expect(region.textContent).toBe("");
+    release();
+    await waitFor(() => expect(region.textContent).toBe(UNAVAILABLE));
+    expect(screen.getByRole("alert")).toBe(region);
   });
 });
