@@ -716,11 +716,16 @@ its owner, security and grantees unchanged.
 `private.accepted_invitation_answer` takes no lock and writes nothing: for an
 invitation the same login has already accepted, after the same constant-time
 verifier check as `private.resolve_invitation_for_caller`, it answers that
-acceptance as it was answered, from the invitation and its audit row.
+acceptance as it was answered, from the invitation and its audit row, while
+what it granted still stands: the membership it names active and not revoked,
+the organization active and, for a worker invitation, the login still tied to
+that worker.
 `tenant_guard.accept_membership_invitation` is replaced with its owner,
 security and grantees unchanged: when the request's `x-asym-tenant` names an
 organization it refuses another organization's invitation (42501) before it
 enters the organization; it answers a retry by the login that accepted
-through the reader above; a worker invitation's READ COMMITTED check comes
+through the reader above, also one that overlapped the first (after the
+invitation's locked read, an invitation no longer issued asks the reader before
+it refuses); a worker invitation's READ COMMITTED check comes
 before the organization's lock; and a login already holding the membership a
 worker invitation grants keeps it when tied to the worker.
