@@ -313,6 +313,40 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(secondFirst);
     });
 
+    it("a retry answers 42501 once the grant it would report has changed: the administrator flag cleared, or the sub-role moved, without revoking the membership (issue 2877 item 13)", async () => {
+      const { user, mail } = await login();
+      const by = await staff();
+      const issued = await committed(by, onThisName, (c) =>
+        outcome(
+          c.query(
+            "select public.invite_member($1, $2, 'staff', 'development', true, 'A second administrator') as r",
+            [tenant, mail],
+          ),
+        ),
+      );
+      expect(issued.ok, JSON.stringify(issued)).toBe(true);
+      const link = (issued as { r: Record<string, unknown> }).r;
+      const first = await committed(user, onThisName, (c) => accept(c, link));
+      expect(first).toMatchObject({ ok: true, r: { is_tenant_admin: true } });
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        first,
+      );
+      await admin.query(
+        "update authz.memberships set is_tenant_admin = false where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+      await admin.query(
+        "update authz.memberships set is_tenant_admin = true, staff_role = 'finance' where tenant_id = $1 and user_id = $2",
+        [tenant, user],
+      );
+      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
+        { ok: false, code: "42501" },
+      );
+    });
+
     it("a worker invitation's retry answers 42501 once the login is no longer tied to that worker (fix round R4)", async () => {
       const { user, mail } = await login();
       const link = await workerInvitation(mail);
