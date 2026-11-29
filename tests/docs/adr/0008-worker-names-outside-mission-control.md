@@ -485,8 +485,10 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4, so twelve stay open. Short p
     row's worker through `missionaries!missionary_id` (`:45-46`: `bio`,
     `mission_field`, the funding figures, `worker_public_name` and
     `profile.avatar_url`). `posts.missionary_id` references `profiles`, not
-    `missionaries`, so PostgREST answers `PGRST200` and the resolver throws
-    before any row is returned. A repair that finds the relationship serves
+    `missionaries`, so when the first read finds at least one update,
+    PostgREST answers `PGRST200` and the resolver throws before any row is
+    returned; when it finds none, the lookup makes no request (`:80`):
+    `posts` answers an empty list and `post` none. A repair that finds the relationship serves
     the worker unless the row is `worker_withheld` (`:97-100`, `null` then),
     with that profile photo. `createPost` is gone since AL-2680 (WP7 pull
     request 1), whose own-ministry lane is the one writer of an update, and

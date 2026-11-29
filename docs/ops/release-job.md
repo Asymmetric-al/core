@@ -1511,8 +1511,9 @@ For a release that carries it:
 - `lock_timeout` (5s) bounds the wait for the lock, not how long it is held.
   A long reader of `posts` makes the file stop with `55P03` before anything
   is applied; dispatch the release again when the database is quiet.
-- A read that arrives while the lock is held fails only if its own statement
-  timeout runs out first. Release when the sites are quiet.
+- A read that arrives while the lock is held waits for it, and fails if its
+  own `lock_timeout` (when it is not zero) or its `statement_timeout` runs
+  out first. Release when the sites are quiet.
 - Its committed-check and recovery are in the file's header ("Recovery."),
   with "If the migration committed but its ledger row is missing" above.
 
