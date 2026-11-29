@@ -8,6 +8,9 @@ const h = vi.hoisted(() => ({
   issue: vi.fn(),
   take: vi.fn(),
   suppressed: vi.fn(),
+  admit: vi.fn(),
+  lease: vi.fn(),
+  release: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -27,6 +30,9 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
+  admitRecoveryRecipient: h.admit,
+  takeLinkIssuanceLease: h.lease,
+  releaseLinkIssuanceLease: h.release,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   hasHardSuppression: h.suppressed,
@@ -50,6 +56,7 @@ const SENDER = {
   replyTo: null,
 };
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 function ask(email: unknown, headers: Record<string, string> = {}) {
   return POST(
@@ -78,8 +85,21 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
   logs.length = 0;
-  for (const fn of [h.sender, h.send, h.token, h.issue, h.take, h.suppressed])
+  for (const fn of [
+    h.sender,
+    h.send,
+    h.token,
+    h.issue,
+    h.take,
+    h.suppressed,
+    h.admit,
+    h.lease,
+    h.release,
+  ])
     fn.mockReset();
+  h.admit.mockResolvedValue(true);
+  h.lease.mockResolvedValue(LEASE);
+  h.release.mockResolvedValue(undefined);
   h.sender.mockResolvedValue(SENDER);
   h.take.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
@@ -171,7 +191,13 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
     expect(
-      openWithVerifier(issued.sealedCredential, issued.selector, verifier),
+      openWithVerifier(issued.sealedCredential, verifier, {
+        tenantId: TENANT,
+        nameGeneration: 7,
+        surface: "staff",
+        kind: "recovery",
+        selector: issued.selector,
+      }),
     ).toBe(HASH);
     expect(url).not.toContain("request-host");
     for (const line of logs) {
@@ -192,6 +218,79 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
     expect(await limited.text()).toBe(await suppressed.text());
+  });
+
+  it("asks whether the address belongs to an unprivileged member of this organization before any provider call: anyone else gets no provider call, no record and no mail, and the same answer (fix round F1)", async () => {
+    h.admit.mockResolvedValue(false);
+    const refused = await ask("outsider@example.test");
+    await settle();
+    expect(h.admit).toHaveBeenCalledWith(7, "outsider@example.test");
+    expect(h.token).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+    h.admit.mockResolvedValue(true);
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "member@example.test",
+      tokenHash: HASH,
+    });
+    const admitted = await ask("member@example.test");
+    await settle();
+    expect(h.token).toHaveBeenCalledOnce();
+    expect(await refused.text()).toBe(await admitted.text());
+    expect(refused.status).toBe(admitted.status);
+  });
+
+  it("holds the login's issuance lease from before the provider call until the mail is sent, releases it whatever happens, and calls the provider for nothing while another issuance holds it (fix round F6)", async () => {
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    await ask("known@example.test");
+    await settle();
+    expect(h.lease).toHaveBeenCalledWith("known@example.test");
+    expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
+    expect(h.lease.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.token.mock.invocationCallOrder[0]!,
+    );
+    expect(h.send.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.release.mock.invocationCallOrder[0]!,
+    );
+
+    h.token.mockReset();
+    h.release.mockReset();
+    h.lease.mockResolvedValue(null);
+    await ask("known@example.test");
+    await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    expect(h.release).not.toHaveBeenCalled();
+
+    h.lease.mockResolvedValue(LEASE);
+    h.token.mockRejectedValue(new Error("provider down"));
+    await ask("known@example.test");
+    await settle();
+    expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
+  });
+
+  it("answers that it cannot send a link right now, before scheduling anything, when the request carries no client address (fix round F6)", async () => {
+    const response = await POST(
+      new Request("https://request-host.example.test/admin/api/auth/recovery", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-asym-name-tenant": TENANT,
+          "x-asym-name-generation": "7",
+        },
+        body: JSON.stringify({ email: "known@example.test" }),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      code: "RECOVERY_UNAVAILABLE",
+    });
+    expect(h.after).toHaveLength(0);
   });
 
   it("is not served with the switch off", async () => {
