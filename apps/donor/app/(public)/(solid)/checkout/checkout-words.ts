@@ -37,6 +37,9 @@ export const CHECKOUT_WORDS = {
   received: "Your gift was received.",
   notStored:
     "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
+  notStoredAttempt:
+    "We couldn't save your gift in this browser, so this attempt took no payment. Allow this site to store data, then try again.",
+  checkingPayment: "Checking your earlier payment…",
   earlierUnconfirmed:
     "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
   openElsewhere:
@@ -96,12 +99,20 @@ function money(cents: number, currency: string): string {
   }
 }
 
+export function amountBounds(
+  minCents: number,
+  maxCents: number,
+  currency: string,
+): string {
+  return `Online gifts must be between ${money(minCents, currency)} and ${money(maxCents, currency)}.`;
+}
+
 export function amountOutOfRange(
   minCents: number,
   maxCents: number,
   currency: string,
 ): string {
-  return `Online gifts must be between ${money(minCents, currency)} and ${money(maxCents, currency)}. Your card wasn't charged.`;
+  return `${amountBounds(minCents, maxCents, currency)} Your card wasn't charged.`;
 }
 
 const DETAIL_REFUSALS = new Set([
@@ -120,7 +131,7 @@ const ABOUT_THIS_ATTEMPT = new Set([
 
 export function notStoredWords(paymentMayExist: boolean): string {
   return paymentMayExist
-    ? `${CHECKOUT_WORDS.notStored} ${CHECKOUT_WORDS.earlierUnconfirmed}`
+    ? `${CHECKOUT_WORDS.notStoredAttempt} ${CHECKOUT_WORDS.earlierUnconfirmed}`
     : CHECKOUT_WORDS.notStored;
 }
 

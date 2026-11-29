@@ -258,6 +258,7 @@ function runVerifier(
     published: [],
     every_policy: [],
     policy_functions: [],
+    anchor_functions: [],
   };
   const psql = path.join(temporary, "psql.cjs");
   const calls = path.join(temporary, "calls.jsonl");

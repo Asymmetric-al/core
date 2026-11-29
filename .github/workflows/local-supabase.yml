@@ -169,6 +169,8 @@ on:
       - tests/e2e/helpers/guest-giving.ts
       - scripts/e2e/run-guest-giving.mjs
       - apps/donor/app/(public)/(solid)/checkout/**
+      - apps/donor/app/api/donate/**
+      - apps/donor/app/api/checkout/**
       - apps/donor/lib/route-policy.ts
       - packages/api/src/donate/**
       - scripts/lib/psql.mjs

@@ -62,7 +62,7 @@ export default defineConfig({
   expect: { timeout: LEVEL_2 ? 120_000 : 30_000 },
   reporter: [["list"]],
   use: {
-    trace: "retain-on-failure",
+    trace: "off",
     screenshot: "only-on-failure",
     navigationTimeout: LEVEL_2 ? 300_000 : 60_000,
     actionTimeout: LEVEL_2 ? 120_000 : 30_000,

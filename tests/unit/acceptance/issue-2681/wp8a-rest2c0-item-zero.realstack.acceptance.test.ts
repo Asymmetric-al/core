@@ -12,8 +12,10 @@ import {
   begin,
   begun,
   claim,
+  committedWorld,
   configRead,
   makeDue,
+  removeRest2aTenants,
   report,
   requestRow,
   feeFund,
@@ -414,5 +416,40 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "binding_inactive",
         });
       }));
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 part C item zero, item 59: the 2a harness removes the limit's attempt rows with its world (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    it("an attempt committed for a world's organization is gone once the world is removed", async () => {
+      const { fx } = await committedWorld(db);
+      try {
+        await db.query(
+          "INSERT INTO private.intake_rate_attempts (bucket_digest, key_digest, tenant_id) VALUES ($1, $2, $3), ($4, $2, $5)",
+          [
+            "c".repeat(64),
+            "d".repeat(64),
+            fx.A.tenant,
+            "e".repeat(64),
+            fx.B.tenant,
+          ],
+        );
+      } finally {
+        await removeRest2aTenants(db, fx);
+      }
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
+            [[fx.A.tenant, fx.B.tenant]],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+    });
   },
 );
