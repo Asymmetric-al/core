@@ -16,6 +16,7 @@ import { ZodError } from "zod";
 import {
   commandClient,
   isWorkerRecordNotSetUp,
+  savedUpdate,
   UPDATE_NOT_SAVED,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
@@ -94,21 +95,20 @@ export async function PATCH(
       request,
       requestScopeOf(ctx),
     );
-    const { error: commandError } = await commandClient(supabase).rpc(
-      "submit_ministry_update",
-      {
-        p_tenant_id: ctx.tenantId,
-        p_post_id: postId,
-        p_title: title ?? null,
-        p_content: normalizeStoredPostContent(content),
-        p_media: media ?? null,
-        p_visibility: visibility,
-        p_post_type: post_type ?? null,
-        p_publish: status === "published",
-        p_expected_updated_at: expected_updated_at ?? null,
-        p_expected_draft: autosave === true,
-      },
-    );
+    const { data: answer, error: commandError } = await commandClient(
+      supabase,
+    ).rpc("save_ministry_update", {
+      p_tenant_id: ctx.tenantId,
+      p_post_id: postId,
+      p_title: title ?? null,
+      p_content: normalizeStoredPostContent(content),
+      p_media: media ?? null,
+      p_visibility: visibility,
+      p_post_type: post_type ?? null,
+      p_publish: status === "published",
+      p_expected_updated_at: expected_updated_at ?? null,
+      p_expected_draft: autosave === true,
+    });
     if (commandError) {
       if (commandError.code === "40001") {
         return NextResponse.json(
@@ -138,13 +138,18 @@ export async function PATCH(
         );
       }
       console.error(
-        "[posts] editing through submit_ministry_update failed",
+        "[posts] editing through save_ministry_update failed",
         commandError,
       );
       return NextResponse.json({ error: UPDATE_NOT_SAVED }, { status: 500 });
     }
 
     revalidatePostTags(postId);
+    const revision = savedUpdate(answer)?.revision ?? null;
+    if (!revision) {
+      console.error("[posts] save_ministry_update named no revision", answer);
+      return NextResponse.json({ post: { id: postId } });
+    }
     const { data: post, error } = await supabase
       .from("posts")
       .select(FEED_POST_SELECT)
@@ -152,9 +157,9 @@ export async function PATCH(
       .single();
     if (error || !post) {
       console.error("[posts] reading back an edited update failed", error);
-      return NextResponse.json({ post: { id: postId } });
+      return NextResponse.json({ post: { id: postId }, revision });
     }
-    return NextResponse.json({ post });
+    return NextResponse.json({ post, revision });
   } catch (e) {
     return toAuthAwareErrorResponse(e);
   }

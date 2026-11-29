@@ -12,6 +12,8 @@ type PendingWrite = {
   revision: string | null | undefined;
 };
 
+export type SavedAnswer = { post: Post; revision?: unknown };
+
 const heldSave = () => ({
   ok: false as const,
   error: {
@@ -27,7 +29,14 @@ export function isHeldSave(error: FetchFailure) {
   return error.kind === "network" && error.cause instanceof HeldSave;
 }
 
-// Shared across composer mounts so an old autosave cannot race a new editor.
+export function boundRevision(answer: SavedAnswer): string | null {
+  if (typeof answer.revision === "string" && answer.revision !== "")
+    return answer.revision;
+  return answer.revision === undefined && answeredWithRow(answer.post)
+    ? (answer.post.updated_at ?? null)
+    : null;
+}
+
 const pendingWrites = new Map<string, PendingWrite>();
 
 export function writeExistingPost(
@@ -35,10 +44,6 @@ export function writeExistingPost(
   updates: PostWrite,
   revision: string | null | undefined,
   canDispatch: () => boolean,
-  confirm: (
-    postId: string,
-    saved: SavedWords,
-  ) => Promise<string | null | undefined>,
   isHeld: () => boolean,
 ) {
   const pending = pendingWrites.get(postId) ?? {
@@ -46,7 +51,6 @@ export function writeExistingPost(
     revision,
   };
   const write = async () => {
-    // A discard or access change can invalidate a request while it waits.
     if (!canDispatch())
       return {
         ok: false as const,
@@ -56,22 +60,16 @@ export function writeExistingPost(
           message: "The editor no longer permits this save.",
         },
       };
-    if (isHeld() || pending.revision === undefined) return heldSave();
-    const result = await fetchJsonResult<{ post: Post }>(
-      `/api/posts/${postId}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...updates,
-          expected_updated_at: pending.revision,
-        }),
-      },
-    );
-    if (result.ok)
-      pending.revision = answeredWithRow(result.data.post)
-        ? (result.data.post.updated_at ?? null)
-        : await confirm(postId, updates);
+    if (isHeld() || !pending.revision) return heldSave();
+    const result = await fetchJsonResult<SavedAnswer>(`/api/posts/${postId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...updates,
+        expected_updated_at: pending.revision,
+      }),
+    });
+    if (result.ok) pending.revision = boundRevision(result.data) ?? undefined;
     return result;
   };
   const request = pending.tail.then(write, write);

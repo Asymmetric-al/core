@@ -184,7 +184,10 @@ export async function POST(request: NextRequest) {
         return unnamed;
       },
     );
-    return NextResponse.json({ post }, { status: 201 });
+    return NextResponse.json(
+      result.revision ? { post, revision: result.revision } : { post },
+      { status: 201 },
+    );
   } catch (e) {
     return toErrorResponse(e);
   }

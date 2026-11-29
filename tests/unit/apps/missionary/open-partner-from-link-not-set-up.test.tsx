@@ -7,6 +7,7 @@ import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open
 
 const fixture = vi.hoisted(() => ({
   notSetUp: true,
+  hasMore: false,
   toast: { error: vi.fn(), success: vi.fn() },
   replace: vi.fn(),
   loadMore: vi.fn(async () => {}),
@@ -25,7 +26,7 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     donors: {
       all: [],
-      hasMore: false,
+      hasMore: fixture.hasMore,
       isLoadingMore: false,
       loadMore: fixture.loadMore,
       selectById: fixture.selectById,
@@ -36,6 +37,7 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
 
 beforeEach(() => {
   fixture.notSetUp = true;
+  fixture.hasMore = false;
   fixture.toast.error.mockReset();
   fixture.replace.mockReset();
   fixture.loadMore.mockReset();
@@ -57,4 +59,18 @@ it("2884 F5: once Partners is back, the same link is honoured", async () => {
   expect(fixture.toast.error).toHaveBeenCalledWith(
     "That partner isn’t in your list any more.",
   );
+});
+
+it("WP7 1e, issue 2835 point 5: a link whose page load the notice paused asks for that page again once Partners is back, with the same partners loaded", async () => {
+  fixture.notSetUp = false;
+  fixture.hasMore = true;
+  const { rerender } = render(<OpenPartnerFromLink />);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(fixture.loadMore).toHaveBeenCalledTimes(1);
+  fixture.notSetUp = true;
+  rerender(<OpenPartnerFromLink />);
+  fixture.notSetUp = false;
+  rerender(<OpenPartnerFromLink />);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(fixture.loadMore).toHaveBeenCalledTimes(2);
 });

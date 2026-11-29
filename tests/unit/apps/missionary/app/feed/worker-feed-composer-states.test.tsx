@@ -384,6 +384,33 @@ it("does not tell a writer whose update is held to save a draft first, since tha
   expect(dialog.textContent).not.toContain("Save a draft first");
 });
 
+it.each([false, true])(
+  "WP7 1e, issue 2850 item 30: a held page offers no save: Save draft and Publish are disabled while the hold stands (changed %s)",
+  (changed) => {
+    view.editingPostId = "draft-1";
+    view.postContent = "<p>Two</p>";
+    view.saveHold = {
+      message: changed
+        ? "This update changed while you were editing. Reload it before saving again."
+        : "Your last save went through. Refresh this update before you edit it again.",
+      refreshing: false,
+      changed,
+    };
+    render(<WorkerFeed />);
+    for (const name of ["Save draft", /^Publish/]) {
+      const button = screen.getByRole<HTMLButtonElement>("button", { name });
+      expect(button.disabled, String(name)).toBe(true);
+    }
+    expect(
+      (
+        screen.getByRole("button", {
+          name: changed ? "Reload update" : "Refresh update",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  },
+);
+
 it("moves focus to the composer heading when editing is cancelled", () => {
   view.editingPostId = "post-1";
   render(<WorkerFeed />);
