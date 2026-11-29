@@ -123,3 +123,47 @@ it("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself w
   await waitFor(() => expect(result.current.notSetUp).toBe(false));
   expect(result.current.tasks).toHaveLength(1);
 });
+
+it("WP7 1e fix round F3: a poll that fails for another reason keeps the notice; only a read that succeeds clears it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let answer: "refused" | "failed" | "ok" = "refused";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      answer === "refused"
+        ? NOT_SET_UP()
+        : answer === "failed"
+          ? Response.json({ error: "unavailable" }, { status: 500 })
+          : Response.json({ tasks: [TASK] }),
+    ),
+  );
+  const { result } = renderHook(() => useTasks());
+  await waitFor(() => expect(result.current.notSetUp).toBe(true));
+  answer = "failed";
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.notSetUp).toBe(true);
+  answer = "ok";
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await waitFor(() => expect(result.current.notSetUp).toBe(false));
+});
+
+it("WP7 1e fix round F6: a tasks list told not to ask again does not ask while its notice shows", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn(async () => NOT_SET_UP());
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useTasks({ askAgain: false }));
+  await waitFor(() => expect(result.current.notSetUp).toBe(true));
+  const asked = fetch.mock.calls.length;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(fetch.mock.calls.length).toBe(asked);
+});

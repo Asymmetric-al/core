@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   search: "",
   replace: vi.fn(),
   notSetUp: false,
+  isLoading: false,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -27,7 +28,11 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     profile: { id: "missionary-1" },
     actions: { refreshDonors: vi.fn() },
     donors: { filtered: [], hasMore: false },
-    status: { refusedNotSetUp: vi.fn(), notSetUp: mocks.notSetUp },
+    status: {
+      refusedNotSetUp: vi.fn(),
+      notSetUp: mocks.notSetUp,
+      isLoading: mocks.isLoading,
+    },
   }),
 }));
 
@@ -72,5 +77,20 @@ describe("Partners page add link", () => {
     expect(screen.queryByText("Add partner dialog is open")).toBeNull();
     expect(screen.getByRole("button", { name: "Add partner" })).toBeTruthy();
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("WP7 1e fix round F6: a cold add link waits for the first read", () => {
+  it("opens nothing while Partners is still loading, so a first read that meets the notice blocks it", async () => {
+    mocks.search = "add=1";
+    mocks.isLoading = true;
+    try {
+      render(<DonorsPageHeader />);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(screen.queryByText("Add partner dialog is open")).toBeNull();
+      expect(mocks.replace).not.toHaveBeenCalled();
+    } finally {
+      mocks.isLoading = false;
+    }
   });
 });

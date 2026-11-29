@@ -2001,7 +2001,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.saveHold?.changed ?? false).toBe(false);
+        expect(view.result.current.saveHold?.message).toBe(
+          "Refresh this update before you save it. What you wrote is still here.",
+        );
         expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
         expect(srv.sent).not.toContain(null);
       });
@@ -2241,6 +2243,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           act(() => view.result.current.confirmEditPost());
         expect(view.result.current.saveHold).toBeNull();
       }
+      const REFRESH_REQUIRED =
+        "Refresh this update before you save it. What you wrote is still here.";
       const draftRow = (id: string, title: string, at: string): Row => ({
         id,
         post_type: "Update",
@@ -2346,11 +2350,155 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const byId = (id: string) =>
           view.result.current.drafts.find((post) => post.id === id)!;
         act(() => view.result.current.handleEditDraft(byId("draft-1")));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         act(() => view.result.current.setPostContent("<p>Two</p>"));
-        await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.lastSaved).not.toBeNull();
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.lastSaved).not.toBeNull(),
+        );
         act(() => view.result.current.handleEditDraft(byId("draft-2")));
         expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("fix round F5 (a): a draft saved by hand leaves no saved time beside the new, empty update the composer starts", async () => {
+        server({ bare: [] });
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(toast.success).toHaveBeenCalledWith("Draft saved");
+        expect(view.result.current.editingPostId).toBeNull();
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("fix round F5 (b): an update opened without a revision is held with its own refresh notice; a save sends nothing and does not say a save went through", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        act(() =>
+          view.result.current.handleEditDraft({
+            ...view.result.current.drafts[0]!,
+            updated_at: undefined,
+          }),
+        );
+        expect(view.result.current.saveHold?.message).toBe(REFRESH_REQUIRED);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent).toEqual([]);
+        expect(toast.error).not.toHaveBeenCalledWith(HOLD);
+        expect(toast.error).toHaveBeenCalledWith(REFRESH_REQUIRED);
+      });
+
+      it("fix round F1 (a): a slow Refresh read that finishes after the update was reopened at a newer revision does not put the older one back", async () => {
+        const srv = server({ answerRevision: false });
+        const view = await editingDraft();
+        failIdReads(1);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(HOLD);
+        srv.deferNextRead("draft");
+        let refreshing: Promise<void> = Promise.resolve();
+        act(() => {
+          refreshing = view.result.current.refreshHeldUpdate();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        srv.otherTab("draft-1", {});
+        act(() =>
+          view.result.current.handleEditDraft({
+            ...srv.stored.get("draft-1")!,
+          } as never),
+        );
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await refreshing;
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent.at(-1)).toBe(R3);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      });
+
+      it("fix round F1 (b): a second autosave waits for the first save to finish, so the first one's late confirmation never calls the update changed", async () => {
+        const srv = server();
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(view.result.current.saveHold).toBeNull();
+        expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+      });
+
+      it("fix round F1 (c): a confirmation that finishes after its draft was deleted does not bring it back", async () => {
+        const srv = server();
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        act(() => view.result.current.requestDeletePost("draft-1"));
+        await act(() => view.result.current.confirmDeletePost());
+        expect(view.result.current.drafts).toEqual([]);
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(view.result.current.drafts).toEqual([]);
+      });
+
+      it("fix round F2: when the page comes back, drafts whose first read met the notice are read again", async () => {
+        let refusing = true;
+        server({
+          refuse: (url) =>
+            refusing &&
+            (url.startsWith("/api/follower-requests") ||
+              url.startsWith("/api/posts?status=draft")),
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        expect(view.result.current.draftsError).toBe(true);
+        refusing = false;
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+        await waitFor(() =>
+          expect(view.result.current.draftsError).toBe(false),
+        );
+        expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+          "draft-1",
+        ]);
+      });
+
+      it("fix round F6: a background ask that meets the notice again does not take focus", async () => {
+        server({ refuse: (url) => url.startsWith("/api/follower-requests") });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        expect(view.result.current.notSetUpTakesFocus).toBe(false);
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(view.result.current.notSetUp).toBe(true);
+        expect(view.result.current.notSetUpTakesFocus).toBe(false);
       });
 
       it("item 30: an autosave that finishes after newer typing does not stamp the composer as saved", async () => {

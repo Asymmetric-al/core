@@ -237,6 +237,20 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     log.mockRestore();
   });
 
+  it("WP7 1e fix round F4: a command that committed but named no revision answers the bare id and reads nothing back, so no read's updated_at stands in for a revision", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, rpc, reads } = sessionClient();
+    rpc.mockResolvedValueOnce({ data: "post-1", error: null } as never);
+    const result = await createMissionaryPost({
+      supabase: client,
+      auth,
+      input: postWriteSchema.parse({ content: doc("Hi") }),
+    });
+    expect(result).toEqual({ ok: true, post: { id: "post-1" } });
+    expect(reads).toEqual([]);
+    log.mockRestore();
+  });
+
   it("answers a fixed sentence, never the database's words, for any other failure of the command (fix round A1)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const failed = sessionClient({
