@@ -1,6 +1,5 @@
 "use client";
 
-import { buildCheckoutHref } from "@asym/lib/payments/checkout-designations";
 import {
   useWithinViewTransitionRouteLayer,
   workerHeroImageTransitionName,
@@ -492,23 +491,21 @@ function WorkersCallToAction() {
           aria-hidden="true"
         />
         <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold text-invert-foreground tracking-tight mb-4 sm:mb-6">
-          Undirected Impact.
+          Not sure who to support?
         </h2>
         <p className="text-base sm:text-lg md:text-xl text-invert-foreground/75 max-w-2xl mx-auto mb-8 sm:mb-10 lg:mb-12 font-light leading-relaxed">
-          Can&apos;t decide who to support? Donate to our{" "}
-          <strong className="text-invert-foreground">Global Resilience</strong>{" "}
-          fund. Resources are instantly routed to the highest-priority urgent
-          needs.
+          Search and filter the directory, then give to the missionary you
+          choose.
         </p>
         <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4">
           <Link
-            href={buildCheckoutHref({ fundId: "general" })}
+            href="/workers#worker-search"
             className={cn(
               buttonVariants({ variant: "inverse", size: "lg" }),
               "w-full sm:w-auto",
             )}
           >
-            Support Urgent Needs
+            Search the directory
           </Link>
           <Link
             href="/about"
