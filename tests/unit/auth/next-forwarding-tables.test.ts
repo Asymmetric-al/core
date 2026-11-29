@@ -54,16 +54,44 @@ function landing(destination: string): string {
   return destination.replace(/^\/:prefix(?=\/)/, `/${T}`);
 }
 
-function withOrganization(path: string): string {
-  return path
-    .replace(/^\/:prefix\(.*\)(?=\/|$)/, `/${T}`)
-    .replace(/^\/:prefix(?=\/|$)/, `/${T}`);
+function organizationParameter(
+  path: string,
+): { name: string; rest: string } | null {
+  const name = /^\/:(\w+)/.exec(path)?.[1];
+  if (!name) return null;
+  let end = 2 + name.length;
+  if (path[end] === "(") {
+    let depth = 0;
+    for (; end < path.length; end += 1) {
+      if (path[end] === "(") depth += 1;
+      else if (path[end] === ")" && --depth === 0) break;
+    }
+    if (depth !== 0) return null;
+    end += 1;
+  }
+  const rest = path.slice(end);
+  return rest === "" || rest.startsWith("/") ? { name, rest } : null;
 }
 
-function landingOf(destination: string, page: string): string {
+function withOrganization(path: string, organization: string | null): string {
+  const parameter = organizationParameter(path);
+  const expanded =
+    parameter && parameter.name === organization
+      ? `/${T}${parameter.rest}`
+      : path;
+  if (/:\w/.test(expanded)) throw new Error(`the guard cannot expand ${path}`);
+  return expanded;
+}
+
+function landingOf(
+  destination: string,
+  page: string,
+  organization: string | null,
+): string {
   const subtree = WHOLE_SUBTREE.exec(destination)?.[1];
   return withOrganization(
     subtree === undefined ? destination : `${subtree}/${page}`,
+    organization,
   );
 }
 
@@ -75,9 +103,10 @@ function unseenSubtreeForwards(
   for (const row of rows) {
     const prefix = WHOLE_SUBTREE.exec(row.source)?.[1];
     if (prefix === undefined) continue;
-    const source = withOrganization(prefix);
+    const organization = organizationParameter(prefix)?.name ?? null;
+    const source = withOrganization(prefix, organization);
     for (const page of REFUSED_PAGES) {
-      const landed = landingOf(row.destination, page);
+      const landed = landingOf(row.destination, page, organization);
       if (safeNextParam(landed) !== null) continue;
       for (const spelling of [source, source.toUpperCase()]) {
         const asked = `${base}${spelling}/${page}`;
