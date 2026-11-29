@@ -436,24 +436,41 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
     }));
 
-  it.each(SITE_TABLES)("gives no client direct access to %s", async (table) => {
-    const granted = await db.query(
-      `select role_name, privilege from unnest(array['anon','authenticated','service_role']) role_name
+  it.each(SITE_TABLES)(
+    "gives no client direct access to %s (AL-2671 N4 2a: service_role reads site_domains' generation and tenant_id alone, the protected-link issuance's anchor; base: nothing)",
+    async (table) => {
+      const granted = await db.query(
+        `select role_name, privilege from unnest(array['anon','authenticated','service_role']) role_name
          cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
         where has_table_privilege(role_name,$1,privilege)
            or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role_name,$1,privilege) else false end`,
-      [`public.${table}`],
-    );
-    expect(granted.rows).toEqual([]);
-    expect(
-      (
-        await db.query(
-          "select relrowsecurity and relforcerowsecurity as forced from pg_class where oid=$1::regclass",
-          [`public.${table}`],
-        )
-      ).rows,
-    ).toEqual([{ forced: true }]);
-  });
+        [`public.${table}`],
+      );
+      expect(granted.rows).toEqual(
+        table === "site_domains"
+          ? [{ role_name: "service_role", privilege: "SELECT" }]
+          : [],
+      );
+      if (table === "site_domains")
+        expect(
+          (
+            await db.query(
+              `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
+              where a.attrelid = 'public.site_domains'::regclass and a.attnum > 0 and not a.attisdropped
+                and has_column_privilege('service_role', 'public.site_domains', a.attname, 'SELECT')`,
+            )
+          ).rows[0].columns,
+        ).toEqual(["generation", "tenant_id"]);
+      expect(
+        (
+          await db.query(
+            "select relrowsecurity and relforcerowsecurity as forced from pg_class where oid=$1::regclass",
+            [`public.${table}`],
+          )
+        ).rows,
+      ).toEqual([{ forced: true }]);
+    },
+  );
 
   it("shows the guard entered as one tenant none of the other tenant's rows", () =>
     fixture(async (f) => {
