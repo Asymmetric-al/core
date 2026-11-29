@@ -172,16 +172,42 @@ function stubServer(
         return Response.json({ success: true });
       }
       if (answers.policy) return answers.policy();
-      const { mode, reason } = (body ?? {}) as {
+      if (!identity.capabilities.includes("safety.restrict_publication"))
+        return refuse(403, "Forbidden: requires safety.restrict_publication");
+      const { ministryAssignmentId, path, mode, reason } = (body ?? {}) as {
+        ministryAssignmentId?: unknown;
+        path?: unknown;
         mode?: unknown;
         reason?: unknown;
       };
-      if (mode !== "review" && mode !== "automatic")
+      if (
+        typeof ministryAssignmentId !== "string" ||
+        !UUID.test(ministryAssignmentId) ||
+        (path !== "update" && path !== "profile") ||
+        (mode !== "review" && mode !== "automatic") ||
+        typeof reason !== "string" ||
+        reason.length > 500
+      )
         return refuse(400, "Invalid policy");
-      if (typeof reason !== "string" || normalizesToNothing(reason))
-        return refuse(400, "Give a reason.");
+      if (normalizesToNothing(reason)) return refuse(400, "Give a reason.");
+      if (
+        !stored().some(
+          (post) => post.ministry_assignment_id === ministryAssignmentId,
+        )
+      )
+        return refuse(
+          403,
+          "You can’t change this missionary’s publication policy.",
+        );
       const fault = await nextFault();
       if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+      if (fault === "dropped") throw new TypeError("Failed to fetch");
+      policies.set(`${ministryAssignmentId}:${path}`, {
+        ministry_assignment_id: ministryAssignmentId,
+        path,
+        mode,
+        reason,
+      });
       if (fault === "lost") throw new TypeError("Failed to fetch");
       return Response.json({ success: true });
     }
