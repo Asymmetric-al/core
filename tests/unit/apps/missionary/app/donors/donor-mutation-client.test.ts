@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { isWorkerRecordNotSetUpError } from "../../../../../../packages/database/worker-record-state";
 import {
   insertDonorActivity,
   updateDonorDetails,
@@ -112,6 +113,36 @@ describe("donor mutation client", () => {
     expect(result).toEqual({
       ok: false,
       error: "Donor relationship not found",
+      status: 404,
     });
+  });
+
+  it("keeps a refusal's status and code, so the page can tell the not-set-up answer from any other (WP7 1d, issue 2835 item 2; red: the code is dropped)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(
+        {
+          error:
+            "Your sign-in isn’t connected to a worker record in this organization yet.",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        },
+        { status: 409 },
+      ),
+    );
+    for (const result of [
+      await insertDonorActivity({
+        donorId: "donor-1",
+        activityType: "note",
+        note: "Called",
+      }),
+      await updateDonorTags({ donorId: "donor-1", tags: ["monthly"] }),
+      await updateDonorDetails({ donorId: "donor-1", value: donorFormValues }),
+    ]) {
+      expect(result).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "WORKER_RECORD_NOT_SET_UP",
+      });
+      expect(isWorkerRecordNotSetUpError(result)).toBe(true);
+    }
   });
 });

@@ -420,6 +420,17 @@ describe("missionary home", () => {
     offersNothingRefused();
   });
 
+  it("WP7 1d, issue 2835 item 3: when only the follow-request count answers it, Home shows the one notice and offers nothing that would be refused (red: Home with Add partner and Write an update)", () => {
+    setup();
+    mocks.followRequests.mockReturnValue({
+      data: undefined,
+      error: NOT_SET_UP,
+    });
+    show();
+    expect(notice()).toBeTruthy();
+    offersNothingRefused();
+  });
+
   it("fix round C5: when the portal answers it, the notice comes with no subtitle and no action link (red: Add partner and Write an update above the notice)", () => {
     setup({ data: undefined, error: NOT_SET_UP });
     show();

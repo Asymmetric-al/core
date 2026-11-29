@@ -68,6 +68,36 @@ it("parks focus on the form while saving, then returns it to Save on failure", a
   );
 });
 
+it("hands a not-set-up answer to the page, with no toast, and closes without clearing the form (WP7 1d, issue 2835 item 2; red: the 409's text toasted and the dialog left open)", async () => {
+  const { toast } = await import("sonner");
+  vi.mocked(toast.error).mockClear();
+  boundary.update.mockResolvedValueOnce({
+    ok: false,
+    error:
+      "Your sign-in isn’t connected to a worker record in this organization yet.",
+    status: 409,
+    code: "WORKER_RECORD_NOT_SET_UP",
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const onOpenChange = vi.fn();
+  const onNotSetUp = vi.fn();
+  render(
+    <EditDonorDialog
+      donor={donor}
+      open
+      onOpenChange={onOpenChange}
+      onNotSetUp={onNotSetUp}
+    />,
+  );
+  const name = screen.getByLabelText("Full name");
+  fireEvent.change(name, { target: { value: "Avery Stone-Lee" } });
+  pressSave();
+  await waitFor(() => expect(onNotSetUp).toHaveBeenCalledTimes(1));
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect((name as HTMLInputElement).value).toBe("Avery Stone-Lee");
+});
+
 it("moves focus to the first invalid field when validation stops the save (fix round F17: the e-mail is no longer a field, so an empty name is the invalid one)", async () => {
   await openDialog(donor);
   const name = screen.getByLabelText("Full name");
