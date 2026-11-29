@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   forgetGiftKey,
-  GIFT_KEY_STORAGE,
-  GIFT_KEY_WINDOW_MS,
   giftKeyFor,
   rememberedPayment,
   rememberPayment,
@@ -34,8 +32,14 @@ function memory() {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size;
+    },
   };
 }
+
+const HOUR = 60 * 60 * 1000;
 
 const inputs = (over: Partial<GiftKeyInputs> = {}): GiftKeyInputs => ({
   lines: [{ fundId: FUND, amountCents: 2500 }],
@@ -267,7 +271,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     expect((await giftKeyFor(inputs(), shared, 3_000, next)).key).toBe(first);
   });
 
-  it("forgetting a key removes only that key; a key is forgotten when the window passes; nothing personal is stored", async () => {
+  it("forgetting a key removes only that key; nothing personal is stored", async () => {
     const shared = memory();
     const tab = memory();
     let n = 0;
@@ -281,7 +285,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         next,
       )
     ).key;
-    forgetGiftKey(shared, first, 1_000);
+    forgetGiftKey(shared, first);
     expect((await giftKeyFor(inputs(), shared, 1_000, next)).key).not.toBe(
       first,
     );
@@ -295,17 +299,8 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         )
       ).key,
     ).toBe(other);
-    expect(
-      (
-        await giftKeyFor(
-          inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
-          shared,
-          1_000 + GIFT_KEY_WINDOW_MS + 1,
-          next,
-        )
-      ).key,
-    ).not.toBe(other);
-    expect(shared.store.get(GIFT_KEY_STORAGE)).not.toMatch(/@|Gail|Guest/);
+    for (const [name, value] of shared.store)
+      expect(`${name} ${value}`).not.toMatch(/@|Gail|Guest|example/);
     rememberPayment(tab, {
       key: first,
       clientSecret: "pi_1_secret_x",
@@ -316,6 +311,45 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     expect(rememberedPayment(tab)).toMatchObject({
       clientSecret: "pi_1_secret_x",
       target: { kind: "fund", id: FUND },
+    });
+  });
+});
+
+describe("AL-2681 part C item 51: a gift's key is kept until its outcome is known, and two tabs writing at one instant lose no key", () => {
+  it("hours or days later, the same gift still sends the same key: no window drops a key whose outcome is unknown", async () => {
+    const shared = memory();
+    let n = 0;
+    const next = () => `key-${(n += 1)}`;
+    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    for (const later of [31 * 60 * 1000, 6 * HOUR, 3 * 24 * HOUR])
+      expect(await giftKeyFor(inputs(), shared, 1_000 + later, next)).toEqual({
+        key: first,
+        reused: true,
+      });
+  });
+
+  it("two tabs that read the store before either writes, each making another gift's key: both keys are kept", async () => {
+    const shared = memory();
+    const before = new Map(shared.store);
+    const secondTab = {
+      ...shared,
+      getItem: (k: string) => before.get(k) ?? null,
+    };
+    let n = 0;
+    const next = () => `key-${(n += 1)}`;
+    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const other = inputs({
+      lines: [{ missionaryId: WORKER, amountCents: 2500 }],
+    });
+    const second = (await giftKeyFor(other, secondTab, 1_000, next)).key;
+    expect(second).not.toBe(first);
+    expect(await giftKeyFor(inputs(), shared, 2_000, next)).toEqual({
+      key: first,
+      reused: true,
+    });
+    expect(await giftKeyFor(other, shared, 2_000, next)).toEqual({
+      key: second,
+      reused: true,
     });
   });
 });

@@ -195,8 +195,47 @@ vi.mock(
 
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
-const { GIFT_KEY_STORAGE, GIFT_PAYMENT_STORAGE } =
+const { GIFT_PAYMENT_STORAGE, giftKeyFor } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+
+function storedGiftKeys(): string[] {
+  const found: string[] = [];
+  const collect = (value: unknown, depth: number) => {
+    if (!value || typeof value !== "object" || depth > 2) return;
+    const record = value as Record<string, unknown>;
+    if (typeof record.key === "string") found.push(record.key);
+    else for (const inner of Object.values(record)) collect(inner, depth + 1);
+  };
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const name = window.localStorage.key(i);
+    if (!name || name === GIFT_PAYMENT_STORAGE) continue;
+    try {
+      collect(JSON.parse(window.localStorage.getItem(name) ?? "null"), 0);
+    } catch {
+      continue;
+    }
+  }
+  return found;
+}
+
+async function plantOtherGiftKey(): Promise<string> {
+  return (
+    await giftKeyFor(
+      {
+        lines: [
+          { fundId: "99999999-9999-4999-8999-999999999999", amountCents: 999 },
+        ],
+        coverFees: false,
+        isAnonymous: false,
+        surface: "website",
+        mode: "guest",
+        contact: { email: "other-tab@example.test" },
+        sourceSiteId: null,
+      },
+      window.localStorage,
+    )
+  ).key;
+}
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const OTHER_FUND = "22222222-2222-4222-8222-222222222222";
@@ -936,10 +975,7 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
   });
 
   it("a key this browser holds for the gift, with no payment in this tab, turns the unavailable sentence into the one that says we could not confirm", async () => {
-    window.localStorage.setItem(
-      GIFT_KEY_STORAGE,
-      JSON.stringify({ d: { key: "k-other-tab", at: Date.now() } }),
-    );
+    await plantOtherGiftKey();
     configAnswer = { status: 503, body: { error: "giving_unavailable" } };
     render(<CheckoutPageClient {...props()} />);
     expect(
@@ -1086,14 +1122,10 @@ describe("AL-2681 closing round Q4: a held payment of this key is read before th
 });
 
 describe("AL-2681 closing round Q5: 'unavailable' says 'nothing was charged' only when the page knows", () => {
-  const liveKey = () =>
-    window.localStorage.setItem(
-      GIFT_KEY_STORAGE,
-      JSON.stringify({ d: { key: "k-other-tab", at: Date.now() } }),
-    );
+  const liveKey = () => plantOtherGiftKey();
 
   it("the config read fails on the network while this browser holds a live key: we could not confirm", async () => {
-    liveKey();
+    await liveKey();
     configAnswer = { status: 0, body: null };
     render(<CheckoutPageClient {...props()} />);
     expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
@@ -1101,7 +1133,7 @@ describe("AL-2681 closing round Q5: 'unavailable' says 'nothing was charged' onl
   });
 
   it("Stripe.js fails to load while this browser holds a live key and no payment: we could not confirm", async () => {
-    liveKey();
+    await liveKey();
     stripe.failLoad = true;
     render(<CheckoutPageClient {...props()} />);
     expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
@@ -1217,13 +1249,7 @@ const SAYS_NOT_CHARGED =
 const PAYMENT_CANCELLED =
   "This payment was cancelled, so your card wasn't charged. You can start the gift again here.";
 
-const keysHeld = () =>
-  Object.values(
-    JSON.parse(window.localStorage.getItem(GIFT_KEY_STORAGE) ?? "{}") as Record<
-      string,
-      { key: string }
-    >,
-  ).map((entry) => entry.key);
+const keysHeld = storedGiftKeys;
 
 async function giveIn(signedIn: boolean) {
   if (!signedIn) return fillAndGive();
@@ -1537,12 +1563,7 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
 
   it("the tab that paid keeps the gift's key, also across a reload, until Give again", async () => {
     const { first, key } = await receivedInFirstTab();
-    const held = () =>
-      Object.values(
-        JSON.parse(
-          window.localStorage.getItem(GIFT_KEY_STORAGE) ?? "{}",
-        ) as Record<string, { key: string }>,
-      ).map((entry) => entry.key);
+    const held = storedGiftKeys;
     expect(held()).toContain(key);
     first.unmount();
     render(<CheckoutPageClient {...props()} />);
