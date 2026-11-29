@@ -1,3 +1,4 @@
+import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
 import {
   keySetWatch,
   readRecoveryWindow,
@@ -95,6 +96,9 @@ const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
 
 const stashLinkOf = (context: DoorwayContext, kind: string): LinkContext =>
   linkOf(context, `${kind}#session`);
+
+const sharedOriginChanged = () =>
+  `${CLIPBOARD_RESET_COOKIE}=1; Path=/; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 
 function defaultHome(): string {
   const base = appBasePath();
@@ -210,7 +214,10 @@ export function passwordLandingProducer(
     } catch {
       console.error(`[auth] ${spec.kind}_session_not_replaced`);
     }
-    return doorwayRedirect(home(), [clearLanding(context.path)]);
+    return doorwayRedirect(home(), [
+      clearLanding(context.path),
+      sharedOriginChanged(),
+    ]);
   }
 
   async function act(context: DoorwayContext, form: URLSearchParams) {
