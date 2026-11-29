@@ -61,6 +61,23 @@ export function recoveryMail(
   return { subject, text, html };
 }
 
+export function registrationMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Finish creating your account";
+  const text = [
+    `Someone asked to create an account with ${name} for this address.`,
+    "",
+    `To choose your password and finish, open this link: ${url}`,
+    "",
+    "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.",
+  ].join("\n");
+  const html = `<p>Someone asked to create an account with ${escape(name)} for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.</p>`;
+  return { subject, text, html };
+}
+
 export async function sendAuthMail(
   sender: AuthSender,
   to: string,

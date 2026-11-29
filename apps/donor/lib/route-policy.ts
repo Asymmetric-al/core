@@ -110,6 +110,7 @@ function denormalizeTransportPagePath(pagePath: string): string {
 export function carriesNameGeneration(normalizedPathname: string): boolean {
   return (
     normalizedPathname === "/api/auth/recovery" ||
+    normalizedPathname === "/api/auth/registration" ||
     normalizedPathname.startsWith("/auth/link/")
   );
 }
