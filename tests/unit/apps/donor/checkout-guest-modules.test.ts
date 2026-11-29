@@ -833,7 +833,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     expect(tab.holds("k1")).toBe(false);
   });
 
-  it("item 65: a restored page's markKnown and forget, made without the claim, never overwrite or remove a newer tab's key", async () => {
+  it("item 65 (fix round F3: the forget waits for the newer tab's lock): a restored page's markKnown and forget, made without the claim, never overwrite or remove a newer tab's key", async () => {
     const tabs = laggingTabs(40);
     const locks = lockManager();
     const staleStore = tabs();
@@ -850,7 +850,13 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
       await newer.claim(inputs(), newerStore, { newKey: () => "k2" }),
     ).toMatchObject({ state: "held", key: "k2" });
     await stale.markKnown(staleStore, "k1");
-    await stale.forget(staleStore, "k1");
+    const forgetting = stale.forget(staleStore, "k1");
+    await settled(60);
+    expect(
+      JSON.parse(newerStore.getItem(await giftName()) ?? "null"),
+    ).toMatchObject({ key: "k2", known: false });
+    newer.release("k2");
+    await forgetting;
     await settled(60);
     expect(
       JSON.parse(newerStore.getItem(await giftName()) ?? "null"),

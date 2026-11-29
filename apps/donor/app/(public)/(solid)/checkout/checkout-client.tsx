@@ -249,6 +249,8 @@ function GiveForm(props: {
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
   amountValid: boolean;
+  amountInBounds: boolean;
+  onAmountRefused: () => void;
   coverFees: boolean;
   mode: "guest" | "signed_in";
   sourceSiteId: string | null;
@@ -379,6 +381,10 @@ function GiveForm(props: {
 
   const give = async () => {
     if (giving.current || !stripe || !elements || !props.amountValid) return;
+    if (!props.amountInBounds) {
+      props.onAmountRefused();
+      return;
+    }
     giving.current = true;
     setBusy(true);
     setTouched(true);
@@ -471,7 +477,7 @@ function GiveForm(props: {
       if (!response.ok) {
         const refusal = readRefusal(response.status, answer);
         if (refusal.error === "idempotency_key_reused") {
-          void forgetGiftKey(shared, key);
+          void forgetGiftKey(shared, key, tab);
           setOutcome(say(CHECKOUT_WORDS.keyReused));
           return;
         }
@@ -479,7 +485,7 @@ function GiveForm(props: {
         const mayHavePayment = pageGifts.mayHavePayment(shared, key);
         if (completed) void pageGifts.markKnown(shared, key);
         else if (refusal.error === "gift_closed")
-          void forgetGiftKey(shared, key);
+          void forgetGiftKey(shared, key, tab);
         else pageGifts.release(key);
         setOutcome({
           key,
@@ -674,7 +680,9 @@ function GiveForm(props: {
         disabled={busy || !stripe || !elements || !props.amountValid}
         aria-busy={busy}
       >
-        {props.amountValid ? `Give ${formatCurrency(total / 100)}` : "Give"}
+        {props.amountValid && props.amountInBounds
+          ? `Give ${formatCurrency(total / 100)}`
+          : "Give"}
       </Button>
     </form>
   );
@@ -717,10 +725,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     email && (props.isHome || accountSurface) ? "signed_in" : "guest",
   );
 
+  const targetKind = link.target?.kind ?? null;
+  const targetValue = link.target?.id ?? null;
   useEffect(() => {
     takeSecretFromAddress();
+    const target: CheckoutTarget | null =
+      targetKind && targetValue ? { kind: targetKind, id: targetValue } : null;
     const stored = rememberedPayment(safeStorage("session"));
-    if (!stored || !sameTarget(stored, link.target)) return;
+    if (!stored || !sameTarget(stored, target)) return;
     let active = true;
     void readHeld(stored)
       .then((payment) => {
@@ -743,7 +755,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [link.target]);
+  }, [targetKind, targetValue]);
 
   useEffect(() => {
     if (!link.target) return;
@@ -922,7 +934,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             />
           ) : (
             <>
-              {formFinal ? null : (
+              {formFinal || heldReading ? null : (
                 <>
                   {config.state === "ready" ? (
                     <p className="text-base font-medium">
@@ -1036,7 +1048,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     client={{ ...props, signedInEmail: email }}
                     config={config}
                     amountCents={cents}
-                    amountValid={boundedCents !== null}
+                    amountValid={typedCents !== null}
+                    amountInBounds={boundedCents !== null}
+                    onAmountRefused={() =>
+                      document.getElementById("checkout-amount")?.focus()
+                    }
                     coverFees={coverFees}
                     mode={mode}
                     sourceSiteId={sourceSiteId}
