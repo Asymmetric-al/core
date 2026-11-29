@@ -692,6 +692,8 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
         expect((await within(dialog).findByRole("alert")).textContent).toBe(
           words,
         );
+        fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(unconfirmedAlerts()).toHaveLength(1);
       },
     );
