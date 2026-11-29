@@ -33,7 +33,8 @@ Conditionally required:
 
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `STRIPE_SECRET_KEY`
-- `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_WEBHOOK_SECRET` (legacy: no route reads it since AL-2681 part C-2b
+  retired `/api/webhooks/stripe`; still required until it leaves the schema)
 - `INNGEST_EVENT_KEY`
 - `INNGEST_SIGNING_KEY`
 - `RESEND_API_KEY`
@@ -95,8 +96,8 @@ SKIP_ENV_VALIDATION=1 <command>
 | `packages/*/**` build-time config | ⚠️ Gradual             | Migrate opportunistically; document exceptions |
 
 Documented runtime exception: `packages/auth/e2e-auth.ts` reads `process.env`
-directly so it stays edge-safe (see its `getE2EAuthSecret` doc). `packages/api/src/stripe/webhooks.ts` also reads its
-platform webhook credentials at request time on purpose (`serverEnv` snapshots at
-import and would freeze overrides). Other package runtime modules that read
+directly so it stays edge-safe (see its `getE2EAuthSecret` doc). The second
+exception, the legacy `packages/api/src/stripe/webhooks.ts`, was deleted in
+AL-2681 part C-2b. Other package runtime modules that read
 `process.env` directly (for example `packages/api/src/email/crypto.ts` and the
 health routes) are migration debt, not precedent.

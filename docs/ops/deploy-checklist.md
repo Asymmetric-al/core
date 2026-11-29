@@ -55,7 +55,9 @@ not create or target one.
       `https://admin.asymmetric.al/api/email/webhooks/resend`; if missing, run
       `Configure Resend Production Webhook` with `dry_run=true`, then
       `dry_run=false`
-- [ ] Stripe live webhook endpoints exist for each production app at `/api/webhooks/stripe`
+- [ ] Stripe event destinations exist on admin at `/api/webhooks/stripe-connect`
+      and `/api/webhooks/stripe-payment-events`; the legacy per-app
+      `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
 - [ ] Production readiness verifier passes for the exact commit to ship:
       `bun run verify:vercel-production -- --commit <sha>`
 - [ ] Release-specific rollback/forward-fix plan recorded and reviewed for this deploy; follow the [production release controls](./production-release.md).
