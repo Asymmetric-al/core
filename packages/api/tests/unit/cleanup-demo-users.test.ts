@@ -193,7 +193,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     links?: Record<string, { party_id: string; tenant_id: string }[]>;
     partyDonors?: Record<string, string>;
     profileTenants?: Record<string, string>;
-    lifetime?: Record<string, number>;
+    donorless?: Record<string, string[]>;
     named: {
       table: string;
       column: "missionary_id" | "donor_id";
@@ -202,12 +202,10 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
   }) {
     const deleteUser = vi.fn(async () => ({ error: null }));
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      if (fn !== "donor_portal_login_lifetime")
+      if (fn !== "actor_gifts_without_donor")
         return { data: null, error: { message: `unexpected ${fn}` } };
-      const count =
-        spec.lifetime?.[`${args.p_tenant_id}/${args.p_login_id}`] ?? 0;
       return {
-        data: [{ given_cents: count * 1000, gift_count: count }],
+        data: spec.donorless?.[`${args.p_tenant_id}/${args.p_user_id}`] ?? [],
         error: null,
       };
     });
@@ -406,15 +404,16 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     },
   );
 
-  it("AL-2681 part C-2b: keeps an account whose only gift is a completed donorless intake, read through the login lifetime", async () => {
+  it("AL-2681 part C-2b: keeps an account whose only gift is a donorless intake it gave, read through actor_gifts_without_donor", async () => {
     const TENANT = "99999999-9999-4999-8999-999999999994";
     const LINK_TENANT = "99999999-9999-4999-8999-999999999995";
     const PARTY = "99999999-9999-4999-8999-999999999996";
+    const INTAKE = "99999999-9999-4999-8999-99999999999a";
     const { deleteUser, rpc } = mockAccounts({
       accounts: [PLAIN],
       profileTenants: { [PLAIN]: TENANT },
       links: { [PLAIN]: [{ party_id: PARTY, tenant_id: LINK_TENANT }] },
-      lifetime: { [`${LINK_TENANT}/${PLAIN}`]: 1 },
+      donorless: { [`${LINK_TENANT}/${PLAIN}`]: [INTAKE] },
       named: [],
     });
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
@@ -425,14 +424,13 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       retained: [{ id: PLAIN, reason: "giving history" }],
     });
     expect(deleteUser).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledWith("donor_portal_login_lifetime", {
+    expect(rpc).toHaveBeenCalledWith("actor_gifts_without_donor", {
       p_tenant_id: LINK_TENANT,
-      p_donor_id: null,
-      p_login_id: PLAIN,
+      p_user_id: PLAIN,
     });
   });
 
-  it("AL-2681 part C-2b: deletes an account whose links and lifetimes name no gift", async () => {
+  it("AL-2681 part C-2b: deletes an account whose links and donorless intakes name no gift", async () => {
     const TENANT = "99999999-9999-4999-8999-999999999997";
     const PARTY = "99999999-9999-4999-8999-999999999998";
     const { deleteUser, rpc } = mockAccounts({
@@ -448,10 +446,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     expect(body.retained).toBeUndefined();
     expect(deleteUser).toHaveBeenCalledWith(PLAIN);
     expect(rpc.mock.calls).toEqual([
-      [
-        "donor_portal_login_lifetime",
-        { p_tenant_id: TENANT, p_donor_id: null, p_login_id: PLAIN },
-      ],
+      ["actor_gifts_without_donor", { p_tenant_id: TENANT, p_user_id: PLAIN }],
     ]);
   });
 
