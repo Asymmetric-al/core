@@ -21,10 +21,22 @@ import {
   seedTwoTenants,
   type Intake,
 } from "./wp8a-p2r1a-harness";
-import { GIFT_PROCESSING_FEE_METADATA_KEYS } from "../../../../packages/api/src/donate/payment-intent";
-import { paymentMethodTypesFromFeeMetadata } from "../../../../packages/api/src/donate/saga";
 
 import type { GiftProcessingFeeStripeMetadata } from "../../../../packages/api/src/donate/fee-policy";
+
+const FEE_METADATA_KEYS = [
+  "gift_amount_cents",
+  "cover_fees",
+  "payment_method",
+  "cover_amount_cents",
+  "estimated_fee_cents",
+] as const;
+
+const METHOD_TYPES = {
+  card: ["card"],
+  wallet: ["card"],
+  ach: ["us_bank_account"],
+} as const;
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -287,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("C13: the parameter rule pins its source: its metadata keys are GIFT_PROCESSING_FEE_METADATA_KEYS and the two asym_* keys; each payment_method of the donate schema maps as paymentMethodTypesFromFeeMetadata; other values and free text are refused", () =>
+    it("C13: the parameter rule pins its source: its metadata keys are the five fee keys and the two asym_* keys; card and wallet are paid by card and ach by us_bank_account; other values and free text are refused (D-18, AL-2681 part C-2a: the legacy writer that held these keys and this mapping is retired, so they are written here)", () =>
       inTx(db, async () => {
         const def = (
           await db.query(
@@ -302,11 +314,7 @@ describe.skipIf(!ADMIN_URL)(
           keys.includes("asym_operation"),
         );
         expect([...(metadataKeys ?? [])].sort()).toEqual(
-          [
-            ...GIFT_PROCESSING_FEE_METADATA_KEYS,
-            "asym_operation",
-            "asym_intake",
-          ].sort(),
+          [...FEE_METADATA_KEYS, "asym_operation", "asym_intake"].sort(),
         );
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
@@ -327,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
               asym_intake: intake.donationId,
               ...fee,
             },
-            payment_method_types: paymentMethodTypesFromFeeMetadata(fee),
+            payment_method_types: METHOD_TYPES[method],
           } as Record<string, unknown>;
           delete p.automatic_payment_methods;
           const r = await setParams(op, p);

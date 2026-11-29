@@ -50,12 +50,6 @@ const SITES: Site[] = [
     filter: "donor",
   },
   {
-    name: "2 REST POST /api/donations read-back",
-    file: REST,
-    start: /^export async function POST\b/m,
-    filter: "id",
-  },
-  {
     name: "3 GraphQL myDonations",
     file: GQL,
     start: /^ {4}myDonations: async \(/m,
@@ -67,12 +61,6 @@ const SITES: Site[] = [
     start: /^ {4}mySupporters: async \(/m,
     filter: "missionary",
     select: SUPPORTER,
-  },
-  {
-    name: "5 GraphQL createDonation",
-    file: GQL,
-    start: /^ {4}createDonation: async \(/m,
-    filter: "id",
   },
 ];
 /** The site's source block: from its declaration to the next resolver/export. */
@@ -190,13 +178,6 @@ describe("#2269 static (C1, C2, C8)", () => {
         /\.eq\("tenant_id",/,
       ),
   );
-  it.each(
-    SITES.filter((s) => s.filter === "id").map((s) => [s.name, s] as const),
-  )("A1-C8: %s filters the read-back by tenant_id and id", (_n, site) => {
-    const chain = /\.from\("donations"\)[^;]*/.exec(block(site))?.[0];
-    expect(chain).toMatch(/\.eq\("tenant_id",/);
-    expect(chain).toMatch(/\.eq\("id",/);
-  });
   it.each([
     [REST, 1],
     [GQL, 2],

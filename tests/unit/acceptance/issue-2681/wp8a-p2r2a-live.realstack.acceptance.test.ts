@@ -43,9 +43,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
   resolveTenantStripe: vi.fn(),
 }));
-vi.mock("../../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: vi.fn(),
-}));
 vi.mock("../../../../packages/api/src/money/settlement", () => ({
   resolveTenantSettlementCurrency: vi.fn(),
 }));

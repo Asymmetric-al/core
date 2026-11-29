@@ -25,15 +25,8 @@ import {
   type Fixture,
   type Intake,
 } from "./wp8a-p2r1a-harness";
-import { giftMismatches } from "../../../../packages/api/src/donations/select";
-import { runDonationSagaRecoveryScan } from "../../../../packages/api/src/workflows/adapters/donations";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
-
-import type {
-  CreateDispatchRequestInput,
-  RequestWorkflowDispatchResult,
-} from "../../../../packages/api/src/workflows/ledger";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -115,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
       return intake;
     }
 
-    it("E21 (F10): with 30 older provider requests in every new status and one due legacy row, the real recovery scanner dispatches only the legacy row; the legacy claims, completion and failure act on none of them; reconciliation reads none; the real summary reader reports the dispatched legacy subject (the positive control) and no provider request, dead_letter ones included; begin_donation_saga refuses a provider key (23505) and writes nothing (D-18, AL-2678 WP5 rest, ruling Q-C: its two idempotency lookups read only legacy_saga rows, so a provider request's key is never answered as a replay), and giftMismatches reports the provider intake as another person's gift, the mismatch on which POST /api/donations and GraphQL createDonation refuse a replay (their statuses are owned by tests/unit/donations/donations-embed-endpoints.test.ts and issue-2269/donations-embed.postgrest; no suite asserts the 409 of /api/donate)", () =>
+    it("E21 (F10): with 30 older provider requests in every new status and one due legacy row, the recovery scanner's due-row query, run as the service role, finds only the legacy row (D-18, AL-2681 part C-2a: the scanner itself is retired with its job, so the test runs its query and records the dispatch); the legacy claims, completion and failure act on none of them; reconciliation reads none; the real summary reader reports the dispatched legacy subject (the positive control) and no provider request, dead_letter ones included; begin_donation_saga refuses a provider key (23505) and writes nothing (D-18, AL-2678 WP5 rest, ruling Q-C: its two idempotency lookups read only legacy_saga rows, so a provider request's key is never answered as a replay) (AL-2681 part C-2a: the routes that refused a replay through giftMismatches are retired, and that check with them)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, [
@@ -165,39 +158,31 @@ describe.skipIf(!ADMIN_URL)(
         const before = await snapshot();
         const ids = new Set(requests.map((r) => r.operationId));
 
-        const dispatched: CreateDispatchRequestInput[] = [];
-        const scan = await runDonationSagaRecoveryScan(
-          {
-            client: pgQueryClient(db, "service_role") as unknown as Parameters<
-              typeof runDonationSagaRecoveryScan
-            >[0]["client"],
-            requestDispatch: async (_deps, input) => {
-              dispatched.push(input);
-              if (input.tenantId === fx.A.tenant)
-                await db.query(
-                  `INSERT INTO public.workflow_dispatch_requests
-                     (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, dispatch_attempts, dispatched_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, 'dispatched', 1, now())`,
-                  [
-                    input.tenantId,
-                    input.productArea,
-                    input.workflowName,
-                    input.subject.type,
-                    input.subject.id,
-                    input.idempotencyKey,
-                  ],
-                );
-              return {
-                outcome: "dispatched",
-                reused: false,
-                error: null,
-              } as unknown as RequestWorkflowDispatchResult;
-            },
-          },
-          { limit: 25, now: new Date() },
-        );
-        const scanned = dispatched.map((input) => input.subject.id);
-        expect(scan.dispatched).toBe(dispatched.length);
+        await role(db, "service_role");
+        const dueRows = (
+          await db.query(
+            "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
+            [["pending", "failed"]],
+          )
+        ).rows as Array<{
+          id: string;
+          tenant_id: string;
+          attempt_count: number;
+        }>;
+        await role(db, null);
+        for (const row of dueRows)
+          if (row.tenant_id === fx.A.tenant)
+            await db.query(
+              `INSERT INTO public.workflow_dispatch_requests
+                 (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, dispatch_attempts, dispatched_at)
+               VALUES ($1, 'donations', 'donations/saga.recovery.requested', 'donation_saga_outbox', $2, $3, 'dispatched', 1, now())`,
+              [
+                row.tenant_id,
+                row.id,
+                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count ?? 0}`,
+              ],
+            );
+        const scanned = dueRows.map((row) => row.id);
         expect(scanned).toContain(legacy.outbox_id);
         expect(scanned.filter((id) => ids.has(id))).toEqual([]);
         await role(db, "service_role");
@@ -308,23 +293,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(await counts()).toEqual(beforeCounts);
         const stored = (
           await db.query(
-            "SELECT amount, currency, missionary_id, fund_id, donor_id FROM public.donations WHERE id = $1",
+            "SELECT donor_id FROM public.donations WHERE id = $1",
             [target.donationId],
           )
         ).rows[0];
         await role(db, null);
         expect(stored.donor_id).toBeNull();
-        const row = { ...stored, donor: null };
-        const requested = {
-          profileId: user,
-          amountCents: Number(stored.amount),
-          currency: "usd",
-          missionaryId: null,
-          fundId: null,
-        };
-        const mismatches = giftMismatches(row, requested);
-        expect(mismatches).toEqual(["profile"]);
-        expect(mismatches.some((field) => field !== "amount")).toBe(true);
       }));
 
     it("F25: each new function has its owner, security, search path and grants; anon and authenticated cannot run a wrapper (42501); a guard command with another tenant is 42501 not_found; a wrapper given a legacy_saga id answers unknown_anchor", () =>
