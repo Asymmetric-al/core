@@ -160,7 +160,7 @@ async function register(
 
 async function invite(page: Page, email: string) {
   await signIn(page, P_EMAIL);
-  await page.goto("/admin/settings/teams");
+  await page.goto("/admin/~development/settings/teams");
   await page.getByRole("button", { name: /invite member/i }).click();
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Reason").fill("N2 on-mode invitation journey");
