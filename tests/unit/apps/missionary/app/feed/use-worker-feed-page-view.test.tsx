@@ -2374,6 +2374,21 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.hasUnsavedWriting).toBe(true);
       });
 
+      it("issue 2835 point 2: under the notice the page asks again when the window is focused, and comes back in the same mount once the record is repaired", async () => {
+        let refusing = true;
+        server({
+          refuse: (url) => refusing && url.startsWith("/api/follower-requests"),
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        refusing = false;
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+      });
+
       it("issue 2835 point 1: while the notice replaces the page, an open draft's autosave sends nothing", async () => {
         const srv = server({
           bare: [],
