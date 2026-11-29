@@ -753,4 +753,7 @@ admits: a worker's name, or that of the worker a fund is tied to, by
 `private.worker_published_name` (an invoker function with no grant: WP5's
 public name, and nothing for a Party marked `do_not_publish`), and nothing for
 a fund not tied to a worker. A refusal is unchanged. The allowlist still lists
-three functions.
+three functions. It also replaces `public.take_intake_attempt` (a bucket that
+already holds the attempt is not asked for capacity; rows are stored at the
+clock's time) and `public.purge_intake_attempts` (its cutoff computed once),
+each with its owner, security and grantees unchanged.
