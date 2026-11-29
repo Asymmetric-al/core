@@ -150,4 +150,22 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
       expect(ask.POST).toBe(asking.POST);
     },
   );
+
+  it("only the donor app mounts the registration request, from Core's shared handler (N4 2b, ruling D4)", async () => {
+    const { existsSync } = await import("node:fs");
+    const mounted = (app: string) =>
+      existsSync(
+        new URL(
+          `../../../apps/${app}/app/api/auth/registration/route.ts`,
+          import.meta.url,
+        ),
+      );
+    expect(mounted("admin")).toBe(false);
+    expect(mounted("missionary")).toBe(false);
+    const route =
+      await import("../../../apps/donor/app/api/auth/registration/route");
+    const shared =
+      await import("../../../packages/api/src/auth/registration-request");
+    expect(route.POST).toBe(shared.POST);
+  });
 });
