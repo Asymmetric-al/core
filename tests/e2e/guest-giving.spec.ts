@@ -803,23 +803,34 @@ async function enterCard(page: Page, number: string) {
 }
 
 async function completeCardCheck(page: Page) {
-  const held: { button?: Locator } = {};
+  const find = async (): Promise<Locator | null> => {
+    for (const frame of page.frames()) {
+      const button = frame.getByRole("button", { name: /complete/i });
+      if (await button.count().catch(() => 0)) return button.first();
+    }
+    return null;
+  };
+  await expect
+    .poll(async () => (await find()) !== null, { timeout: 120_000 })
+    .toBe(true);
+  let clicks = 0;
   await expect
     .poll(
       async () => {
-        for (const frame of page.frames()) {
-          const button = frame.getByRole("button", { name: /complete/i });
-          if (await button.count().catch(() => 0)) {
-            held.button = button.first();
-            return true;
-          }
-        }
+        const button = await find();
+        if (!button) return true;
+        clicks += 1;
+        await button.click({ timeout: 5_000 }).catch(() => undefined);
         return false;
       },
-      { timeout: 120_000 },
+      { timeout: 120_000, intervals: [1_500] },
     )
     .toBe(true);
-  await held.button!.click();
+  if (EVIDENCE)
+    writeFileSync(
+      path.join(EVIDENCE, "card-check-clicks.json"),
+      JSON.stringify({ clicks }),
+    );
 }
 
 async function shot(page: Page, name: string) {
@@ -1026,13 +1037,68 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     await second.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => secondPosts.length, { timeout: 120_000 }).toBe(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    const trueHere = [
+      WORDS.received,
+      WORDS.alreadyReceived,
+      WORDS.notStarted,
+      WORDS.unconfirmed,
+      WORDS.lostConnection,
+    ];
+    const sentenceOf = async (tab: Page) => {
+      for (const words of trueHere)
+        if (
+          await tab
+            .getByText(words)
+            .isVisible()
+            .catch(() => false)
+        )
+          return words;
+      return null;
+    };
+    await expect
+      .poll(
+        async () =>
+          (await Promise.all([page, second].map(sentenceOf))).every(Boolean),
+        { timeout: 120_000 },
+      )
+      .toBe(true);
+    const shownNow = await Promise.all([page, second].map(sentenceOf));
+    const inView = await Promise.all(
+      [page, second].map((tab, i) =>
+        tab.getByText(shownNow[i]!).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= window.innerHeight;
+        }),
+      ),
+    );
+    if (EVIDENCE)
+      writeFileSync(
+        path.join(EVIDENCE, "c17-observed.json"),
+        JSON.stringify({ shownNow, inView }, null, 2),
+      );
+    await shot(page, "c17-first-tab");
+    await shot(second, "c17-second-tab");
+    expect(
+      shownNow.filter((words) => words === WORDS.received).length,
+    ).toBeGreaterThanOrEqual(1);
     await expectRecordedPaid(
       [...answers, ...secondAnswers],
       world.accounts.A1,
       1,
     );
-    await shot(page, "c17-first-tab");
-    await shot(second, "c17-second-tab");
+    for (const [i, tab] of [page, second].entries()) {
+      if (shownNow[i] !== WORDS.notStarted && shownNow[i] !== WORDS.unconfirmed)
+        continue;
+      const posts = i === 0 ? firstPosts : secondPosts;
+      await waitForChallenge(tab);
+      await tab.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(tab.getByText(WORDS.alreadyReceived)).toBeVisible({
+        timeout: 120_000,
+      });
+      expect(posts.length).toBe(2);
+      expect(posts[1]?.key).toBe(firstPosts[0]?.key);
+      await shot(tab, `c17-tried-again-${i}`);
+    }
     const third = await page.context().newPage();
     const thirdPosts = donatePosts(third);
     const thirdAnswers = intakeAnswers(third);
