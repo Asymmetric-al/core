@@ -56,6 +56,7 @@ export async function sendAuthMail(
   sender: AuthSender,
   to: string,
   mail: { subject: string; text: string; html: string },
+  idempotencyKey: string,
 ): Promise<boolean> {
   const result = await sendEmail(sender.apiKey, {
     from: { email: sender.fromEmail, name: sender.fromName ?? undefined },
@@ -64,6 +65,7 @@ export async function sendAuthMail(
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    idempotencyKey,
   });
   return result.success;
 }

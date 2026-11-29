@@ -108,6 +108,7 @@ export async function issueRecoveryLink(issue: RecoveryIssue): Promise<string> {
     issue.sender,
     token.email,
     recoveryMail(issue.sender.fromName, url),
+    `auth-link:${selector}`,
   );
   return sent ? "sent" : "send-failed";
 }
