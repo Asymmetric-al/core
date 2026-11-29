@@ -71,11 +71,12 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       replyTo: null,
     };
     expect(
-      await sendAuthMail(sender, "known@example.test", {
-        subject: "s",
-        text: "t",
-        html: "h",
-      }),
+      await sendAuthMail(
+        sender,
+        "known@example.test",
+        { subject: "s", text: "t", html: "h" },
+        "auth-link:selector",
+      ),
     ).toBe(true);
     expect(h.send).toHaveBeenCalledWith("k", {
       from: { email: "care@a.example.test", name: "Give Hope" },
@@ -84,14 +85,16 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       subject: "s",
       text: "t",
       html: "h",
+      idempotencyKey: "auth-link:selector",
     });
     h.send.mockResolvedValue({ success: false });
     expect(
-      await sendAuthMail(sender, "known@example.test", {
-        subject: "s",
-        text: "t",
-        html: "h",
-      }),
+      await sendAuthMail(
+        sender,
+        "known@example.test",
+        { subject: "s", text: "t", html: "h" },
+        "auth-link:selector",
+      ),
     ).toBe(false);
   });
 });

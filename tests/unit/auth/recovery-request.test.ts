@@ -157,9 +157,10 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
       recipientEmail: "known@example.test",
       lifetimeSeconds: 1800,
     });
-    const [sender, to, mail] = h.send.mock.calls[0]!;
+    const [sender, to, mail, key] = h.send.mock.calls[0]!;
     expect(sender).toEqual(SENDER);
     expect(to).toBe("known@example.test");
+    expect(key).toBe(`auth-link:${issued.selector}`);
     const url = /https:\/\/[^\s"<]+/.exec(mail.text)![0];
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
