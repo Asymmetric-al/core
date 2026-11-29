@@ -861,9 +861,9 @@ describeLinux.each(installCases)(
         status: result.status,
         calls: result.calls,
         namesInstall: result.stderr.includes("apt-get install"),
-        namesSource: result.stderr.includes(
-          "https://archive.ubuntu.com/ubuntu",
-        ),
+        namesSourceHostOnly:
+          result.stderr.includes("(https://archive.ubuntu.com)") &&
+          !result.stderr.includes("(https://archive.ubuntu.com/ubuntu)"),
       }).toEqual({
         status: 100,
         calls: [
@@ -874,7 +874,7 @@ describeLinux.each(installCases)(
           ...installCalls,
         ],
         namesInstall: true,
-        namesSource: true,
+        namesSourceHostOnly: true,
       });
     });
 
@@ -1083,23 +1083,31 @@ describeLinux(
         });
         const output = `${result.stdout}\n${result.stderr}`;
 
+        const scriptDiagnosticLines = output
+          .split("\n")
+          .filter((line) => line.startsWith("apt-get update (index refresh)"));
+
         expect({
           failed: result.status !== null && result.status !== 0,
           installCalls: result.calls.filter((call) =>
             call.includes("apt-get install"),
           ),
-          mentionsOfficial: output.includes(
-            "https://archive.ubuntu.com/ubuntu",
+          mentionsOfficialHostOnly: scriptDiagnosticLines.some(
+            (line) =>
+              line.includes("(https://archive.ubuntu.com)") &&
+              !line.includes("/ubuntu"),
           ),
-          mentionsFallback: output.includes(
-            "http://azure.archive.ubuntu.com/ubuntu/",
+          mentionsFallbackHostOnly: scriptDiagnosticLines.some(
+            (line) =>
+              line.includes("(http://azure.archive.ubuntu.com)") &&
+              !line.includes("/ubuntu"),
           ),
           mentionsRefresh: /index refresh|apt-get update/i.test(result.stderr),
         }).toEqual({
           failed: true,
           installCalls: [],
-          mentionsOfficial: true,
-          mentionsFallback: true,
+          mentionsOfficialHostOnly: true,
+          mentionsFallbackHostOnly: true,
           mentionsRefresh: true,
         });
       },
@@ -1431,6 +1439,103 @@ describeLinux(
         mentionsNoFallback: true,
         usedRestricted: false,
       });
+    });
+
+    it.each([
+      "https://mirror.example/ubuntu?secret",
+      "https://mirror.example/ubuntu?sig=abc",
+      "https://mirror.example/ubuntu#frag",
+    ])(
+      "rejects mirror URI %s containing a query or fragment and never echoes it",
+      (mirrorUri) => {
+        const fixture = aptFixture({
+          "apt-mirrors.txt": `${mirrorUri}\n`,
+          "sources.list.d/ubuntu.sources":
+            runnerImageAptFiles["sources.list.d/ubuntu.sources"],
+        });
+        const result = fixture.run({
+          unreachableHosts: [
+            "archive.ubuntu.com",
+            "security.ubuntu.com",
+            "mirror.example",
+          ],
+        });
+        const output = `${result.stdout}\n${result.stderr}`;
+
+        expect({
+          status: result.status,
+          echoedMirror: output.includes(mirrorUri),
+          echoedToken:
+            output.includes("?secret") ||
+            output.includes("sig=abc") ||
+            output.includes("#frag"),
+          mentionsNoFallback: result.stderr.includes(
+            "no runner image fallback mirror available",
+          ),
+        }).toEqual({
+          status: 100,
+          echoedMirror: false,
+          echoedToken: false,
+          mentionsNoFallback: true,
+        });
+      },
+    );
+
+    it("hands a path-bearing fallback mirror to apt while printing only scheme and host in script diagnostics", () => {
+      const mirrorUri = "https://mirror.example.org/opaque-token-123/ubuntu";
+      const fixture = aptFixture({
+        "apt-mirrors.txt": `${mirrorUri}\n`,
+        "sources.list.d/ubuntu.sources":
+          runnerImageAptFiles["sources.list.d/ubuntu.sources"],
+      });
+      const result = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+        installStatuses: [100, 100],
+      });
+      const scriptLines = `${result.stdout}\n${result.stderr}`
+        .split("\n")
+        .filter((line) => /^apt-get (update|install) /.test(line));
+
+      expect(result.status).toBe(100);
+      expect(result.updateUris[1]).toContain(mirrorUri);
+      expect(scriptLines.length).toBeGreaterThan(0);
+      expect(
+        scriptLines.some((line) =>
+          line.includes("(https://mirror.example.org)"),
+        ),
+      ).toBe(true);
+      expect(
+        scriptLines.some(
+          (line) =>
+            line.includes("opaque-token-123") || line.includes("/ubuntu"),
+        ),
+      ).toBe(false);
+    });
+
+    it("prints only scheme and host in its own warning when a credentialed third-party feed handed to apt fails", () => {
+      const fixture = aptFixture({
+        ...runnerImageAptFiles,
+        "sources.list.d/partner.list":
+          "deb https://ci-user:top-secret-token@partner.example.org/private/apt resolute main\n",
+      });
+      const result = fixture.run({
+        script: "install-postgresql-client.sh",
+        unreachableHosts: ["partner.example.org"],
+      });
+      const warningLines = result.stderr
+        .split("\n")
+        .filter((line) => /^Warning: /.test(line));
+
+      expect(result.status).toBe(0);
+      expect(result.updateUris[0]).toContain(
+        "https://ci-user:top-secret-token@partner.example.org/private/apt",
+      );
+      expect(warningLines).toHaveLength(1);
+      expect(warningLines[0]).toContain("https://partner.example.org");
+      expect(warningLines[0]).not.toContain("top-secret-token");
+      expect(warningLines[0]).not.toContain("ci-user");
+      expect(warningLines[0]).not.toContain("/private/apt");
     });
   },
 );
