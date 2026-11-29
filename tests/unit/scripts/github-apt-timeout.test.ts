@@ -292,6 +292,16 @@ exit "\${status:-0}"`,
     read(file: string) {
       return readFileSync(path.join(aptDir, file), "utf8");
     },
+    write(file: string, contents: string) {
+      mkdirSync(path.dirname(path.join(aptDir, file)), { recursive: true });
+      writeFileSync(path.join(aptDir, file), contents);
+    },
+    remove(file: string) {
+      rmSync(path.join(aptDir, file), { force: true });
+    },
+    mkdir(dir: string) {
+      mkdirSync(path.join(aptDir, dir), { recursive: true });
+    },
     run({
       script = "prepare-apt.sh",
       updateStatuses = [0],
@@ -1217,5 +1227,113 @@ describeLinux(
         }).toEqual({ status: 100, installCalls: [] });
       },
     );
+
+    it("reverses only its own fallback rewrite on a later step without reviving deleted or edited files", () => {
+      const fixture = aptFixture({
+        ...runnerImageAptFiles,
+        "sources.list.d/extra-removed.list":
+          "deb https://extra-a.example.org/apt resolute main\n",
+        "sources.list.d/extra-edited.list":
+          "deb https://extra-b.example.org/apt resolute main\n",
+      });
+      const first = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+      expect(first.status).toBe(0);
+
+      fixture.remove("sources.list.d/extra-removed.list");
+      fixture.write(
+        "sources.list.d/extra-edited.list",
+        "deb https://extra-b.example.org/apt resolute main universe\n",
+      );
+      fixture.write(
+        "sources.list.d/extra-added.list",
+        "deb https://extra-c.example.org/apt resolute main\n",
+      );
+      fixture.write(
+        "sources.list.d/ubuntu.sources",
+        `# edited between steps\n${fixture.read("sources.list.d/ubuntu.sources")}`,
+      );
+
+      const second = fixture.run({
+        script: "install-postgresql-client.sh",
+        unreachableHosts: [],
+      });
+
+      expect({
+        status: second.status,
+        removedStillGone: !fixture.exists("sources.list.d/extra-removed.list"),
+        editedPreserved: fixture.read("sources.list.d/extra-edited.list"),
+        addedPreserved: fixture.exists("sources.list.d/extra-added.list"),
+        ubuntuCommentPreserved: fixture
+          .read("sources.list.d/ubuntu.sources")
+          .startsWith("# edited between steps\n"),
+        officialRestored: second.updateUris[0]?.split(" ").sort(),
+      }).toEqual({
+        status: 0,
+        removedStillGone: true,
+        editedPreserved:
+          "deb https://extra-b.example.org/apt resolute main universe\n",
+        addedPreserved: true,
+        ubuntuCommentPreserved: true,
+        officialRestored: [
+          "https://archive.ubuntu.com/ubuntu",
+          "https://extra-b.example.org/apt",
+          "https://extra-c.example.org/apt",
+          "https://security.ubuntu.com/ubuntu/",
+        ],
+      });
+    });
+
+    it("reverses a non-Azure fallback mirror back to official HTTPS on a later call without copying saved files", () => {
+      const fixture = aptFixture({
+        "apt-mirrors.txt": "http://mirror.example.org/ubuntu/\n",
+        "sources.list.d/ubuntu.sources":
+          runnerImageAptFiles["sources.list.d/ubuntu.sources"],
+      });
+      const first = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+      expect(first.status).toBe(0);
+      expect(first.installUris).toEqual([
+        "http://mirror.example.org/ubuntu/ http://mirror.example.org/ubuntu/",
+      ]);
+
+      fixture.write(
+        "sources.list.d/ubuntu.sources",
+        `# keep edit\n${fixture.read("sources.list.d/ubuntu.sources")}`,
+      );
+      const second = fixture.run({
+        script: "install-postgresql-client.sh",
+        unreachableHosts: [],
+      });
+
+      expect(second.status).toBe(0);
+      expect(second.updateUris).toEqual([
+        "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+      ]);
+      expect(
+        fixture
+          .read("sources.list.d/ubuntu.sources")
+          .startsWith("# keep edit\n"),
+      ).toBe(true);
+    });
+
+    it("ignores an incomplete snapshot directory left by a failed copy and captures a fresh snapshot", () => {
+      const fixture = aptFixture(runnerImageAptFiles);
+      fixture.mkdir(".core-ci-image-sources/sources.list.d");
+      const result = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.updateUris).toHaveLength(2);
+      expect(result.updateUris[1]).toBe(
+        "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+      );
+    });
   },
 );
