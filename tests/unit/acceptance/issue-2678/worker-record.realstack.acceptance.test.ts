@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("Q6: the service key may not write a Party's level, its source, the alias or do-not-publish, by INSERT or UPDATE; it inserts the other columns and updates the display name; a donor row inserted under the service key still gets its Party, because the fill trigger writes it as postgres (service_role holds only SELECT on donors, so the case grants it INSERT inside its rolled-back savepoint)", async () => {
+    it("Q6 (D-18, AL-2678 r5b: the fill trigger is dropped and party_id is NOT NULL; service_role names party_id through public.donor_party_for_insert, a postgres-owned definer): the service key may not write a Party's level, its source, the alias or do-not-publish, by INSERT or UPDATE; it inserts the other columns and updates the display name; a donor row inserted under the service key still gets its Party through the Party writer", async () => {
       const asService = async (sql: string, params: unknown[] = []) => {
         await db.query("savepoint q6");
         try {
@@ -561,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("grant insert on table public.donors to service_role");
         await db.query("set local role service_role");
         await db.query(
-          "insert into public.donors (id, tenant_id, name, email) values ($1, $2, 'Q6 donor', $3)",
+          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Q6 donor', $3), 'Q6 donor', $3)",
           [donorId, id.TA, `q6-${donorId}@example.test`],
         );
         await db.query("reset role");
@@ -579,7 +579,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (
           await db.query(
-            "select p.prosecdef, pg_get_userbyid(p.proowner) as owner from pg_proc as p where p.oid = 'public.donors_fill_party_after_insert_temp()'::regprocedure",
+            "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+          )
+        ).rows[0].oid,
+      ).toBeNull();
+      expect(
+        (
+          await db.query(
+            "select p.prosecdef, pg_get_userbyid(p.proowner) as owner from pg_proc as p where p.oid = 'public.donor_party_for_insert(uuid,uuid,text,text)'::regprocedure",
           )
         ).rows,
       ).toEqual([{ prosecdef: true, owner: "postgres" }]);

@@ -37,7 +37,7 @@ export async function exerciseMovedDonorPatch(
         [otherTenant, person],
       );
     await db.query(
-      "insert into public.donors(id,tenant_id,missionary_id,giving_preferences) values ($1,$3,$4,$5),($2,$3,$4,$5)",
+      "insert into public.donors(id,tenant_id,party_id,missionary_id,giving_preferences) values ($1,$3,public.donor_party_for_insert($3,null,null,null),$4,$5),($2,$3,public.donor_party_for_insert($3,null,null,null),$4,$5)",
       [
         moved,
         replacement,
