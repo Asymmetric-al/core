@@ -18,15 +18,18 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 import {
+  admitLinkRecipient,
   admitRecoveryRecipient,
   confirmProtectedLanding,
   consumeProtectedLanding,
   openProtectedLanding,
+  pressProtectedLink,
   ProtectedLinksUnavailableError,
   readProtectedLanding,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
   sealProtectedLanding,
+  stashProtectedLandingSession,
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
 
@@ -187,5 +190,157 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       "release_link_issuance_lease",
       { p_account: "ada@example.test", p_token: token },
     ]);
+  });
+});
+
+describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session can be stashed, and each kind has its recipient check (issue 2877 items 21, 22)", () => {
+  const PRESS = {
+    selector: SELECTOR,
+    surface: "staff" as const,
+    verifierDigest: Buffer.alloc(32, 1),
+    nameGeneration: 7,
+    existingLandingDigest: null,
+    newLandingDigest: FRESH,
+  };
+
+  it("presses with the landing seal, or without it to read the sealed credential, and reads each answer", async () => {
+    admin.answer = {
+      status: "sealable",
+      kind: "recovery",
+      surface: "staff",
+      sealed_credential: Buffer.from("v1").toString("base64"),
+    };
+    const peek = await pressProtectedLink({ ...PRESS, landingSealed: null });
+    expect(peek).toMatchObject({
+      status: "sealable",
+      kind: "recovery",
+      surface: "staff",
+    });
+    expect(
+      peek.status === "sealable" && peek.sealed.equals(Buffer.from("v1")),
+    ).toBe(true);
+    admin.answer = {
+      status: "redeemed",
+      kind: "recovery",
+      surface: "staff",
+      landing_seconds: 300,
+    };
+    expect(
+      await pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
+    ).toEqual({
+      status: "redeemed",
+      kind: "recovery",
+      surface: "staff",
+      landingSeconds: 300,
+    });
+    expect(admin.calls).toEqual([
+      [
+        "press_protected_link",
+        {
+          p_selector: SELECTOR,
+          p_surface: "staff",
+          p_verifier_digest: hex(Buffer.alloc(32, 1)),
+          p_name_generation: 7,
+          p_existing_landing_digest: null,
+          p_new_landing_digest: hex(FRESH),
+          p_landing_sealed: null,
+        },
+      ],
+      [
+        "press_protected_link",
+        {
+          p_selector: SELECTOR,
+          p_surface: "staff",
+          p_verifier_digest: hex(Buffer.alloc(32, 1)),
+          p_name_generation: 7,
+          p_existing_landing_digest: null,
+          p_new_landing_digest: hex(FRESH),
+          p_landing_sealed: hex(Buffer.from("v2")),
+        },
+      ],
+    ]);
+    admin.answer = { status: "redeemed", kind: "recovery", surface: "staff" };
+    await expect(
+      pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    admin.answer = { status: "sealable", kind: "recovery", surface: "staff" };
+    await expect(
+      pressProtectedLink({ ...PRESS, landingSealed: null }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    for (const status of ["replayed", "refused"]) {
+      admin.answer = { status };
+      expect(
+        await pressProtectedLink({ ...PRESS, landingSealed: null }),
+      ).toEqual({ status });
+    }
+  });
+
+  it("stashes a sealed session on the landing and reads it back as a session opening", async () => {
+    admin.answer = { status: "stashed" };
+    expect(
+      await stashProtectedLandingSession(
+        KEY,
+        "recovery",
+        "user-1",
+        Buffer.from("session"),
+      ),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "stash_protected_landing_session",
+      {
+        ...LANDING_ARGS,
+        p_kind: "recovery",
+        p_recipient_user_id: "user-1",
+        p_sealed_session: hex(Buffer.from("session")),
+      },
+    ]);
+    admin.answer = { status: "refused" };
+    expect(
+      await stashProtectedLandingSession(
+        KEY,
+        "recovery",
+        "user-1",
+        Buffer.from("session"),
+      ),
+    ).toBe(false);
+    admin.answer = {
+      status: "session",
+      recipient_user_id: "user-1",
+      sealed_credential: Buffer.from("session").toString("base64"),
+    };
+    const opening = await openProtectedLanding(KEY, "recovery");
+    expect(opening).toMatchObject({
+      status: "session",
+      recipientUserId: "user-1",
+    });
+    expect(
+      opening.status === "session" &&
+        opening.sealed.equals(Buffer.from("session")),
+    ).toBe(true);
+  });
+
+  it("asks whether a link of a kind may go to an address on a name and surface", async () => {
+    admin.answer = true;
+    expect(
+      await admitLinkRecipient(
+        7,
+        "donor_account",
+        "registration",
+        "a@example.test",
+      ),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "admit_link_recipient",
+      {
+        p_name_generation: 7,
+        p_surface: "donor_account",
+        p_kind: "registration",
+        p_email: "a@example.test",
+      },
+    ]);
+    admin.answer = null;
+    expect(
+      await admitLinkRecipient(7, "staff", "recovery", "a@example.test"),
+    ).toBe(false);
   });
 });
