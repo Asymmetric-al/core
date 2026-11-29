@@ -695,7 +695,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("after Give at the bottom of the form the thank-you is on screen below the header and holds focus, and so is the one a reload shows", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 640 });
+    await page.setViewportSize({ width: 1280, height: 400 });
     await answerIntake(page, world.accounts.A1);
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=36`),
