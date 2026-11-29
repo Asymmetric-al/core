@@ -567,6 +567,7 @@ describe("AL-2681 PR 2b: one operation sent inline for the intake route", () => 
         sent: true,
         claim: { data: { outcome: "claimed" }, error: null },
         answer: answers.shift(),
+        report: { data: null, error: null },
       } as never;
     });
     const { rpc } = fakeRpc([]);
@@ -576,5 +577,36 @@ describe("AL-2681 PR 2b: one operation sent inline for the intake route", () => 
     });
     expect(await sendOneOperation(base, OP)).toBeNull();
     expect(budgets).toEqual([25_000, 25_000]);
+  });
+});
+
+describe("AL-2681 part C item 50: a payment is handed to the browser only when its provider result is recorded", () => {
+  const sentWith = (report: { data: unknown; error: unknown }) =>
+    vi.fn(async () => ({
+      sent: true,
+      claim: { data: { outcome: "claimed" }, error: null },
+      attempt: 1,
+      answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+      report,
+    }));
+
+  it("Stripe created the payment but recording its result failed: no PaymentIntent is answered, so the route answers 503 and hands out no client secret", async () => {
+    const runOperation = sentWith({
+      data: null,
+      error: { message: "could not record the result" },
+    });
+    expect(
+      await sendOneOperation(deps({ runOperation: runOperation as never }), OP),
+    ).toBeNull();
+  });
+
+  it("the result recorded: the PaymentIntent is answered", async () => {
+    const runOperation = sentWith({
+      data: { outcome: "recorded" },
+      error: null,
+    });
+    expect(
+      await sendOneOperation(deps({ runOperation: runOperation as never }), OP),
+    ).toEqual({ paymentIntentId: "pi_inline1" });
   });
 });
