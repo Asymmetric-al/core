@@ -19,7 +19,6 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const WRITER = "public.donor_party_for_insert(uuid,uuid,text,text)";
-const FILL = "donors_fill_party_after_insert_temp";
 const NBSP = "\u00a0";
 
 async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
@@ -160,10 +159,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(omitting).toEqual([]);
     });
 
-    it("with the temporary fill trigger off, a signed-in person's first gift through begin_donation_saga names the Party at insert: the linked Party, else the worker row's, else one new Party named from the profile; answers, owner and grants unchanged (red: party_id NULL)", () =>
+    it("without the dropped fill trigger (D-18, AL-2678 r5b), a signed-in person's first gift through begin_donation_saga names the Party at insert: the linked Party, else the worker row's, else one new Party named from the profile; answers, owner and grants unchanged", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
-        await db.query(`alter table public.donors disable trigger ${FILL}`);
         const parties = await count("parties", id.TA);
         const links = await count("account_links", id.TA);
 
@@ -238,10 +236,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("with the fill trigger off, atomic_create_donation_with_audit names the Party at insert the same way (red: party_id NULL)", () =>
+    it("without the dropped fill trigger (D-18, AL-2678 r5b), atomic_create_donation_with_audit names the Party at insert the same way", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
-        await db.query(`alter table public.donors disable trigger ${FILL}`);
         const person = await newPerson("Atomic Giver", null);
         await db.query(
           "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300)",
@@ -566,7 +563,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ party_id: id.pDC }]);
       }));
 
-    it("two first gifts of one signed-in person at once, with the fill trigger off, leave one donor and one Party: the second waits on the Party writer's lock (red: it waits on the donor key and no Party is written)", async () => {
+    it("two first gifts of one signed-in person at once, without the dropped fill trigger (D-18, AL-2678 r5b), leave one donor and one Party: the second waits on the Party writer's lock", async () => {
       const tenant = randomUUID();
       const person = randomUUID();
       const first = new pg.Client({ connectionString: ADMIN_URL });
@@ -580,7 +577,6 @@ describe.skipIf(!ADMIN_URL)(
         [person],
       );
       try {
-        await db.query(`alter table public.donors disable trigger ${FILL}`);
         await first.connect();
         await second.connect();
         const race = (c: pg.Client) =>
@@ -623,7 +619,6 @@ describe.skipIf(!ADMIN_URL)(
         await second.query("rollback").catch(() => undefined);
         await first.end().catch(() => undefined);
         await second.end().catch(() => undefined);
-        await db.query(`alter table public.donors enable trigger ${FILL}`);
         for (const table of [
           "audit_logs",
           "donation_saga_outbox",

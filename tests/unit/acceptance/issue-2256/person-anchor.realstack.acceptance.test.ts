@@ -19,7 +19,6 @@ const POINTER = "see docs/security/identity-person-anchor.md and #2267";
 const RETIRED =
   "D-18, AL-2678 (WP5 part 1, plan lines 988 and 1011): the empty persons scaffold of #2256 is dropped and public.parties with donors.party_id and missionaries.party_id takes its place, so each assertion on persons now proves its absence and the same property of the Party that replaces it";
 const NOT_A_TENANT_READER = new Set([
-  "donors_fill_party_after_insert_temp true",
   "donor_party_for_insert true",
   "accept_worker_invitation true",
   "posts_review_on_write true",
@@ -344,12 +343,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           )
           .sort(),
       );
-      const trigger = String(
+      expect(
         await one(
-          "SELECT prosrc FROM pg_proc WHERE oid = 'public.donors_fill_party_after_insert_temp()'::regprocedure",
+          "SELECT to_regprocedure('public.donors_fill_party_after_insert_temp()')",
         ),
-      );
-      expect(trigger).not.toMatch(/\bp\.tenant_id\b|profiles\.tenant_id/);
+      ).toBeNull();
       const directorySrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
