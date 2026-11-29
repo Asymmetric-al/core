@@ -78,7 +78,33 @@ exec "$@"`,
     timeout: `printf 'timeout %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 if [ "$#" -lt 3 ] || [ "$1" != "--kill-after=10s" ]; then exit 96; fi
 shift 2
-exec "$@"`,
+set +e
+"$@"
+cmd_status=$?
+set -e
+if [ -f "$FIXTURE_STATE/timeout-advances" ]; then
+  t_count=0
+  if [ -f "$FIXTURE_STATE/timeout-count" ]; then read -r t_count < "$FIXTURE_STATE/timeout-count"; fi
+  t_count=$((t_count + 1))
+  printf '%s\\n' "$t_count" > "$FIXTURE_STATE/timeout-count"
+  advance=$(sed -n "\${t_count}p" "$FIXTURE_STATE/timeout-advances")
+  if [ -n "$advance" ] && [ -f "$FIXTURE_STATE/clock" ]; then
+    IFS='. ' read -r now_sec _ < "$FIXTURE_STATE/clock"
+    printf '%s.00 0.00\\n' "$((now_sec + advance))" > "$FIXTURE_STATE/clock"
+  fi
+fi
+exit "$cmd_status"`,
+    date: `if [ "$#" -eq 1 ] && [ "$1" = "+%s" ] && [ -f "$FIXTURE_STATE/date-epochs" ]; then
+  d_count=0
+  if [ -f "$FIXTURE_STATE/date-count" ]; then read -r d_count < "$FIXTURE_STATE/date-count"; fi
+  d_count=$((d_count + 1))
+  printf '%s\\n' "$d_count" > "$FIXTURE_STATE/date-count"
+  epoch=$(sed -n "\${d_count}p" "$FIXTURE_STATE/date-epochs")
+  if [ -z "$epoch" ]; then epoch=$(tail -n 1 "$FIXTURE_STATE/date-epochs"); fi
+  printf '%s\\n' "$epoch"
+  exit 0
+fi
+exec /usr/bin/date "$@"`,
     "apt-get": `printf 'apt-get %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 case "$1" in update|install) operation="$1" ;; *) exit 95 ;; esac
 counter="$FIXTURE_STATE/$operation-count"
@@ -277,7 +303,11 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
   fi
 fi
 exit "\${status:-0}"`,
-    sleep: `printf 'sleep %s\\n' "$*" >> "$FIXTURE_STATE/calls"`,
+    sleep: `printf 'sleep %s\\n' "$*" >> "$FIXTURE_STATE/calls"
+if [ -f "$FIXTURE_STATE/sleep-advances-clock" ] && [ -f "$FIXTURE_STATE/clock" ] && [[ "\${1:-}" =~ ^[0-9]+$ ]]; then
+  IFS='. ' read -r now_sec _ < "$FIXTURE_STATE/clock"
+  printf '%s.00 0.00\\n' "$((now_sec + $1))" > "$FIXTURE_STATE/clock"
+fi`,
   };
   for (const [command, body] of Object.entries(fakes)) {
     const file = path.join(binDir, command);
@@ -310,6 +340,9 @@ exit "\${status:-0}"`,
       forceZeroWarningOnUnreachable = false,
       checkLocale = false,
       unattributableUpdateError = false,
+      timeoutAdvances,
+      sleepAdvancesClock = false,
+      dateEpochs,
       env = {},
     }: {
       script?: AptScript;
@@ -319,12 +352,39 @@ exit "\${status:-0}"`,
       forceZeroWarningOnUnreachable?: boolean;
       checkLocale?: boolean;
       unattributableUpdateError?: boolean;
+      timeoutAdvances?: number[];
+      sleepAdvancesClock?: boolean;
+      dateEpochs?: number[];
       env?: Record<string, string>;
     } = {}) {
       writeFileSync(path.join(stateDir, "calls"), "");
       writeFileSync(path.join(stateDir, "update-uris"), "");
       writeFileSync(path.join(stateDir, "install-uris"), "");
+      writeFileSync(path.join(stateDir, "clock"), "1000.00 0.00\n");
       rmSync(path.join(stateDir, "index-ready"), { force: true });
+      rmSync(path.join(stateDir, "timeout-count"), { force: true });
+      rmSync(path.join(stateDir, "date-count"), { force: true });
+      if (timeoutAdvances !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "timeout-advances"),
+          `${timeoutAdvances.join("\n")}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "timeout-advances"), { force: true });
+      }
+      if (sleepAdvancesClock) {
+        writeFileSync(path.join(stateDir, "sleep-advances-clock"), "1\n");
+      } else {
+        rmSync(path.join(stateDir, "sleep-advances-clock"), { force: true });
+      }
+      if (dateEpochs !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "date-epochs"),
+          `${dateEpochs.join("\n")}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "date-epochs"), { force: true });
+      }
       if (unreachableHosts !== undefined) {
         writeFileSync(
           path.join(stateDir, "unreachable-hosts"),
@@ -370,14 +430,21 @@ exit "\${status:-0}"`,
           FIXTURE_ROOT: root,
           FIXTURE_STATE: stateDir,
           APT_ETC_DIR: aptDir,
+          APT_MONOTONIC_CLOCK_FILE: path.join(stateDir, "clock"),
           ...env,
         },
       });
+      const finalClock = Number.parseInt(
+        readFileSync(path.join(stateDir, "clock"), "utf8").split(/[.\s]/)[0] ??
+          "1000",
+        10,
+      );
       return {
         status: result.status,
         stderr: result.stderr,
         stdout: result.stdout,
         error: result.error,
+        elapsedSeconds: finalClock - 1000,
         calls: readFileSync(path.join(stateDir, "calls"), "utf8")
           .split("\n")
           .filter(Boolean),
@@ -1537,5 +1604,69 @@ describeLinux(
       expect(warningLines[0]).not.toContain("ci-user");
       expect(warningLines[0]).not.toContain("/private/apt");
     });
+
+    it.each(installCases)(
+      "%s tracks the step budget on a monotonic clock so a 180s wall-clock rollback cannot extend it, and stops on advancing time",
+      (script, packages) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          updateStatuses: [124, 0],
+          installStatuses: [124, 0],
+          timeoutAdvances: [180, 180, 105],
+          sleepAdvancesClock: true,
+          dateEpochs: [1700001000, 1700000820, 1700000820, 1700000820],
+        });
+
+        expect({
+          status: result.status,
+          elapsedSeconds: result.elapsedSeconds,
+          mentionsBudget: result.stderr.includes("step time budget (480s)"),
+          calls: result.calls,
+        }).toEqual({
+          status: 124,
+          elapsedSeconds: 470,
+          mentionsBudget: true,
+          calls: [
+            "timeout --kill-after=10s 180s apt-get update",
+            "apt-get update",
+            "sleep 5",
+            "timeout --kill-after=10s 180s apt-get update",
+            "apt-get update",
+            `timeout --kill-after=10s 105s apt-get install -y ${packages}`,
+            `apt-get install -y ${packages}`,
+          ],
+        });
+      },
+    );
+
+    it.each(["3601", "99999999999999999999"])(
+      "rejects out-of-range timeout %s across update, install, and step variables before arithmetic",
+      (oversized) => {
+        const updateRes = aptFixture().run({
+          env: { APT_GET_TIMEOUT_SECONDS: oversized },
+        });
+        const stepRes = aptFixture().run({
+          script: "install-canvas-deps.sh",
+          env: { APT_STEP_TIMEOUT_SECONDS: oversized },
+        });
+        const installRes = aptFixture().run({
+          script: "install-postgresql-client.sh",
+          env: { APT_GET_INSTALL_TIMEOUT_SECONDS: oversized },
+        });
+
+        expect({
+          updateFailed: updateRes.status !== 0 && updateRes.calls.length === 0,
+          stepFailed: stepRes.status !== 0 && stepRes.calls.length === 0,
+          installFailed:
+            installRes.status !== 0 &&
+            installRes.calls.every((call) => !call.includes("apt-get install")),
+        }).toEqual({
+          updateFailed: true,
+          stepFailed: true,
+          installFailed: true,
+        });
+      },
+    );
   },
 );
