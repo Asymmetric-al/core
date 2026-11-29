@@ -83,6 +83,10 @@ function dueRows(data: unknown): Due[] | null {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+const REFUSED_CLAIMS = new Set(["organization_inactive", "binding_inactive"]);
+
+type StepResult = boolean | "deferred";
+
 export const INLINE_SEND_BUDGET_MS = 25_000;
 
 export async function sendOneOperation(
@@ -147,7 +151,7 @@ export async function runMoneySchedule(
   async function part(
     name: MoneySchedulePart,
     kinds: string[],
-    each: (row: Due) => Promise<boolean>,
+    each: (row: Due) => Promise<StepResult>,
     prepare?: () => void,
     reserveFor: (row: Due) => number = () => 0,
   ): Promise<PartResult> {
@@ -177,7 +181,9 @@ export async function runMoneySchedule(
         continue;
       }
       try {
-        if (await each(row)) result.handled += 1;
+        const step = await each(row);
+        if (step === "deferred") result.deferred += 1;
+        else if (step) result.handled += 1;
         else result.failures += 1;
       } catch (error) {
         result.failures += 1;
@@ -229,6 +235,9 @@ export async function runMoneySchedule(
           budgetMs: budget - (clock() - started),
         });
         if (run.claim.error) return false;
+        const claimed = run.claim.data;
+        if (isRecord(claimed) && REFUSED_CLAIMS.has(String(claimed.outcome)))
+          return "deferred";
         return !("report" in run && run.report.error);
       },
       () => {
