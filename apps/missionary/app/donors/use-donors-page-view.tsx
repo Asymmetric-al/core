@@ -43,6 +43,7 @@ type DonorsPageViewModel = {
     error: string | null;
     notSetUp: boolean;
     refusedNotSetUp: () => void;
+    retryNotSetUp: () => Promise<void>;
   };
   summary: DonorsPageSummary;
   tabs: {
@@ -153,8 +154,15 @@ function useDonorsPageView(): DonorsPageViewModel {
     React.useState<DonorTagDraft>(EMPTY_TAG_DRAFT);
   const [isSavingTags, setIsSavingTags] = React.useState(false);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
-  const [notSetUpByWrite, setNotSetUpByWrite] = React.useState(false);
-  const refusedNotSetUp = React.useCallback(() => setNotSetUpByWrite(true), []);
+  const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
+  const refusedNotSetUp = React.useCallback(() => setRefusedAt(Date.now()), []);
+  const { refetch: refetchDonors } = donorsQuery;
+  const retryNotSetUp = React.useCallback(async () => {
+    await refetchDonors();
+  }, [refetchDonors]);
+  const notSetUp =
+    (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
+    isWorkerRecordNotSetUpError(donorsQuery.error);
   const donors = React.useMemo(
     () =>
       (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),
@@ -303,11 +311,13 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const openTagEditor = React.useCallback(() => {
     if (!selectedDonor || selectedDonor.is_anonymous) return;
-    setTagDraft({
-      donorId: selectedDonor.id,
-      tags: createTagEditorDraft(selectedDonor.tags),
-    });
-    setTagDialogFor(selectedDonor.id);
+    const donorId = selectedDonor.id;
+    setTagDraft((previous) =>
+      previous.donorId === donorId
+        ? previous
+        : { donorId, tags: createTagEditorDraft(selectedDonor.tags) },
+    );
+    setTagDialogFor(donorId);
   }, [selectedDonor]);
 
   const closeTagEditor = React.useCallback(() => {
@@ -335,11 +345,6 @@ function useDonorsPageView(): DonorsPageViewModel {
         );
         void handleRefreshDonors();
       } else if (isWorkerRecordNotSetUpError(outcome)) {
-        setNoteSession((previous) =>
-          previous?.donorId === donorId
-            ? { ...previous, open: false }
-            : previous,
-        );
         refusedNotSetUp();
       } else {
         toast.error("Failed to add activity");
@@ -363,9 +368,11 @@ function useDonorsPageView(): DonorsPageViewModel {
       if (outcome.ok) {
         toast.success("Tags updated successfully");
         setTagDialogFor((previous) => (previous === donorId ? null : previous));
+        setTagDraft((previous) =>
+          previous.donorId === donorId ? EMPTY_TAG_DRAFT : previous,
+        );
         void handleRefreshDonors();
       } else if (isWorkerRecordNotSetUpError(outcome)) {
-        setTagDialogFor((previous) => (previous === donorId ? null : previous));
         refusedNotSetUp();
       } else {
         toast.error("Failed to update tags");
@@ -443,9 +450,9 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
-      notSetUp:
-        notSetUpByWrite || isWorkerRecordNotSetUpError(donorsQuery.error),
+      notSetUp,
       refusedNotSetUp,
+      retryNotSetUp,
     },
     summary,
     tabs: {
@@ -482,7 +489,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       toggleSortAsc,
     },
     noteComposer: {
-      isOpen: activeNote?.open ?? false,
+      isOpen: (activeNote?.open ?? false) && !notSetUp,
       isSaving: isSavingNote,
       noteInput: activeNote?.text ?? "",
       activityType: activeNote?.activityType ?? "note",
@@ -493,7 +500,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       save: handleAddNote,
     },
     tagEditor: {
-      isOpen: isOpenFor(tagDialogFor),
+      isOpen: isOpenFor(tagDialogFor) && !notSetUp,
       isSaving: isSavingTags,
       selectedTags,
       open: openTagEditor,
@@ -502,7 +509,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       save: handleSaveTags,
     },
     editDialog: {
-      isOpen: isOpenFor(editDialogFor),
+      isOpen: isOpenFor(editDialogFor) && !notSetUp,
       open: openEditDialog,
       close: closeEditDialog,
     },

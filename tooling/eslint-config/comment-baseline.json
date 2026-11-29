@@ -1017,7 +1017,7 @@
   "packages/missionary/components/home/home-model.ts": 18,
   "packages/missionary/components/metric-tiles.tsx": 1,
   "packages/missionary/components/task-api.ts": 4,
-  "packages/missionary/components/task-dialog.tsx": 5,
+  "packages/missionary/components/task-dialog.tsx": 4,
   "packages/missionary/components/task-kanban-board.tsx": 18,
   "packages/missionary/components/task-row.tsx": 7,
   "packages/missionary/components/tasks/task-row.tsx": 4,

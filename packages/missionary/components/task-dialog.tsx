@@ -167,7 +167,7 @@ function useMissionaryTaskForm(options: {
     validators: {
       onChange: taskSchema,
     },
-    onSubmit: async ({ value }) => {
+    onSubmit: async ({ value, formApi }) => {
       if (!profileId) {
         toast.error("Not authenticated");
         return;
@@ -196,13 +196,21 @@ function useMissionaryTaskForm(options: {
           task ? "Task updated successfully" : "Task created successfully",
         );
 
+        formApi.reset(
+          task
+            ? value
+            : createInitialTaskFormValues({
+                task,
+                defaultDonorId,
+                initialStatus,
+              }),
+        );
         setOpen?.(false);
         onSuccess?.(result);
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
-          setOpen?.(false);
           onNotSetUp();
           return;
         }
@@ -527,9 +535,15 @@ export function TaskDialog({
   const setOpen = isControlled ? controlledOnOpenChange : setInternalOpen;
 
   const [donors, setDonors] = React.useState<TaskPartner[]>([]);
-  const [loadingDonors, setLoadingDonors] = React.useState(false);
+  const [partnersRead, setPartnersRead] = React.useState<
+    "pending" | "loaded" | "failed"
+  >("pending");
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
+  const notSetUpRef = React.useRef(onNotSetUp);
+  React.useEffect(() => {
+    notSetUpRef.current = onNotSetUp;
+  }, [onNotSetUp]);
 
   const isEditing = !!task;
   const initialFormValues = React.useMemo(
@@ -553,34 +567,37 @@ export function TaskDialog({
     setOpen,
   });
 
-  const fetchDonors = React.useCallback(async () => {
-    if (!profile?.id) {
-      return;
-    }
-
-    setLoadingDonors(true);
-
-    try {
-      // The workspace's redacted partner list, through the own-API wrapper.
-      setDonors(await listMissionaryTaskPartners());
-    } catch (error) {
-      console.error("Error fetching donors:", error);
-    } finally {
-      setLoadingDonors(false);
-    }
-  }, [profile?.id]);
-
+  const wantsPartners =
+    open === true && Boolean(profile?.id) && partnersRead === "pending";
   React.useEffect(() => {
-    if (open && profile?.id && donors.length === 0 && !loadingDonors) {
-      void fetchDonors();
-    }
-  }, [open, profile?.id, donors.length, loadingDonors, fetchDonors]);
+    if (!wantsPartners) return;
+    const controller = new AbortController();
+    void listMissionaryTaskPartners(controller.signal).then(
+      (partners) => {
+        if (controller.signal.aborted) return;
+        setDonors(partners);
+        setPartnersRead("loaded");
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
+          notSetUpRef.current();
+          return;
+        }
+        console.error("Error fetching partners:", error);
+        setPartnersRead("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [wantsPartners]);
 
+  const identity = `${task?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
+  const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (open) {
-      form.reset(initialFormValues);
-    }
-  }, [open, form, initialFormValues]);
+    if (shownIdentity.current === identity) return;
+    shownIdentity.current = identity;
+    form.reset(initialFormValues);
+  }, [form, identity, initialFormValues]);
 
   const handleClose = React.useCallback(() => {
     form.reset(initialFormValues);
@@ -651,9 +668,24 @@ export function TaskDialog({
               donors={donors}
               selectedPartner={task?.donor}
               form={form}
-              loadingDonors={loadingDonors}
+              loadingDonors={partnersRead === "pending"}
               onDonorSearchOpenChange={setDonorSearchOpen}
             />
+            {partnersRead === "failed" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="alert" className="text-sm text-destructive">
+                  Couldn’t load your partners.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPartnersRead("pending")}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
 
             <TaskDescriptionField form={form} />
             <TaskNotesField form={form} />

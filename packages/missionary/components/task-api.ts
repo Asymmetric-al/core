@@ -1,6 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import { readRouteRefusal } from "@asym/database/worker-record-state";
 
 import type { TaskPartner } from "./task-partner-select";
 import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
@@ -42,17 +43,8 @@ export class TaskRouteRefused extends Error {
 }
 
 async function refused(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    code?: unknown;
-  } | null;
-  return new TaskRouteRefused(
-    typeof payload?.error === "string" && payload.error
-      ? payload.error
-      : fallback,
-    response.status,
-    typeof payload?.code === "string" ? payload.code : undefined,
-  );
+  const { error, code } = await readRouteRefusal(response, fallback);
+  return new TaskRouteRefused(error, response.status, code);
 }
 
 /** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */

@@ -2,6 +2,7 @@
 
 import { useTasks } from "@asym/lib/hooks";
 import { motion } from "@asym/lib/motion";
+import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import {
   AlertDialog,
@@ -16,7 +17,6 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -63,10 +63,12 @@ export function DonorTasks({
   donorId,
   donorName,
   onNotSetUp,
+  paused = false,
 }: {
   donorId: string;
   donorName: string;
   onNotSetUp?: () => void;
+  paused?: boolean;
 }) {
   const {
     filteredTasks,
@@ -175,7 +177,7 @@ export function DonorTasks({
     setDeleteError(null);
     return deleteTask(taskToDelete.id)
       .then((deleted) => {
-        if (deleted) setTaskToDelete(null);
+        if (deleted === true || deleted === "not_set_up") setTaskToDelete(null);
         else setDeleteError("Could not delete this task. Please try again.");
       })
       .catch(() => {
@@ -204,7 +206,7 @@ export function DonorTasks({
         <TaskDialog
           task={editingTask}
           defaultDonorId={donorId}
-          open={taskDialogOpen}
+          open={taskDialogOpen && !paused && !notSetUp}
           onOpenChange={(open) => {
             if (open && loading) return;
             setTaskDialogOpen(open);
@@ -280,7 +282,7 @@ export function DonorTasks({
         </div>
       )}
       <AlertDialog
-        open={taskToDelete !== null && !notSetUp}
+        open={taskToDelete !== null && !notSetUp && !paused}
         onOpenChange={(open, details) => {
           if (open) return;
           if (deletionInFlight.current) {
@@ -436,7 +438,7 @@ function ActiveDonorTasks({
               ) : null}
             </div>
             <div className="transition-opacity">
-              <DropdownMenu>
+              <PausableDropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Actions for ${task.title}`}
                   ref={(element) => onRegisterDeleteAction(task.id, element)}
@@ -466,7 +468,7 @@ function ActiveDonorTasks({
                     <X className="mr-2 size-3.5" /> Delete
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </PausableDropdownMenu>
             </div>
           </motion.div>
         );

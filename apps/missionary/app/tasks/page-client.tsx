@@ -4,6 +4,10 @@ import { useTasks } from "@asym/lib/hooks";
 import { getFullTaskMoveIndex } from "@asym/lib/hooks/task-move-index";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import { motion, AnimatePresence } from "@asym/lib/motion";
+import {
+  PausableDropdownMenu,
+  PausedOverlays,
+} from "@asym/missionary/components/paused-overlays";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
 import {
@@ -34,7 +38,6 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenuGroup,
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -255,6 +258,7 @@ type TasksPageActionsProps = {
     value: React.SetStateAction<TaskStatus | undefined>,
   ) => void;
   onNotSetUp: () => void;
+  paused: boolean;
 };
 
 function TasksPageActions({
@@ -271,6 +275,7 @@ function TasksPageActions({
   setEditingTask,
   setInitialStatus,
   onNotSetUp,
+  paused,
 }: TasksPageActionsProps) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -308,7 +313,7 @@ function TasksPageActions({
       <TaskDialog
         task={editingTask}
         initialStatus={initialStatus}
-        open={taskDialogOpen}
+        open={taskDialogOpen && !paused}
         onOpenChange={(open) => {
           setTaskDialogOpen(open);
           if (!open) {
@@ -403,7 +408,7 @@ function TasksFilterBar({
             </Tabs>
           )}
 
-          <DropdownMenu>
+          <PausableDropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button variant="outline">
@@ -456,7 +461,7 @@ function TasksFilterBar({
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </PausableDropdownMenu>
         </div>
       }
       activeFilters={activeFilterChips}
@@ -1043,6 +1048,9 @@ function useTasksPageController() {
           deletionSucceeded.current = true;
           setDeleteDialogOpen(false);
           setTaskToDelete(null);
+        } else if (deleted === "not_set_up") {
+          setDeleteDialogOpen(false);
+          setTaskToDelete(null);
         } else {
           setDeleteError("Could not delete this task. Please try again.");
         }
@@ -1214,94 +1222,104 @@ function TasksPageView() {
     handleDeleteConfirm,
     markNotSetUp,
   } = useTasksPageController();
-  const [shown, setShown] = useState(false);
-  if (!shown && !notSetUp && !loading) setShown(true);
-  const replacesPage = notSetUp && shown;
-  const notice = notSetUp ? (
-    <div className="flex flex-col gap-6 pb-20">
-      <WorkerRecordStatus notSetUp quiet={replacesPage} />
-      <PageHeader
-        title="Tasks"
-        description="Calls, emails and thank-yous that keep you close to your partners."
-      />
-      <WorkerRecordNotSetUp focusOnMount={replacesPage} />
-    </div>
-  ) : null;
-  if (notSetUp && !shown) return notice;
+  const [rendered, setRendered] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [inUse, setInUse] = useState(false);
+  if (!rendered && !notSetUp) setRendered(true);
+  if (!loaded && !notSetUp && !loading) setLoaded(true);
+  const replacesPage = notSetUp && (loaded || inUse);
   return (
     <>
-      {notice}
-      <div hidden={notSetUp}>
+      <WorkerRecordStatus notSetUp={notSetUp} quiet={replacesPage} />
+      {notSetUp ? (
         <div className="flex flex-col gap-6 pb-20">
-          <WorkerRecordStatus notSetUp={false} />
           <PageHeader
             title="Tasks"
             description="Calls, emails and thank-yous that keep you close to your partners."
-          >
-            <TasksPageActions
-              viewMode={viewMode}
-              loading={loading}
-              refresh={refresh}
-              addTaskRef={addTaskRef}
-              listViewRef={listViewRef}
-              editingTask={editingTask}
-              initialStatus={initialStatus}
-              taskDialogOpen={taskDialogOpen}
-              setViewMode={setViewMode}
-              setTaskDialogOpen={setTaskDialogOpen}
-              setEditingTask={setEditingTask}
-              setInitialStatus={setInitialStatus}
-              onNotSetUp={markNotSetUp}
-            />
-          </PageHeader>
-          <div className="flex flex-col gap-6">
-            {showStats && <TasksStatsGrid stats={stats} />}
-
-            <TasksFilterBar
-              viewMode={viewMode}
-              viewFilter={viewFilter}
-              searchTerm={searchTerm}
-              typeFilter={typeFilter}
-              priorityFilter={priorityFilter}
-              activeFilterChips={activeFilterChips}
-              setSearchTerm={setSearchTerm}
-              setViewFilter={setViewFilter}
-              setTypeFilter={setTypeFilter}
-              setPriorityFilter={setPriorityFilter}
-              clearFilters={clearFilters}
-            />
-
-            <TasksContent
-              error={error}
-              loading={loading}
-              displayedTasks={displayedTasks}
-              viewMode={viewMode}
-              viewFilter={viewFilter}
-              refresh={refresh}
-              moveTask={moveTask}
-              handleEdit={handleEdit}
-              handleComplete={handleComplete}
-              handleDeleteClick={handleDeleteClick}
-              rememberTaskAction={rememberTaskAction}
-              listRef={listRef}
-              handleCreateInStatus={handleCreateInStatus}
-              setTaskDialogOpen={setTaskDialogOpen}
-              showDeferredInList={showDeferredInList}
-            />
-
-            <DeleteTaskDialog
-              deleteDialogOpen={deleteDialogOpen && !notSetUp}
-              taskToDelete={taskToDelete}
-              deleteError={deleteError}
-              deletePending={deletePending}
-              cancelRef={cancelDeleteRef}
-              finalFocus={resolveDeleteFinalFocus}
-              onOpenChange={handleDeleteOpenChange}
-              handleDeleteConfirm={handleDeleteConfirm}
-            />
-          </div>
+          />
+          <WorkerRecordNotSetUp focusOnMount={replacesPage} onRetry={refresh} />
         </div>
-      </div>
+      ) : null}
+      {rendered ? (
+        <div
+          hidden={notSetUp}
+          onFocusCapture={() => {
+            if (!inUse) setInUse(true);
+          }}
+        >
+          <PausedOverlays value={notSetUp}>
+            <div className="flex flex-col gap-6 pb-20">
+              <PageHeader
+                title="Tasks"
+                description="Calls, emails and thank-yous that keep you close to your partners."
+              >
+                <TasksPageActions
+                  viewMode={viewMode}
+                  loading={loading}
+                  refresh={refresh}
+                  addTaskRef={addTaskRef}
+                  listViewRef={listViewRef}
+                  editingTask={editingTask}
+                  initialStatus={initialStatus}
+                  taskDialogOpen={taskDialogOpen}
+                  setViewMode={setViewMode}
+                  setTaskDialogOpen={setTaskDialogOpen}
+                  setEditingTask={setEditingTask}
+                  setInitialStatus={setInitialStatus}
+                  onNotSetUp={markNotSetUp}
+                  paused={notSetUp}
+                />
+              </PageHeader>
+              <div className="flex flex-col gap-6">
+                {showStats && <TasksStatsGrid stats={stats} />}
+
+                <TasksFilterBar
+                  viewMode={viewMode}
+                  viewFilter={viewFilter}
+                  searchTerm={searchTerm}
+                  typeFilter={typeFilter}
+                  priorityFilter={priorityFilter}
+                  activeFilterChips={activeFilterChips}
+                  setSearchTerm={setSearchTerm}
+                  setViewFilter={setViewFilter}
+                  setTypeFilter={setTypeFilter}
+                  setPriorityFilter={setPriorityFilter}
+                  clearFilters={clearFilters}
+                />
+
+                <TasksContent
+                  error={error}
+                  loading={loading}
+                  displayedTasks={displayedTasks}
+                  viewMode={viewMode}
+                  viewFilter={viewFilter}
+                  refresh={refresh}
+                  moveTask={moveTask}
+                  handleEdit={handleEdit}
+                  handleComplete={handleComplete}
+                  handleDeleteClick={handleDeleteClick}
+                  rememberTaskAction={rememberTaskAction}
+                  listRef={listRef}
+                  handleCreateInStatus={handleCreateInStatus}
+                  setTaskDialogOpen={setTaskDialogOpen}
+                  showDeferredInList={showDeferredInList}
+                />
+
+                <DeleteTaskDialog
+                  deleteDialogOpen={deleteDialogOpen && !notSetUp}
+                  taskToDelete={taskToDelete}
+                  deleteError={deleteError}
+                  deletePending={deletePending}
+                  cancelRef={cancelDeleteRef}
+                  finalFocus={resolveDeleteFinalFocus}
+                  onOpenChange={handleDeleteOpenChange}
+                  handleDeleteConfirm={handleDeleteConfirm}
+                />
+              </div>
+            </div>
+          </PausedOverlays>
+        </div>
+      ) : null}
     </>
   );
 }

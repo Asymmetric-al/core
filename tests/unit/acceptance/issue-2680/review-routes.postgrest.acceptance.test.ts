@@ -565,6 +565,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [TA, post, user.donor],
         )
       ).rows[0]!.id as string;
+      const postB = (
+        await fx.db!.query(
+          "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
+          [TB],
+        )
+      ).rows[0]!.id as string;
+      const commentB = (
+        await fx.db!.query(
+          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
+          [TB, postB, user.staffB],
+        )
+      ).rows[0]!.id as string;
       const admin = createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -576,7 +588,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               `*, post:posts!${key}!inner(id, content, missionary_id, tenant_id)`,
             )
             .eq("post.tenant_id", TA)
-            .order("created_at", { ascending: false });
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true });
         const one = (key: string) =>
           admin
             .from("post_comments")
@@ -590,16 +603,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(after.error).toBeNull();
           expect(after.data).toEqual(before.data);
         }
-        expect(
-          (
-            (await listed("post_comments_same_tenant_post_fkey")).data ?? []
-          ).some((row) => (row as { id: string }).id === comment),
-        ).toBe(true);
+        const ids = (
+          (await listed("post_comments_same_tenant_post_fkey")).data ?? []
+        ).map((row) => (row as { id: string }).id);
+        expect(ids).toContain(comment);
+        expect(ids).not.toContain(commentB);
       } finally {
-        await fx.db!.query("delete from public.post_comments where id = $1", [
-          comment,
-        ]);
-        await fx.db!.query("delete from public.posts where id = $1", [post]);
+        await fx.db!.query(
+          "delete from public.post_comments where id = any($1::uuid[])",
+          [[comment, commentB]],
+        );
+        await fx.db!.query(
+          "delete from public.posts where id = any($1::uuid[])",
+          [[post, postB]],
+        );
       }
     });
 

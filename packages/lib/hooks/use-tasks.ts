@@ -96,7 +96,7 @@ interface UseTasksReturn {
     newStatus: TaskStatus,
     newIndex: number,
   ) => Promise<boolean>;
-  deleteTask: (id: string) => Promise<boolean>;
+  deleteTask: (id: string) => Promise<boolean | "not_set_up">;
   completeTask: (id: string) => Promise<boolean>;
   reopenTask: (id: string) => Promise<boolean>;
   refresh: () => Promise<void>;
@@ -438,31 +438,37 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     [tasks],
   );
 
-  const deleteTask = useCallback(async (id: string): Promise<boolean> => {
-    const result = await fetchJsonResult<{ success: true }>(
-      `/api/missionary/tasks/${id}`,
-      {
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
+  const deleteTask = useCallback(
+    async (id: string): Promise<boolean | "not_set_up"> => {
+      const result = await fetchJsonResult<{ success: true }>(
+        `/api/missionary/tasks/${id}`,
+        {
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+          },
+          method: "DELETE",
         },
-        method: "DELETE",
-      },
-    );
+      );
 
-    if (!result.ok) {
-      console.error("Task delete error:", result.error);
-      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
-      else toast.error(result.error.message);
-      return false;
-    }
+      if (!result.ok) {
+        console.error("Task delete error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          setNotSetUp(true);
+          return "not_set_up";
+        }
+        toast.error(result.error.message);
+        return false;
+      }
 
-    if (mountedRef.current) {
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    }
-    toast.success("Task deleted");
-    return true;
-  }, []);
+      if (mountedRef.current) {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+      }
+      toast.success("Task deleted");
+      return true;
+    },
+    [],
+  );
 
   const completeTask = useCallback(async (id: string): Promise<boolean> => {
     const result = await fetchJsonResult<{ task: Task }>(

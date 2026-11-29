@@ -88,11 +88,13 @@ export function EditDonorDialog({
     onNotSetUp,
   );
 
+  const identity = donor?.id ?? "";
+  const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (open) {
-      form.reset(initialValues);
-    }
-  }, [form, initialValues, open]);
+    if (shownIdentity.current === identity) return;
+    shownIdentity.current = identity;
+    form.reset(initialValues);
+  }, [form, identity, initialValues]);
 
   const handleClose = React.useCallback(() => {
     form.reset(initialValues);
@@ -369,7 +371,7 @@ function useEditDonorForm(
     validators: {
       onChange: editDonorSchema,
     },
-    onSubmit: async ({ value }) => {
+    onSubmit: async ({ value, formApi }) => {
       if (!donor?.id) {
         toast.error("Select a partner first");
         return;
@@ -378,12 +380,12 @@ function useEditDonorForm(
       try {
         await updateDonor(donor.id, value);
         toast.success("Partner updated successfully");
+        formApi.reset(value);
         onOpenChange(false);
         onSuccess?.();
       } catch (error: unknown) {
         console.error("Error updating partner:", error);
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
-          onOpenChange(false);
           onNotSetUp();
           return;
         }
