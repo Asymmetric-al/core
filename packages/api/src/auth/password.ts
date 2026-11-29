@@ -208,6 +208,10 @@ async function checkCurrentPassword(
     await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
   }
+  if (checked.error?.name === "AuthInvalidTokenResponseError") {
+    await giveBack(reservation, { cleared: false });
+    return REFUSALS.checkRefused;
+  }
   if (checked.error) {
     if (!providerUnavailable(checked.error))
       return checked.error.code === "invalid_credentials"
@@ -223,7 +227,7 @@ async function checkCurrentPassword(
     checked.data.session?.access_token ?? null,
     "password_check_session_not_ended",
   );
-  return checked.data.user?.id === subject ? null : REFUSALS.currentRefused;
+  return checked.data.user?.id === subject ? null : REFUSALS.checkRefused;
 }
 
 type SessionWriter = {
