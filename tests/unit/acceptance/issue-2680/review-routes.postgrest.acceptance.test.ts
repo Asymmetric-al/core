@@ -545,5 +545,56 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         { assignment: ids.mMissionary },
       ]);
     });
+
+    it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
+      const post = (
+        await fx.db!.query(
+          "insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility) values ($1, $2, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+          [TA, user.missionary],
+        )
+      ).rows[0]!.id as string;
+      const comment = (
+        await fx.db!.query(
+          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
+          [TA, post, user.donor],
+        )
+      ).rows[0]!.id as string;
+      const admin = createClient(url!, service!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      try {
+        const listed = (key: string) =>
+          admin
+            .from("post_comments")
+            .select(
+              `*, post:posts!${key}!inner(id, content, missionary_id, tenant_id)`,
+            )
+            .eq("post.tenant_id", TA)
+            .order("created_at", { ascending: false });
+        const one = (key: string) =>
+          admin
+            .from("post_comments")
+            .select(`*, post:posts!${key}(tenant_id)`)
+            .eq("id", comment)
+            .single();
+        for (const read of [listed, one]) {
+          const before = await read("post_id");
+          const after = await read("post_comments_same_tenant_post_fkey");
+          expect(before.error).toBeNull();
+          expect(after.error).toBeNull();
+          expect(after.data).toEqual(before.data);
+        }
+        expect(
+          (
+            (await listed("post_comments_same_tenant_post_fkey")).data ?? []
+          ).some((row) => (row as { id: string }).id === comment),
+        ).toBe(true);
+      } finally {
+        await fx.db!.query("delete from public.post_comments where id = $1", [
+          comment,
+        ]);
+        await fx.db!.query("delete from public.posts where id = $1", [post]);
+      }
+    });
   },
 );
