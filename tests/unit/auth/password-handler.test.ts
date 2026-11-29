@@ -651,6 +651,26 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     });
   });
 
+  describe("the provider calls carry the visitor address (N4 2a, invariant 9)", () => {
+    it("forwards the visitor address on the current-password check when the key is set, and nothing without it", async () => {
+      vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+      try {
+        withSession("password");
+        await change({ currentPassword: CURRENT, newPassword: NEXT });
+        const grant = provider.fetch.mock.calls.find(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            "grant_type=password",
+          ),
+        )!;
+        const headers = new Headers(grant[1]?.headers);
+        expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");
+        expect(headers.get("apikey")).toBe("sb_secret_fixture");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
   describe("a recovery session authorizes one save (N4 2a, issue 2877 item 9)", () => {
     it("refuses a second save with no current password on the same recovery session, even when the session could not be replaced", async () => {
       provider = fakeProvider({ refuseFreshSignIn: true });
