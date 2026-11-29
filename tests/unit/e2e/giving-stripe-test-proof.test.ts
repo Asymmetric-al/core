@@ -1231,8 +1231,9 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       const dir = createEvidenceDir(root, at);
       writeFileSync(path.join(dir, "log.txt"), `key ${TEST_SECRET}\n`);
       writeFileSync(path.join(outside, "keep.txt"), TEST_SECRET);
-      symlinkSync(outside, path.join(dir, "out"));
-      symlinkSync(dir, path.join(dir, "loop"));
+      const kind = process.platform === "win32" ? "junction" : "dir";
+      symlinkSync(outside, path.join(dir, "out"), kind);
+      symlinkSync(dir, path.join(dir, "loop"), kind);
       redactEvidence(dir, redactor([TEST_SECRET]));
       expect(readFileSync(path.join(dir, "log.txt"), "utf8")).toBe(
         "key [redacted]\n",

@@ -283,6 +283,9 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     ["a right-to-left override", "Field\u202ETeam"],
     ["a left-to-right isolate", "Field\u2066Team"],
     ["a right-to-left mark", "Field\u200FTeam"],
+    ["an Arabic letter mark (fix round F4)", "Field\u061cTeam"],
+    ["a line separator (fix round F4)", "Field\u2028Team"],
+    ["a paragraph separator (fix round F4)", "Field\u2029Team"],
     ["only spaces", "   "],
     ["only a no-break space", " "],
   ])("%s: the answer names no one", async (_label, recipient) => {
@@ -293,6 +296,7 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     ["accents", "Équipe Nørd"],
     ["an apostrophe and a hyphen", "O'Brien-Smith Family"],
     ["a script other than Latin", "Команда Север"],
+    ["an Arabic name (fix round F4)", "فريق الشمال"],
   ])(
     "%s: the name is shown as the database gave it",
     async (_label, recipient) => {

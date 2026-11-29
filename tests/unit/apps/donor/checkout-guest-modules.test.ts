@@ -747,10 +747,9 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
   it("item 64: pagehide while a claim settles lets the gift's lock go at once, and that claim does not hold", async () => {
     const locks = lockManager();
     const page = new EventTarget();
-    const tab = book(locks, page, 40);
+    const tab = book(locks, page, 60_000);
     const pending = tab.claim(inputs(), memory(), { newKey: () => "k1" });
-    await settled(5);
-    expect(locks.held.size).toBe(1);
+    while (locks.held.size === 0) await settled(1);
     page.dispatchEvent(new Event("pagehide"));
     await settled(0);
     expect(locks.held.size).toBe(0);
@@ -762,13 +761,13 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
 
   it("item 64: a form that goes away while its claim settles lets the lock go, and that claim does not hold", async () => {
     const locks = lockManager();
-    const tab = book(locks, null, 40);
+    const tab = book(locks, null, 60_000);
     const gone = new AbortController();
     const pending = tab.claim(inputs(), memory(), {
       newKey: () => "k1",
       signal: gone.signal,
     });
-    await settled(5);
+    while (locks.held.size === 0) await settled(1);
     gone.abort();
     await settled(0);
     expect(locks.held.size).toBe(0);
@@ -907,6 +906,72 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
       await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k3" }),
     ).toMatchObject({ state: "held", key: "k1" });
     expect(tab.mayHavePayment(shared, "k1")).toBe(true);
+  });
+
+  it("fix round F1: once the unresolved key is restored and then retired (gift closed or key reused), the next claim makes a fresh key", async () => {
+    const shared = storeWith((write) => write === 3);
+    const tabStore = memory();
+    const tab = book(lockManager());
+    await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k1" });
+    await tab.markHandedOut(shared, "k1");
+    rememberPayment(tabStore, await payment("k1"));
+    shared.store.clear();
+    expect(
+      await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k2" }),
+    ).toEqual({ state: "unstorable", mayHavePayment: true });
+    expect(
+      await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k3" }),
+    ).toMatchObject({ state: "held", key: "k1" });
+    await tab.forget(shared, "k1", tabStore);
+    expect(
+      await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k4" }),
+    ).toMatchObject({ state: "held", key: "k4", reused: false });
+  });
+
+  it("fix round F1: a restored key leaves no marker behind in the tab, so retiring it without the tab still lets the next claim make a fresh key", async () => {
+    const shared = storeWith((write) => write === 3);
+    const tabStore = memory();
+    const tab = book(lockManager());
+    await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k1" });
+    await tab.markHandedOut(shared, "k1");
+    rememberPayment(tabStore, await payment("k1"));
+    shared.store.clear();
+    await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k2" });
+    await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k3" });
+    expect(tabStore.store.size).toBe(0);
+    await tab.forget(shared, "k1");
+    expect(
+      await tab.claim(inputs(), shared, { tab: tabStore, newKey: () => "k4" }),
+    ).toMatchObject({ state: "held", key: "k4" });
+  });
+
+  it("fix round F3: a key forgotten right after its claim lets go is still removed: forget waits for the lock instead of dropping the clean-up", async () => {
+    const shared = memory();
+    const tab = book(lockManager());
+    await tab.claim(inputs(), shared, { newKey: () => "k1" });
+    await tab.markHandedOut(shared, "k1");
+    tab.release("k1");
+    await tab.forget(shared, "k1");
+    expect(shared.store.size).toBe(0);
+  });
+
+  it("fix round F3: a forget that waits for the lock still removes nothing when the record now holds a newer key", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const stale = book(locks);
+    const newer = book(locks);
+    await stale.claim(inputs(), shared, { newKey: () => "k1" });
+    stale.release("k1");
+    await settled(0);
+    const name = await giftName();
+    shared.store.delete(name);
+    await newer.claim(inputs(), shared, { newKey: () => "k2" });
+    const forgetting = stale.forget(shared, "k1");
+    newer.release("k2");
+    await forgetting;
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toMatchObject({
+      key: "k2",
+    });
   });
 
   it("item 68: a lock API that refuses the request is a browser that cannot take a payment, never a gift open elsewhere", async () => {

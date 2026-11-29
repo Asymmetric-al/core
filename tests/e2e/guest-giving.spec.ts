@@ -1198,13 +1198,16 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       { timeout: 120_000 },
     );
     await page.getByRole("button", { name: /^Give \$/ }).click();
-    await firstSent;
-    await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(second.getByText(WORDS.openElsewhere)).toBeVisible({
-      timeout: 120_000,
-    });
-    expect(secondPosts).toHaveLength(0);
-    releaseFirst();
+    try {
+      await firstSent;
+      await second.getByRole("button", { name: /^Give \$/ }).click();
+      await expect(second.getByText(WORDS.openElsewhere)).toBeVisible({
+        timeout: 120_000,
+      });
+      expect(secondPosts).toHaveLength(0);
+    } finally {
+      releaseFirst();
+    }
     await expect(page.getByText(WORDS.received)).toBeVisible({
       timeout: 120_000,
     });

@@ -2289,7 +2289,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     expect(screen.queryByText(CHECKING)).toBeNull();
   });
 
-  it("item 57: an amount outside what the intake takes is never given to the card form, and Give waits with the server's bounds", async () => {
+  it("item 57 and fix round F6: an amount outside what the intake takes is never given to the card form; Give stays enabled and, pressed, sends nothing and takes the donor to the amount, which states the server's bounds", async () => {
     render(
       <CheckoutPageClient
         {...props({
@@ -2303,12 +2303,21 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
         })}
       />,
     );
-    await screen.findByTestId("payment-element");
+    await fill();
     expect(screen.getByText(BOUNDS)).toBeTruthy();
-    expect(giveButton()).toHaveProperty("disabled", true);
+    expect(giveButton()).toHaveProperty("disabled", false);
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByLabelText("Amount (USD)"),
+      ),
+    );
+    expect(stripe.submit).not.toHaveBeenCalled();
+    expect(pageLocks.held.size).toBe(0);
+    expect(donates()).toEqual([]);
     typeInto(screen.getByLabelText("Amount (USD)"), "1000000");
     expect(screen.getByText(BOUNDS)).toBeTruthy();
-    expect(giveButton()).toHaveProperty("disabled", true);
+    expect(giveButton()).toHaveProperty("disabled", false);
     typeInto(screen.getByLabelText("Amount (USD)"), "999999.99");
     await waitFor(() => expect(screen.queryByText(BOUNDS)).toBeNull());
     const amounts = stripe.elementsOptions.map(
@@ -2318,6 +2327,38 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
       amounts.every((amount) => amount >= 50 && amount <= 99_999_999),
     ).toBe(true);
     expect(amounts.at(-1)).toBe(99_999_999);
+  });
+
+  it("fix round F2: while a payment this tab holds is read, the amount, the fee choice and the hand-off link are hidden too", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    let release!: () => void;
+    stripe.retrieveGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    render(
+      <CheckoutPageClient
+        {...props({ homeHost: "home.example.test", siteId: SITE })}
+      />,
+    );
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await sleep(60);
+    expect(screen.getByText(CHECKING)).toBeTruthy();
+    expect(screen.queryByLabelText("Amount (USD)")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /card fee/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+    release();
+    expect(await screen.findByText("Your gift was received.")).toBeTruthy();
+  });
+
+  it("fix round F2: a refresh that hands the page the same designation in a new object does not read the held payment again", async () => {
+    holdPayment(SECRET);
+    stripe.intents.set(SECRET, { status: "succeeded" });
+    const view = render(<CheckoutPageClient {...props()} />);
+    await screen.findByText("Your gift was received.");
+    view.rerender(<CheckoutPageClient {...props()} />);
+    await sleep(60);
+    expect(stripe.retrieved).toHaveLength(1);
   });
 
   it("item 67: a restored unpaid payment does not hide another payment of this designation whose outcome is unknown", async () => {
