@@ -3,6 +3,12 @@ import { sendEmail } from "@asym/email/resend";
 import { decryptResendApiKey } from "../email/crypto";
 import { readTenantEmailSettings } from "../email/settings-store";
 
+export interface AuthMail {
+  subject: string;
+  text: string;
+  html: string;
+}
+
 export interface AuthSender {
   apiKey: string;
   fromEmail: string;
@@ -38,7 +44,10 @@ const ESCAPES: Record<string, string> = {
 };
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
-export function recoveryMail(organization: string | null, url: string) {
+export function recoveryMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Reset your password";
   const text = [
@@ -55,7 +64,7 @@ export function recoveryMail(organization: string | null, url: string) {
 export async function sendAuthMail(
   sender: AuthSender,
   to: string,
-  mail: { subject: string; text: string; html: string },
+  mail: AuthMail,
   idempotencyKey: string,
 ): Promise<boolean> {
   const result = await sendEmail(sender.apiKey, {
