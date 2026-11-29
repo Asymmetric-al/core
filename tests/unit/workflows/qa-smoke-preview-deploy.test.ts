@@ -212,9 +212,7 @@ describe("qa smoke preview deployment workflow", () => {
 
   it("runs a pull request that carries a migration as one never-cancelled, repository-wide job", () => {
     const job = workflow.split("\n  preview-database:")[1]!;
-    expect(job).toContain(
-      "if: needs.deploy.outputs.carries_migration == 'true'",
-    );
+    expect(job).toContain("needs.deploy.outputs.carries_migration == 'true'");
     expect(job).toMatch(
       /concurrency:\n\s+group: preview-database\n\s+cancel-in-progress: false\n\s+queue: max/,
     );
@@ -329,9 +327,18 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
     step: WorkflowStep,
     vars: Record<string, string | null>,
     success = true,
+    extra: Record<
+      string,
+      Record<string, string | number | boolean | null>
+    > = {},
   ) {
     return evaluateIfCondition(step.if, {
-      contexts: { vars },
+      contexts: {
+        github: { event_name: "pull_request" },
+        inputs: { commit_sha: "", pr_number: "" },
+        vars,
+        ...extra,
+      },
       status: { success, failure: !success, cancelled: false },
     });
   }
@@ -759,4 +766,569 @@ describe("preview-database Vercel gate, truthful comment and production refusal 
     expect(serialized).not.toContain("pnmlrbgjiqzzsthsoikm");
     expect(serialized).not.toContain('"RELEASE_ENVIRONMENT":"production"');
   });
+});
+
+describe("commit-SHA database rehearsal dispatch (AL-2671, G6)", () => {
+  const doc = loadWorkflowDocument(
+    ".github/workflows/qa-smoke-preview-deploy.yml",
+  );
+  const jobs = workflowJobs(
+    doc,
+    ".github/workflows/qa-smoke-preview-deploy.yml",
+  );
+  const deployJob = jobs.deploy!;
+  const previewJob = jobs["preview-database"]!;
+  const deploySteps = allSteps(deployJob);
+  const previewSteps = allSteps(previewJob);
+  const VALID_SHA = "bf45f6c62c21cfdaed755bf21e9ec95058cf5ebc";
+  const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
+  const VERCEL_STEP_PATTERN =
+    /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|playwright\.development-smoke\.config\.ts/;
+
+  const isVercelOrSmokeStep = (step: WorkflowStep) =>
+    VERCEL_STEP_PATTERN.test(
+      `${step.run ?? ""}\n${JSON.stringify(step.env ?? {})}`,
+    );
+
+  const previewStepByName = (name: string) =>
+    previewSteps.find((step) => step.name === name);
+
+  function runTargetStep(
+    env: Record<string, string>,
+    ghScript = [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      `if [[ "$1" == "api" && "$2" == "repos/Asymmetric-al/core/commits/${VALID_SHA}" ]]; then`,
+      `  printf '%s\\n' "${VALID_SHA}"`,
+      "  exit 0",
+      "fi",
+      "echo 'HTTP 422: No commit found for SHA' >&2",
+      "exit 1",
+    ].join("\n"),
+  ) {
+    const step = previewStepByName("Resolve rehearsal target");
+    expect(step?.run).toBeTruthy();
+    const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-target-"));
+    const outputFile = path.join(dir, "github-output.txt");
+    const ghLog = path.join(dir, "gh.log");
+    const ghBin = path.join(dir, "gh");
+    writeFileSync(outputFile, "");
+    writeFileSync(ghLog, "");
+    writeFileSync(
+      ghBin,
+      ghScript.replace(
+        "set -euo pipefail",
+        `set -euo pipefail\nprintf '%s\\n' "$*" >> "${ghLog}"`,
+      ),
+    );
+    chmodSync(ghBin, 0o755);
+    try {
+      const result = spawnSync("bash", ["-c", String(step!.run)], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ""}`,
+          GITHUB_OUTPUT: outputFile,
+          GITHUB_REPOSITORY: "Asymmetric-al/core",
+          GH_TOKEN: "test-token",
+          ...env,
+        },
+      });
+      const outputs: Record<string, string> = {};
+      for (const line of readFileSync(outputFile, "utf8").split("\n")) {
+        const eq = line.indexOf("=");
+        if (eq > 0) outputs[line.slice(0, eq)] = line.slice(eq + 1);
+      }
+      return {
+        status: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        outputs,
+        ghCalls: readFileSync(ghLog, "utf8").trim(),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  function runCommitSummary(env: Record<string, string>) {
+    const step = previewStepByName("Comment preview database smoke result");
+    expect(step?.run).toBeTruthy();
+    const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-summary-"));
+    const summaryFile = path.join(dir, "step-summary.md");
+    const ghBin = path.join(dir, "gh");
+    writeFileSync(summaryFile, "");
+    writeFileSync(
+      ghBin,
+      [
+        "#!/usr/bin/env bash",
+        'echo "gh must not be called in commit mode: $*" >&2',
+        "exit 99",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(ghBin, 0o755);
+    try {
+      const result = spawnSync("bash", ["-c", String(step!.run)], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ""}`,
+          RUNNER_TEMP: dir,
+          GITHUB_STEP_SUMMARY: summaryFile,
+          GITHUB_REPOSITORY: "Asymmetric-al/core",
+          GH_TOKEN: "test-token",
+          REHEARSAL_MODE: "commit",
+          TARGET_OUTCOME: "success",
+          HEAD_SHA: VALID_SHA,
+          PR_NUMBER: "",
+          PROJECT_REF: "btewedpsxwsjczvmegby",
+          ...env,
+        },
+      });
+      return {
+        status: result.status,
+        stderr: result.stderr,
+        summary: readFileSync(summaryFile, "utf8"),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("declares optional commit_sha and pr_number workflow_dispatch inputs and routes deploy and preview-database without changing the PR path", () => {
+    const on = doc.on as {
+      workflow_dispatch?: {
+        inputs?: Record<string, { required?: boolean; type?: string }>;
+      };
+    };
+    expect(on.workflow_dispatch?.inputs?.commit_sha).toMatchObject({
+      required: false,
+      type: "string",
+    });
+    expect(on.workflow_dispatch?.inputs?.pr_number?.required).toBe(false);
+
+    expect(
+      evaluateIfCondition(deployJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: VALID_SHA, pr_number: "" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      evaluateIfCondition(deployJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: VALID_SHA, pr_number: "2882" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      evaluateIfCondition(deployJob.if, {
+        contexts: {
+          github: { event_name: "pull_request" },
+          inputs: { commit_sha: "", pr_number: "" },
+        },
+      }),
+    ).toBe(true);
+    expect(
+      evaluateIfCondition(deployJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: "", pr_number: "2882" },
+        },
+      }),
+    ).toBe(true);
+    expect(
+      evaluateIfCondition(deployJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: "", pr_number: "" },
+        },
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: VALID_SHA, pr_number: "" },
+          needs: {
+            deploy: { result: "skipped", outputs: { carries_migration: "" } },
+          },
+        },
+        status: { success: false, failure: false, cancelled: false },
+      }),
+    ).toBe(true);
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "pull_request" },
+          inputs: { commit_sha: "", pr_number: "" },
+          needs: {
+            deploy: {
+              result: "success",
+              outputs: { carries_migration: "true" },
+            },
+          },
+        },
+        status: { success: true, failure: false, cancelled: false },
+      }),
+    ).toBe(true);
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "pull_request" },
+          inputs: { commit_sha: "", pr_number: "" },
+          needs: {
+            deploy: {
+              result: "success",
+              outputs: { carries_migration: "false" },
+            },
+          },
+        },
+        status: { success: true, failure: false, cancelled: false },
+      }),
+    ).toBe(false);
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "pull_request" },
+          inputs: { commit_sha: "", pr_number: "" },
+          needs: {
+            deploy: {
+              result: "failure",
+              outputs: { carries_migration: "true" },
+            },
+          },
+        },
+        status: { success: false, failure: true, cancelled: false },
+      }),
+    ).toBe(false);
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: "", pr_number: "2882" },
+          needs: {
+            deploy: { result: "success", outputs: { carries_migration: "" } },
+          },
+        },
+        status: { success: true, failure: false, cancelled: false },
+      }),
+    ).toBe(false);
+    expect(
+      evaluateIfCondition(previewJob.if, {
+        contexts: {
+          github: { event_name: "workflow_dispatch" },
+          inputs: { commit_sha: VALID_SHA, pr_number: "" },
+          needs: {
+            deploy: { result: "skipped", outputs: { carries_migration: "" } },
+          },
+        },
+        status: { success: false, failure: false, cancelled: true },
+      }),
+    ).toBe(false);
+  });
+
+  it("never runs any Vercel or Playwright step when commit_sha is set, even if PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is true", () => {
+    const gated = previewSteps.filter(isVercelOrSmokeStep);
+    expect(gated).toHaveLength(3);
+    for (const step of gated) {
+      for (const flag of [null, "", "false", "true", "TRUE", "True"]) {
+        expect(
+          evaluateIfCondition(step.if, {
+            contexts: {
+              github: { event_name: "workflow_dispatch" },
+              inputs: { commit_sha: VALID_SHA, pr_number: "" },
+              vars: { [VERCEL_READY_VAR]: flag },
+            },
+            status: { success: true, failure: false, cancelled: false },
+          }),
+          `${step.name} commit_sha with ${String(flag)}`,
+        ).toBe(false);
+      }
+      expect(
+        evaluateIfCondition(step.if, {
+          contexts: {
+            github: { event_name: "workflow_dispatch" },
+            inputs: { commit_sha: "", pr_number: "2882" },
+            vars: { [VERCEL_READY_VAR]: "true" },
+          },
+          status: { success: true, failure: false, cancelled: false },
+        }),
+        `${step.name} PR dispatch with true`,
+      ).toBe(true);
+    }
+  });
+
+  it("resolves and checks out only the validated target commit SHA before any database step", () => {
+    const targetIdx = previewSteps.findIndex(
+      (step) => step.name === "Resolve rehearsal target",
+    );
+    const checkoutIdx = previewSteps.findIndex((step) =>
+      String(step.uses ?? "").startsWith("actions/checkout@"),
+    );
+    const verifyIdx = previewSteps.findIndex(
+      (step) => step.name === "Verify checked-out commit and bind PR branch",
+    );
+    expect(targetIdx).toBe(0);
+    expect(checkoutIdx).toBe(1);
+    expect(verifyIdx).toBe(2);
+
+    const targetStep = previewSteps[targetIdx]!;
+    expect(targetStep.id).toBe("target");
+    expect(targetStep.if).toBeUndefined();
+    expect(targetStep["continue-on-error"]).toBeUndefined();
+
+    const checkoutStep = previewSteps[checkoutIdx]!;
+    expect(checkoutStep.if).toBeUndefined();
+    expect(checkoutStep.with?.ref).toBe("${{ steps.target.outputs.head_sha }}");
+    expect(checkoutStep.with?.["persist-credentials"]).toBe(false);
+
+    const verifyStep = previewSteps[verifyIdx]!;
+    expect(verifyStep.if).toBeUndefined();
+    expect(verifyStep["continue-on-error"]).toBeUndefined();
+    expect(verifyStep.env).toMatchObject({
+      REHEARSAL_MODE: "${{ steps.target.outputs.mode }}",
+      TARGET_HEAD_SHA: "${{ steps.target.outputs.head_sha }}",
+    });
+    expect(String(verifyStep.run)).toContain(
+      'test "$(git rev-parse HEAD)" = "${TARGET_HEAD_SHA}"',
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "accepts one full in-repo SHA and fails closed on bad, missing, unknown or ambiguous inputs",
+    () => {
+      const okCommit = runTargetStep({
+        EVENT_NAME: "workflow_dispatch",
+        INPUT_COMMIT_SHA: VALID_SHA,
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(okCommit.status, okCommit.stderr).toBe(0);
+      expect(okCommit.outputs).toEqual({
+        mode: "commit",
+        head_sha: VALID_SHA,
+        head_ref: "",
+        pr_number: "",
+      });
+
+      const okPr = runTargetStep({
+        EVENT_NAME: "pull_request",
+        INPUT_COMMIT_SHA: "",
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: VALID_SHA,
+        DEPLOY_HEAD_REF: "fix/example",
+        DEPLOY_PR_NUMBER: "2882",
+      });
+      expect(okPr.status, okPr.stderr).toBe(0);
+      expect(okPr.outputs).toEqual({
+        mode: "pr",
+        head_sha: VALID_SHA,
+        head_ref: "fix/example",
+        pr_number: "2882",
+      });
+
+      for (const badSha of [
+        "bf45f6c62",
+        "develop",
+        "HEAD",
+        VALID_SHA.toUpperCase(),
+        ` ${VALID_SHA}`,
+        `${VALID_SHA} `,
+        "   ",
+        `${VALID_SHA.slice(0, 39)}g`,
+      ]) {
+        const res = runTargetStep({
+          EVENT_NAME: "workflow_dispatch",
+          INPUT_COMMIT_SHA: badSha,
+          INPUT_PR_NUMBER: "",
+          DEPLOY_HEAD_SHA: "",
+          DEPLOY_HEAD_REF: "",
+          DEPLOY_PR_NUMBER: "",
+        });
+        expect(res.status, `badSha=${JSON.stringify(badSha)}`).not.toBe(0);
+        expect(res.ghCalls, `badSha=${JSON.stringify(badSha)}`).toBe("");
+      }
+
+      const notInRepo = runTargetStep({
+        EVENT_NAME: "workflow_dispatch",
+        INPUT_COMMIT_SHA: "0".repeat(40),
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(notInRepo.status).not.toBe(0);
+
+      const bothInputs = runTargetStep({
+        EVENT_NAME: "workflow_dispatch",
+        INPUT_COMMIT_SHA: VALID_SHA,
+        INPUT_PR_NUMBER: "2882",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(bothInputs.status).not.toBe(0);
+      expect(bothInputs.ghCalls).toBe("");
+
+      const missingPrTarget = runTargetStep({
+        EVENT_NAME: "pull_request",
+        INPUT_COMMIT_SHA: "",
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(missingPrTarget.status).not.toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "fails closed in Gate PR on an empty or non-numeric workflow_dispatch without commit_sha before calling gh",
+    () => {
+      const gateStep = deploySteps.find((step) => step.name === "Gate PR");
+      expect(gateStep?.run).toBeTruthy();
+      const dir = mkdtempSync(path.join(os.tmpdir(), "preview-gate-pr-"));
+      const ghLog = path.join(dir, "gh.log");
+      const ghBin = path.join(dir, "gh");
+      writeFileSync(ghLog, "");
+      writeFileSync(
+        ghBin,
+        [
+          "#!/usr/bin/env bash",
+          `printf '%s\\n' "$*" >> "${ghLog}"`,
+          "exit 99",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(ghBin, 0o755);
+      try {
+        for (const prInput of ["", "abc", "12 34"]) {
+          const result = spawnSync("bash", ["-c", String(gateStep!.run)], {
+            encoding: "utf8",
+            env: {
+              PATH: `${dir}:${process.env.PATH ?? ""}`,
+              EVENT_NAME: "workflow_dispatch",
+              EVENT_ACTION: "",
+              EVENT_LABEL_NAME: "",
+              EVENT_PR_NUMBER: "",
+              INPUT_PR_NUMBER: prInput,
+              GITHUB_REPOSITORY: "Asymmetric-al/core",
+              GH_TOKEN: "test-token",
+            },
+          });
+          expect(result.status, `prInput=${JSON.stringify(prInput)}`).not.toBe(
+            0,
+          );
+          expect(
+            readFileSync(ghLog, "utf8").trim(),
+            `prInput=${JSON.stringify(prInput)}`,
+          ).toBe("");
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "writes commit-SHA rehearsal results to GITHUB_STEP_SUMMARY without calling gh for PR comments",
+    () => {
+      const pass = runCommitSummary({
+        JOB_STATUS: "success",
+        VERCEL_ENV_READY: "true",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(pass.status, pass.stderr).toBe(0);
+      expect(pass.summary).toContain("Result: DATABASE REHEARSAL PASS");
+      expect(pass.summary).toMatch(/Database rehearsal: PASS/);
+      expect(pass.summary).toMatch(/Hosted preview: NOT APPLICABLE/);
+      expect(pass.summary).toContain(`Commit: ${VALID_SHA}`);
+      expect(pass.summary).not.toMatch(/^Result: PASS$/m);
+
+      const failDb = runCommitSummary({
+        JOB_STATUS: "failure",
+        VERCEL_ENV_READY: "true",
+        REPLAY_MIGRATIONS_OUTCOME: "failure",
+        REPLAY_PAYLOAD_OUTCOME: "skipped",
+        FINGERPRINT_REPLAY_OUTCOME: "skipped",
+        REBUILD_OUTCOME: "skipped",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(failDb.status, failDb.stderr).toBe(0);
+      expect(failDb.summary).toContain("Result: FAIL");
+      expect(failDb.summary).toContain("failed: replay/migrations");
+      expect(failDb.summary).toContain(
+        "did not run: replay/payload, fingerprint, rebuild, gates, record-heads",
+      );
+      expect(failDb.summary).not.toMatch(/\brebuilt\b/i);
+
+      const failTarget = runCommitSummary({
+        JOB_STATUS: "failure",
+        TARGET_OUTCOME: "failure",
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "skipped",
+        REPLAY_PAYLOAD_OUTCOME: "skipped",
+        FINGERPRINT_REPLAY_OUTCOME: "skipped",
+        REBUILD_OUTCOME: "skipped",
+        GATES_OUTCOME: "skipped",
+        RECORD_HEADS_OUTCOME: "skipped",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(failTarget.status, failTarget.stderr).toBe(0);
+      expect(failTarget.summary).toContain("Result: FAIL");
+      expect(failTarget.summary).toContain("failed: target");
+      expect(failTarget.summary).toContain(
+        "did not run: replay/migrations, replay/payload, fingerprint, rebuild, gates, record-heads",
+      );
+      expect(failTarget.summary).not.toMatch(/\brebuilt\b/i);
+
+      const cancelled = runCommitSummary({
+        JOB_STATUS: "cancelled",
+        VERCEL_ENV_READY: "",
+        REPLAY_MIGRATIONS_OUTCOME: "success",
+        REPLAY_PAYLOAD_OUTCOME: "success",
+        FINGERPRINT_REPLAY_OUTCOME: "success",
+        REBUILD_OUTCOME: "success",
+        GATES_OUTCOME: "success",
+        RECORD_HEADS_OUTCOME: "success",
+        DEPLOY_OUTCOME: "skipped",
+        SMOKE_OUTCOME: "skipped",
+        SMOKE_RESULT: "",
+        ADMIN_URL: "",
+        DONOR_URL: "",
+        MISSIONARY_URL: "",
+      });
+      expect(cancelled.status, cancelled.stderr).toBe(0);
+      expect(cancelled.summary).toContain("Result: CANCELLED");
+      expect(cancelled.summary).not.toContain("DATABASE REHEARSAL PASS");
+    },
+  );
 });
