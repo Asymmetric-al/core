@@ -609,6 +609,20 @@ calling command's rights. The two private readers are called only from the
 posts trigger, as their owner. `post_author_public_name` keeps its
 `service_role`-only grant.
 
+## Functions added by AL-2680 (WP7 pull request 1e)
+
+| Function                                                                                                      | Security | EXECUTE grantees (exact)                |
+| ------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.save_ministry_update(uuid, uuid, text, text, jsonb, text, text, boolean, timestamptz, boolean)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.save_ministry_update(uuid, uuid, text, text, jsonb, text, text, boolean, timestamptz, boolean)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+
+Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
+before granting (`20261129060000_wp7_1e_save_revision.sql`). The command is
+the own-ministry lane (ruling Q2), admitted by the catalog gate's reviewed
+own-ministry list: submit_ministry_update's save, answering the update's id
+with the `updated_at` its own write stored. `submit_ministry_update` stays
+until the contract step that refuses a null expected revision.
+
 ## Functions added by AL-2678 (WP5 rest, pull request 2b)
 
 | Function                                                                           | Security | EXECUTE grantees (exact)                |

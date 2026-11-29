@@ -2,10 +2,6 @@ import { serve, type RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
-import {
-  donationSagaRecovery,
-  donationSagaRecoveryScan,
-} from "./functions/donation-saga-recovery";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { moneySchedule } from "./functions/money-schedule";
 import {
@@ -29,8 +25,6 @@ import {
 const functions = [
   workflowSmoke,
   dispatchRecoveryScan,
-  donationSagaRecovery,
-  donationSagaRecoveryScan,
   stripeEventProcessing,
   stripeEventRecoveryScan,
   inboundEmailProcessing,

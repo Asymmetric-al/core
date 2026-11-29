@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
-import { donationSagaRecoveryScan } from "../../../../../packages/api/src/workflows/functions/donation-saga-recovery";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 import { stripeEventRecoveryScan } from "../../../../../packages/api/src/workflows/functions/stripe-event-processing";
 
@@ -48,11 +47,6 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       stepsPerRun: 1,
     },
     {
-      name: "donation-saga-recovery-scan",
-      fn: donationSagaRecoveryScan,
-      stepsPerRun: 1,
-    },
-    {
       name: "stripe-event-recovery-scan",
       fn: stripeEventRecoveryScan,
       stepsPerRun: 2,
@@ -77,7 +71,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }, 0);
 
-    expect(totalExecutions).toBe(11_904);
+    expect(totalExecutions).toBe(8_928);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });

@@ -4,6 +4,7 @@ import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state"
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
+import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
 import { fetchJsonResult } from "../http/fetch-result";
 
@@ -66,6 +67,7 @@ export interface TaskFilters {
 interface UseTasksOptions {
   donorId?: string | null;
   autoFetch?: boolean;
+  askAgain?: boolean;
 }
 
 interface UseTasksReturn {
@@ -124,7 +126,7 @@ function taskPayloadFromFormData(
 }
 
 export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
-  const { donorId, autoFetch = true } = options;
+  const { donorId, autoFetch = true, askAgain = true } = options;
   const { profile } = useAuth();
   const mountedRef = useRef(true);
   const initialFetchDone = useRef(false);
@@ -134,7 +136,12 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notSetUp, setNotSetUp] = useState(false);
-  const markNotSetUp = useCallback(() => setNotSetUp(true), []);
+  const refuse = useCallback(() => {
+    requestSequence.current += 1;
+    setLoading(false);
+    setNotSetUp(true);
+  }, []);
+  const markNotSetUp = refuse;
   const [filters, setFilters] = useState<TaskFilters>({
     status: "all",
     priority: "all",
@@ -179,7 +186,8 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     if (!result.ok) {
       setError(result.error.message);
-      setNotSetUp(isWorkerRecordNotSetUpError(result.error));
+      const refused = isWorkerRecordNotSetUpError(result.error);
+      setNotSetUp((earlier) => earlier || refused);
       console.error("Tasks fetch error:", result.error);
     } else {
       setNotSetUp(false);
@@ -196,6 +204,8 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       setLoading(false);
     }
   }, [fetchTasks, autoFetch, profile?.id]);
+
+  useAskAgainWhile(notSetUp && askAgain, () => fetchTasks());
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
@@ -319,7 +329,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
       if (!result.ok) {
         console.error("Task create error:", result.error);
-        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        if (isWorkerRecordNotSetUpError(result.error)) refuse();
         else toast.error(result.error.message);
         return null;
       }
@@ -332,7 +342,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       toast.success("Task created successfully");
       return result.data.task;
     },
-    [profile?.id, tasks],
+    [profile?.id, refuse, tasks],
   );
 
   const updateTask = useCallback(
@@ -355,7 +365,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
       if (!result.ok) {
         console.error("Task update error:", result.error);
-        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        if (isWorkerRecordNotSetUpError(result.error)) refuse();
         else toast.error(result.error.message);
         return false;
       }
@@ -363,7 +373,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       await fetchTasks();
       return true;
     },
-    [fetchTasks],
+    [fetchTasks, refuse],
   );
 
   const moveTask = useCallback(
@@ -429,13 +439,13 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         setTasks(oldTasks);
         console.error("Move task error:", result.error);
-        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        if (isWorkerRecordNotSetUpError(result.error)) refuse();
         return false;
       }
 
       return true;
     },
-    [tasks],
+    [refuse, tasks],
   );
 
   const deleteTask = useCallback(
@@ -454,7 +464,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task delete error:", result.error);
         if (isWorkerRecordNotSetUpError(result.error)) {
-          setNotSetUp(true);
+          refuse();
           return "not_set_up";
         }
         toast.error(result.error.message);
@@ -467,84 +477,90 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       toast.success("Task deleted");
       return true;
     },
-    [],
+    [refuse],
   );
 
-  const completeTask = useCallback(async (id: string): Promise<boolean> => {
-    const result = await fetchJsonResult<{ task: Task }>(
-      `/api/missionary/tasks/${id}`,
-      {
-        body: JSON.stringify({ status: "completed" }),
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
+  const completeTask = useCallback(
+    async (id: string): Promise<boolean> => {
+      const result = await fetchJsonResult<{ task: Task }>(
+        `/api/missionary/tasks/${id}`,
+        {
+          body: JSON.stringify({ status: "completed" }),
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          method: "PATCH",
         },
-        method: "PATCH",
-      },
-    );
-
-    if (!result.ok) {
-      console.error("Task complete error:", result.error);
-      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
-      else toast.error(result.error.message);
-      return false;
-    }
-
-    if (mountedRef.current) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: "completed" as TaskStatus,
-                completed_at: new Date().toISOString(),
-              }
-            : t,
-        ),
       );
-    }
-    toast.success("Task completed");
-    return true;
-  }, []);
 
-  const reopenTask = useCallback(async (id: string): Promise<boolean> => {
-    const result = await fetchJsonResult<{ task: Task }>(
-      `/api/missionary/tasks/${id}`,
-      {
-        body: JSON.stringify({ status: "not_started" }),
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
+      if (!result.ok) {
+        console.error("Task complete error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) refuse();
+        else toast.error(result.error.message);
+        return false;
+      }
+
+      if (mountedRef.current) {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: "completed" as TaskStatus,
+                  completed_at: new Date().toISOString(),
+                }
+              : t,
+          ),
+        );
+      }
+      toast.success("Task completed");
+      return true;
+    },
+    [refuse],
+  );
+
+  const reopenTask = useCallback(
+    async (id: string): Promise<boolean> => {
+      const result = await fetchJsonResult<{ task: Task }>(
+        `/api/missionary/tasks/${id}`,
+        {
+          body: JSON.stringify({ status: "not_started" }),
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          method: "PATCH",
         },
-        method: "PATCH",
-      },
-    );
-
-    if (!result.ok) {
-      console.error("Task reopen error:", result.error);
-      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
-      else toast.error(result.error.message);
-      return false;
-    }
-
-    if (mountedRef.current) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: "not_started" as TaskStatus,
-                completed_at: null,
-              }
-            : t,
-        ),
       );
-    }
-    toast.success("Task reopened");
-    return true;
-  }, []);
+
+      if (!result.ok) {
+        console.error("Task reopen error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) refuse();
+        else toast.error(result.error.message);
+        return false;
+      }
+
+      if (mountedRef.current) {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: "not_started" as TaskStatus,
+                  completed_at: null,
+                }
+              : t,
+          ),
+        );
+      }
+      toast.success("Task reopened");
+      return true;
+    },
+    [refuse],
+  );
 
   return {
     tasks,

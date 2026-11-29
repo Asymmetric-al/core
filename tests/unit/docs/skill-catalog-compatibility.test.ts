@@ -107,7 +107,9 @@ describe("integrated catalog Core contracts", () => {
       "utf8",
     );
     expect(payments).not.toContain("Never include `payment_method_types`");
-    expect(payments).toContain("packages/api/src/donate/payment-intent.ts");
+    expect(payments).toContain(
+      "packages/api/src/donate/provider-operations/contract.ts",
+    );
     expect(payments).toContain("quoted payment method");
     const tax = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/references/tax.md"),

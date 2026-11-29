@@ -6,6 +6,7 @@ import {
 import {
   commandClient,
   isWorkerRecordNotSetUp,
+  savedUpdate,
   UPDATE_NOT_SAVED,
   type CommandRefusal,
 } from "./command-client";
@@ -18,7 +19,7 @@ import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 type CreatePostResult =
-  | { ok: true; post: FeedPostRow }
+  | { ok: true; post: FeedPostRow; revision?: string }
   | { ok: false; status: number; error: string; code?: string };
 
 function refused(error: CommandRefusal): CreatePostResult {
@@ -37,7 +38,7 @@ function refused(error: CommandRefusal): CreatePostResult {
       status: 400,
       error: error.message ?? "Invalid update",
     };
-  console.error("[posts] submit_ministry_update failed", error);
+  console.error("[posts] save_ministry_update failed", error);
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
 }
 
@@ -51,7 +52,7 @@ export async function createMissionaryPost({
   input: PostWriteInput;
 }): Promise<CreatePostResult> {
   const { data, error } = await commandClient(supabase).rpc(
-    "submit_ministry_update",
+    "save_ministry_update",
     {
       p_tenant_id: auth.tenantId,
       p_post_id: null,
@@ -66,20 +67,26 @@ export async function createMissionaryPost({
     },
   );
   if (error) return refused(error);
-  if (typeof data !== "string" || data === "") {
-    console.error("[posts] submit_ministry_update returned no id", data);
+  const saved = savedUpdate(data);
+  if (!saved) {
+    console.error("[posts] save_ministry_update returned no id", data);
     return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
+  }
+  const revision = saved.revision;
+  if (!revision) {
+    console.error("[posts] save_ministry_update named no revision", data);
+    return { ok: true, post: { id: saved.id } };
   }
 
   const { data: post, error: readError } = await supabase
     .from("posts")
     .select(FEED_POST_SELECT)
-    .eq("id", data)
+    .eq("id", saved.id)
     .single();
   if (readError || !post) {
     console.error("[posts] reading back a submitted update failed", readError);
-    return { ok: true, post: { id: data } };
+    return { ok: true, post: { id: saved.id }, revision };
   }
 
-  return { ok: true, post: post as unknown as FeedPostRow };
+  return { ok: true, post: post as unknown as FeedPostRow, revision };
 }

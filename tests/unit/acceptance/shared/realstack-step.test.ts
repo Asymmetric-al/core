@@ -403,6 +403,7 @@ const REAL_DATABASE_FILES = [
     "issue-2680/review-migration.realstack",
     "issue-2680/review-races.realstack",
     "issue-2680/review.realstack",
+    "issue-2680/save-revision.realstack",
     "issue-2681/wp8a-part1.realstack",
     "issue-2681/wp8a-p2-service-role.realstack",
     "issue-2681/wp8a-p2r1a-intake.realstack",

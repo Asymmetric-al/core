@@ -14,7 +14,6 @@ const completeStripeRawEventMock = vi.fn();
 const recordStripeRawEventFailureMock = vi.fn();
 const handleStripeWebhookEventMock = vi.fn();
 const revalidateAdminContributionsCacheMock = vi.fn();
-const processDonationSagaOutboxEventMock = vi.fn();
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
@@ -55,10 +54,6 @@ vi.mock("zod", () => {
 
 vi.mock("@asym/env", () => ({
   serverEnv: {},
-}));
-
-vi.mock("../../../../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: processDonationSagaOutboxEventMock,
 }));
 
 vi.mock("../../../../../../packages/api/src/shared/cache-tags", () => ({
@@ -167,6 +162,24 @@ describe("admin contributions replay route", () => {
     expect(revalidateAdminContributionsCacheMock).toHaveBeenCalledWith(
       "tenant_1",
     );
+  });
+
+  it("AL-2681 part C-2a: a donation saga outbox row is no replay target: refused naming the targets there are, with nothing processed", async () => {
+    const POST = await loadPostRoute();
+
+    const response = await POST(
+      createJsonRequest({
+        donationSagaOutboxId: "22222222-2222-4222-8222-222222222222",
+      }),
+    );
+    const payload = (await response.json()) as { error?: string };
+
+    expect({ status: response.status, error: payload.error }).toEqual({
+      status: 400,
+      error:
+        "Provide exactly one replay target: stripeEventId, stagedGiftId, or receiptSendId.",
+    });
+    expect(revalidateAdminContributionsCacheMock).not.toHaveBeenCalled();
   });
 
   it("returns 410 when replaying a retired staged-gift CRM posting", async () => {

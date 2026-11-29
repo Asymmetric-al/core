@@ -57,6 +57,7 @@ const boundaries = vi.hoisted(() => {
     reopenTask: vi.fn(),
     deleteTask: vi.fn(),
     refresh: vi.fn(),
+    tasksNotSetUp: false,
   };
 });
 
@@ -65,6 +66,7 @@ vi.mock("@asym/lib/hooks", () => ({
   useTasks: () => ({
     filteredTasks: [],
     loading: false,
+    notSetUp: boundaries.tasksNotSetUp,
     completeTask: boundaries.completeTask,
     reopenTask: boundaries.reopenTask,
     deleteTask: boundaries.deleteTask,
@@ -165,3 +167,44 @@ it.each(["Escape", "Cancel"] as const)(
     expectNoTaskWrites();
   },
 );
+
+it("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each time it opens", async () => {
+  boundaries.donorRead.mockClear();
+  render(<DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />);
+  const trigger = screen.getByRole("button", { name: "Add task" });
+  for (const opening of [1, 2]) {
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Create Task" });
+    await waitFor(() =>
+      expect(boundaries.donorRead).toHaveBeenCalledTimes(opening),
+    );
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+});
+
+it("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still marked not set up asks again", async () => {
+  boundaries.tasksNotSetUp = true;
+  boundaries.refresh.mockClear();
+  try {
+    const { rerender } = render(
+      <DonorTasks
+        donorId="donor-anna-fixture"
+        donorName="Anna Fixture"
+        paused
+      />,
+    );
+    expect(boundaries.refresh).not.toHaveBeenCalled();
+    rerender(
+      <DonorTasks
+        donorId="donor-anna-fixture"
+        donorName="Anna Fixture"
+        paused={false}
+      />,
+    );
+    await waitFor(() => expect(boundaries.refresh).toHaveBeenCalledTimes(1));
+  } finally {
+    boundaries.tasksNotSetUp = false;
+    boundaries.refresh.mockClear();
+  }
+});

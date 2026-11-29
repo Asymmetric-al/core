@@ -9439,8 +9439,8 @@
       "sourcePath": null,
       "rawSkillHash": "a240f40c84c43f8c216eb159ba427d2979a40038fc9eeeab15efc02ea7ae3a40",
       "lockHash": "a240f40c84c43f8c216eb159ba427d2979a40038fc9eeeab15efc02ea7ae3a40",
-      "entrypointHash": "da465eae18ab62f55bbbb5529c11c80751d7d2806d6728cc657ff1bb376f07ab",
-      "treeHash": "61e9b79135c56c133ad4a062c646005e8f399a32ceb6cbef605b3d4003c98a7c",
+      "entrypointHash": "8c280c87abe8b4e057c2f9c45544eea7b2ef150d61e7199b1423ed556755bce4",
+      "treeHash": "48eaf2da8764b89171ad483ae3034e03068a2fa4c47aca09300d9d3a9b5e85af",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -9458,7 +9458,7 @@
           "rawSkillHash": "a240f40c84c43f8c216eb159ba427d2979a40038fc9eeeab15efc02ea7ae3a40",
           "sourceFileHashes": null,
           "adaptedFileHashes": {
-            "SKILL.md": "da465eae18ab62f55bbbb5529c11c80751d7d2806d6728cc657ff1bb376f07ab",
+            "SKILL.md": "8c280c87abe8b4e057c2f9c45544eea7b2ef150d61e7199b1423ed556755bce4",
             "references/billing.md": "85cf38ea5ca0b43da54d96a2b285abb467679f8e103595b524b801ebc00b7c5d",
             "references/connect.md": "49e05ae44fefc1d920d8f31f13444af37dbcf7a730c7d95bba8d3ce1cc85315a",
             "references/payments.md": "f7edac576b72da7b5c11a4d532240bd11dab1f4c8dfe1d4040d16d5a6ec0fee0",
