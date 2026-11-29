@@ -794,9 +794,40 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
   };
 }
 
+export type MediaFinalizeLane = "cms" | "ministry";
+
+async function requireFinalizeLane(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  auth: AuthenticatedContext,
+  tenantId: string,
+  assetId: string,
+  lane: MediaFinalizeLane,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("ministry_media_uploads")
+    .select("created_by")
+    .eq("tenant_id", tenantId)
+    .eq("asset_id", assetId)
+    .maybeSingle();
+  if (error) {
+    throw new ApiHttpError(500, "Failed to read media asset custody record");
+  }
+  const uploadedBy =
+    data && typeof data === "object" && "created_by" in data
+      ? data.created_by
+      : null;
+  const admitted =
+    lane === "ministry"
+      ? typeof uploadedBy === "string" && uploadedBy === auth.userId
+      : data === null || data === undefined;
+  if (!admitted) {
+    throw new ApiHttpError(404, "Media asset not found");
+  }
+}
+
 export async function finalizeMediaUpload(
   auth: AuthenticatedContext,
-  input: { assetId: string; signal?: AbortSignal },
+  input: { assetId: string; lane?: MediaFinalizeLane; signal?: AbortSignal },
 ): Promise<MediaAssetRecord> {
   const tenantId = requireAdmittedTenantId(auth);
   const assetId = requireValidUuid(input.assetId);
@@ -804,6 +835,13 @@ export async function finalizeMediaUpload(
     throw createCancelledTransformError();
   }
   const admin = requireMediaAdminClient();
+  await requireFinalizeLane(
+    admin,
+    auth,
+    tenantId,
+    assetId,
+    input.lane ?? "cms",
+  );
 
   const existing = await fetchMediaAssetRow(admin, tenantId, assetId);
   if (!existing) {

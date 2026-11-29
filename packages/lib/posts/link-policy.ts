@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 const ALLOWED_POST_LINK_PROTOCOLS = new Set(["http:", "https:"]);
 
 const PLAIN_MAILTO =
@@ -109,14 +111,44 @@ function sanitizeRichTextNode(node: unknown): unknown {
   return sanitizedNode;
 }
 
-export function normalizeStoredPostContent(content: string): string {
-  let parsed: unknown;
+export function mapPostImages(
+  node: unknown,
+  source: (path: string) => string,
+): unknown {
+  if (!isRichTextRecord(node) || !Array.isArray(node.content)) return node;
+  return {
+    ...node,
+    content: node.content.flatMap((child) => {
+      if (!isRichTextRecord(child) || child.type !== "image")
+        return [mapPostImages(child, source)];
+      const attrs = isRichTextRecord(child.attrs) ? child.attrs : {};
+      const path = custodyImagePath(attrs.src);
+      return path ? [{ ...child, attrs: { ...attrs, src: source(path) } }] : [];
+    }),
+  };
+}
+
+function parsedDoc(content: string): RichTextRecord | null {
   try {
-    parsed = JSON.parse(content);
+    const parsed: unknown = JSON.parse(content);
+    return isRichTextRecord(parsed) && parsed.type === "doc" ? parsed : null;
   } catch {
-    return content;
+    return null;
   }
-  return isRichTextRecord(parsed) && parsed.type === "doc"
-    ? JSON.stringify(sanitizeRichTextNode(parsed))
+}
+
+const canonicalPath = (path: string) => path;
+
+export function normalizeStoredPostContent(content: string): string {
+  const doc = parsedDoc(content);
+  return doc
+    ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
     : content;
+}
+
+export function withholdPostImages(content: string): string {
+  const doc = parsedDoc(content);
+  return doc
+    ? JSON.stringify(mapPostImages(doc, canonicalPath))
+    : content.replace(/<img\b[^>]*>/gi, "");
 }
