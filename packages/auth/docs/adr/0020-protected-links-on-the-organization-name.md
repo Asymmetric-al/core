@@ -32,7 +32,12 @@ mail, `/auth/callback` and `/forgot-password/callback` stay.
    browser sends from a `no-referrer` page) together with
    `Sec-Fetch-Site: same-origin`, and any other `Sec-Fetch-Site` is refused.
    It also needs a form-encoded body and the CSRF token of a cookie set by the
-   `GET`. It is served only with the switch on and a verified name.
+   `GET`. It is served only with the switch on and a verified name. On the
+   donor app the proxy forwards the name's generation to the doorway and to
+   the recovery request alone (`carriesNameGeneration` in
+   `apps/donor/lib/route-policy.ts`); every other donor path still carries
+   the organization alone, so the portal's own requests keep the scope rules
+   they have.
 
 2. **What is stored.** `public.protected_action_links` keeps, per link, the
    organization, the verified name's host and generation, the surface, the
