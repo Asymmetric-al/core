@@ -138,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         media?: string[];
         visibility?: string;
         publish?: boolean;
+        command?: "submit_ministry_update" | "save_ministry_update";
       },
     ) => {
       const media = JSON.stringify(
@@ -146,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "image",
         })),
       );
-      return `select public.submit_ministry_update(${lit(tenant)}, ${options.post ? `${lit(options.post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(docWith(title, options.content ?? []))}, ${lit(media)}::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, null::timestamptz, false) as id`;
+      return `select public.${options.command ?? "submit_ministry_update"}(${lit(tenant)}, ${options.post ? `${lit(options.post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(docWith(title, options.content ?? []))}, ${lit(media)}::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, null::timestamptz, false) as id`;
     };
     const submit = async (
       title: string,
@@ -393,6 +394,46 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         expect(edit.code).toBe("22023");
+      }));
+
+    it("save_ministry_update refuses another ministry's image before it writes", () =>
+      inSavepoint(async () => {
+        const foreign = await ownImage(secondMissionary);
+        const before = await written();
+        const result = await act(
+          missionary,
+          submitSqlWith(id.TA, "Foreign image", {
+            command: "save_ministry_update",
+            content: [foreign],
+          }),
+        );
+        expect(result.code).toBe("22023");
+        expect(await written()).toEqual(before);
+      }));
+
+    it("save_ministry_update records automatically approved images and returns the stored revision even with a null expectation", () =>
+      inSavepoint(async () => {
+        const asset = await ownImage();
+        await command(
+          `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
+        );
+        const result = await act(
+          missionary,
+          submitSqlWith(id.TA, "Automatic image", {
+            command: "save_ministry_update",
+            media: [asset],
+          }),
+        );
+        expect(result.code, result.message).toBeNull();
+        const saved = result.rows[0]!.id as { id: string; revision: string };
+        expect(saved.revision).toBeTruthy();
+        expect(await uses(asset)).toEqual([
+          {
+            asset_id: asset,
+            post_id: saved.id,
+            content_version: await versionOf(db, saved.id),
+          },
+        ]);
       }));
 
     it("media uses: none at a submit under review; one per image at approval, at the approved version; reject, withdraw, restrict, lift and a re-edit change none; the next approval appends; under automatic the submit writes them in its own transaction", () =>
