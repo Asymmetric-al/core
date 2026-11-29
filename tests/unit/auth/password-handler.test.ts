@@ -5,6 +5,9 @@ const fixture = vi.hoisted(() => ({
   take: vi.fn(),
   release: vi.fn(),
   clear: vi.fn(),
+  epochs: new Map<string, number>(),
+  recoveryUnused: vi.fn(),
+  advanceEpoch: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -36,6 +39,11 @@ vi.mock(
     };
   },
 );
+
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  loginRecoveryUnused: fixture.recoveryUnused,
+  advanceLoginLinkEpoch: fixture.advanceEpoch,
+}));
 
 import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
@@ -332,6 +340,16 @@ beforeEach(() => {
     .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
   fixture.release.mockReset().mockResolvedValue(undefined);
   fixture.clear.mockReset().mockResolvedValue(undefined);
+  fixture.epochs.clear();
+  fixture.recoveryUnused
+    .mockReset()
+    .mockImplementation(
+      async (user: string, startedAt: Date) =>
+        (fixture.epochs.get(user) ?? -Infinity) < startedAt.getTime(),
+    );
+  fixture.advanceEpoch.mockReset().mockImplementation(async (user: string) => {
+    fixture.epochs.set(user, Date.now());
+  });
   provider = fakeProvider();
   vi.stubGlobal("fetch", provider.fetch);
   logged.length = 0;
@@ -630,6 +648,43 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       expect(JSON.stringify(logged)).toContain(
         "recovery_fresh_session_not_ended",
       );
+    });
+  });
+
+  describe("a recovery session authorizes one save (N4 2a, issue 2877 item 9)", () => {
+    it("refuses a second save with no current password on the same recovery session, even when the session could not be replaced", async () => {
+      provider = fakeProvider({ refuseFreshSignIn: true });
+      vi.stubGlobal("fetch", provider.fetch);
+      withSession("recovery");
+      const first = await change({ newPassword: NEXT });
+      expect(first.status).toBe(200);
+      expect(logged.flat().join(" ")).toContain(
+        "recovery_session_not_replaced",
+      );
+      const second = await change({ newPassword: "a third account phrase" });
+      expect(second.status).toBe(403);
+      expect(await second.json()).toMatchObject({
+        code: "CURRENT_PASSWORD_REQUIRED",
+      });
+      expect(updates()).toHaveLength(1);
+    });
+
+    it("ends the login's earlier links when a password is saved with the current one", async () => {
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(200);
+      expect(fixture.advanceEpoch).toHaveBeenCalledWith(USER.id);
+    });
+
+    it("answers unavailable, saving nothing, when it cannot read whether the recovery was used", async () => {
+      fixture.recoveryUnused.mockRejectedValue(new Error("down"));
+      withSession("recovery");
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(503);
+      expect(updates()).toEqual([]);
     });
   });
 
