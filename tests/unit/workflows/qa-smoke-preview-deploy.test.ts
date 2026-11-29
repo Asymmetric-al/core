@@ -781,6 +781,8 @@ describe("commit-SHA database rehearsal dispatch (AL-2671, G6)", () => {
   const deploySteps = allSteps(deployJob);
   const previewSteps = allSteps(previewJob);
   const VALID_SHA = "bf45f6c62c21cfdaed755bf21e9ec95058cf5ebc";
+  const FORK_ONLY_SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+  const MISMATCHED_BRANCH_SHA = "1111111111111111111111111111111111111111";
   const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
   const VERCEL_STEP_PATTERN =
     /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|playwright\.development-smoke\.config\.ts/;
@@ -798,10 +800,48 @@ describe("commit-SHA database rehearsal dispatch (AL-2671, G6)", () => {
     ghScript = [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      `if [[ "$1" == "api" && "$2" == "repos/Asymmetric-al/core/commits/${VALID_SHA}" ]]; then`,
-      `  printf '%s\\n' "${VALID_SHA}"`,
-      "  exit 0",
+      'if [[ "$1" != "api" ]]; then',
+      '  echo "unexpected gh subcommand: $*" >&2',
+      "  exit 2",
       "fi",
+      'endpoint="$2"',
+      "shift 2",
+      'jq_filter=""',
+      'while [[ "$#" -gt 0 ]]; do',
+      '  if [[ "$1" == "--jq" ]]; then',
+      '    jq_filter="$2"',
+      "    shift 2",
+      "  else",
+      "    shift",
+      "  fi",
+      "done",
+      "respond() {",
+      '  if [[ -n "${jq_filter}" ]]; then',
+      '    jq -r "${jq_filter}" <<<"$1"',
+      "  else",
+      "    printf '%s\\n' \"$1\"",
+      "  fi",
+      "}",
+      'case "${endpoint}" in',
+      `  "repos/Asymmetric-al/core/commits/${VALID_SHA}")`,
+      `    respond '{"sha":"${VALID_SHA}"}'`,
+      "    exit 0 ;;",
+      `  "repos/Asymmetric-al/core/commits/${VALID_SHA}/branches-where-head")`,
+      `    respond '[{"name":"develop","commit":{"sha":"${VALID_SHA}"},"protected":true}]'`,
+      "    exit 0 ;;",
+      `  "repos/Asymmetric-al/core/commits/${FORK_ONLY_SHA}")`,
+      `    respond '{"sha":"${FORK_ONLY_SHA}"}'`,
+      "    exit 0 ;;",
+      `  "repos/Asymmetric-al/core/commits/${FORK_ONLY_SHA}/branches-where-head")`,
+      "    respond '[]'",
+      "    exit 0 ;;",
+      `  "repos/Asymmetric-al/core/commits/${MISMATCHED_BRANCH_SHA}")`,
+      `    respond '{"sha":"${MISMATCHED_BRANCH_SHA}"}'`,
+      "    exit 0 ;;",
+      `  "repos/Asymmetric-al/core/commits/${MISMATCHED_BRANCH_SHA}/branches-where-head")`,
+      `    respond '[{"name":"develop","commit":{"sha":"${VALID_SHA}"}},{"name":"","commit":{"sha":"${MISMATCHED_BRANCH_SHA}"}}]'`,
+      "    exit 0 ;;",
+      "esac",
       "echo 'HTTP 422: No commit found for SHA' >&2",
       "exit 1",
     ].join("\n"),
@@ -1184,6 +1224,66 @@ describe("commit-SHA database rehearsal dispatch (AL-2671, G6)", () => {
         DEPLOY_PR_NUMBER: "",
       });
       expect(missingPrTarget.status).not.toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a commit SHA that the commits endpoint returns when no branch of this repository has it as head, before checkout or any secret-reading/database step",
+    () => {
+      const forkOnly = runTargetStep({
+        EVENT_NAME: "workflow_dispatch",
+        INPUT_COMMIT_SHA: FORK_ONLY_SHA,
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(forkOnly.status).not.toBe(0);
+      expect(forkOnly.outputs.head_sha).toBeUndefined();
+      expect(forkOnly.ghCalls).toContain(
+        `repos/Asymmetric-al/core/commits/${FORK_ONLY_SHA}/branches-where-head`,
+      );
+
+      const mismatched = runTargetStep({
+        EVENT_NAME: "workflow_dispatch",
+        INPUT_COMMIT_SHA: MISMATCHED_BRANCH_SHA,
+        INPUT_PR_NUMBER: "",
+        DEPLOY_HEAD_SHA: "",
+        DEPLOY_HEAD_REF: "",
+        DEPLOY_PR_NUMBER: "",
+      });
+      expect(mismatched.status).not.toBe(0);
+      expect(mismatched.outputs.head_sha).toBeUndefined();
+
+      const targetIdx = previewSteps.findIndex(
+        (step) => step.name === "Resolve rehearsal target",
+      );
+      const commentIdx = previewSteps.findIndex(
+        (step) => step.name === "Comment preview database smoke result",
+      );
+      expect(targetIdx).toBe(0);
+      expect(commentIdx).toBe(previewSteps.length - 1);
+      expect(JSON.stringify(previewSteps[targetIdx])).not.toContain("secrets.");
+      expect(JSON.stringify(previewSteps[commentIdx])).not.toContain(
+        "secrets.",
+      );
+
+      for (const step of previewSteps.slice(targetIdx + 1, commentIdx)) {
+        if (step.if === undefined) {
+          continue;
+        }
+        expect(
+          evaluateIfCondition(step.if, {
+            contexts: {
+              github: { event_name: "workflow_dispatch" },
+              inputs: { commit_sha: FORK_ONLY_SHA, pr_number: "" },
+              vars: { [VERCEL_READY_VAR]: "true" },
+            },
+            status: { success: false, failure: true, cancelled: false },
+          }),
+          `step "${step.name ?? step.uses}" must not run after target failure`,
+        ).toBe(false);
+      }
     },
   );
 
