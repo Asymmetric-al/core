@@ -28,7 +28,7 @@ export async function PATCH(
 
     const { data: existingComment } = await supabaseAdmin
       .from("post_comments")
-      .select("*, post:posts!post_id(tenant_id)")
+      .select("*, post:posts!post_comments_same_tenant_post_fkey(tenant_id)")
       .eq("id", commentId)
       .single();
 

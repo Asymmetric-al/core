@@ -252,4 +252,39 @@ describe("admin comments tenant isolation", () => {
     expect(body.comments).toHaveLength(2);
     expect(body.comments.map((c) => c.id)).toEqual(["c-a1", "c-a2"]);
   });
+
+  it("names the composite key in both readers' post embeds, never the single-column key, so that key can be dropped later (WP7 1d, item 7a; red: posts!post_id)", async () => {
+    const selects: string[] = [];
+    const chain: Record<string, ReturnType<typeof vi.fn>> = {};
+    for (const name of ["select", "eq", "order", "range", "in", "single"])
+      chain[name] = vi.fn((...args: unknown[]) => {
+        if (name === "select") selects.push(String(args[0]));
+        return name === "range" || name === "single"
+          ? Promise.resolve({ data: null, error: null, count: 0 })
+          : chain;
+      });
+    getAdminClientMock.mockReturnValue({
+      client: { from: () => chain },
+      error: null,
+    });
+    await GET(
+      new Request(
+        "http://localhost/api/admin/comments?limit=5",
+      ) as unknown as NextRequest,
+    );
+    await PATCH(
+      new Request("http://localhost/api/admin/comments/comment-1", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "Edited" }),
+      }) as unknown as NextRequest,
+      { params: Promise.resolve({ commentId: "comment-1" }) },
+    );
+    const embeds = selects.filter((select) => select.includes("post:"));
+    expect(embeds).toHaveLength(2);
+    for (const select of embeds) {
+      expect(select).toContain("posts!post_comments_same_tenant_post_fkey");
+      expect(select).not.toContain("posts!post_id");
+    }
+  });
 });

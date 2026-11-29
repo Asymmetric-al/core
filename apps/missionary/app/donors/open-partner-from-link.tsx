@@ -25,16 +25,17 @@ export function OpenPartnerFromLink() {
   const partnerId = searchParams.get("partner");
   const view = useDonorsPageViewFields();
   const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
-  const { isLoading, error } = view.status;
+  const { isLoading, error, notSetUp } = view.status;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
-  const step = partnerId
-    ? nextPartnerLinkStep(partnerId, loadedIds, {
-        isLoading,
-        hasError: Boolean(error),
-        hasMore,
-        isLoadingMore,
-      })
-    : null;
+  const step =
+    partnerId && !notSetUp
+      ? nextPartnerLinkStep(partnerId, loadedIds, {
+          isLoading,
+          hasError: Boolean(error),
+          hasMore,
+          isLoadingMore,
+        })
+      : null;
   // One request per page: re-renders before the next page arrives must not
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.

@@ -23,8 +23,13 @@ const view = vi.hoisted(() => ({
   setPostPrivacy: vi.fn(),
   setSelectedMedia: vi.fn(),
   cancelEditing: vi.fn(),
-  saveHold: null as { message: string; refreshing: boolean } | null,
+  saveHold: null as {
+    message: string;
+    refreshing: boolean;
+    changed?: boolean;
+  } | null,
   refreshHeldUpdate: vi.fn(),
+  pendingEdit: null as { id: string; title: string } | null,
 }));
 
 // The editor loads lazily; the stand-in records its props and renders the
@@ -84,7 +89,7 @@ vi.mock(
           feedError: null,
           draftsError: false,
           requestsError: false,
-          pendingEdit: null,
+          pendingEdit: view.pendingEdit,
           pendingDelete: null,
           reloadPosts: vi.fn(),
           reloadDrafts: vi.fn(),
@@ -121,6 +126,7 @@ afterEach(() => {
   view.postContent = "";
   view.editorProps = {};
   view.saveHold = null;
+  view.pendingEdit = null;
 });
 
 function describedBy(element: HTMLElement) {
@@ -331,6 +337,51 @@ it("says in the composer that a save went through and the update needs a refresh
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
+});
+
+it("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
+  const message =
+    "Your last save went through. Refresh this update before you edit it again.";
+  view.editingPostId = "draft-1";
+  const { rerender } = render(<WorkerFeed />);
+  const region = screen.getByTestId("save-hold-status");
+  expect(region.getAttribute("role")).toBe("status");
+  expect(region.textContent).toBe("");
+  view.saveHold = { message, refreshing: false, changed: false };
+  rerender(<WorkerFeed />);
+  expect(screen.getByTestId("save-hold-status")).toBe(region);
+  expect(region.textContent).toBe(message);
+});
+
+it("offers to reload an update whose stored words changed, with a button that loads it (WP7 1d, item 15)", () => {
+  view.editingPostId = "draft-1";
+  view.saveHold = {
+    message:
+      "This update changed while you were editing. Reload it before saving again.",
+    refreshing: false,
+    changed: true,
+  };
+  render(<WorkerFeed />);
+  expect(screen.queryByRole("button", { name: "Refresh update" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Reload update" }));
+  expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
+});
+
+it("does not tell a writer whose update is held to save a draft first, since that save would be held too (WP7 1d, item 15)", () => {
+  view.editingPostId = "draft-1";
+  view.saveHold = {
+    message:
+      "This update changed while you were editing. Reload it before saving again.",
+    refreshing: false,
+    changed: true,
+  };
+  view.pendingEdit = { id: "draft-1", title: "Clinic" };
+  render(<WorkerFeed />);
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    "Editing Clinic replaces what’s in the composer.",
+  );
+  expect(dialog.textContent).not.toContain("Save a draft first");
 });
 
 it("moves focus to the composer heading when editing is cancelled", () => {

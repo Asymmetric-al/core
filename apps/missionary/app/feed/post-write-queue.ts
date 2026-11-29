@@ -12,6 +12,15 @@ type PendingWrite = {
   revision: string | null | undefined;
 };
 
+const heldSave = () => ({
+  ok: false as const,
+  error: {
+    kind: "network" as const,
+    cause: new HeldSave(),
+    message: "This update must be refreshed before it is saved again.",
+  },
+});
+
 export class HeldSave extends Error {}
 
 export function isHeldSave(error: FetchFailure) {
@@ -24,9 +33,13 @@ const pendingWrites = new Map<string, PendingWrite>();
 export function writeExistingPost(
   postId: string,
   updates: PostWrite,
-  revision: string | null,
+  revision: string | null | undefined,
   canDispatch: () => boolean,
-  confirm: (postId: string, saved: SavedWords) => Promise<string | null>,
+  confirm: (
+    postId: string,
+    saved: SavedWords,
+  ) => Promise<string | null | undefined>,
+  isHeld: () => boolean,
 ) {
   const pending = pendingWrites.get(postId) ?? {
     tail: Promise.resolve(),
@@ -43,15 +56,7 @@ export function writeExistingPost(
           message: "The editor no longer permits this save.",
         },
       };
-    if (pending.revision === undefined)
-      return {
-        ok: false as const,
-        error: {
-          kind: "network" as const,
-          cause: new HeldSave(),
-          message: "This update must be refreshed before it is saved again.",
-        },
-      };
+    if (isHeld() || pending.revision === undefined) return heldSave();
     const result = await fetchJsonResult<{ post: Post }>(
       `/api/posts/${postId}`,
       {
@@ -66,7 +71,7 @@ export function writeExistingPost(
     if (result.ok)
       pending.revision = answeredWithRow(result.data.post)
         ? (result.data.post.updated_at ?? null)
-        : ((await confirm(postId, updates)) ?? undefined);
+        : await confirm(postId, updates);
     return result;
   };
   const request = pending.tail.then(write, write);

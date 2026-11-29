@@ -1,6 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import { readRouteRefusal } from "@asym/database/worker-record-state";
 
 import {
   partnerIntent,
@@ -16,12 +17,18 @@ export type AddedPartner = {
 
 export class AddPartnerRefused extends Error {
   readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(status: number) {
+  constructor(status: number, code?: string) {
     super(`Add Partner was refused with status ${status}`);
     this.name = "AddPartnerRefused";
     this.status = status;
+    this.code = code;
   }
+}
+
+async function refusalCode(response: Response) {
+  return (await readRouteRefusal(response, "")).code;
 }
 
 const submissionKeys = new Map<string, string>();
@@ -47,7 +54,7 @@ async function submit(
     submissionKeys.delete(intent);
   }
   if (!response.ok) {
-    throw new AddPartnerRefused(response.status);
+    throw new AddPartnerRefused(response.status, await refusalCode(response));
   }
 
   const payload = (await response.json()) as Partial<AddedPartner> | null;

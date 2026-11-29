@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
       .select(
         `
         *,
-        post:posts!post_id!inner(id, content, missionary_id, tenant_id)
+        post:posts!post_comments_same_tenant_post_fkey!inner(id, content, missionary_id, tenant_id)
       `,
         { count: "exact" },
       )

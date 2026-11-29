@@ -27,6 +27,32 @@ describe("posts/link-policy", () => {
     expect(normalizePostLinkHref("https://a com")).toBe(null);
   });
 
+  it("keeps a mailto link to one plain address and nothing more (ruling of 29 November, WP7 1d item 16)", () => {
+    expect(normalizePostLinkHref("mailto:pat@example.org")).toBe(
+      "mailto:pat@example.org",
+    );
+    expect(
+      normalizePostLinkHref("MAILTO:pat.lee+news@mission.example.org"),
+    ).toBe("mailto:pat.lee+news@mission.example.org");
+    expect(isAllowedPostLinkHref("mailto:pat@example.org")).toBe(true);
+    for (const refused of [
+      "mailto:pat@example.org?subject=Hello",
+      "mailto:pat@example.org?cc=lee@example.org",
+      "mailto:?to=pat@example.org",
+      "mailto:pat@example.org,lee@example.org",
+      "mailto:pat@example.org;lee@example.org",
+      "mailto:pat@example.org%2Clee@example.org",
+      "mailto:pat@example.org&bcc=lee@example.org",
+      "mailto:pat@example.org\nBcc: lee@example.org",
+      "mailto: pat@example.org",
+      "mailto:pat",
+      "mailto:@example.org",
+      "mailto:pat@example",
+      "mailto:pat@@example.org",
+    ])
+      expect(normalizePostLinkHref(refused), refused).toBe(null);
+  });
+
   it("isAllowedPostLinkHref mirrors normalizePostLinkHref truthiness", () => {
     expect(isAllowedPostLinkHref("https://ok.test")).toBe(true);
     expect(isAllowedPostLinkHref("not a url")).toBe(false);

@@ -182,5 +182,7 @@ export function useMissionaryDonorRows(
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
     error: (query.error as Error | null) ?? null,
+    dataUpdatedAt: query.dataUpdatedAt,
+    refetch: query.refetch,
   };
 }

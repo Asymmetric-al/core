@@ -26,6 +26,7 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     profile: { id: "missionary-1" },
     actions: { refreshDonors: vi.fn() },
     donors: { filtered: [], hasMore: false },
+    status: { refusedNotSetUp: vi.fn() },
   }),
 }));
 

@@ -338,21 +338,29 @@ function PostComposerCard({
               : "Changes cannot be submitted."}
           </p>
         ) : null}
-        {vm.saveHold ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="status" className="text-sm text-muted-foreground">
-              {vm.saveHold.message}
-            </p>
+        <div
+          className={
+            vm.saveHold ? "flex flex-wrap items-center gap-2" : "sr-only"
+          }
+        >
+          <p
+            role="status"
+            data-testid="save-hold-status"
+            className="text-sm text-muted-foreground"
+          >
+            {vm.saveHold?.message ?? ""}
+          </p>
+          {vm.saveHold ? (
             <Button
               variant="outline"
               size="sm"
               disabled={vm.saveHold.refreshing}
               onClick={() => void vm.refreshHeldUpdate()}
             >
-              Refresh update
+              {vm.saveHold.changed ? "Reload update" : "Refresh update"}
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
         <ToggleGroup
           aria-label="Type of update"
           aria-describedby={readOnlyNoticeId}
@@ -668,7 +676,9 @@ function DiscardWritingDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Discard what you’re writing?</AlertDialogTitle>
           <AlertDialogDescription>
-            {`Editing ${target} replaces what’s in the composer. Save a draft first to keep it.`}
+            {vm.saveHold
+              ? `Editing ${target} replaces what’s in the composer.`
+              : `Editing ${target} replaces what’s in the composer. Save a draft first to keep it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -552,6 +552,74 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ]);
     });
 
+    it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
+      const post = (
+        await fx.db!.query(
+          "insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility) values ($1, $2, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+          [TA, user.missionary],
+        )
+      ).rows[0]!.id as string;
+      const comment = (
+        await fx.db!.query(
+          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
+          [TA, post, user.donor],
+        )
+      ).rows[0]!.id as string;
+      const postB = (
+        await fx.db!.query(
+          "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
+          [TB],
+        )
+      ).rows[0]!.id as string;
+      const commentB = (
+        await fx.db!.query(
+          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
+          [TB, postB, user.staffB],
+        )
+      ).rows[0]!.id as string;
+      const admin = createClient(url!, service!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      try {
+        const listed = (key: string) =>
+          admin
+            .from("post_comments")
+            .select(
+              `*, post:posts!${key}!inner(id, content, missionary_id, tenant_id)`,
+            )
+            .eq("post.tenant_id", TA)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true });
+        const one = (key: string) =>
+          admin
+            .from("post_comments")
+            .select(`*, post:posts!${key}(tenant_id)`)
+            .eq("id", comment)
+            .single();
+        for (const read of [listed, one]) {
+          const before = await read("post_id");
+          const after = await read("post_comments_same_tenant_post_fkey");
+          expect(before.error).toBeNull();
+          expect(after.error).toBeNull();
+          expect(after.data).toEqual(before.data);
+        }
+        const ids = (
+          (await listed("post_comments_same_tenant_post_fkey")).data ?? []
+        ).map((row) => (row as { id: string }).id);
+        expect(ids).toContain(comment);
+        expect(ids).not.toContain(commentB);
+      } finally {
+        await fx.db!.query(
+          "delete from public.post_comments where id = any($1::uuid[])",
+          [[comment, commentB]],
+        );
+        await fx.db!.query(
+          "delete from public.posts where id = any($1::uuid[])",
+          [[post, postB]],
+        );
+      }
+    });
+
     it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
       const inserted = await fx.db!.query<{ id: string; status: string }>(
         `insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility)
