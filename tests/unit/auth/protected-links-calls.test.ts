@@ -22,6 +22,7 @@ import {
   admitRecoveryRecipient,
   confirmProtectedLanding,
   consumeProtectedLanding,
+  extendLinkIssuanceLease,
   openProtectedLanding,
   pressProtectedLink,
   ProtectedLinksUnavailableError,
@@ -342,5 +343,26 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
     expect(
       await admitLinkRecipient(7, "staff", "recovery", "a@example.test"),
     ).toBe(false);
+  });
+
+  it("extends a held lease by naming the account, its holder and the seconds, and reads anything but true as lost (issue 2877 item 23)", async () => {
+    admin.answer = true;
+    expect(
+      await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "extend_link_issuance_lease",
+      { p_account: "a@example.test", p_token: "lease-token", p_seconds: 300 },
+    ]);
+    for (const answer of [false, null, "true", 1]) {
+      admin.answer = answer;
+      expect(
+        await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+      ).toBe(false);
+    }
+    admin.error = { message: "down" };
+    await expect(
+      extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
   });
 });

@@ -667,6 +667,24 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         const headers = new Headers(grant[1]?.headers);
         expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");
         expect(headers.get("apikey")).toBe("sb_secret_fixture");
+
+        vi.stubEnv("SUPABASE_SECRET_KEY", "");
+        provider.fetch.mockClear();
+        withSession("password");
+        await change({
+          currentPassword: NEXT,
+          newPassword: "a third account phrase",
+        });
+        const plain = provider.fetch.mock.calls.filter(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            "grant_type=password",
+          ),
+        );
+        expect(plain).toHaveLength(1);
+        const plainHeaders = new Headers(plain[0]![1]?.headers);
+        expect(plainHeaders.get("sb-forwarded-for")).toBeNull();
+        expect(plainHeaders.get("apikey")).toBeTruthy();
+        expect(plainHeaders.get("apikey")).not.toBe("sb_secret_fixture");
       } finally {
         vi.unstubAllEnvs();
       }
