@@ -1335,5 +1335,102 @@ describeLinux(
         "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
       );
     });
+
+    it("ignores a disabled stanza referencing the mirror list when discovering fallback", () => {
+      const fixture = aptFixture({
+        "apt-mirrors.txt": "http://azure.archive.ubuntu.com/ubuntu/\n",
+        "sources.list.d/ubuntu.sources":
+          "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nEnabled: no\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: resolute resolute-updates\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+      });
+      const result = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+
+      expect({
+        status: result.status,
+        mentionsNoFallback: result.stderr.includes(
+          "no runner image fallback mirror available",
+        ),
+        usedAzure: result.updateUris.some((entry) =>
+          entry.includes("azure.archive.ubuntu.com"),
+        ),
+      }).toEqual({
+        status: 100,
+        mentionsNoFallback: true,
+        usedAzure: false,
+      });
+    });
+
+    it("ignores a disabled stanza with a direct Azure URI when discovering fallback", () => {
+      const fixture = aptFixture({
+        "sources.list.d/ubuntu.sources":
+          "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: resolute\nComponents: main\nEnabled: no\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+      });
+      const result = fixture.run({
+        script: "install-postgresql-client.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+
+      expect({
+        status: result.status,
+        mentionsNoFallback: result.stderr.includes(
+          "no runner image fallback mirror available",
+        ),
+        usedAzure: result.updateUris.some((entry) =>
+          entry.includes("azure.archive.ubuntu.com"),
+        ),
+      }).toEqual({
+        status: 100,
+        mentionsNoFallback: true,
+        usedAzure: false,
+      });
+    });
+
+    it("skips mirror-list entries with unsupported restrictions and selects an unrestricted priority entry", () => {
+      const fixture = aptFixture({
+        "apt-mirrors.txt":
+          "http://suite-only.example.org/ubuntu/ suite:resolute\nhttp://arch-only.example.org/ubuntu/ arch:amd64\nhttp://azure.archive.ubuntu.com/ubuntu/ priority:1\n",
+        "sources.list.d/ubuntu.sources":
+          runnerImageAptFiles["sources.list.d/ubuntu.sources"],
+      });
+      const result = fixture.run({
+        script: "install-canvas-deps.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.updateUris).toHaveLength(2);
+      expect(result.updateUris[1]).toBe(
+        "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+      );
+    });
+
+    it("reports no fallback when every mirror-list entry carries unsupported restrictions", () => {
+      const fixture = aptFixture({
+        "apt-mirrors.txt":
+          "http://suite-only.example.org/ubuntu/ suite:resolute\nhttp://arch-only.example.org/ubuntu/ arch:amd64\n",
+        "sources.list.d/ubuntu.sources":
+          runnerImageAptFiles["sources.list.d/ubuntu.sources"],
+      });
+      const result = fixture.run({
+        script: "install-postgresql-client.sh",
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+      });
+
+      expect({
+        status: result.status,
+        mentionsNoFallback: result.stderr.includes(
+          "no runner image fallback mirror available",
+        ),
+        usedRestricted: result.updateUris.some((entry) =>
+          entry.includes("suite-only.example.org"),
+        ),
+      }).toEqual({
+        status: 100,
+        mentionsNoFallback: true,
+        usedRestricted: false,
+      });
+    });
   },
 );
