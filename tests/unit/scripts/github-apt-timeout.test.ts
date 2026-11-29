@@ -77,6 +77,7 @@ done
 exec "$@"`,
     timeout: `printf 'timeout %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 if [ "$#" -lt 3 ] || [ "$1" != "--kill-after=10s" ]; then exit 96; fi
+bound_seconds="\${2%s}"
 shift 2
 set +e
 "$@"
@@ -88,6 +89,13 @@ if [ -f "$FIXTURE_STATE/timeout-advances" ]; then
   t_count=$((t_count + 1))
   printf '%s\\n' "$t_count" > "$FIXTURE_STATE/timeout-count"
   advance=$(sed -n "\${t_count}p" "$FIXTURE_STATE/timeout-advances")
+  if [ "$advance" = "auto" ]; then
+    if [ "$cmd_status" -eq 124 ]; then
+      advance="$bound_seconds"
+    else
+      advance=5
+    fi
+  fi
   if [ -n "$advance" ] && [ -f "$FIXTURE_STATE/clock" ]; then
     IFS='. ' read -r now_sec _ < "$FIXTURE_STATE/clock"
     printf '%s.00 0.00\\n' "$((now_sec + advance))" > "$FIXTURE_STATE/clock"
@@ -297,7 +305,14 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
         else
           printf 'E: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
         fi
-        exit "\${status:-100}"
+        unreachable_rc=100
+        if [ -f "$FIXTURE_STATE/unreachable-exit-status" ]; then
+          read -r unreachable_rc < "$FIXTURE_STATE/unreachable-exit-status"
+        fi
+        if [ -n "$status" ] && [ "$status" -ne 0 ]; then
+          exit "$status"
+        fi
+        exit "$unreachable_rc"
       fi
       for uri in $failed_uris; do
         if [ "$localized" -eq 1 ]; then
@@ -373,6 +388,7 @@ fi`,
       updateStatuses = [0],
       installStatuses = [0],
       unreachableHosts,
+      unreachableExitStatus,
       forceZeroWarningOnUnreachable = false,
       checkLocale = false,
       unattributableUpdateError = false,
@@ -389,10 +405,11 @@ fi`,
       updateStatuses?: number[];
       installStatuses?: number[];
       unreachableHosts?: string[];
+      unreachableExitStatus?: number;
       forceZeroWarningOnUnreachable?: boolean;
       checkLocale?: boolean;
       unattributableUpdateError?: boolean;
-      timeoutAdvances?: number[];
+      timeoutAdvances?: (number | "auto")[];
       sleepAdvancesClock?: boolean;
       dateEpochs?: number[];
       interruptDpkgOnFirstInstall?: boolean;
@@ -409,6 +426,14 @@ fi`,
       rmSync(path.join(stateDir, "timeout-count"), { force: true });
       rmSync(path.join(stateDir, "date-count"), { force: true });
       rmSync(path.join(stateDir, "dpkg-interrupted"), { force: true });
+      if (unreachableExitStatus !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "unreachable-exit-status"),
+          `${unreachableExitStatus}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "unreachable-exit-status"), { force: true });
+      }
       if (interruptDpkgOnFirstInstall) {
         writeFileSync(
           path.join(stateDir, "interrupt-dpkg-on-first-install"),
@@ -1348,9 +1373,16 @@ describeLinux(
       });
       const output = `${result.stdout}\n${result.stderr}`;
 
-      expect(result.status).not.toBe(0);
+      expect(result.status).toBe(100);
       expect(output).not.toContain("top-secret-token");
       expect(output).not.toContain("ci-user:");
+      expect(
+        result.updateUris.some((entry) => entry.includes("mirror.example.org")),
+      ).toBe(false);
+      expect(result.updateUris).toEqual([
+        "https://archive.ubuntu.com/ubuntu",
+        "https://archive.ubuntu.com/ubuntu",
+      ]);
     });
 
     it.each(installCases)(
@@ -1817,6 +1849,70 @@ describeLinux(
           updateFailed: true,
           stepFailed: true,
           installFailed: true,
+        });
+      },
+    );
+
+    it.each(installCases)(
+      "%s stays on the fallback mirror during the pre-retry refresh instead of re-hanging on the official archive",
+      (script) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+          unreachableExitStatus: 124,
+          installStatuses: [100, 0],
+          timeoutAdvances: ["auto", 5, 240, "auto", 5],
+          sleepAdvancesClock: true,
+        });
+
+        expect({
+          status: result.status,
+          updateUris: result.updateUris,
+          installUris: result.installUris,
+        }).toEqual({
+          status: 0,
+          updateUris: [
+            "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+          ],
+          installUris: [
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+          ],
+        });
+      },
+    );
+
+    it.each(installCases)(
+      "%s reserves enough remaining budget for the fallback source when the first source hangs under a tight budget",
+      (script) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+          unreachableExitStatus: 124,
+          timeoutAdvances: ["auto", 5, 5],
+          sleepAdvancesClock: true,
+          env: { APT_STEP_TIMEOUT_SECONDS: "80" },
+        });
+
+        expect({
+          status: result.status,
+          firstUpdateCall: result.calls[0],
+          updateUris: result.updateUris,
+          installUris: result.installUris,
+        }).toEqual({
+          status: 0,
+          firstUpdateCall: "timeout --kill-after=10s 27s apt-get update",
+          updateUris: [
+            "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+          ],
+          installUris: [
+            "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+          ],
         });
       },
     );
