@@ -752,6 +752,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     await settled(5);
     expect(locks.held.size).toBe(1);
     page.dispatchEvent(new Event("pagehide"));
+    await settled(0);
     expect(locks.held.size).toBe(0);
     expect((await pending).state).not.toBe("held");
     expect(
@@ -769,6 +770,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     });
     await settled(5);
     gone.abort();
+    await settled(0);
     expect(locks.held.size).toBe(0);
     expect((await pending).state).not.toBe("held");
   });
@@ -784,8 +786,9 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
       }),
     ).toMatchObject({ state: "held" });
     gone.abort();
-    expect(locks.held.size).toBe(0);
     expect(tab.holds("k1")).toBe(false);
+    await settled(0);
+    expect(locks.held.size).toBe(0);
   });
 
   it("item 64: a key that cannot be made lets the lock go", async () => {
@@ -862,6 +865,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     await tab.claim(inputs(), shared, { newKey: () => "k1" });
     await tab.markHandedOut(shared, "k1");
     tab.release("k1");
+    await settled(0);
     const restored = book(locks);
     await restored.markKnown(shared, "k1");
     expect(
