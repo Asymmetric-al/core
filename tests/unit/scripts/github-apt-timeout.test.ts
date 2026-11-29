@@ -87,6 +87,121 @@ if [ -f "$counter" ]; then read -r count < "$counter"; fi
 count=$((count + 1))
 printf '%s\\n' "$count" > "$counter"
 status=$(sed -n "\${count}p" "$FIXTURE_STATE/$operation-statuses")
+if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
+  source_files=()
+  for source_file in "$APT_ETC_DIR/sources.list" "$APT_ETC_DIR"/sources.list.d/*.list "$APT_ETC_DIR"/sources.list.d/*.sources; do
+    if [ -f "$source_file" ]; then
+      source_files+=("$source_file")
+    fi
+  done
+  active_uris=""
+  if [ "\${#source_files[@]}" -gt 0 ]; then
+    active_uris=$(awk '
+    function emit(tok) {
+      if (tok ~ /^https?:\\/\\// || tok ~ /^mirror\\+file:/) print tok
+    }
+    function scan_tokens(val, all, tok) {
+      while (match(val, /^[[:space:]]*[^[:space:]]+/)) {
+        tok = substr(val, 1, RLENGTH)
+        val = substr(val, RLENGTH + 1)
+        sub(/^[[:space:]]*/, "", tok)
+        if (tok ~ /^#/) return
+        emit(tok)
+        if (!all) return
+      }
+    }
+    FNR == 1 {
+      fmt = "list"
+      if (FILENAME ~ /\\.sources$/) fmt = "deb822"
+      in_uris = 0
+    }
+    {
+      line = $0
+      if (fmt == "deb822") {
+        if (line ~ /^[^[:space:]#][^:]*:/) {
+          match(line, /^[^:]*:/)
+          prefix = substr(line, 1, RLENGTH)
+          in_uris = (tolower(prefix) == "uris:")
+          if (in_uris) scan_tokens(substr(line, RLENGTH + 1), 1)
+        } else if (line ~ /^[[:space:]]*$/) {
+          in_uris = 0
+        } else if (in_uris && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
+          scan_tokens(line, 1)
+        }
+      } else if (match(line, /^[[:space:]]*deb(-src)?[[:space:]]+(\\[[^]]*\\][[:space:]]+)?/)) {
+        scan_tokens(substr(line, RLENGTH + 1), 0)
+      }
+    }
+  ' "\${source_files[@]}")
+  fi
+  resolved_uris=""
+  for uri in $active_uris; do
+    if [ "$uri" = "mirror+file:/etc/apt/apt-mirrors.txt" ] || [ "$uri" = "mirror+file:$APT_ETC_DIR/apt-mirrors.txt" ]; then
+      if [ -f "$APT_ETC_DIR/apt-mirrors.txt" ]; then
+        while IFS= read -r mirror_line; do
+          mirror_token=$(printf '%s\\n' "$mirror_line" | awk '{if ($1 != "" && $1 !~ /^#/) print $1}')
+          if [ -n "$mirror_token" ]; then
+            resolved_uris="$resolved_uris $mirror_token"
+          fi
+        done < "$APT_ETC_DIR/apt-mirrors.txt"
+      fi
+    else
+      resolved_uris="$resolved_uris $uri"
+    fi
+  done
+  if [ "$operation" = "update" ]; then
+    printf '%s\\n' "$resolved_uris" | xargs >> "$FIXTURE_STATE/update-uris"
+    failed_uris=""
+    for uri in $resolved_uris; do
+      host=$(printf '%s' "$uri" | sed -E 's|^https?://([^/@]+@)?([^/:]+).*|\\2|')
+      if grep -Fxq "$host" "$FIXTURE_STATE/unreachable-hosts"; then
+        failed_uris="$failed_uris $uri"
+      fi
+    done
+    if [ -n "$failed_uris" ]; then
+      rm -f "$FIXTURE_STATE/index-ready"
+      idx=0
+      for uri in $failed_uris; do
+        idx=$((idx + 1))
+        printf 'Err:%s %s resolute InRelease\\n  Could not wait for server fd - select (11: Resource temporarily unavailable)\\n' "$idx" "$uri"
+      done
+      strict_error=0
+      if [ ! -f "$FIXTURE_STATE/force-zero-warning" ]; then
+        if grep -Eq 'APT::Update::Error-Mode[[:space:]]+"any"[[:space:]]*;' "$APT_ETC_DIR"/apt.conf.d/* 2>/dev/null; then
+          strict_error=1
+        fi
+        case " $* " in
+          *" --error-on=any "*|*" -eany "*|*" APT::Update::Error-Mode=any "*) strict_error=1 ;;
+        esac
+      fi
+      if [ "$strict_error" -eq 1 ]; then
+        for uri in $failed_uris; do
+          printf 'E: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+        done
+        printf 'E: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+        exit "\${status:-100}"
+      fi
+      for uri in $failed_uris; do
+        printf 'W: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+      done
+      printf 'W: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+      exit "\${status:-0}"
+    fi
+    printf '%s\\n' "$resolved_uris" | xargs > "$FIXTURE_STATE/index-ready"
+    exit "\${status:-0}"
+  fi
+  if [ "$operation" = "install" ]; then
+    if [ ! -f "$FIXTURE_STATE/index-ready" ]; then
+      first_pkg=""
+      for arg in "$@"; do
+        case "$arg" in install|-y|-*) ;; *) first_pkg="$arg"; break ;; esac
+      done
+      printf 'E: Unable to locate package %s\\n' "\${first_pkg:-unknown}" >&2
+      exit 100
+    fi
+    printf '%s\\n' "$resolved_uris" | xargs >> "$FIXTURE_STATE/install-uris"
+  fi
+fi
 exit "\${status:-0}"`,
     sleep: `printf 'sleep %s\\n' "$*" >> "$FIXTURE_STATE/calls"`,
   };
@@ -107,14 +222,34 @@ exit "\${status:-0}"`,
       script = "prepare-apt.sh",
       updateStatuses = [0],
       installStatuses = [0],
+      unreachableHosts,
+      forceZeroWarningOnUnreachable = false,
       env = {},
     }: {
       script?: AptScript;
       updateStatuses?: number[];
       installStatuses?: number[];
+      unreachableHosts?: string[];
+      forceZeroWarningOnUnreachable?: boolean;
       env?: Record<string, string>;
     } = {}) {
       writeFileSync(path.join(stateDir, "calls"), "");
+      writeFileSync(path.join(stateDir, "update-uris"), "");
+      writeFileSync(path.join(stateDir, "install-uris"), "");
+      rmSync(path.join(stateDir, "index-ready"), { force: true });
+      if (unreachableHosts !== undefined) {
+        writeFileSync(
+          path.join(stateDir, "unreachable-hosts"),
+          `${unreachableHosts.join("\n")}\n`,
+        );
+      } else {
+        rmSync(path.join(stateDir, "unreachable-hosts"), { force: true });
+      }
+      if (forceZeroWarningOnUnreachable) {
+        writeFileSync(path.join(stateDir, "force-zero-warning"), "1\n");
+      } else {
+        rmSync(path.join(stateDir, "force-zero-warning"), { force: true });
+      }
       for (const [operation, statuses] of [
         ["update", updateStatuses],
         ["install", installStatuses],
@@ -146,6 +281,12 @@ exit "\${status:-0}"`,
         stdout: result.stdout,
         error: result.error,
         calls: readFileSync(path.join(stateDir, "calls"), "utf8")
+          .split("\n")
+          .filter(Boolean),
+        updateUris: readFileSync(path.join(stateDir, "update-uris"), "utf8")
+          .split("\n")
+          .filter(Boolean),
+        installUris: readFileSync(path.join(stateDir, "install-uris"), "utf8")
           .split("\n")
           .filter(Boolean),
       };
@@ -619,6 +760,83 @@ describeLinux.each(installCases)(
           ),
           calls: result.calls,
         }).toEqual({ failed: true, diagnostic: true, calls: updateCalls });
+      },
+    );
+  },
+);
+
+const runnerImageAptFiles = {
+  "apt-mirrors.txt":
+    "http://azure.archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n",
+  "sources.list.d/ubuntu.sources":
+    "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute resolute-updates resolute-backports\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: resolute-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+};
+
+describeLinux(
+  "github apt survives official archive outage via runner image mirror (AL-2671)",
+  () => {
+    it.each(installCases)(
+      "%s falls back to the runner image mirror when official archive update fails or exits 0 with warnings",
+      (script) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+          forceZeroWarningOnUnreachable: true,
+        });
+
+        expect({
+          status: result.status,
+          unableToLocate: result.stderr.includes("Unable to locate package"),
+        }).toEqual({ status: 0, unableToLocate: false });
+        expect(fixture.read("apt.conf.d/99-core-ci-error-mode")).toBe(
+          'APT::Update::Error-Mode "any";\n',
+        );
+        expect(result.updateUris).toHaveLength(2);
+        expect(result.updateUris[0]).toContain(
+          "https://archive.ubuntu.com/ubuntu",
+        );
+        expect(result.updateUris[1]).toBe(
+          "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+        );
+        expect(result.installUris).toEqual([
+          "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+        ]);
+        expect(fixture.read("sources.list.d/ubuntu.sources")).toContain(
+          "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg",
+        );
+      },
+    );
+
+    it.each(installCases)(
+      "%s also installs through a direct Azure mirror in legacy sources.list when official archive is unreachable",
+      (script) => {
+        const fixture = aptFixture({
+          "sources.list":
+            "deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu resolute main universe\ndeb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu resolute-security main universe\n",
+        });
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+        });
+
+        expect({
+          status: result.status,
+          unableToLocate: result.stderr.includes("Unable to locate package"),
+        }).toEqual({ status: 0, unableToLocate: false });
+        expect(result.updateUris).toHaveLength(2);
+        expect(result.updateUris[0]).toContain(
+          "https://archive.ubuntu.com/ubuntu",
+        );
+        expect(result.updateUris[1]).toBe(
+          "http://azure.archive.ubuntu.com/ubuntu http://azure.archive.ubuntu.com/ubuntu",
+        );
+        expect(result.installUris).toEqual([
+          "http://azure.archive.ubuntu.com/ubuntu http://azure.archive.ubuntu.com/ubuntu",
+        ]);
+        expect(fixture.read("sources.list")).toContain(
+          "[arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg]",
+        );
       },
     );
   },
