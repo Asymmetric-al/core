@@ -1026,9 +1026,9 @@ jobs:
             esac
           done
           vercel_enabled="false"
-          if [[ "${VERCEL_ENV_READY,,}" == "true" ]]; then
-            vercel_enabled="true"
-          fi
+          case "${VERCEL_ENV_READY:-}" in
+            [Tt][Rr][Uu][Ee]) vercel_enabled="true" ;;
+          esac
           failed_csv="$(join_csv ${failed_steps[@]+"${failed_steps[@]}"})"
           cancelled_csv="$(join_csv ${cancelled_steps[@]+"${cancelled_steps[@]}"})"
           not_run_csv="$(join_csv ${not_run_steps[@]+"${not_run_steps[@]}"})"
