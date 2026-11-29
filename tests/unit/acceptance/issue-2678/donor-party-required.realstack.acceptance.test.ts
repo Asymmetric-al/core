@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await readState()).toEqual(before);
       }));
 
-    it("3. after r5b, every live donor writer succeeds without the fill trigger and no pg_proc function inserts into donors without party_id", () =>
+    it("3. after r5b, no pg_proc function inserts into donors without party_id, begin_donation_saga, atomic_create_donation_with_audit, add_partner and private.insert_giver_donor succeed directly without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
       tx(db, async () => {
         const col = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",

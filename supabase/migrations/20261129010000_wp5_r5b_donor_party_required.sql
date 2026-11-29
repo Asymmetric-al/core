@@ -4,12 +4,15 @@
 -- trigger of 20261125050100 and its function are dropped.
 --
 -- Expand-then-contract (plan 7.4; working rule 1): release 8 deployed every
--- live donor writer naming party_id through public.donor_party_for_insert
--- (public.begin_donation_saga, public.atomic_create_donation_with_audit,
--- tenant_guard.add_partner, tenant_guard.money_apply_payment_event and
--- private.insert_giver_donor); no TypeScript or SQL path inserts into
--- public.donors without a Party, and production held 0 donors with NULL
--- party_id.
+-- shipped donor writer naming party_id. Four shipped writers obtain a Party
+-- through public.donor_party_for_insert (public.begin_donation_saga,
+-- public.atomic_create_donation_with_audit, tenant_guard.add_partner and
+-- tenant_guard.money_apply_payment_event); the fifth,
+-- private.insert_giver_donor, takes party_id as a required argument and
+-- refuses any Party not in the entered organization (42501) before inserting.
+-- No shipped TypeScript or SQL writer inserts into public.donors without a
+-- Party. The count gate below enforces that 0 donors have NULL party_id at
+-- the moment of the release before any DDL executes.
 --
 -- 1. Lock public.donors in ACCESS EXCLUSIVE mode up front (under
 --    lock_timeout = '5s'). Both DROP TRIGGER and ALTER COLUMN SET NOT NULL
@@ -33,11 +36,17 @@
 --    every donor carries both a non-NULL party_id and its matching tenant_id.
 --
 -- Locks at migration time, held from LOCK TABLE to COMMIT:
---   ACCESS EXCLUSIVE on public.donors (every reader and writer on
---   public.donors waits behind it until COMMIT, bounded on acquisition by
---   lock_timeout = '5s'), plus object locks on the dropped trigger and
---   function. On 55P03 (lock timeout) nothing is changed; dispatch the
---   release again in a quiet window.
+--   ACCESS EXCLUSIVE on public.donors, plus object locks on the dropped
+--   trigger and function. A long reader on public.donors can delay acquisition
+--   for up to this file's lock_timeout = '5s' (which bounds acquisition only,
+--   not the hold). While the request is pending and while the lock is held to
+--   COMMIT, every incoming reader and writer on public.donors (including a
+--   later gift transaction) queues behind it and waits by its own
+--   statement_timeout or non-zero lock_timeout, not by this file's 5s timeout.
+--   Under the held lock, the NULL count gate and ALTER COLUMN party_id SET NOT
+--   NULL validation make two separate passes over public.donors. On 55P03
+--   (lock timeout) nothing is changed; dispatch the release again from branch
+--   production in a quiet window.
 --
 -- Recovery. A second run after COMMIT stops at DROP TRIGGER (42704, trigger
 -- does not exist) inside the transaction and changes nothing. This file has
