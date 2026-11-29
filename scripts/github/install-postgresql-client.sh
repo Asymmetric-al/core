@@ -1,36 +1,64 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export LC_ALL=C
+
 APT_ETC_DIR="${APT_ETC_DIR:-/etc/apt}"
+APT_MONOTONIC_CLOCK_FILE="${APT_MONOTONIC_CLOCK_FILE:-/proc/uptime}"
 APT_STEP_TIMEOUT_SECONDS="${APT_STEP_TIMEOUT_SECONDS:-480}"
-if ! [[ "$APT_STEP_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
-  echo "APT_STEP_TIMEOUT_SECONDS must be a positive integer, got: ${APT_STEP_TIMEOUT_SECONDS}" >&2
+if ! [[ "$APT_STEP_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_STEP_TIMEOUT_SECONDS}" -gt 4 ] || [ "$APT_STEP_TIMEOUT_SECONDS" -gt 3600 ]; then
+  echo "APT_STEP_TIMEOUT_SECONDS must be a positive integer <= 3600, got: ${APT_STEP_TIMEOUT_SECONDS}" >&2
   exit 1
 fi
 
-APT_STEP_DEADLINE_EPOCH=$(($(date +%s) + APT_STEP_TIMEOUT_SECONDS))
-export APT_STEP_DEADLINE_EPOCH APT_STEP_TIMEOUT_SECONDS
+monotonic_seconds() {
+  local uptime_secs=""
+  if [ ! -r "$APT_MONOTONIC_CLOCK_FILE" ]; then
+    echo "Cannot read monotonic clock file: ${APT_MONOTONIC_CLOCK_FILE}" >&2
+    exit 1
+  fi
+  IFS='. ' read -r uptime_secs _ <"$APT_MONOTONIC_CLOCK_FILE" || true
+  if ! [[ "$uptime_secs" =~ ^[0-9]+$ ]] || [ "${#uptime_secs}" -gt 10 ]; then
+    echo "Invalid monotonic clock reading from ${APT_MONOTONIC_CLOCK_FILE}" >&2
+    exit 1
+  fi
+  printf '%s\n' "$uptime_secs"
+}
 
-bash scripts/github/prepare-apt.sh
+format_source_origin() {
+  local uri="$1"
+  printf '%s' "$uri" | sed -E 's|^(https?://)([^/@]+@)?([^/:?#]+).*|\1\3|'
+}
+
+install_stdout=""
+install_stderr=""
+trap 'rm -f "$install_stdout" "$install_stderr"' EXIT
+install_stdout=$(mktemp)
+install_stderr=$(mktemp)
+
+APT_STEP_DEADLINE_SECONDS=$(($(monotonic_seconds) + APT_STEP_TIMEOUT_SECONDS))
+export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
+
+APT_PRESERVE_ACTIVE_SOURCE=0 bash scripts/github/prepare-apt.sh
 
 APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"
-if ! [[ "$APT_GET_INSTALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
-  echo "APT_GET_INSTALL_TIMEOUT_SECONDS must be a positive integer, got: ${APT_GET_INSTALL_TIMEOUT_SECONDS}" >&2
+if ! [[ "$APT_GET_INSTALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_GET_INSTALL_TIMEOUT_SECONDS}" -gt 4 ] || [ "$APT_GET_INSTALL_TIMEOUT_SECONDS" -gt 3600 ]; then
+  echo "APT_GET_INSTALL_TIMEOUT_SECONDS must be a positive integer <= 3600, got: ${APT_GET_INSTALL_TIMEOUT_SECONDS}" >&2
   exit 1
 fi
 
 active_apt_source() {
-  local kind uri sanitized_uri
+  local kind uri origin
   if [ -f "$APT_ETC_DIR/.core-ci-apt-source" ] && IFS=$'\t' read -r kind uri <"$APT_ETC_DIR/.core-ci-apt-source"; then
-    sanitized_uri=$(printf '%s' "$uri" | sed -E 's|(https?://)[^/@]+@|\1|g')
+    origin=$(format_source_origin "$uri")
     if [ "$kind" = "fallback" ]; then
-      printf 'runner image mirror (%s)' "$sanitized_uri"
+      printf 'runner image mirror (%s)' "$origin"
     else
-      printf 'official Ubuntu archive (%s)' "$sanitized_uri"
+      printf 'official Ubuntu archive (%s)' "$origin"
     fi
     return 0
   fi
-  printf 'official Ubuntu archive (https://archive.ubuntu.com/ubuntu)'
+  printf 'official Ubuntu archive (https://archive.ubuntu.com)'
 }
 
 attempt_timeout=""
@@ -39,8 +67,8 @@ last_install_status=0
 
 resolve_install_timeout() {
   local now remaining max_attempt
-  now=$(date +%s)
-  remaining=$((APT_STEP_DEADLINE_EPOCH - now))
+  now=$(monotonic_seconds)
+  remaining=$((APT_STEP_DEADLINE_SECONDS - now))
   max_attempt=$((remaining - 10))
   if [ "$max_attempt" -lt 1 ]; then
     echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted using $(active_apt_source)" >&2
@@ -60,11 +88,15 @@ bounded_apt_install() {
     return 124
   fi
   if sudo timeout --kill-after=10s "${attempt_timeout}s" \
-    apt-get install -y postgresql-client; then
+    apt-get install -y postgresql-client >"$install_stdout" 2>"$install_stderr"; then
+    cat "$install_stdout"
+    cat "$install_stderr" >&2
     last_install_status=0
     return 0
   else
     last_install_status=$?
+    cat "$install_stdout"
+    cat "$install_stderr" >&2
     return "$last_install_status"
   fi
 }
@@ -74,14 +106,64 @@ if ! bounded_apt_install; then
   if [ "$budget_exhausted" -eq 1 ]; then
     exit "$first_status"
   fi
-  remaining=$((APT_STEP_DEADLINE_EPOCH - $(date +%s)))
+  remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
   if [ "$remaining" -le 15 ]; then
     echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted using $(active_apt_source) (exit ${first_status})" >&2
     exit "$first_status"
   fi
-  echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); refreshing apt index and retrying once"
+
+  need_repair=0
+  if [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
+    need_repair=1
+  elif grep -Eq '(dpkg was interrupted|dpkg: error|Sub-process /usr/bin/dpkg|Unpacking |Setting up |half-installed|unconfigured)' "$install_stdout" "$install_stderr"; then
+    need_repair=1
+  fi
+
+  if [ "$need_repair" -eq 1 ]; then
+    if ! resolve_install_timeout; then
+      exit 124
+    fi
+    repair_status=0
+    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
+      repair_status=0
+    else
+      repair_status=$?
+    fi
+    if [ "$repair_status" -ne 0 ]; then
+      echo "apt-get install (postgresql-client) stopped: interrupted package state repair (dpkg --configure -a) failed (exit ${repair_status})" >&2
+      exit "$repair_status"
+    fi
+    remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+    if [ "$remaining" -le 15 ]; then
+      echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted after package repair using $(active_apt_source) (exit ${first_status})" >&2
+      exit "$first_status"
+    fi
+    echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); repaired interrupted package state (dpkg --configure -a), refreshing apt index and retrying once"
+  else
+    echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); refreshing apt index and retrying once"
+  fi
+
   sleep 5
+  APT_PRESERVE_ACTIVE_SOURCE=1
+  export APT_PRESERVE_ACTIVE_SOURCE
   bash scripts/github/prepare-apt.sh
+
+  if [ "$need_repair" -eq 1 ]; then
+    if ! resolve_install_timeout; then
+      exit 124
+    fi
+    repair_status=0
+    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
+      repair_status=0
+    else
+      repair_status=$?
+    fi
+    if [ "$repair_status" -ne 0 ]; then
+      echo "apt-get install (postgresql-client) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+      exit "$repair_status"
+    fi
+  fi
+
   if ! bounded_apt_install; then
     second_status=$last_install_status
     if [ "$budget_exhausted" -eq 0 ]; then
