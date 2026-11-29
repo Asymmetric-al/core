@@ -107,6 +107,13 @@ function denormalizeTransportPagePath(pagePath: string): string {
   return pagePath;
 }
 
+export function carriesNameGeneration(normalizedPathname: string): boolean {
+  return (
+    normalizedPathname === "/api/auth/recovery" ||
+    normalizedPathname.startsWith("/auth/link/")
+  );
+}
+
 export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
   if (/%2f/i.test(pathname)) return null;
   let decoded: string;
