@@ -32,6 +32,7 @@ const authOptions: AuthMiddlewareOptions = {
     "/",
     "/about",
     "/auth/callback",
+    "/auth/link",
     "/faq",
     "/financials",
     "/register",

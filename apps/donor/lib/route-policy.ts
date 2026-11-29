@@ -43,6 +43,7 @@ export const DONOR_ACCOUNT_ROOTS = [
   "/register",
   "/forgot-password",
   "/auth/callback",
+  "/auth/link",
   "/checkout",
   "/no-access",
   "/api",

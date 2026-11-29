@@ -58,6 +58,7 @@ export const nextConfig: NextConfig & {
     return [
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
+      { source: "/auth/link/:path*", headers: protectedActionHeaders },
     ];
   },
   async redirects() {
