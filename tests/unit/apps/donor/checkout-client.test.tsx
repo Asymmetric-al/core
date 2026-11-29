@@ -28,7 +28,8 @@ type Outcome =
   | "decline"
   | "authentication_failure"
   | "lost"
-  | "lost_after_success";
+  | "lost_after_success"
+  | "bare_validation";
 
 const stripe = vi.hoisted(() => ({
   loads: [] as Array<{ key: string; options: { stripeAccount?: string } }>,
@@ -113,6 +114,8 @@ function instance(key: string, options: { stripeAccount?: string }) {
       }
       if (outcome === "lost")
         return { error: { type: "api_connection_error" } };
+      if (outcome === "bare_validation")
+        return { error: { type: "validation_error" } };
       stripe.intents.set(secret, { status: "succeeded" });
       if (outcome === "lost_after_success")
         return { error: { type: "api_connection_error" } };
@@ -2011,5 +2014,40 @@ describe("AL-2681 part C fix round F3: the mark ends when the gift's outcome is 
     configAnswer = { status: 0, body: null };
     render(<CheckoutPageClient {...props()} />);
     expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+  });
+});
+
+describe("AL-2681 part C fix round F4: no fallback to 'wasn't charged' when a payment may exist", () => {
+  const NOT_STARTED =
+    "Your payment didn't start, and your card wasn't charged. Please try again.";
+
+  it("a second tab, after the first was handed this gift's payment: a validation error with no message from the card form says we could not confirm", async () => {
+    await aPaymentWasHandedOut();
+    stripe.submit.mockResolvedValueOnce({
+      error: { type: "validation_error" },
+    });
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      UNCONFIRMED_ONLY,
+    );
+  });
+
+  it("with no payment handed out for the gift, the same error says the payment did not start", async () => {
+    stripe.submit.mockResolvedValueOnce({
+      error: { type: "validation_error" },
+    });
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+  });
+
+  it("a replayed payment's confirmation refused with a bare validation error says we could not confirm", async () => {
+    stripe.outcomes = ["bare_validation"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      UNCONFIRMED_ONLY,
+    );
   });
 });
