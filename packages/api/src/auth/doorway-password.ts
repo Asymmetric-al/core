@@ -61,6 +61,7 @@ export interface PasswordLanding {
   title: string;
   message: string;
   button: string;
+  passwordLabel?: string;
   checkHeldRecovery?: boolean;
   tokenOf(credential: string): string | null;
   beforeConfirm?(
@@ -160,7 +161,7 @@ export function passwordLandingProducer(
         step: "password",
         button: spec.button,
         password: {
-          label: "New password",
+          label: spec.passwordLabel ?? "New password",
           hint: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
         },
         error,
