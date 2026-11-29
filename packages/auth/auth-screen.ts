@@ -52,18 +52,42 @@ function providerRefusedTheSession(error: unknown): boolean {
   );
 }
 
+const KEY_SET_PATH = /\/\.well-known\/jwks\.json(?:[?#]|$)/;
+
+function keySetWatch() {
+  const watch = {
+    failed: false,
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const keySet = KEY_SET_PATH.test(url);
+      try {
+        const response = await fetch(input, init);
+        if (keySet && !response.ok) watch.failed = true;
+        return response;
+      } catch (error) {
+        if (keySet) watch.failed = true;
+        throw error;
+      }
+    }) as typeof fetch,
+  };
+  return watch;
+}
+
 export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
+  const keySet = keySetWatch();
   let read;
   try {
-    const supabase = await createClient(null);
+    const supabase = await createClient(null, { fetch: keySet.fetch });
     read = await supabase.auth.getClaims();
   } catch {
     return "unavailable";
   }
   const { data, error } = read;
   if (error) {
-    return providerRefusedTheSession(error) ? null : "unavailable";
+    return keySet.failed || !providerRefusedTheSession(error)
+      ? "unavailable"
+      : null;
   }
   if (!data?.claims) {
     return null;
