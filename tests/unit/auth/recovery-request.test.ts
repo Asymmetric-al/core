@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  after: [] as Array<() => Promise<void> | void>,
+  sender: vi.fn(),
+  send: vi.fn(),
+  token: vi.fn(),
+  issue: vi.fn(),
+  take: vi.fn(),
+  suppressed: vi.fn(),
+}));
+
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  after: (task: () => Promise<void>) => {
+    h.after.push(task);
+  },
+}));
+vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  readAuthSender: h.sender,
+  sendAuthMail: h.send,
+}));
+vi.mock("../../../packages/api/src/auth/auth-links", () => ({
+  generateProviderToken: h.token,
+}));
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  issueProtectedLink: h.issue,
+  takeLinkIssuance: h.take,
+}));
+vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+  hasHardSuppression: h.suppressed,
+}));
+
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+import {
+  POST,
+  RECOVERY_SENT,
+} from "../../../packages/api/src/auth/recovery-request";
+
+const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+const SENDER = {
+  apiKey: "re_fixture",
+  fromEmail: "care@a.example.test",
+  fromName: "Give Hope",
+  replyTo: null,
+};
+const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+
+function ask(email: unknown, headers: Record<string, string> = {}) {
+  return POST(
+    new Request("https://request-host.example.test/admin/api/auth/recovery", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-asym-name-tenant": TENANT,
+        "x-asym-name-generation": "7",
+        "x-asym-front-visitor": "198.51.100.23",
+        ...headers,
+      },
+      body: JSON.stringify({ email }),
+    }),
+  );
+}
+
+async function settle() {
+  while (h.after.length) await h.after.shift()!();
+}
+
+const logs: string[] = [];
+
+beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+  h.after.length = 0;
+  logs.length = 0;
+  for (const fn of [h.sender, h.send, h.token, h.issue, h.take, h.suppressed])
+    fn.mockReset();
+  h.sender.mockResolvedValue(SENDER);
+  h.take.mockResolvedValue(true);
+  h.suppressed.mockResolvedValue(false);
+  h.send.mockResolvedValue(true);
+  h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
+  for (const level of ["log", "info", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("AL-2671 N4 2a: asking for a recovery link on the organization's name", () => {
+  it("answers known, unknown and unconfirmed addresses with one body and status before any work that depends on the address", async () => {
+    h.token
+      .mockResolvedValueOnce({
+        userId: USER,
+        email: "known@example.test",
+        tokenHash: HASH,
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        userId: USER,
+        email: "unconfirmed@example.test",
+        tokenHash: HASH,
+      });
+    const answers = [];
+    for (const email of [
+      "known@example.test",
+      "nobody@example.test",
+      "unconfirmed@example.test",
+    ]) {
+      const response = await ask(email);
+      answers.push({
+        status: response.status,
+        body: await response.text(),
+        cache: response.headers.get("cache-control"),
+      });
+      expect(h.token).not.toHaveBeenCalled();
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(JSON.parse(answers[0]!.body)).toEqual(RECOVERY_SENT);
+    await settle();
+    expect(h.token).toHaveBeenCalledTimes(3);
+  });
+
+  it("issues nothing and sends nothing when the organization has no ready sender, with one message for every address", async () => {
+    h.sender.mockResolvedValue(null);
+    const first = await ask("known@example.test");
+    const second = await ask("nobody@example.test");
+    expect(first.status).toBe(503);
+    expect(await first.text()).toBe(await second.text());
+    await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("sends from the organization's sender a doorway link whose origin is the stored name's, never the request's host, with the verifier only in the fragment", async () => {
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    await ask("Known@Example.test");
+    await settle();
+    const issued = h.issue.mock.calls[0]![0];
+    expect(issued).toMatchObject({
+      nameGeneration: 7,
+      surface: "staff",
+      kind: "recovery",
+      recipientUserId: USER,
+      recipientEmail: "known@example.test",
+      lifetimeSeconds: 1800,
+    });
+    const [sender, to, mail] = h.send.mock.calls[0]!;
+    expect(sender).toEqual(SENDER);
+    expect(to).toBe("known@example.test");
+    const url = /https:\/\/[^\s"<]+/.exec(mail.text)![0];
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://a.example.test");
+    expect(parsed.pathname).toBe(`/admin/auth/link/${issued.selector}`);
+    expect(parsed.search).toBe("");
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    expect(
+      issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
+    ).toBe(true);
+    expect(
+      openWithVerifier(issued.sealedCredential, issued.selector, verifier),
+    ).toBe(HASH);
+    expect(url).not.toContain("request-host");
+    for (const line of logs) {
+      expect(line).not.toContain(verifier);
+      expect(line).not.toContain(HASH);
+    }
+  });
+
+  it("calls the provider for no address over Core's issuance limit, and sends nothing to a hard-suppressed address, with the same answer", async () => {
+    h.take.mockResolvedValue(false);
+    const limited = await ask("known@example.test");
+    await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    h.take.mockResolvedValue(true);
+    h.suppressed.mockResolvedValue(true);
+    const suppressed = await ask("bounced@example.test");
+    await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+    expect(await limited.text()).toBe(await suppressed.text());
+  });
+
+  it("is not served with the switch off", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    expect((await ask("known@example.test")).status).toBe(404);
+  });
+});
