@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   search: "",
   replace: vi.fn(),
+  notSetUp: false,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -26,7 +27,7 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     profile: { id: "missionary-1" },
     actions: { refreshDonors: vi.fn() },
     donors: { filtered: [], hasMore: false },
-    status: { refusedNotSetUp: vi.fn() },
+    status: { refusedNotSetUp: vi.fn(), notSetUp: mocks.notSetUp },
   }),
 }));
 
@@ -36,6 +37,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mocks.search = "";
+  mocks.notSetUp = false;
 });
 
 describe("Partners page add link", () => {
@@ -47,6 +49,21 @@ describe("Partners page add link", () => {
       expect(mocks.replace).toHaveBeenCalledWith("/donors?view=monthly", {
         scroll: false,
       }),
+    );
+  });
+
+  it("WP7 1e, issue 2835 point 1: while the notice replaces Partners, an add link opens nothing and leaves the address; once Partners is back it is honoured", async () => {
+    mocks.search = "add=1";
+    mocks.notSetUp = true;
+    const { rerender } = render(<DonorsPageHeader />);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByText("Add partner dialog is open")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    mocks.notSetUp = false;
+    rerender(<DonorsPageHeader />);
+    expect(await screen.findByText("Add partner dialog is open")).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith("/donors", { scroll: false }),
     );
   });
 

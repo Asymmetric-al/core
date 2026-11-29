@@ -1223,11 +1223,13 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     ] as Row[],
     bare = [1],
     bareCreate = true,
+    answerRevision = true,
     refuse = () => false,
   }: {
     rows?: Row[];
     bare?: number[];
     bareCreate?: boolean;
+    answerRevision?: boolean;
     refuse?: (url: string, method: string) => boolean;
   } = {}) {
     const stored = new Map(rows.map((row) => [row.id, { ...row }]));
@@ -1281,6 +1283,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         stored.set(row.id, row);
         return jsonResponse(201, {
           post: bareCreate ? { id: row.id } : { ...row },
+          ...(answerRevision ? { revision: row.updated_at } : {}),
         });
       }
       const patched = /^\/api\/posts\/([^/?]+)$/.exec(url);
@@ -1307,9 +1310,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           updated_at: next(),
           ...(body.status === "published" ? { review_state: "submitted" } : {}),
         });
+        const bound = answerRevision ? { revision: row.updated_at } : {};
         const answer = bare.includes(saves)
-          ? jsonResponse(200, { post: { id: row.id } })
-          : jsonResponse(200, { post: { ...row } });
+          ? jsonResponse(200, { post: { id: row.id }, ...bound })
+          : jsonResponse(200, { post: { ...row }, ...bound });
         if (bare.includes(saves)) afterBareSave?.();
         if (!holdNextAnswer) return answer;
         holdNextAnswer = false;
@@ -2209,6 +2213,202 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           status: "draft",
           content: "<p>Typed</p>",
         });
+      });
+    });
+
+    describe("WP7 1e: the server is the guard (issue 2850 items 28 to 31, 33 and 34)", () => {
+      const TRY_AGAIN = "Couldn’t save your update. Try again.";
+      const UNCONFIRMED =
+        "Couldn’t reach the server, so this save may not have gone through. What you wrote is still here.";
+      async function changedHold() {
+        const srv = server();
+        srv.afterBareSave(() =>
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
+        );
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        return { srv, view };
+      }
+      async function reload(
+        view: Awaited<ReturnType<typeof changedHold>>["view"],
+      ) {
+        await act(() => view.result.current.refreshHeldUpdate());
+        if (view.result.current.pendingEdit)
+          act(() => view.result.current.confirmEditPost());
+        expect(view.result.current.saveHold).toBeNull();
+      }
+      const draftRow = (id: string, title: string, at: string): Row => ({
+        id,
+        post_type: "Update",
+        title,
+        content: "<p>One</p>",
+        created_at: at,
+        updated_at: at,
+        visibility: "public",
+        status: "draft",
+        media: [],
+      });
+
+      it("item 28: the next save expects the revision its own write stored, never one a later read finds, so another tab's write in between is not replaced", async () => {
+        const srv = server();
+        srv.afterBareSave(() => srv.otherTab("draft-1", {}));
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.saveHold?.message).toBe(CHANGED),
+        );
+        expect(srv.sent).not.toContain(R3);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(view.result.current.postContent).toBe("<p>Three</p>");
+      });
+
+      it("item 29: a save refused because the stored update moved puts the page in the changed state with the writing kept, says no Try again, and autosave does not run in it", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold).toMatchObject({
+          message: CHANGED,
+          changed: true,
+        });
+        expect(view.result.current.postContent).toBe("<p>Mine</p>");
+        expect(toast.error).not.toHaveBeenCalledWith(TRY_AGAIN);
+        const sent = srv.sent.length;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>More</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.sent).toHaveLength(sent);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("item 29: an autosave refused because the stored update moved puts the page in the changed state too", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.saveHold).toMatchObject({
+            message: CHANGED,
+            changed: true,
+          }),
+        );
+        expect(view.result.current.postContent).toBe("<p>Mine</p>");
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("item 29: a save whose answer never arrived is not called a failed save: it may have gone through", async () => {
+        server({ bare: [] });
+        const view = await editingDraft();
+        const base = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (input, init) =>
+          init?.method === "PATCH"
+            ? Promise.reject(new TypeError("Failed to fetch"))
+            : base(input, init),
+        );
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(toast.error).not.toHaveBeenCalledWith(TRY_AGAIN);
+        expect(toast.error).toHaveBeenCalledWith(UNCONFIRMED);
+        expect(view.result.current.postContent).toBe("<p>Two</p>");
+      });
+
+      it("item 30: “Draft saved” and its time belong to the draft they were said of; opening another draft shows none", async () => {
+        server({
+          rows: [
+            draftRow("draft-1", "Clinic", R1),
+            draftRow("draft-2", "Second", R2),
+          ],
+          bare: [],
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
+        const byId = (id: string) =>
+          view.result.current.drafts.find((post) => post.id === id)!;
+        act(() => view.result.current.handleEditDraft(byId("draft-1")));
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.lastSaved).not.toBeNull();
+        act(() => view.result.current.handleEditDraft(byId("draft-2")));
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("item 30: an autosave that finishes after newer typing does not stamp the composer as saved", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.holdNextAnswer();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          srv.heldAnswers[0]!();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(view.result.current.lastSaved).toBeNull();
+        expect(view.result.current.hasUnsavedWriting).toBe(true);
+      });
+
+      it("issue 2835 point 1: while the notice replaces the page, an open draft's autosave sends nothing", async () => {
+        const srv = server({
+          bare: [],
+          refuse: (url) => url.startsWith("/api/follower-requests"),
+        });
+        const view = await editingDraft();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        const sent = srv.sent.length;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.sent).toHaveLength(sent);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+      });
+
+      it("item 34: a draft read asked before an update was published elsewhere and reloaded does not put it back among the drafts", async () => {
+        const { srv, view } = await changedHold();
+        srv.deferNextRead("draft");
+        let reading: Promise<void> = Promise.resolve();
+        act(() => {
+          reading = view.result.current.reloadDrafts();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        srv.otherTab("draft-1", { status: "published" });
+        await reload(view);
+        expect(view.result.current.drafts).toEqual([]);
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await reading;
+        });
+        expect(view.result.current.drafts).toEqual([]);
+        expect(
+          view.result.current.posts.find((post) => post.id === "draft-1")
+            ?.status,
+        ).toBe("published");
       });
     });
   });

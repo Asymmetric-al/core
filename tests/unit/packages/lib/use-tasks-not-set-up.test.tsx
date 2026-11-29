@@ -66,3 +66,60 @@ it("a task change or removal that meets the not-set-up answer turns the page to 
     unmount();
   }
 });
+
+const NOT_SET_UP = () =>
+  Response.json(
+    {
+      error:
+        "Your sign-in isn’t connected to a worker record in this organization yet.",
+      code: "WORKER_RECORD_NOT_SET_UP",
+    },
+    { status: 409 },
+  );
+
+it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const pending: Array<() => void> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          if ((init?.method ?? "GET") === "GET")
+            pending.push(() => resolve(Response.json({ tasks: [TASK] })));
+          else resolve(NOT_SET_UP());
+        }),
+    ),
+  );
+  const { result } = renderHook(() => useTasks());
+  await waitFor(() => expect(pending).toHaveLength(1));
+  await act(async () => {
+    await result.current.deleteTask(TASK.id);
+  });
+  expect(result.current.notSetUp).toBe(true);
+  await act(async () => {
+    pending[0]!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(result.current.notSetUp).toBe(true);
+});
+
+it("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself when the window is focused, and comes back in the same mount once the record is repaired", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let repaired = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      repaired ? Response.json({ tasks: [TASK] }) : NOT_SET_UP(),
+    ),
+  );
+  const { result } = renderHook(() => useTasks());
+  await waitFor(() => expect(result.current.notSetUp).toBe(true));
+  repaired = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await waitFor(() => expect(result.current.notSetUp).toBe(false));
+  expect(result.current.tasks).toHaveLength(1);
+});
