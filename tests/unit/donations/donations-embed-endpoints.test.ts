@@ -133,18 +133,14 @@ async function gql(query: string): Promise<Gql> {
   const res = await createGraphQLHandler().POST(
     new Request("http://localhost/api/graphql", {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": "k-1" },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ query }),
     }),
   );
   return (await res.json()) as Gql;
 }
-const rest = (method: "GET", body?: object) =>
-  new NextRequest("http://localhost/api/donations", {
-    method,
-    headers: { "content-type": "application/json", "idempotency-key": "k-1" },
-    body: body && JSON.stringify(body),
-  });
+const rest = (method: "GET") =>
+  new NextRequest("http://localhost/api/donations", { method });
 /** The donations request: its select must be the shared constant, tenant-scoped. */
 function donationsRequest(expected = DONATION_WITH_PARTIES_SELECT) {
   const req = s.requests.find((u) => u.pathname.endsWith("/donations"));
