@@ -27,16 +27,20 @@ vi.mock("@asym/lib/hooks/use-locale-format", () => ({
   useLocaleFormat: () => ({ formatDateTime: () => "Formatted post date" }),
 }));
 
+const WORKER = "6f7a1c2e-0000-4000-8000-000000000001";
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const WAITING = {
   id: "waiting",
-  title: "Clinic opens",
+  title: "Clinic opens" as string | null,
   content: "<p>Waiting update</p>",
   status: "published",
   review_state: "submitted",
   review_reason: null,
   post_type: "Update",
   visibility: "public",
-  ministry_assignment_id: "worker-1",
+  ministry_assignment_id: WORKER,
   content_version: 2,
   worker_withheld: false,
   author: { first_name: "Lee" },
@@ -60,7 +64,12 @@ const HELD = {
 
 type Sent = { url: string; method: string; body: unknown };
 
-type Fault = "fail" | "lost" | "dropped";
+type Fault =
+  | "fail"
+  | "lost"
+  | "dropped"
+  | "forbidden"
+  | { wait: Promise<void>; then?: "fail" | "lost" | "dropped" | "forbidden" };
 
 const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
 
@@ -81,6 +90,23 @@ function stubServer(
     held: { ...HELD },
   };
   const faults: Fault[] = [];
+  const nextFault = async () => {
+    const fault = faults.shift();
+    if (typeof fault !== "object") return fault;
+    await fault.wait;
+    return fault.then;
+  };
+  const policies = new Map([
+    [
+      `${WORKER}:update`,
+      {
+        ministry_assignment_id: WORKER,
+        path: "update",
+        mode: "automatic",
+        reason: "Trusted writer",
+      },
+    ],
+  ]);
   const stored = () => [queue.waiting, queue.live, queue.held];
   const refuse = (status: number, error: string) =>
     Response.json({ error }, { status });
@@ -135,8 +161,10 @@ function stubServer(
       sent.push({ url, method, body });
       if (url.includes("/review")) {
         if (answers.review) return answers.review();
-        const fault = faults.shift();
+        const fault = await nextFault();
         if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+        if (fault === "forbidden")
+          return refuse(403, "You can’t review this update.");
         if (fault === "dropped") throw new TypeError("Failed to fetch");
         const answer = decide(url, body);
         if (answer !== "commit") return answer;
@@ -152,7 +180,7 @@ function stubServer(
         return refuse(400, "Invalid policy");
       if (typeof reason !== "string" || normalizesToNothing(reason))
         return refuse(400, "Give a reason.");
-      const fault = faults.shift();
+      const fault = await nextFault();
       if (fault === "fail") return refuse(500, NOTHING_CHANGED);
       if (fault === "lost") throw new TypeError("Failed to fetch");
       return Response.json({ success: true });
@@ -162,16 +190,7 @@ function stubServer(
     if (url.includes("publication-policies") && answers.policies)
       return answers.policies();
     if (url.includes("publication-policies"))
-      return Response.json({
-        policies: [
-          {
-            ministry_assignment_id: "worker-1",
-            path: "update",
-            mode: "automatic",
-            reason: "Trusted writer",
-          },
-        ],
-      });
+      return Response.json({ policies: [...policies.values()] });
     const waiting = stored().filter(
       (post) =>
         post.status === "published" && post.review_state === "submitted",
@@ -628,6 +647,127 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       ).toBeTruthy();
       expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
     });
+
+    it.each([
+      ["fail", NOTHING_CHANGED],
+      ["forbidden", "You can’t review this update."],
+    ] as const)(
+      "keeps the notice when a later decision on that update is answered %s, which says nothing about the earlier one (fix round F2)",
+      async (fault, words) => {
+        const { faults } = stubServer();
+        faults.push("dropped", fault);
+        mount();
+        await screen.findByText("Waiting update");
+        await rejectWaiting();
+        expect(
+          await screen.findByText(unconfirmed("Clinic opens")),
+        ).toBeTruthy();
+        const dialog = await rejectWaiting();
+        expect((await within(dialog).findByRole("alert")).textContent).toBe(
+          words,
+        );
+        expect(unconfirmedAlerts()).toHaveLength(1);
+      },
+    );
+
+    it.each([502, 503, 504])(
+      "calls a %i the route cannot have written unconfirmed, whatever its body says (fix round F2)",
+      async (status) => {
+        stubServer({
+          review: () => Response.json({ error: "Bad gateway" }, { status }),
+        });
+        mount();
+        await screen.findByText("Waiting update");
+        await rejectWaiting();
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(
+          await screen.findByText(unconfirmed("Clinic opens")),
+        ).toBeTruthy();
+      },
+    );
+
+    it("announces a lost answer again when the same decision is lost again, still with one notice (fix round F3)", async () => {
+      const { faults } = stubServer();
+      faults.push("dropped", "dropped");
+      mount();
+      await screen.findByText("Waiting update");
+      await rejectWaiting();
+      const first = await screen.findByText(unconfirmed("Clinic opens"));
+      await rejectWaiting();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(screen.getByText(unconfirmed("Clinic opens"))).not.toBe(first),
+      );
+      expect(unconfirmedAlerts()).toHaveLength(1);
+    });
+
+    it("names a changed update in the rejection dialog as its card does, never by the title it had (fix round F4)", async () => {
+      const { queue } = stubServer();
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      queue.waiting = {
+        ...queue.waiting,
+        title: null,
+        content: "<p>Waiting update, revised</p>",
+        content_version: 3,
+      };
+      await getQueryClient().invalidateQueries({ queryKey: ["moderation"] });
+      await screen.findByText("Waiting update, revised");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Reason" }),
+        { target: { value: "Names a partner church" } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Don’t approve" }),
+      );
+      expect(
+        await within(dialog).findByRole("heading", {
+          name: "Don’t approve “Lee”",
+        }),
+      ).toBeTruthy();
+    });
+
+    it("lets only the latest decision sent on an update speak for it: an earlier approval lost after a later rejection was answered says nothing (fix round F5)", async () => {
+      const gate = Promise.withResolvers<void>();
+      const { faults, fetcher } = stubServer();
+      faults.push({ wait: gate.promise, then: "dropped" });
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Approve Clinic opens" }),
+      );
+      await rejectWaiting();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const before = fetcher.mock.calls.length;
+      gate.resolve();
+      await waitFor(() =>
+        expect(fetcher.mock.calls.length).toBeGreaterThan(before),
+      );
+      expect(unconfirmedAlerts()).toHaveLength(0);
+    });
+
+    it("lets only the latest decision sent on an update speak for it: an earlier approval that succeeds after a later rejection was lost leaves the notice (fix round F5)", async () => {
+      const gate = Promise.withResolvers<void>();
+      const { faults, fetcher } = stubServer();
+      faults.push({ wait: gate.promise }, "dropped");
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Approve Clinic opens" }),
+      );
+      await rejectWaiting();
+      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      const before = fetcher.mock.calls.length;
+      gate.resolve();
+      await waitFor(() =>
+        expect(fetcher.mock.calls.length).toBeGreaterThan(before),
+      );
+      expect(unconfirmedAlerts()).toHaveLength(1);
+    });
   });
 
   it("withdraws an approved update from All posts with a reason, and offers no withdrawal on one still waiting there", async () => {
@@ -753,7 +893,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
           url: "/api/admin/publication-policies",
           method: "PUT",
           body: {
-            ministryAssignmentId: "worker-1",
+            ministryAssignmentId: WORKER,
             path: "update",
             mode: "review",
             reason: "New to the field",
@@ -804,6 +944,32 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
         .getByRole("radio", { name: "Publish without review" })
         .getAttribute("aria-checked"),
     ).toBe("true");
+  });
+
+  it("shows the mode the server stored once a policy is saved, from a stand-in that refuses what the route refuses and stores what it accepts (fix round F6)", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+    expect(
+      screen.getByText("Lee’s updates publish without review"),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Publication policy for Lee" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Review each update first" }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "New to the field" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save policy" }),
+    );
+    expect(
+      await screen.findByText("Lee’s updates wait for review"),
+    ).toBeTruthy();
   });
 
   it("offers no policy control to staff without that permission", async () => {
