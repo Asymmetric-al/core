@@ -739,3 +739,18 @@ gifts by its own intake contacts, with no capped list
 grantees, and `public.money_due_work` with the same security and grantees; it
 now leaves out a provider request the claim would refuse for an inactive
 organization or binding, unless its attempts or send window have run out).
+
+## Functions changed by AL-2681 (WP8a part 2 rest, part C, item zero)
+
+| Function                                                 | Security | EXECUTE grantees (exact)                    |
+| -------------------------------------------------------- | -------- | ------------------------------------------- |
+| `public.checkout_giving_config(text, jsonb, text, uuid)` | DEFINER  | `postgres` (owner), `anon`, `authenticated` |
+
+`20261129040000_wp8a2_rest2c0_item_zero.sql` replaces
+`public.checkout_giving_config` with the same arguments, owner, security and
+grantees; it also answers `recipient_name` for exactly one asked target it
+admits: a worker's name, or that of the worker a fund is tied to, by
+`private.worker_published_name` (an invoker function with no grant: WP5's
+public name, and nothing for a Party marked `do_not_publish`), and nothing for
+a fund not tied to a worker. A refusal is unchanged. The allowlist still lists
+three functions.

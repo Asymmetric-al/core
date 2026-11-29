@@ -57,7 +57,19 @@ export const CHECKOUT_WORDS = {
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
+  toMissionary: "Your gift goes to a missionary of this ministry.",
+  toFund: "Your gift goes to a fund of this ministry.",
 } as const;
+
+export function recipientLine(
+  kind: "fund" | "missionary",
+  name: string | null,
+): string {
+  if (name) return `Your gift goes to ${name}.`;
+  return kind === "missionary"
+    ? CHECKOUT_WORDS.toMissionary
+    : CHECKOUT_WORDS.toFund;
+}
 
 export type CheckoutNotice = {
   tone: "info" | "error" | "success";

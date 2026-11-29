@@ -44,6 +44,7 @@ import {
   FINAL_STATES,
   intakeRefusalWords,
   paymentStateNotice,
+  recipientLine,
   type CheckoutNotice,
   type HeldPayment,
   type IntakeRefusal,
@@ -68,6 +69,7 @@ type Config =
       publishableKey: string;
       account: string;
       wayBackHost: string | null;
+      recipientName: string | null;
     };
 
 type Outcome = {
@@ -644,6 +646,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                   typeof body.wayBackHost === "string"
                     ? body.wayBackHost
                     : null,
+                recipientName:
+                  typeof body.recipientName === "string" &&
+                  body.recipientName.trim()
+                    ? body.recipientName.trim()
+                    : null,
               }
             : { state: "unavailable" },
         );
@@ -750,6 +757,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             <>
               {formFinal ? null : (
                 <>
+                  {config.state === "ready" ? (
+                    <p className="text-base font-medium">
+                      {recipientLine(link.target.kind, config.recipientName)}
+                    </p>
+                  ) : null}
                   <p className="text-sm text-muted-foreground">
                     {CHECKOUT_WORDS.oneEntityNotice}
                   </p>

@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker the alias or nothing; for a worker who must not be published, nothing", () =>
+    it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker, which must have an alias, the alias; for a worker who must not be published, nothing", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
         const cases: Array<[WorkerFacts, string | null]> = [
@@ -131,8 +131,12 @@ describe.skipIf(!ADMIN_URL)(
             "Legal Name Two",
           ],
           [
-            { display: "Legal Name Three", alias: null, level: "restricted" },
-            null,
+            {
+              display: "Legal Name Three",
+              alias: "Partner West",
+              level: "restricted",
+            },
+            "Partner West",
           ],
           [
             {
