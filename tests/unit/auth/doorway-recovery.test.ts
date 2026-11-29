@@ -476,9 +476,13 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.redeem).toHaveBeenCalledOnce();
   });
 
-  it("clears the auth cookies with both Max-Age=0 and an expiry at the epoch when the sign-out cannot reach the provider", async () => {
+  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when the sign-out throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    provider({ logoutFails: true });
+    const { AuthClient } = await import("@supabase/supabase-js");
+    vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
+      new Error("sign-out failed"),
+    );
+    provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(recoverySession());
@@ -488,14 +492,11 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
       form("a long new phrase"),
     );
     expect(response.status).toBe(410);
-    const cleared = h.sets.filter(
-      (set) => /auth-token/.test(set.name) && set.value === "",
-    );
-    expect(cleared).toContainEqual(
-      expect.objectContaining({
-        options: { path: "/", maxAge: 0, expires: new Date(0) },
-      }),
-    );
+    expect(h.sets).toContainEqual({
+      name: "sb-doorway-fixture-auth-token",
+      value: "",
+      options: { path: "/", maxAge: 0, expires: new Date(0) },
+    });
     expect(authCookies()).toEqual([]);
   });
 });
