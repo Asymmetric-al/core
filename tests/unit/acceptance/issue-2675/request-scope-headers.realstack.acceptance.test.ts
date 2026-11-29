@@ -126,7 +126,11 @@ const FOLLOWED_MINISTRY = `ministry_assignment_id in (select f.ministry_assignme
                            and d.party_id in (select al.party_id from public.account_links al
                                                where al.tenant_id = $1 and al.user_id = $2)))`;
 const POSTS_BY_CLASS: Record<Role, string> = {
-  staff: "tenant_id = $1 and status = 'published'",
+  staff: `tenant_id = $1 and (${SERVED_POST} or (status in ('published', 'hidden', 'flagged')
+     and 'updates.review' = any(authz.assignment_capabilities(
+       (select m.id from authz.memberships m
+         where m.tenant_id = $1 and m.user_id = $2 and m.role = 'staff'
+           and m.is_active and m.revoked_at is null)))))`,
   missionary: `tenant_id = $1 and (author_user_id = $2 or (${SERVED_POST} and visibility = 'public'))`,
   donor: `tenant_id = $1 and ${SERVED_POST} and (visibility = 'public' or ${FOLLOWED_MINISTRY})`,
 };
@@ -295,6 +299,22 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, $4, 25)`,
         [SECOND_GIFT, SECOND, SECOND_DONOR, SECOND_FUND],
       );
+      await db.query(
+        `insert into public.posts (tenant_id, title, content, status, visibility)
+         select tenant, title, 'Body', status, 'public'
+           from unnest($1::uuid[], $2::text[], $3::text[]) as fixture(tenant, title, status)`,
+        [
+          [DEMO, DEMO, DEMO, SECOND, SECOND],
+          [
+            "Hidden by a reviewer",
+            "Flagged by a reader",
+            "Still a draft",
+            "Hidden in the second organization",
+            "Flagged in the second organization",
+          ],
+          ["hidden", "flagged", "draft", "hidden", "flagged"],
+        ],
+      );
     });
     afterAll(async () => {
       await db.query("rollback");
@@ -351,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
       return want;
     }
 
-    describe("every read gives exactly the rows its class may see when the headers are sent (AL-2680: each class's posts rule is the review's, the author's own, a reviewer's published ones and approved ones, no longer every published post)", () => {
+    describe("every read gives exactly the rows its class may see when the headers are sent (AL-2680: each class's posts rule is the review's, the author's own, a reviewer's published, hidden and flagged ones and approved ones, no longer every published post)", () => {
       it.each(SURFACES)("%s", async (_label, sub, user, tenant, role) => {
         const headers = {
           "x-asym-tenant": tenant,
