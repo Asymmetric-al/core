@@ -113,9 +113,12 @@ test.afterAll(async () => {
           2,
         ),
       );
-    if (world) await removeGivingWorld(db, world);
   } finally {
-    await db.end();
+    try {
+      if (world) await removeGivingWorld(db, world);
+    } finally {
+      await db.end();
+    }
   }
 });
 
@@ -155,6 +158,25 @@ async function countResets(page: Page) {
       return reset(widget);
     };
   });
+}
+
+async function waitForReset(page: Page) {
+  await page.waitForFunction(() => {
+    const resets: unknown = Reflect.get(window, "__resets");
+    return typeof resets === "number" && resets >= 1;
+  });
+}
+
+async function expectNoSeriousAxeViolations(page: Page) {
+  const scan = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .exclude("iframe")
+    .analyze();
+  expect(
+    scan.violations.filter(
+      (v) => v.impact === "critical" || v.impact === "serious",
+    ),
+  ).toEqual([]);
 }
 
 async function typeGuest(
@@ -288,15 +310,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByLabel("First name")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Last name")).toBeFocused();
-    const scan = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-      .exclude("iframe")
-      .analyze();
-    expect(
-      scan.violations.filter(
-        (v) => v.impact === "critical" || v.impact === "serious",
-      ),
-    ).toEqual([]);
+    await expectNoSeriousAxeViolations(page);
   });
 
   test("item 48: before Give the page names the recipient the server admitted: a worker's public name, and the general line for a fund and for a worker who must not be published", async ({
@@ -410,9 +424,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts).toHaveLength(0);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.notStarted)).toBeVisible();
-    await page.waitForFunction(
-      () => ((window as Challenged).__resets ?? 0) >= 1,
-    );
+    await expect(page.getByRole("alert")).toHaveText(WORDS.notStarted);
+    await expectNoSeriousAxeViolations(page);
+    await waitForReset(page);
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
@@ -613,9 +627,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.declined)).toBeVisible();
     await page.getByLabel("Email").fill(`corrected-${stamp}@example.test`);
-    await page.waitForFunction(
-      () => ((window as Challenged).__resets ?? 0) >= 1,
-    );
+    await waitForReset(page);
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.received)).toBeVisible();
@@ -752,9 +764,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.alreadyReceived)).toBeVisible();
     await page.getByRole("button", { name: "Give again" }).click();
-    await page.waitForFunction(
-      () => ((window as Challenged).__resets ?? 0) >= 1,
-    );
+    await waitForReset(page);
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
@@ -791,9 +801,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     expect((await stubLog(second)).confirms).toHaveLength(1);
     await second.getByRole("button", { name: "Give again" }).click();
-    await second.waitForFunction(
-      () => ((window as Challenged).__resets ?? 0) >= 1,
-    );
+    await waitForReset(second);
     await waitForChallenge(second);
     await second.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => secondPosts.length).toBe(2);
@@ -1173,6 +1181,14 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await enterCard(tab, "4242424242424242");
       await waitForChallenge(tab);
     }
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    await page.route("**/api/donate", async (route) => {
+      if (route.request().method() === "POST") await firstHeld;
+      return route.continue();
+    });
     const firstSent = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
@@ -1186,6 +1202,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       timeout: 120_000,
     });
     expect(secondPosts).toHaveLength(0);
+    releaseFirst();
     await expect(page.getByText(WORDS.received)).toBeVisible({
       timeout: 120_000,
     });

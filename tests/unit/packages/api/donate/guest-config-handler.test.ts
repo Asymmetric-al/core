@@ -257,3 +257,48 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
     expect(await res.json()).toMatchObject({ recipientName: name });
   });
 });
+
+describe("AL-2681 part C item zero, item 69: a recipient's name with a control character is never shown", () => {
+  const answer = async (recipient: string) =>
+    (
+      await setup({
+        rows: [
+          {
+            connected_account_id: "acct_alpha1",
+            way_back_host: null,
+            recipient_name: recipient,
+          },
+        ],
+      }).handler(request({ targets: [{ missionaryId: FUND }] }))
+    ).json();
+
+  it.each([
+    ["a NUL", "Field\u0000Team"],
+    ["a bell", "Field\u0007Team"],
+    ["an escape", "Field\u001b[31mTeam"],
+    ["a line feed", "Field\nTeam"],
+    ["a tab", "Field\tTeam"],
+    ["a delete", "Field\u007fTeam"],
+    ["a C1 next-line", "Field\u0085Team"],
+    ["a right-to-left override", "Field‮Team"],
+    ["a left-to-right isolate", "Field⁦Team"],
+    ["a right-to-left mark", "Field‏Team"],
+    ["only spaces", "   "],
+    ["only a no-break space", " "],
+  ])("%s: the answer names no one", async (_label, recipient) => {
+    expect(await answer(recipient)).toMatchObject({ recipientName: null });
+  });
+
+  it.each([
+    ["accents", "Équipe Nørd"],
+    ["an apostrophe and a hyphen", "O'Brien-Smith Family"],
+    ["a script other than Latin", "Команда Север"],
+  ])(
+    "%s: the name is shown as the database gave it",
+    async (_label, recipient) => {
+      expect(await answer(recipient)).toMatchObject({
+        recipientName: recipient,
+      });
+    },
+  );
+});
