@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   }>,
   open: vi.fn(),
   confirm: vi.fn(),
+  stash: vi.fn(),
   consume: vi.fn(),
   advance: vi.fn(),
   redeem: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("next/headers", () => ({
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
   confirmProtectedLanding: h.confirm,
+  stashProtectedLandingSession: h.stash,
   consumeProtectedLanding: h.consume,
   advanceLoginLinkEpoch: h.advance,
 }));
@@ -94,7 +96,7 @@ const jwt = (method: string) =>
     "c2ln",
   ].join(".");
 
-type Call = { method: string; url: string; body: string };
+type Call = { method: string; url: string; body: string; auth: string };
 
 function provider(
   options: {
@@ -114,6 +116,7 @@ function provider(
         method: init?.method ?? "GET",
         url,
         body: String(init?.body ?? ""),
+        auth: new Headers(init?.headers).get("authorization") ?? "",
       };
       calls.push(call);
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
@@ -223,6 +226,7 @@ beforeEach(() => {
   for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
     fn.mockReset();
   h.confirm.mockResolvedValue(true);
+  h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);
   h.advance.mockResolvedValue(undefined);
 });
@@ -251,7 +255,8 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     const calls = provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
-    h.redeem.mockResolvedValue(session());
+    const redeemed = session();
+    h.redeem.mockResolvedValue(redeemed);
     const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
@@ -266,6 +271,9 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(h.redeem).toHaveBeenCalledWith("recovery", HASH, "198.51.100.40");
     expect(h.confirm).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
     const save = calls.find((c) => c.method === "PUT")!;
+    expect(save.auth, "the save rides the redeemed session").toBe(
+      `Bearer ${redeemed.accessToken}`,
+    );
     expect(JSON.parse(save.body)).toMatchObject({
       password: "a long new phrase",
     });
@@ -498,5 +506,65 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
       options: { path: "/", maxAge: 0, expires: new Date(0) },
     });
     expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a failed session write", () => {
+  it("stashes the verified session under the landing before writing it; when the write fails it answers 503, and the retry uses the stash without the spent token and lands", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    provider({ userOutageOn: 1 });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    const down = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(down.status).toBe(503);
+    expect(landingCleared(down)).toBe(false);
+    expect(h.stash).toHaveBeenCalledOnce();
+    const [key, kind, recipient, stashed] = h.stash.mock.calls[0]!;
+    expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
+    expect([kind, recipient]).toEqual(["recovery", USER.id]);
+    expect((stashed as Buffer).includes(Buffer.from("otp-refresh"))).toBe(
+      false,
+    );
+    expect(h.confirm).not.toHaveBeenCalled();
+
+    provider();
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: stashed,
+    });
+    const retried = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(retried.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+    expect(h.confirm).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a stashed session sealed for another link", async () => {
+    provider();
+    const landing = newLandingId();
+    const { sealWithLanding: seal } =
+      await import("../../../packages/api/src/auth/link-seal");
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: seal(
+        JSON.stringify({ access_token: "a", refresh_token: "r" }),
+        landing,
+        { ...LINK, selector: "x".repeat(43) },
+      ),
+    });
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.confirm).not.toHaveBeenCalled();
   });
 });
