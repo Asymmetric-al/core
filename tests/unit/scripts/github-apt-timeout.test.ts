@@ -87,6 +87,10 @@ if [ -f "$counter" ]; then read -r count < "$counter"; fi
 count=$((count + 1))
 printf '%s\\n' "$count" > "$counter"
 status=$(sed -n "\${count}p" "$FIXTURE_STATE/$operation-statuses")
+if [ "$operation" = "update" ] && [ -f "$FIXTURE_STATE/unattributable-error" ]; then
+  printf 'E: Could not get lock /var/lib/apt/lists/lock. It is held by process 42\\n' >&2
+  exit "\${status:-100}"
+fi
 if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
   source_files=()
   for source_file in "$APT_ETC_DIR/sources.list" "$APT_ETC_DIR"/sources.list.d/*.list "$APT_ETC_DIR"/sources.list.d/*.sources; do
@@ -97,8 +101,23 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
   active_uris=""
   if [ "\${#source_files[@]}" -gt 0 ]; then
     active_uris=$(awk '
+    function flush_stanza(i) {
+      if (stanza_enabled && stanza_uri_count > 0) {
+        for (i = 1; i <= stanza_uri_count; i++) print stanza_uris[i]
+      }
+      stanza_enabled = 1
+      stanza_uri_count = 0
+      in_uris = 0
+    }
     function emit(tok) {
-      if (tok ~ /^https?:\\/\\// || tok ~ /^mirror\\+file:/) print tok
+      if (tok ~ /^https?:\\/\\// || tok ~ /^mirror\\+file:/) {
+        if (fmt == "deb822") {
+          stanza_uri_count++
+          stanza_uris[stanza_uri_count] = tok
+        } else {
+          print tok
+        }
+      }
     }
     function scan_tokens(val, all, tok) {
       while (match(val, /^[[:space:]]*[^[:space:]]+/)) {
@@ -111,20 +130,30 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
       }
     }
     FNR == 1 {
+      if (NR > 1 && fmt == "deb822") flush_stanza()
       fmt = "list"
       if (FILENAME ~ /\\.sources$/) fmt = "deb822"
+      stanza_enabled = 1
+      stanza_uri_count = 0
       in_uris = 0
     }
     {
       line = $0
       if (fmt == "deb822") {
-        if (line ~ /^[^[:space:]#][^:]*:/) {
+        if (line ~ /^[[:space:]]*$/) {
+          flush_stanza()
+        } else if (line ~ /^[^[:space:]#][^:]*:/) {
           match(line, /^[^:]*:/)
           prefix = substr(line, 1, RLENGTH)
-          in_uris = (tolower(prefix) == "uris:")
-          if (in_uris) scan_tokens(substr(line, RLENGTH + 1), 1)
-        } else if (line ~ /^[[:space:]]*$/) {
-          in_uris = 0
+          key = tolower(prefix)
+          rest = substr(line, RLENGTH + 1)
+          in_uris = (key == "uris:")
+          if (in_uris) {
+            scan_tokens(rest, 1)
+          } else if (key == "enabled:") {
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+            if (tolower(rest) ~ /^(no|false|0)$/) stanza_enabled = 0
+          }
         } else if (in_uris && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
           scan_tokens(line, 1)
         }
@@ -132,6 +161,7 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
         scan_tokens(substr(line, RLENGTH + 1), 0)
       }
     }
+    END { if (fmt == "deb822") flush_stanza() }
   ' "\${source_files[@]}")
   fi
   resolved_uris=""
@@ -152,22 +182,50 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
   if [ "$operation" = "update" ]; then
     printf '%s\\n' "$resolved_uris" | xargs >> "$FIXTURE_STATE/update-uris"
     failed_uris=""
+    ubuntu_failed=0
+    ubuntu_ok=0
     for uri in $resolved_uris; do
-      host=$(printf '%s' "$uri" | sed -E 's|^https?://([^/@]+@)?([^/:]+).*|\\2|')
+      host=$(printf '%s' "$uri" | sed -E 's|^https?://([^/@]+@)?([^/:?#]+).*|\\2|')
+      is_ubuntu_uri=0
+      case "$host" in
+        archive.ubuntu.com|security.ubuntu.com|azure.archive.ubuntu.com|mirror.example.org) is_ubuntu_uri=1 ;;
+      esac
       if grep -Fxq "$host" "$FIXTURE_STATE/unreachable-hosts"; then
         failed_uris="$failed_uris $uri"
+        if [ "$is_ubuntu_uri" -eq 1 ]; then
+          ubuntu_failed=1
+        fi
+      else
+        if [ "$is_ubuntu_uri" -eq 1 ]; then
+          ubuntu_ok=1
+        fi
       fi
     done
     if [ -n "$failed_uris" ]; then
-      rm -f "$FIXTURE_STATE/index-ready"
+      if [ "$ubuntu_failed" -eq 0 ] && [ "$ubuntu_ok" -eq 1 ]; then
+        printf '%s\\n' "$resolved_uris" | xargs > "$FIXTURE_STATE/index-ready"
+      else
+        rm -f "$FIXTURE_STATE/index-ready"
+      fi
       idx=0
+      localized=0
+      if [ -f "$FIXTURE_STATE/check-locale" ] && [ "\${LC_ALL:-}" != "C" ]; then
+        localized=1
+      fi
       for uri in $failed_uris; do
         idx=$((idx + 1))
-        printf 'Err:%s %s resolute InRelease\\n  Could not wait for server fd - select (11: Resource temporarily unavailable)\\n' "$idx" "$uri"
+        if [ "$localized" -eq 1 ]; then
+          printf 'Erreur:%s %s resolute InRelease\\n  Connexion expiree\\n' "$idx" "$uri"
+        else
+          printf 'Err:%s %s resolute InRelease\\n  Could not wait for server fd - select (11: Resource temporarily unavailable)\\n' "$idx" "$uri"
+        fi
       done
       strict_error=0
       if [ ! -f "$FIXTURE_STATE/force-zero-warning" ]; then
         if grep -Eq 'APT::Update::Error-Mode[[:space:]]+"any"[[:space:]]*;' "$APT_ETC_DIR"/apt.conf.d/* 2>/dev/null; then
+          strict_error=1
+        fi
+        if [ -n "\${APT_CONFIG:-}" ] && [ -f "\${APT_CONFIG}" ] && grep -Eq 'APT::Update::Error-Mode[[:space:]]+"any"[[:space:]]*;' "\${APT_CONFIG}" 2>/dev/null; then
           strict_error=1
         fi
         case " $* " in
@@ -176,15 +234,31 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
       fi
       if [ "$strict_error" -eq 1 ]; then
         for uri in $failed_uris; do
-          printf 'E: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+          if [ "$localized" -eq 1 ]; then
+            printf 'E: Impossible de recuperer %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+          else
+            printf 'E: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+          fi
         done
-        printf 'E: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+        if [ "$localized" -eq 1 ]; then
+          printf 'E: Le telechargement de quelques fichiers d index a echoue.\\n' >&2
+        else
+          printf 'E: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+        fi
         exit "\${status:-100}"
       fi
       for uri in $failed_uris; do
-        printf 'W: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+        if [ "$localized" -eq 1 ]; then
+          printf 'W: Impossible de recuperer %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+        else
+          printf 'W: Failed to fetch %s/dists/resolute/InRelease\\n' "\${uri%/}" >&2
+        fi
       done
-      printf 'W: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+      if [ "$localized" -eq 1 ]; then
+        printf 'W: Le telechargement de quelques fichiers d index a echoue.\\n' >&2
+      else
+        printf 'W: Some index files failed to download. They have been ignored, or old ones used instead.\\n' >&2
+      fi
       exit "\${status:-0}"
     fi
     printf '%s\\n' "$resolved_uris" | xargs > "$FIXTURE_STATE/index-ready"
@@ -224,6 +298,8 @@ exit "\${status:-0}"`,
       installStatuses = [0],
       unreachableHosts,
       forceZeroWarningOnUnreachable = false,
+      checkLocale = false,
+      unattributableUpdateError = false,
       env = {},
     }: {
       script?: AptScript;
@@ -231,6 +307,8 @@ exit "\${status:-0}"`,
       installStatuses?: number[];
       unreachableHosts?: string[];
       forceZeroWarningOnUnreachable?: boolean;
+      checkLocale?: boolean;
+      unattributableUpdateError?: boolean;
       env?: Record<string, string>;
     } = {}) {
       writeFileSync(path.join(stateDir, "calls"), "");
@@ -249,6 +327,16 @@ exit "\${status:-0}"`,
         writeFileSync(path.join(stateDir, "force-zero-warning"), "1\n");
       } else {
         rmSync(path.join(stateDir, "force-zero-warning"), { force: true });
+      }
+      if (checkLocale) {
+        writeFileSync(path.join(stateDir, "check-locale"), "1\n");
+      } else {
+        rmSync(path.join(stateDir, "check-locale"), { force: true });
+      }
+      if (unattributableUpdateError) {
+        writeFileSync(path.join(stateDir, "unattributable-error"), "1\n");
+      } else {
+        rmSync(path.join(stateDir, "unattributable-error"), { force: true });
       }
       for (const [operation, statuses] of [
         ["update", updateStatuses],
@@ -922,9 +1010,7 @@ describeLinux(
           status: result.status,
           unableToLocate: result.stderr.includes("Unable to locate package"),
         }).toEqual({ status: 0, unableToLocate: false });
-        expect(fixture.read("apt.conf.d/99-core-ci-error-mode")).toBe(
-          'APT::Update::Error-Mode "any";\n',
-        );
+        expect(fixture.exists("apt.conf.d/99-core-ci-error-mode")).toBe(false);
         expect(result.updateUris).toHaveLength(2);
         expect(result.updateUris[0]).toContain(
           "https://archive.ubuntu.com/ubuntu",
@@ -1058,6 +1144,77 @@ describeLinux(
             "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
           ],
         });
+      },
+    );
+
+    it.each(installCases)(
+      "%s ignores an unrelated third-party feed failure with a warning when Ubuntu indexes arrive and leaves no strict config behind",
+      (script, packages) => {
+        const fixture = aptFixture({
+          ...runnerImageAptFiles,
+          "sources.list.d/third-party.list":
+            "deb https://third-party.example.invalid/repo resolute main\n",
+        });
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["third-party.example.invalid"],
+        });
+
+        expect({
+          status: result.status,
+          calls: result.calls,
+          strictConfLeftBehind: fixture.exists(
+            "apt.conf.d/99-core-ci-error-mode",
+          ),
+          warnsUnrelated:
+            /warning/i.test(result.stderr) &&
+            result.stderr.includes("https://third-party.example.invalid"),
+          updateCount: result.updateUris.length,
+        }).toEqual({
+          status: 0,
+          calls: [
+            ...updateCalls,
+            `timeout --kill-after=10s 240s apt-get install -y ${packages}`,
+            `apt-get install -y ${packages}`,
+          ],
+          strictConfLeftBehind: false,
+          warnsUnrelated: true,
+          updateCount: 1,
+        });
+      },
+    );
+
+    it("runs apt-get update under LC_ALL=C so localized warnings cannot defeat failure detection", () => {
+      const fixture = aptFixture(runnerImageAptFiles);
+      const result = fixture.run({
+        unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
+        forceZeroWarningOnUnreachable: true,
+        checkLocale: true,
+        env: { LC_ALL: "fr_FR.UTF-8" },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.updateUris).toHaveLength(2);
+      expect(result.updateUris[1]).toBe(
+        "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+      );
+    });
+
+    it.each(installCases)(
+      "%s fails closed when apt-get update reports an unattributable error",
+      (script) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unattributableUpdateError: true,
+        });
+
+        expect({
+          status: result.status,
+          installCalls: result.calls.filter((call) =>
+            call.includes("apt-get install"),
+          ),
+        }).toEqual({ status: 100, installCalls: [] });
       },
     );
   },
