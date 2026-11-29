@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const URL_BASE = "https://links-fixture.supabase.co";
+const SECRET = "sb_secret_links-fixture-secret";
+const PUBLIC_KEY = "fixture-publishable-key";
+const VISITOR = "203.0.113.7";
+const TOKEN_HASH =
+  "pkce_9d3e7a5b1c2f4e6a8b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c";
+const USER_ID = "4a1d2c3b-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: URL_BASE,
+    key: PUBLIC_KEY,
+    keyType: "publishable",
+  }),
+}));
+
+import * as links from "../../../packages/api/src/auth/auth-links";
+
+type Call = { url: string; method: string; headers: Headers; body: unknown };
+
+function stubProvider(
+  respond: (call: Call) => Response | Promise<Response>,
+): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : null;
+      const call: Call = {
+        url: request ? request.url : String(input),
+        method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+        headers: new Headers(init?.headers ?? request?.headers),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      };
+      calls.push(call);
+      return respond(call);
+    }),
+  );
+  return calls;
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secret key", () => {
+  const logs: string[] = [];
+
+  beforeEach(() => {
+    logs.length = 0;
+    for (const level of ["log", "info", "warn", "error", "debug"] as const)
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logs.push(args.map(String).join(" "));
+      });
+    vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    for (const line of logs) {
+      expect(line).not.toContain(TOKEN_HASH);
+      expect(line).not.toContain(SECRET);
+    }
+  });
+
+  it("exports only its named calls", () => {
+    expect(Object.keys(links).sort()).toEqual([
+      "generateProviderToken",
+      "isAuthLinkKeyConfigured",
+      "redeemProviderToken",
+      "visitorForwardingFetch",
+    ]);
+  });
+
+  it("knows whether the key is configured, and calls nothing without it", async () => {
+    expect(links.isAuthLinkKeyConfigured()).toBe(true);
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    expect(links.isAuthLinkKeyConfigured()).toBe(false);
+    const calls = stubProvider(() => json(200, {}));
+    expect(
+      await links.generateProviderToken("recovery", "a@example.test", VISITOR),
+    ).toBe("unavailable");
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+    expect(links.visitorForwardingFetch(VISITOR)).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it("generates a recovery token on the server with the secret key, carrying the visitor's address when it has one", async () => {
+    const calls = stubProvider(() =>
+      json(200, {
+        id: USER_ID,
+        email: "known@example.test",
+        hashed_token: TOKEN_HASH,
+        action_link: `${URL_BASE}/auth/v1/verify?token=${TOKEN_HASH}`,
+        verification_type: "recovery",
+      }),
+    );
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "Known@Example.test",
+        VISITOR,
+      ),
+    ).toEqual({
+      userId: USER_ID,
+      email: "known@example.test",
+      tokenHash: TOKEN_HASH,
+    });
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/generate_link`);
+    expect(call.method).toBe("POST");
+    expect(call.headers.get("apikey")).toBe(SECRET);
+    expect(call.headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    expect(call.headers.get("sb-forwarded-for")).toBe(VISITOR);
+    expect(call.body).toEqual({
+      type: "recovery",
+      email: "Known@Example.test",
+    });
+
+    await links.generateProviderToken("recovery", "known@example.test", null);
+    expect(calls[1].headers.has("sb-forwarded-for")).toBe(false);
+  });
+
+  it("answers no token for an unknown address and unavailable when the provider fails, never throwing", async () => {
+    stubProvider(() =>
+      json(404, {
+        code: 404,
+        error_code: "user_not_found",
+        msg: "User not found",
+      }),
+    );
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "nobody@example.test",
+        VISITOR,
+      ),
+    ).toBeNull();
+    stubProvider(() => json(422, { error_code: "validation_failed" }));
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "nobody@example.test",
+        VISITOR,
+      ),
+    ).toBeNull();
+    stubProvider(() => json(503, { msg: "down" }));
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    stubProvider(() => {
+      throw new TypeError("fetch failed");
+    });
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    stubProvider(() => json(200, { id: USER_ID }));
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+  });
+
+  it("redeems a token hash for a session on the server, refusing a used or expired token", async () => {
+    const calls = stubProvider(() =>
+      json(200, {
+        access_token: "access-fixture",
+        refresh_token: "refresh-fixture",
+        user: { id: USER_ID },
+      }),
+    );
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toEqual({
+      accessToken: "access-fixture",
+      refreshToken: "refresh-fixture",
+      userId: USER_ID,
+    });
+    expect(calls[0].url).toBe(`${URL_BASE}/auth/v1/verify`);
+    expect(calls[0].method).toBe("POST");
+    expect(calls[0].body).toEqual({ type: "recovery", token_hash: TOKEN_HASH });
+    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
+
+    stubProvider(() => json(403, { error_code: "otp_expired" }));
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("refused");
+    stubProvider(() => json(500, {}));
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+  });
+
+  it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
+    const calls = stubProvider(() => json(200, {}));
+    const forward = links.visitorForwardingFetch(VISITOR)!;
+    expect(forward).toBeTypeOf("function");
+
+    await forward(`${URL_BASE}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${PUBLIC_KEY}` },
+      body: "{}",
+    });
+    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
+    expect(calls[0].headers.get("apikey")).toBe(SECRET);
+    expect(calls[0].headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+
+    await forward(`${URL_BASE}/auth/v1/user`, {
+      method: "PUT",
+      headers: { apikey: PUBLIC_KEY, Authorization: "Bearer user-session-jwt" },
+      body: "{}",
+    });
+    expect(calls[1].headers.get("authorization")).toBe(
+      "Bearer user-session-jwt",
+    );
+    expect(calls[1].headers.get("sb-forwarded-for")).toBe(VISITOR);
+
+    await forward(`${URL_BASE}/rest/v1/profiles?select=id`, {
+      headers: { apikey: PUBLIC_KEY },
+    });
+    expect(calls[2].headers.get("apikey")).toBe(PUBLIC_KEY);
+    expect(calls[2].headers.has("sb-forwarded-for")).toBe(false);
+
+    await forward(`https://elsewhere.example/auth/v1/token`, {
+      method: "POST",
+      headers: { apikey: PUBLIC_KEY },
+      body: "{}",
+    });
+    expect(calls[3].headers.get("apikey")).toBe(PUBLIC_KEY);
+
+    expect(links.visitorForwardingFetch(null)).toBeUndefined();
+  });
+});

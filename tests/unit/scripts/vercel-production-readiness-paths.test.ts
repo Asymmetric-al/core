@@ -49,6 +49,30 @@ describe("production readiness for serving under paths", () => {
       "FRONT_STAMP_KEY",
     );
   });
+  it.each(["admin", "missionary", "donor"])(
+    "%s needs the provider's secret key by name when it serves under paths, and only then (AL-2671 N4 2a)",
+    (app) => {
+      const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+      expect(
+        inspect(app, { CORE_SERVE_UNDER_PATHS: "1" }).missingEnv,
+      ).toContain(key);
+      expect(
+        inspect(app, { CORE_SERVE_UNDER_PATHS: "0" }).missingEnv,
+      ).not.toContain(key);
+      expect(
+        inspect(app, {
+          CORE_SERVE_UNDER_PATHS: "1",
+          [key]: "not-a-secret-key",
+        }).invalidEnv.map((v: { key: string }) => v.key),
+      ).toContain(key);
+      expect(
+        inspect(app, {
+          CORE_SERVE_UNDER_PATHS: "1",
+          [key]: "sb_secret_fixture",
+        }).invalidEnv.map((v: { key: string }) => v.key),
+      ).not.toContain(key);
+    },
+  );
   it("checks both donor origins and counts UTF-8 bytes for keys", () => {
     const values = {
       CORE_SERVE_UNDER_PATHS: "1",
