@@ -111,7 +111,12 @@ describe("rich-text-editor/helpers", () => {
     expect(getUrlFromString("https://example.com/path")).toBe(
       "https://example.com/path",
     );
-    expect(getUrlFromString("mailto:person@example.com")).toBeNull();
+    expect(getUrlFromString("mailto:person@example.com")).toBe(
+      "mailto:person@example.com",
+    );
+    expect(
+      getUrlFromString("mailto:person@example.com?subject=Hello"),
+    ).toBeNull();
     expect(getUrlFromString("javascript:alert(1)")).toBeNull();
 
     expect(normalizePostLinkHref("https://example.com")).toBe(
@@ -121,7 +126,10 @@ describe("rich-text-editor/helpers", () => {
 
     expect(isAllowedPostLinkHref("https://example.com")).toBe(true);
     expect(isAllowedPostLinkHref("http://example.com")).toBe(true);
-    expect(isAllowedPostLinkHref("mailto:person@example.com")).toBe(false);
+    expect(isAllowedPostLinkHref("mailto:person@example.com")).toBe(true);
+    expect(
+      isAllowedPostLinkHref("mailto:person@example.com,other@example.com"),
+    ).toBe(false);
     expect(isAllowedPostLinkHref("javascript:alert(1)")).toBe(false);
 
     expect(isValidUrl("https://example.com")).toBe(true);
