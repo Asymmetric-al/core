@@ -54,7 +54,7 @@
 -- This file has committed when this read-only check is true: SELECT
 -- to_regprocedure('public.take_link_issuance(text,text)') IS NOT NULL. Then
 -- follow docs/ops/release-job.md, "If the migration committed but its ledger
--- row is missing", with this check and this file's version, 20261129030000.
+-- row is missing", with this check and this file's version, 20261129050000.
 --
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DELETE FROM public.field_policies WHERE record_type =

@@ -28,7 +28,7 @@
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261129030100.
+-- 20261129050100.
 --
 -- Down (one transaction): CREATE OR REPLACE the function, its COMMENT and owner, with
 -- lines 87-224 of 20261129020000_n4_1b_accept_on_name.sql, the word OR added

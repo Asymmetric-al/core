@@ -754,7 +754,7 @@ verifier check as `private.resolve_invitation_for_caller`, it answers that
 acceptance as it was answered, from the invitation and its audit row, while
 what it granted still stands: the membership it names active and not revoked,
 holding the role, staff sub-role and administrator flag the invitation granted
-(`20261129030100`, issue 2877 item 13), the organization active and, for a
+(`20261129050100`, issue 2877 item 13), the organization active and, for a
 worker invitation, the login still tied to that worker.
 `tenant_guard.accept_membership_invitation` is replaced with its owner,
 security and grantees unchanged: when the request's `x-asym-tenant` names an
@@ -813,7 +813,7 @@ each with its owner, security and grantees unchanged.
 | `private.advance_login_link_epoch(uuid)`                                                               | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.login_by_email(text)`                                                                         | DEFINER  | `postgres` (owner), `tenant_guard`     |
 
-`20261129030000_n4_2a_protected_action_links.sql` revokes `PUBLIC`, `anon`,
+`20261129050000_n4_2a_protected_action_links.sql` revokes `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting. The public link
 wrappers take no organization: issuance and the recovery recipient check read
 it from the verified name's `public.site_domains` row by its generation
@@ -827,5 +827,5 @@ active or, for staff, ready), the expiry, the status and the login's epoch. A
 recovery link goes only to an active, unrevoked member who is not a platform
 operator; `private.login_by_email` finds the login by its address for that
 check. The issuance lease functions keep one issuance per login at a time.
-`20261129030100_n4_2a_retry_answer_grant.sql` replaces
+`20261129050100_n4_2a_retry_answer_grant.sql` replaces
 `private.accepted_invitation_answer` with its owner and grantees unchanged.
