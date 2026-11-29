@@ -122,6 +122,25 @@ export type IntakeRefusal = {
   currency?: string;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function readRefusal(status: number, body: unknown): IntakeRefusal {
+  const fields = isRecord(body) ? body : {};
+  const { bucket, minCents, maxCents, currency } = fields;
+  return {
+    status,
+    error: typeof fields.error === "string" ? fields.error : "",
+    ...(typeof bucket === "string" ? { bucket } : {}),
+    ...(typeof minCents === "number" ? { minCents } : {}),
+    ...(typeof maxCents === "number" ? { maxCents } : {}),
+    ...(typeof currency === "string" ? { currency } : {}),
+    ...("retryAfterSeconds" in fields
+      ? { retryAfterSeconds: fields.retryAfterSeconds }
+      : {}),
+  };
+}
+
 function waitOf(seconds: unknown): string | null {
   if (
     typeof seconds !== "number" ||

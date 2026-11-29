@@ -46,10 +46,10 @@ import {
   FINAL_STATES,
   intakeRefusalWords,
   paymentStateNotice,
+  readRefusal,
   recipientLine,
   type CheckoutNotice,
   type HeldPayment,
-  type IntakeRefusal,
 } from "./checkout-words";
 
 export type CheckoutSurface = "website" | "donor_account";
@@ -135,15 +135,34 @@ function sameTarget(held: StoredPayment, target: CheckoutTarget | null) {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function heldOf(
+  intent:
+    | {
+        status: string;
+        last_payment_error?: { code?: string; type?: string } | null;
+      }
+    | undefined,
+): HeldPayment | null {
+  if (!intent?.status) return null;
+  const failed = intent.last_payment_error;
+  return {
+    status: intent.status,
+    last_payment_error: failed
+      ? { code: failed.code, type: failed.type }
+      : null,
+  };
+}
+
 async function retrieve(
   stripe: Stripe | null,
   clientSecret: string,
 ): Promise<HeldPayment | null> {
   if (!stripe) return null;
-  const result = (await stripe.retrievePaymentIntent(clientSecret)) as {
-    paymentIntent?: HeldPayment;
-  };
-  return result.paymentIntent?.status ? result.paymentIntent : null;
+  const result = await stripe.retrievePaymentIntent(clientSecret);
+  return heldOf(result.paymentIntent);
 }
 
 function holdsPaymentFor(target: CheckoutTarget | null): boolean {
@@ -275,7 +294,7 @@ function GiveForm(props: {
     replayed = false,
   ) => {
     if (!stripe || !elements) return setOutcome(LOST);
-    const confirmed = (await stripe.confirmPayment({
+    const confirmed = await stripe.confirmPayment({
       elements,
       clientSecret,
       confirmParams: {
@@ -287,12 +306,12 @@ function GiveForm(props: {
         },
       },
       redirect: "if_required",
-    })) as {
-      error?: { type?: string; code?: string; message?: string };
-      paymentIntent?: HeldPayment;
-    };
+    });
     if (!confirmed.error)
-      return settle(confirmed.paymentIntent ?? { status: "processing" }, key);
+      return settle(
+        heldOf(confirmed.paymentIntent) ?? { status: "processing" },
+        key,
+      );
     const { code, type, message } = confirmed.error;
     if (code === "payment_intent_authentication_failure")
       return setOutcome(say(CHECKOUT_WORDS.cancelled));
@@ -311,9 +330,7 @@ function GiveForm(props: {
     setTouched(true);
     setOutcome(null);
     try {
-      const submitted = (await elements.submit()) as {
-        error?: { message?: string };
-      };
+      const submitted = await elements.submit();
       if (submitted.error) {
         setOutcome(say(submitted.error.message ?? CHECKOUT_WORDS.notStarted));
         return;
@@ -371,12 +388,10 @@ function GiveForm(props: {
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
         }),
       }).finally(freshChallenge);
-      const answer = (await response.json().catch(() => ({}))) as Record<
-        string,
-        unknown
-      >;
+      const raw: unknown = await response.json().catch(() => ({}));
+      const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
       if (!response.ok) {
-        const refusal = { status: response.status, ...answer } as IntakeRefusal;
+        const refusal = readRefusal(response.status, answer);
         if (refusal.error === "idempotency_key_reused") {
           forgetGiftKey(shared, key);
           setOutcome(say(CHECKOUT_WORDS.keyReused));
@@ -401,7 +416,11 @@ function GiveForm(props: {
         });
         return;
       }
-      const clientSecret = String(answer.clientSecret);
+      const clientSecret = answer.clientSecret;
+      if (typeof clientSecret !== "string" || clientSecret === "") {
+        setOutcome(LOST);
+        return;
+      }
       markPaymentHandedOut(shared, key);
       const account =
         typeof answer.connectedAccountId === "string"
@@ -634,35 +653,32 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       }),
     })
       .then(async (response) => {
-        const body = (await response.json().catch(() => ({}))) as Record<
-          string,
-          unknown
-        >;
+        const raw: unknown = await response.json().catch(() => ({}));
         if (!active) return;
-        const ready =
-          response.ok &&
-          typeof body.publishableKey === "string" &&
-          typeof body.connectedAccountId === "string";
-        if (!ready)
+        const body: Record<string, unknown> = isRecord(raw) ? raw : {};
+        const publishableKey = body.publishableKey;
+        const account = body.connectedAccountId;
+        if (
+          !response.ok ||
+          typeof publishableKey !== "string" ||
+          typeof account !== "string"
+        ) {
           setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
-        setConfig(
-          ready
-            ? {
-                state: "ready",
-                publishableKey: body.publishableKey as string,
-                account: body.connectedAccountId as string,
-                wayBackHost:
-                  typeof body.wayBackHost === "string"
-                    ? body.wayBackHost
-                    : null,
-                recipientName:
-                  typeof body.recipientName === "string" &&
-                  body.recipientName.trim()
-                    ? body.recipientName.trim()
-                    : null,
-              }
-            : { state: "unavailable" },
-        );
+          setConfig({ state: "unavailable" });
+          return;
+        }
+        const recipientName =
+          typeof body.recipientName === "string"
+            ? body.recipientName.trim()
+            : "";
+        setConfig({
+          state: "ready",
+          publishableKey,
+          account,
+          wayBackHost:
+            typeof body.wayBackHost === "string" ? body.wayBackHost : null,
+          recipientName: recipientName || null,
+        });
       })
       .catch(() => {
         if (!active) return;
