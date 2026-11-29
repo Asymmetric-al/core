@@ -206,6 +206,18 @@ const nextConfig: NextConfig & {
             },
           ],
         },
+        {
+          source: "/auth/link/:path*",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "private, no-store, no-transform, max-age=0",
+            },
+            { key: "CDN-Cache-Control", value: "no-store" },
+            { key: "Vercel-CDN-Cache-Control", value: "no-store" },
+            { key: "Referrer-Policy", value: "no-referrer" },
+          ],
+        },
       ],
       underPaths.env,
     );

@@ -283,3 +283,42 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     expect(seen.current!.noteComposer.noteInput).toBe("Called to thank");
   });
 });
+
+describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, F8)", () => {
+  const refused = () =>
+    Object.assign(new Error("not set up"), {
+      status: 409,
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
+
+  it("F8: Partners asks again by itself, without cancelling a read under way, and comes back once a read succeeds after the repair", async () => {
+    fixture.rows = [];
+    fixture.updatedAt = 0;
+    fixture.error = refused();
+    const view = render(page(<DonorsPageContent />));
+    await screen.findByTestId("worker-record-not-set-up");
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fixture.refetch).toHaveBeenCalledWith({ cancelRefetch: false });
+    fixture.error = null;
+    fixture.rows = [partner];
+    fixture.updatedAt = Date.now();
+    view.rerender(page(<DonorsPageContent />));
+    await waitFor(() => expect(seen.current!.status.notSetUp).toBe(false));
+    expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
+  });
+
+  it("F3: a read that fails for another reason after the first one met the notice keeps the notice", async () => {
+    fixture.rows = [];
+    fixture.updatedAt = 0;
+    fixture.error = refused();
+    const view = render(page(<DonorsPageContent />));
+    await screen.findByTestId("worker-record-not-set-up");
+    fixture.error = new Error("Fixture load failure");
+    view.rerender(page(<DonorsPageContent />));
+    expect(seen.current!.status.notSetUp).toBe(true);
+    expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
+  });
+});

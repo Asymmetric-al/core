@@ -54,3 +54,16 @@ that a sign-in call holds at that moment. A row left either way is removed by th
 next tick whose trim runs, or by the next sign-in attempt. If neither comes (the
 scheduler not running, or the trim failing on every tick, with no sign-ins), the
 row stays until one does.
+
+**Link issuance.** Core also limits the protected links it issues (N4 2a): 3 per
+account and 10 per client address in a fifteen-minute window
+(`public.take_link_issuance`, `private.link_issuance_windows`, keys stored as
+SHA-256 digests). An issuance over the limit is dropped silently: the answer to
+the person is the same for every address. The sign-in limits never block
+recovery. One issuance at a time holds a login's lease
+(`public.take_link_issuance_lease`, `private.link_issuance_leases`, at most
+two minutes), because the provider keeps one recovery token per login: a
+second request while it is held is dropped the same silent way. With the
+provider's secret key set, the provider's sign-in and link
+calls carry the visitor's address (`Sb-Forwarded-For`), from the address the
+limits key on.

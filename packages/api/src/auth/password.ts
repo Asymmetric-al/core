@@ -1,16 +1,25 @@
-import { recoverySecondsLeft } from "@asym/auth/password-recovery-session";
+import {
+  keySetWatch,
+  readRecoveryWindow,
+} from "@asym/auth/password-recovery-session";
 import {
   createAnonymousClient,
   createClient,
 } from "@asym/database/supabase/server";
 
+import { visitorForwardingFetch } from "./auth-links";
 import {
   noStoreJson,
   providerUnavailable,
   readPassword,
   signInClientAddress,
   signInAccountKey,
+  visitorAddress,
 } from "./sign-in-answers";
+import {
+  advanceLoginLinkEpoch,
+  loginRecoveryUnused,
+} from "../identity/protected-links";
 import {
   clearSignInAccount,
   releaseSignInAttempt,
@@ -193,7 +202,9 @@ async function checkCurrentPassword(
   }
   if (!reservation) return REFUSALS.limited;
 
-  const verifier = createAnonymousClient();
+  const verifier = createAnonymousClient({
+    fetch: visitorForwardingFetch(visitorAddress(request)),
+  });
   if (!verifier) {
     await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
@@ -244,8 +255,11 @@ async function replaceRecoverySession(
   email: string | undefined,
   password: string,
   recoveryToken: string | null,
+  visitor: string | null,
 ): Promise<void> {
-  const fresh = createAnonymousClient();
+  const fresh = createAnonymousClient({
+    fetch: visitorForwardingFetch(visitor),
+  });
   if (!fresh || !email) {
     console.error("[auth] recovery_session_not_replaced");
     return;
@@ -325,10 +339,11 @@ export async function POST(request: Request) {
   if ("status" in change) return refuse(change);
 
   const witness = passwordSaveWitness();
+  const keySet = keySetWatch(witness.fetch);
   let supabase;
   let person;
   try {
-    supabase = await createClient(null, { fetch: witness.fetch });
+    supabase = await createClient(null, { fetch: keySet.fetch });
     const { data, error } = await supabase.auth.getUser();
     if (error && error.name !== "AuthSessionMissingError")
       return refuse(
@@ -342,15 +357,22 @@ export async function POST(request: Request) {
 
   let recoveryToken: string | null = null;
   if (change.current === null) {
-    let secondsLeft: number | null;
+    let recovery: { startedAt: number } | null;
+    let unused: boolean;
     try {
-      secondsLeft = await recoverySecondsLeft(supabase);
+      recovery = await readRecoveryWindow(supabase, undefined, keySet);
       recoveryToken =
         (await supabase.auth.getSession()).data.session?.access_token ?? null;
+      unused =
+        recovery !== null &&
+        (await loginRecoveryUnused(
+          person.id,
+          new Date(recovery.startedAt * 1000),
+        ));
     } catch {
       return refuse(REFUSALS.unavailable);
     }
-    if (secondsLeft === null) return refuse(REFUSALS.currentRequired);
+    if (!unused) return refuse(REFUSALS.currentRequired);
   } else {
     if (!person.email) return refuse(REFUSALS.signedOut);
     const refusal = await checkCurrentPassword(
@@ -378,6 +400,11 @@ export async function POST(request: Request) {
   } catch {
     return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
   }
+  try {
+    await advanceLoginLinkEpoch(person.id);
+  } catch {
+    console.error("[auth] password_change_not_recorded");
+  }
   if (change.current === null) {
     await clearAfterRecovery(person.email);
     await replaceRecoverySession(
@@ -385,6 +412,7 @@ export async function POST(request: Request) {
       person.email,
       change.next,
       recoveryToken,
+      visitorAddress(request),
     );
   }
   return noStoreJson({ ok: true });

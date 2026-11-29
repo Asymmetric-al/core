@@ -4,6 +4,7 @@ import { useMissionaryDonorRows } from "@asym/database/hooks";
 import { invalidateSupabaseTableQuery } from "@asym/database/query-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
+import { useAskAgainWhile } from "@asym/lib/hooks/use-ask-again-while";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { toast } from "sonner";
@@ -159,9 +160,16 @@ function useDonorsPageView(): DonorsPageViewModel {
     setRefusedAt(Date.now());
     void refetchDonors();
   }, [refetchDonors]);
+  const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
+  if (
+    firstReadRefused &&
+    (refusedAt === null || refusedAt < donorsQuery.dataUpdatedAt)
+  )
+    setRefusedAt(donorsQuery.dataUpdatedAt);
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
-    isWorkerRecordNotSetUpError(donorsQuery.error);
+    firstReadRefused;
+  useAskAgainWhile(notSetUp, () => refetchDonors({ cancelRefetch: false }));
   const donors = React.useMemo(
     () =>
       (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),

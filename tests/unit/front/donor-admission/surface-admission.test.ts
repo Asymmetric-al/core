@@ -7,6 +7,7 @@ import {
   donorRequest,
   expectRefused,
   forwarded,
+  HOME_A,
   NAME,
   resetOnMode,
   SECOND_A,
@@ -337,5 +338,56 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     const location = new URL(res.headers.get("location")!);
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toContain("/checkout");
+  });
+});
+
+const GENERATION = "x-asym-name-generation";
+const DOORWAY = `/auth/link/${"a".repeat(43)}`;
+
+describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the name's generation, no other donor path does", () => {
+  it("on a home, the doorway and the recovery request are forwarded with the name's organization and generation, signed out", async () => {
+    for (const [path, method] of [
+      [DOORWAY, "GET"],
+      [DOORWAY, "POST"],
+      ["/api/auth/recovery", "POST"],
+    ] as const) {
+      state.lookups = [];
+      const res = await donorModule.proxy(
+        donorRequest(HOME_A, path, {
+          method,
+          headers: {
+            [GENERATION]: "99",
+            ...(method === "POST"
+              ? {
+                  origin: `http://${HOME_A}`,
+                  "sec-fetch-site": "same-origin",
+                }
+              : {}),
+          },
+        }),
+      );
+      expect(res.headers.get("x-middleware-next"), path).toBe("1");
+      expect(forwarded(res, NAME), path).toBe(TA);
+      expect(forwarded(res, GENERATION), path).toBe("3");
+      expect(state.lookups, path).toEqual([HOME_A]);
+    }
+  });
+
+  it("guard: every other donor path keeps forwarding the organization alone, whatever the client sends", async () => {
+    state.userId = USER_D;
+    state.rows = [D_A];
+    for (const path of [
+      "/",
+      "/privacy",
+      "/donor-dashboard",
+      "/api/profile",
+      "/forgot-password",
+      "/auth/linked",
+    ]) {
+      const res = await donorModule.proxy(
+        donorRequest(HOME_A, path, { headers: { [GENERATION]: "3" } }),
+      );
+      expect(forwarded(res, GENERATION), path).toBeNull();
+    }
   });
 });

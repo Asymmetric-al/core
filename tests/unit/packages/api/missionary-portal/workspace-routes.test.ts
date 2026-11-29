@@ -114,7 +114,7 @@ const RELEASED = [
   "missionary_follower_request_write",
 ];
 const COMMANDS = [
-  "submit_ministry_update",
+  "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
 ];
@@ -182,14 +182,16 @@ beforeEach(() => {
       return query(
         fn,
         fake.placed
-          ? fn === "add_partner"
-            ? {
-                donorId: ID,
-                partyId: ID,
-                commandLogId: ID,
-                duplicate: false,
-              }
-            : ID
+          ? fn === "save_ministry_update"
+            ? { id: ID, revision: "2026-11-11T12:00:01.000Z" }
+            : fn === "add_partner"
+              ? {
+                  donorId: ID,
+                  partyId: ID,
+                  commandLogId: ID,
+                  duplicate: false,
+                }
+              : ID
           : null,
         fake.placed ? null : COMMAND_NOT_SET_UP,
         true,
