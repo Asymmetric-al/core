@@ -210,7 +210,7 @@ export async function POST(request: Request, route: Selector) {
       if (!producer) return refused();
       const landingId = answer.status === "redeemed" ? fresh : kept;
       if (!landingId) return refused();
-      return doorwayResponse(producer.landing(contextFor(landingId)), {
+      return doorwayResponse(await producer.landing(contextFor(landingId)), {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,

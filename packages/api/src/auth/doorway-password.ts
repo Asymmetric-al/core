@@ -64,7 +64,10 @@ export interface PasswordLanding {
   button: string;
   passwordLabel?: string;
   checkHeldRecovery?: boolean;
-  tokenOf(credential: string): string | null;
+  tokenOf(
+    credential: string,
+    visitor: string | null,
+  ): string | null | Promise<string | null | "unavailable">;
   beforeConfirm?(
     context: DoorwayContext,
     supabase: Supabase,
@@ -79,14 +82,14 @@ const stashSchema = z.object({
   credential: z.string().min(1),
 });
 
-const landingKey = (context: DoorwayContext): LandingKey => ({
+export const landingKey = (context: DoorwayContext): LandingKey => ({
   selector: context.selector,
   surface: context.surface,
   landingDigest: landingDigest(context.landingId),
   nameGeneration: context.nameGeneration,
 });
 
-const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
+export const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
   tenantId: context.tenantId,
   nameGeneration: context.nameGeneration,
   surface: context.surface,
@@ -97,10 +100,10 @@ const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
 const stashLinkOf = (context: DoorwayContext, kind: string): LinkContext =>
   linkOf(context, `${kind}#session`);
 
-const sharedOriginChanged = () =>
+export const sharedOriginChanged = () =>
   `${CLIPBOARD_RESET_COOKIE}=1; Path=/; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 
-function defaultHome(): string {
+export function defaultHome(): string {
   const base = appBasePath();
   return base === "" ? "/donor-dashboard" : base;
 }
@@ -270,7 +273,9 @@ export function passwordLandingProducer(
         if (held === "unavailable")
           return doorwayUnavailable(context.recoveryPath);
         if (held === "none") {
-          const tokenHash = spec.tokenOf(credential);
+          const tokenHash = await spec.tokenOf(credential, visitor);
+          if (tokenHash === "unavailable")
+            return doorwayUnavailable(context.recoveryPath);
           if (!tokenHash) return refused(context);
           const session = await redeemProviderToken(
             spec.tokenKind,

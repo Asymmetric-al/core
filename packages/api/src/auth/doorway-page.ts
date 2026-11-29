@@ -153,7 +153,10 @@ export interface DoorwayContext {
 
 export interface DoorwayProducer {
   kind: string;
-  landing(context: DoorwayContext, error?: string): DoorwayView;
+  landing(
+    context: DoorwayContext,
+    error?: string,
+  ): DoorwayView | Promise<DoorwayView>;
   act(context: DoorwayContext, form: URLSearchParams): Promise<Response>;
 }
 
