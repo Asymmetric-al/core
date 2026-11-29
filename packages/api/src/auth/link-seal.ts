@@ -14,6 +14,29 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const VERIFIER_SEAL = "asym-protected-link-seal:v1";
 const LANDING_SEAL = "asym-protected-landing-seal:v2";
+const LINK_CONTEXT = "asym-protected-link-context:v1";
+
+export interface LinkContext {
+  tenantId: string;
+  nameGeneration: number;
+  surface: string;
+  kind: string;
+  selector: string;
+}
+
+function associatedData(context: LinkContext): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      LINK_CONTEXT,
+      context.tenantId,
+      context.nameGeneration,
+      context.surface,
+      context.kind,
+      context.selector,
+    ]),
+    "utf8",
+  );
+}
 
 export function isLinkSecret(value: unknown): value is string {
   return (
@@ -59,14 +82,19 @@ function sealKey(secret: string, salt: string, info: string): Buffer {
   );
 }
 
-function seal(plain: string, key: Buffer): Buffer {
+function seal(plain: string, key: Buffer, context: LinkContext): Buffer {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(associatedData(context));
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
 
-function open(sealed: Buffer, key: Buffer): string | null {
+function open(
+  sealed: Buffer,
+  key: Buffer,
+  context: LinkContext,
+): string | null {
   if (sealed.length <= IV_BYTES + TAG_BYTES) return null;
   try {
     const decipher = createDecipheriv(
@@ -74,6 +102,7 @@ function open(sealed: Buffer, key: Buffer): string | null {
       key,
       sealed.subarray(0, IV_BYTES),
     );
+    decipher.setAAD(associatedData(context));
     decipher.setAuthTag(sealed.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
     return Buffer.concat([
       decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)),
@@ -86,29 +115,42 @@ function open(sealed: Buffer, key: Buffer): string | null {
 
 export function sealWithVerifier(
   credential: string,
-  selector: string,
   verifier: string,
+  context: LinkContext,
 ): Buffer {
-  return seal(credential, sealKey(verifier, selector, VERIFIER_SEAL));
+  return seal(
+    credential,
+    sealKey(verifier, context.selector, VERIFIER_SEAL),
+    context,
+  );
 }
 
 export function openWithVerifier(
   sealed: Buffer,
-  selector: string,
   verifier: string,
+  context: LinkContext,
 ): string | null {
   if (!isLinkSecret(verifier)) return null;
-  return open(sealed, sealKey(verifier, selector, VERIFIER_SEAL));
+  return open(
+    sealed,
+    sealKey(verifier, context.selector, VERIFIER_SEAL),
+    context,
+  );
 }
 
-export function sealWithLanding(credential: string, landingId: string): Buffer {
-  return seal(credential, sealKey(landingId, "landing", LANDING_SEAL));
+export function sealWithLanding(
+  credential: string,
+  landingId: string,
+  context: LinkContext,
+): Buffer {
+  return seal(credential, sealKey(landingId, "landing", LANDING_SEAL), context);
 }
 
 export function openWithLanding(
   sealed: Buffer,
   landingId: string,
+  context: LinkContext,
 ): string | null {
   if (!isLinkSecret(landingId)) return null;
-  return open(sealed, sealKey(landingId, "landing", LANDING_SEAL));
+  return open(sealed, sealKey(landingId, "landing", LANDING_SEAL), context);
 }
