@@ -280,9 +280,9 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     ["a tab", "Field\tTeam"],
     ["a delete", "Field\u007fTeam"],
     ["a C1 next-line", "Field\u0085Team"],
-    ["a right-to-left override", "Field‮Team"],
-    ["a left-to-right isolate", "Field⁦Team"],
-    ["a right-to-left mark", "Field‏Team"],
+    ["a right-to-left override", "Field\u202ETeam"],
+    ["a left-to-right isolate", "Field\u2066Team"],
+    ["a right-to-left mark", "Field\u200FTeam"],
     ["only spaces", "   "],
     ["only a no-break space", " "],
   ])("%s: the answer names no one", async (_label, recipient) => {

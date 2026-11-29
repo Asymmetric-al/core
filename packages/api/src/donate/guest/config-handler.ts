@@ -51,7 +51,7 @@ const rowsSchema = z.tuple([
 
 const NAME_MAX = 300;
 
-const UNSHOWABLE = /[\p{Cc}‎‏‪-‮⁦-⁩]/u;
+const UNSHOWABLE = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 const shownName = (name: string | null | undefined) =>
   name &&
