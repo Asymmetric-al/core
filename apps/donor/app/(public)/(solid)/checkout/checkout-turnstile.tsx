@@ -34,12 +34,16 @@ function loadOnce(): Promise<TurnstileApi | null> {
     const script = document.createElement("script");
     script.src = SCRIPT_SRC;
     script.async = true;
-    script.onload = () => resolve(window.turnstile ?? null);
-    script.onerror = () => {
+    const failed = () => {
       script.remove();
       loading = null;
       resolve(null);
     };
+    script.onload = () => {
+      if (window.turnstile) resolve(window.turnstile);
+      else failed();
+    };
+    script.onerror = failed;
     document.head.appendChild(script);
   });
   return loading;
@@ -112,15 +116,19 @@ export function CheckoutTurnstile({
   }, [resetSignal, onToken]);
 
   return (
-    <>
+    <div className="flex flex-col items-start">
       <div ref={container} className="min-h-0" />
-      {unloaded ? (
-        <div className="flex flex-col items-start gap-3">
-          <Alert role="status">
+      <div role="status" className="w-full">
+        {unloaded ? (
+          <Alert role="none">
             <AlertDescription>
               {CHECKOUT_WORDS.challengeUnloaded}
             </AlertDescription>
           </Alert>
+        ) : null}
+      </div>
+      {unloaded ? (
+        <div className="pt-3">
           <Button
             type="button"
             variant="outline"
@@ -133,6 +141,6 @@ export function CheckoutTurnstile({
           </Button>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
