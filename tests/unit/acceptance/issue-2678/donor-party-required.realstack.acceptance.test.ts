@@ -9,6 +9,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
+  keepAs,
   caller,
   fixtureIds,
   fixtureSql,
@@ -55,6 +56,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
+    const keep = keepAs(db, id);
 
     beforeAll(() => db.connect());
     afterAll(() => db.end());
@@ -406,10 +408,10 @@ describe.skipIf(!ADMIN_URL)(
         );
         await verifyDonor(atomicGuest.rows[0].r.donor_id as string);
 
-        const partner = await queryAs(
+        const partner = await keep(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
-          `select public.add_partner('${id.TA}', '${randomUUID()}', 'R5B Partner', '+1 555 0199', 'individual', 'monthly', 'Here', '${randomUUID()}') as r`,
+          `select public.add_partner('${id.TA}', '${randomUUID()}', 'R5B Partner', '+1 555 0199', 'Individual', 'Monthly', 'Here', '${randomUUID()}') as r`,
         );
         expect(partner.code, partner.message).toBeNull();
         const partnerResult = partner.rows[0]?.r as {

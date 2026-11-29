@@ -129,7 +129,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         ],
       );
       await db.query(
-        "insert into public.donors (id,tenant_id,missionary_id,name,tags) values ($1,$4,$6,$8,array[$8]),($2,$4,$7,$8,array[$8]),($3,$5,$7,$8,array[$9])",
+        "insert into public.donors (id,tenant_id,party_id,missionary_id,name,tags) values ($1,$4,public.donor_party_for_insert($4,null,$8,null),$6,$8,array[$8]),($2,$4,public.donor_party_for_insert($4,null,$8,null),$7,$8,array[$8]),($3,$5,public.donor_party_for_insert($5,null,$8,null),$7,$8,array[$9])",
         [
           ...donorIds,
           tenantA,

@@ -128,7 +128,7 @@ describe.skipIf(!ADMIN_URL)(
       donorsParty: (
         await db.query(
           `select (select attnotnull from pg_attribute where attrelid = 'public.donors'::regclass and attname = 'party_id') as not_null,
-                  (select coalesce(array_agg(tgname || ':' || tgtype::text || ':' || tgenabled || ':' || pg_get_triggerdef(oid) order by tgname), '{}')
+                  (select coalesce(array_agg(tgname::text || ':' || tgtype::text || ':' || tgenabled::text || ':' || pg_get_triggerdef(oid) order by tgname), '{}')
                      from pg_trigger where tgrelid = 'public.donors'::regclass and not tgisinternal) as triggers`,
         )
       ).rows,
