@@ -1,0 +1,510 @@
+import { randomBytes, randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  digest,
+  protectedLinkFixtures,
+  type Answer,
+  type Link,
+  type Login,
+} from "./protected-links-fixtures";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 N4 2b: every protected-link call admits the name as the lookup does, a recovery recipient stays eligible to the end, a press seals as it redeems, a verified session can be stashed, and registration and invitation links go only where they may (real stack)",
+  () => {
+    const f = protectedLinkFixtures(ADMIN_URL, "n4-2b");
+    const {
+      admin,
+      tenantB,
+      tenantC,
+      hostC,
+      g,
+      login,
+      member,
+      staff,
+      asService,
+      call,
+      issue,
+      read,
+      open,
+      confirm,
+      consume,
+      landing,
+      stored,
+    } = f;
+
+    beforeAll(() => f.setup());
+    afterAll(() => f.teardown());
+
+    const verifierDigest = (link: Link) =>
+      digest(`v:${link.verifier.toString("hex")}`);
+
+    const press = (
+      link: Link,
+      fresh: Buffer,
+      options: {
+        generation?: number;
+        sealed?: Buffer | null;
+        existing?: Buffer;
+        surface?: string;
+        verifier?: Buffer;
+      } = {},
+    ) =>
+      call(
+        "select public.press_protected_link($1, $2, $3, $4, $5, $6, $7) as r",
+        [
+          link.selector,
+          options.surface ?? link.surface,
+          options.verifier
+            ? digest(`v:${options.verifier.toString("hex")}`)
+            : verifierDigest(link),
+          options.generation ?? g.A,
+          options.existing ?? null,
+          fresh,
+          options.sealed === undefined ? null : options.sealed,
+        ],
+      );
+
+    const stash = (
+      link: Link,
+      mine: Buffer,
+      who: Login,
+      sealed: Buffer,
+      generation = g.A,
+    ) =>
+      call(
+        "select public.stash_protected_landing_session($1, $2, $3, $4, $5, $6, $7) as r",
+        [
+          link.selector,
+          link.surface,
+          mine,
+          generation,
+          "recovery",
+          who.user,
+          sealed,
+        ],
+      );
+
+    const admitLink = (
+      generation: number,
+      surface: string,
+      kind: string,
+      email: string,
+    ) =>
+      asService(
+        async (c) =>
+          (
+            await c.query(
+              "select public.admit_link_recipient($1, $2, $3, $4) as r",
+              [generation, surface, kind, email],
+            )
+          ).rows[0].r as boolean,
+      );
+
+    async function pressed(who: Login, generation = g.A, surface = "staff") {
+      const link = await issue(who, { generation, surface });
+      expect(link.answer, "issued").toMatchObject({ issued: true });
+      const mine = landing();
+      const landingSeal = randomBytes(70);
+      expect(
+        await press(link, mine, { generation, sealed: landingSeal }),
+      ).toMatchObject({ status: "redeemed" });
+      return { link, mine, landingSeal };
+    }
+
+    async function opened(who: Login) {
+      const done = await pressed(who);
+      expect(await open(done.link, done.mine, g.A, ["recovery"])).toMatchObject(
+        { status: "sealed" },
+      );
+      expect(
+        await confirm(done.link, done.mine, g.A, ["recovery", who.user]),
+      ).toEqual({ status: "opened" });
+      return done;
+    }
+
+    it("lets only service_role execute the new calls, and only the guard the new helpers", async () => {
+      const calls = await admin.query(
+        `select p.oid::regprocedure::text as signature,
+                has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+                has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated,
+                has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role
+           from pg_proc p
+          where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
+            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient')
+          order by 1`,
+      );
+      expect(calls.rows).toHaveLength(6);
+      for (const row of calls.rows)
+        expect(row, row.signature).toMatchObject({
+          anon: false,
+          authenticated: false,
+          service_role: true,
+        });
+      const helpers = await admin.query(
+        `select p.oid::regprocedure::text as signature,
+                has_function_privilege('service_role', p.oid, 'EXECUTE') as service,
+                has_function_privilege('tenant_guard', p.oid, 'EXECUTE') as guard
+           from pg_proc p
+          where p.pronamespace = 'private'::regnamespace
+            and p.proname in ('protected_link_host', 'recovery_recipient_eligible', 'digests_equal', 'login_awaits_confirmation')
+          order by 1`,
+      );
+      expect(helpers.rows.map((row) => row.signature)).toEqual([
+        "private.digests_equal(bytea,bytea)",
+        "private.login_awaits_confirmation(uuid)",
+        "private.protected_link_host(uuid,bigint,text)",
+        "private.recovery_recipient_eligible(uuid,uuid)",
+      ]);
+      for (const row of helpers.rows)
+        expect(row, row.signature).toMatchObject({
+          service: false,
+          guard: true,
+        });
+    });
+
+    it("compares verifier digests in constant time, and reads the clock after the row lock in every call that judges expiry (items 18, 19)", async () => {
+      const equal = (a: Buffer | null, b: Buffer | null) =>
+        admin
+          .query("select private.digests_equal($1, $2) as r", [a, b])
+          .then((result) => result.rows[0].r as boolean);
+      const left = randomBytes(32);
+      expect(await equal(left, Buffer.from(left))).toBe(true);
+      const other = Buffer.from(left);
+      other[31] ^= 1;
+      expect(await equal(left, other)).toBe(false);
+      expect(await equal(left, left.subarray(0, 31))).toBe(false);
+      expect(await equal(null, left)).toBe(false);
+      const bodies = await admin.query(
+        `select p.proname, p.prosrc from pg_proc p
+          where p.pronamespace = 'tenant_guard'::regnamespace
+            and p.proname in ('redeem_protected_link', 'press_protected_link', 'seal_protected_landing',
+                              'read_protected_landing', 'open_protected_landing', 'stash_protected_landing_session',
+                              'confirm_protected_landing', 'consume_protected_landing')
+          order by 1`,
+      );
+      expect(bodies.rows).toHaveLength(8);
+      for (const { proname, prosrc } of bodies.rows) {
+        expect(prosrc, proname).toContain("pg_catalog.clock_timestamp()");
+        expect(prosrc, proname).not.toMatch(
+          /pg_catalog\.now\(\) \+ INTERVAL '1 second'/,
+        );
+        if (/redeem|press/.test(proname)) {
+          expect(prosrc, proname).toContain("private.digests_equal(");
+          expect(prosrc, proname).not.toContain(
+            "pg_catalog.sha256(v_link.verifier_digest)",
+          );
+        }
+      }
+      const consumeBody = bodies.rows.find(
+        (row) => row.proname === "consume_protected_landing",
+      )!.prosrc as string;
+      expect(consumeBody.indexOf("pg_advisory_xact_lock")).toBeGreaterThan(0);
+      expect(consumeBody.indexOf("pg_advisory_xact_lock")).toBeLessThan(
+        consumeBody.indexOf("private.login_link_epoch("),
+      );
+    });
+
+    it("admits a recovery recipient only on a name that serves the asked surface in the state it needs, and only an eligible member (item 15)", async () => {
+      const inA = await staff();
+      expect(await admitLink(g.A, "staff", "recovery", inA.email)).toBe(true);
+      expect(await admitLink(g.A2, "staff", "recovery", inA.email)).toBe(false);
+      expect(await admitLink(g.claimed, "staff", "recovery", inA.email)).toBe(
+        false,
+      );
+      const inC = await staff(tenantC);
+      expect(await admitLink(g.C, "staff", "recovery", inC.email)).toBe(true);
+      for (const surface of ["missionary", "donor_account"])
+        expect(
+          await admitLink(g.C, surface, "recovery", inC.email),
+          surface,
+        ).toBe(false);
+      const outsider = await member(await login(), tenantB);
+      expect(await admitLink(g.A, "staff", "recovery", outsider.email)).toBe(
+        false,
+      );
+      expect(await admitLink(g.A, "staff", "unknown_kind", inA.email)).toBe(
+        false,
+      );
+    });
+
+    it("refuses sealing, confirming and using a landing once its name stops being the organization's home, and sealing once the login's epoch moved (item 15)", async () => {
+      const inC = await staff(tenantC);
+      const link = await issue(inC, { generation: g.C });
+      const mine = landing();
+      expect(
+        await call(
+          "select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r",
+          [link.selector, "staff", verifierDigest(link), g.C, null, mine],
+        ),
+      ).toMatchObject({ status: "redeemed" });
+      await admin.query(
+        "update public.donor_portal_hosts set primary_domain = null where tenant_id = $1",
+        [tenantC],
+      );
+      try {
+        const refused = { status: "refused" };
+        expect(await f.seal(link, mine, g.C, [randomBytes(70)])).toEqual(
+          refused,
+        );
+        expect(await confirm(link, mine, g.C, ["recovery", inC.user])).toEqual(
+          refused,
+        );
+        expect(await consume(link, mine, g.C, ["recovery", inC.user])).toEqual(
+          refused,
+        );
+      } finally {
+        await admin.query(
+          "update public.donor_portal_hosts set primary_domain = $2 where tenant_id = $1",
+          [tenantC, hostC],
+        );
+      }
+      await asService((c) =>
+        c.query("select public.advance_login_link_epoch($1)", [inC.user]),
+      );
+      expect(await f.seal(link, mine, g.C, [randomBytes(70)])).toEqual({
+        status: "refused",
+      });
+    });
+
+    it("stops a recovery link at redemption, read, opening and confirmation once its recipient is no longer an eligible member, though the epoch never moved (item 17)", async () => {
+      const revoked = await staff();
+      const beforeRevoke = await issue(revoked);
+      await admin.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where user_id = $1",
+        [revoked.user],
+      );
+      expect(await press(beforeRevoke, landing())).toEqual({
+        status: "refused",
+      });
+
+      const promoted = await staff();
+      const landed = await pressed(promoted);
+      await admin.query(
+        "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'n4-2b test', 'item 17')",
+        [promoted.user],
+      );
+      const refused = { status: "refused" };
+      expect(await read(landed.link, landed.mine, g.A)).toEqual(refused);
+      expect(await open(landed.link, landed.mine, g.A, ["recovery"])).toEqual(
+        refused,
+      );
+      expect(
+        await confirm(landed.link, landed.mine, g.A, [
+          "recovery",
+          promoted.user,
+        ]),
+      ).toEqual(refused);
+      expect(
+        await press(landed.link, landing(), { existing: landed.mine }),
+      ).toEqual(refused);
+    });
+
+    it("never lets two landings pass on one epoch: two uses for one login at once land exactly one (item 18)", async () => {
+      const who = await staff();
+      await member(who, tenantB);
+      const inA = await pressed(who, g.A);
+      const inB = await pressed(who, g.B);
+      for (const [done, generation] of [
+        [inA, g.A],
+        [inB, g.B],
+      ] as const) {
+        expect(
+          await open(done.link, done.mine, generation, ["recovery"]),
+        ).toMatchObject({ status: "sealed" });
+        expect(
+          await confirm(done.link, done.mine, generation, [
+            "recovery",
+            who.user,
+          ]),
+        ).toEqual({ status: "opened" });
+      }
+      const answers = await Promise.all([
+        consume(inA.link, inA.mine, g.A, ["recovery", who.user]),
+        consume(inB.link, inB.mine, g.B, ["recovery", who.user]),
+      ]);
+      expect(answers.map((a) => a.status).sort()).toEqual([
+        "landed",
+        "refused",
+      ]);
+    });
+
+    it("reads an issued link's seal without changing it, and redeems it only together with its landing seal, in one statement (item 21)", async () => {
+      const who = await staff();
+      const link = await issue(who);
+      const peek = await press(link, landing());
+      expect(peek).toMatchObject({
+        status: "sealable",
+        kind: "recovery",
+        surface: "staff",
+      });
+      expect(typeof peek.sealed_credential).toBe("string");
+      expect(await stored(link)).toMatchObject({
+        status: "issued",
+        seal_version: 1,
+        landing_digest: null,
+      });
+      expect(await press(link, landing())).toMatchObject({
+        status: "sealable",
+      });
+
+      const mine = landing();
+      const landingSeal = randomBytes(70);
+      const pressedAnswer = await press(link, mine, { sealed: landingSeal });
+      expect(pressedAnswer).toMatchObject({
+        status: "redeemed",
+        kind: "recovery",
+        surface: "staff",
+      });
+      expect(pressedAnswer.landing_seconds).toBeGreaterThan(890);
+      expect(pressedAnswer).not.toHaveProperty("sealed_credential");
+      const row = await stored(link);
+      expect(row.status).toBe("redeemed");
+      expect(row.seal_version).toBe(2);
+      expect((row.sealed_credential as Buffer).equals(landingSeal)).toBe(true);
+      expect((row.landing_digest as Buffer).equals(mine)).toBe(true);
+
+      expect(await press(link, landing(), { sealed: randomBytes(70) })).toEqual(
+        { status: "replayed" },
+      );
+      expect(await press(link, landing(), { existing: mine })).toMatchObject({
+        status: "resumed",
+      });
+      expect(
+        await press(link, landing(), { verifier: randomBytes(32) }),
+      ).toEqual({ status: "refused" });
+    });
+
+    it("keeps a verified session sealed under its landing until the landing is confirmed, so a failed session write can be tried again (item 22)", async () => {
+      const who = await staff();
+      const done = await pressed(who);
+      const session = randomBytes(90);
+      const stranger = await login();
+      expect(await stash(done.link, done.mine, stranger, session)).toEqual({
+        status: "refused",
+      });
+      expect(await stash(done.link, done.mine, who, session)).toEqual({
+        status: "stashed",
+      });
+      expect(await stash(done.link, done.mine, who, session)).toEqual({
+        status: "refused",
+      });
+      const reopened = await open(done.link, done.mine, g.A, ["recovery"]);
+      expect(reopened).toMatchObject({
+        status: "session",
+        recipient_user_id: who.user,
+      });
+      expect(
+        Buffer.from(reopened.sealed_credential as string, "base64").equals(
+          session,
+        ),
+      ).toBe(true);
+      expect(
+        await confirm(done.link, done.mine, g.A, ["recovery", who.user]),
+      ).toEqual({ status: "opened" });
+      expect(await stored(done.link)).toMatchObject({
+        status: "opened",
+        sealed_credential: null,
+        seal_version: null,
+      });
+      const usedBy = await staff();
+      const used = await opened(usedBy);
+      expect(await stash(used.link, used.mine, usedBy, session)).toEqual({
+        status: "refused",
+      });
+    });
+
+    it("issues a registration link only on the donor account surface, only for a login still awaiting confirmation, and admits a registration only where it may go (D4)", async () => {
+      const pending = await login({ confirmed: false });
+      const confirmed = await login();
+      const nobody = `n4-2b-nobody-${randomUUID()}@example.test`;
+      expect(
+        await admitLink(g.A, "donor_account", "registration", pending.email),
+      ).toBe(true);
+      expect(
+        await admitLink(g.A, "donor_account", "registration", nobody),
+      ).toBe(true);
+      expect(
+        await admitLink(g.A, "donor_account", "registration", confirmed.email),
+      ).toBe(false);
+      expect(await admitLink(g.A, "staff", "registration", pending.email)).toBe(
+        false,
+      );
+      expect(
+        await admitLink(g.C, "donor_account", "registration", pending.email),
+        "a ready home is not active for the donor account",
+      ).toBe(false);
+
+      const refused: Answer = { issued: false };
+      expect(
+        (
+          await issue(pending, {
+            kind: "registration",
+            surface: "donor_account",
+          })
+        ).answer,
+      ).toMatchObject({ issued: true });
+      expect(
+        (
+          await issue(confirmed, {
+            kind: "registration",
+            surface: "donor_account",
+          })
+        ).answer,
+        "a confirmed login is never a registration's",
+      ).toEqual(refused);
+      expect(
+        (await issue(pending, { kind: "registration", surface: "staff" }))
+          .answer,
+      ).toEqual(refused);
+      expect(
+        (
+          await issue(pending, {
+            kind: "registration",
+            surface: "donor_account",
+            email: confirmed.email,
+          })
+        ).answer,
+      ).toEqual(refused);
+    });
+
+    it("issues an invitation link only on the staff or missionary surface, to the login of its own address, member or not, confirmed or not", async () => {
+      const newcomer = await login({ confirmed: false });
+      const existing = await login();
+      for (const [who, surface] of [
+        [newcomer, "staff"],
+        [existing, "missionary"],
+      ] as const)
+        expect(
+          (await issue(who, { kind: "invitation", surface })).answer,
+          `${surface}`,
+        ).toMatchObject({ issued: true });
+      expect(
+        (
+          await issue(existing, {
+            kind: "invitation",
+            surface: "donor_account",
+          })
+        ).answer,
+      ).toEqual({ issued: false });
+      expect(
+        (
+          await issue(existing, {
+            kind: "invitation",
+            email: newcomer.email,
+          })
+        ).answer,
+      ).toEqual({ issued: false });
+      expect(
+        (await issue(existing, { kind: "some_other_kind" })).answer,
+      ).toEqual({ issued: false });
+    });
+  },
+);
