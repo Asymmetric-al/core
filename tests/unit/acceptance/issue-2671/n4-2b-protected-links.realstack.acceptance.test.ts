@@ -506,5 +506,46 @@ describe.skipIf(!ADMIN_URL)(
         (await issue(existing, { kind: "some_other_kind" })).answer,
       ).toEqual({ issued: false });
     });
+
+    it("extends a held issuance lease to cover the send, only for its holder, only while held, and never past five minutes (issue 2877 item 23)", async () => {
+      const account = `n4-2b-lease-${randomUUID()}@example.test`;
+      f.trackLeaseAccount(account);
+      const token = await asService(
+        async (c) =>
+          (
+            await c.query("select public.take_link_issuance_lease($1) as r", [
+              account,
+            ])
+          ).rows[0].r as string,
+      );
+      const extend = (who: string, holder: string, seconds: number) =>
+        asService(
+          async (c) =>
+            (
+              await c.query(
+                "select public.extend_link_issuance_lease($1, $2, $3) as r",
+                [who, holder, seconds],
+              )
+            ).rows[0].r as boolean,
+        );
+      const expiry = async () =>
+        (
+          await admin.query(
+            "select extract(epoch from expires_at - now())::int as s from private.link_issuance_leases where account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')",
+            [account],
+          )
+        ).rows[0].s as number;
+      expect(await extend(account, randomUUID(), 300)).toBe(false);
+      expect(await extend(account, token, 301)).toBe(false);
+      expect(await extend(account, token, 0)).toBe(false);
+      expect(await expiry()).toBeLessThanOrEqual(120);
+      expect(await extend(account, token, 300)).toBe(true);
+      expect(await expiry()).toBeGreaterThan(290);
+      await admin.query(
+        "update private.link_issuance_leases set expires_at = now() - interval '1 second' where account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')",
+        [account],
+      );
+      expect(await extend(account, token, 300)).toBe(false);
+    });
   },
 );

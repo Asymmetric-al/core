@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   suppressed: vi.fn(),
   admit: vi.fn(),
   lease: vi.fn(),
+  extend: vi.fn(),
   release: vi.fn(),
 }));
 
@@ -33,6 +34,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   admitRecoveryRecipient: h.admit,
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: h.release,
+  extendLinkIssuanceLease: h.extend,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   hasHardSuppression: h.suppressed,
@@ -95,8 +97,10 @@ beforeEach(() => {
     h.admit,
     h.lease,
     h.release,
+    h.extend,
   ])
     fn.mockReset();
+  h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
   h.lease.mockResolvedValue(LEASE);
   h.release.mockResolvedValue(undefined);
@@ -270,6 +274,31 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     h.token.mockRejectedValue(new Error("provider down"));
     await ask("known@example.test");
     await settle();
+    expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
+  });
+
+  it("extends the lease to cover the send just before sending, and sends nothing once the lease is lost (issue 2877 item 23)", async () => {
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    await ask("known@example.test");
+    await settle();
+    expect(h.extend).toHaveBeenCalledWith("known@example.test", LEASE, 300);
+    expect(h.issue.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.extend.mock.invocationCallOrder[0]!,
+    );
+    expect(h.extend.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.send.mock.invocationCallOrder[0]!,
+    );
+
+    h.send.mockClear();
+    h.release.mockClear();
+    h.extend.mockResolvedValue(false);
+    await ask("known@example.test");
+    await settle();
+    expect(h.send).not.toHaveBeenCalled();
     expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
   });
 
