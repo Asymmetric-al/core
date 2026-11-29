@@ -32,8 +32,6 @@ import {
   DONOR_ACCOUNT_ROOTS,
   DONOR_HOME_REDIRECT_ROOTS,
 } from "../../../apps/donor/lib/route-policy";
-import * as doorway from "../../../packages/api/src/auth/doorway";
-import * as recovery from "../../../packages/api/src/auth/recovery-request";
 import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
 
 const APPS = {
@@ -117,7 +115,16 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     "the %s build answers the doorway's path with the protected-action headers last, over any site-wide header",
     async (app) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-      const config = (await APPS[app].config()).default;
+      const exported: unknown = (await APPS[app].config()).default;
+      const config = (
+        typeof exported === "function"
+          ? await exported("phase-production-build", { defaultConfig: {} })
+          : exported
+      ) as {
+        headers?: () => Promise<
+          { source: string; headers: { key: string; value: string }[] }[]
+        >;
+      };
       const rules = (await config.headers?.()) ?? [];
       const doorwayRule = rules.findIndex(
         (rule: { source: string }) => rule.source === "/auth/link/:path*",
@@ -143,11 +150,14 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     "the %s app mounts the doorway and the recovery request from Core's shared handlers",
     async (app) => {
       const route = await APPS[app].link();
-      expect(route.GET).toBe(doorway.GET);
-      expect(route.HEAD).toBe(doorway.HEAD);
-      expect(route.POST).toBe(doorway.POST);
       const ask = await APPS[app].recovery();
-      expect(ask.POST).toBe(recovery.POST);
+      const shared = await import("../../../packages/api/src/auth/doorway");
+      const asking =
+        await import("../../../packages/api/src/auth/recovery-request");
+      expect(route.GET).toBe(shared.GET);
+      expect(route.HEAD).toBe(shared.HEAD);
+      expect(route.POST).toBe(shared.POST);
+      expect(ask.POST).toBe(asking.POST);
     },
   );
 });
