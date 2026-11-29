@@ -218,6 +218,23 @@ describe.skipIf(!ADMIN_URL)(
         "selector",
         "tenant_id",
       ]);
+      const nameColumns = await admin.query(
+        `select a.attname from pg_attribute a
+          where a.attrelid = 'public.site_domains'::regclass and a.attnum > 0 and not a.attisdropped
+            and has_column_privilege('service_role', 'public.site_domains', a.attname, 'SELECT')
+          order by a.attname`,
+      );
+      expect(nameColumns.rows.map((row) => row.attname)).toEqual([
+        "generation",
+        "tenant_id",
+      ]);
+      expect(
+        (
+          await admin.query(
+            "select has_table_privilege('service_role', 'public.site_domains', 'SELECT') as t",
+          )
+        ).rows[0].t,
+      ).toBe(false);
     });
 
     it("lets only service_role execute the link and epoch calls", async () => {
@@ -230,8 +247,7 @@ describe.skipIf(!ADMIN_URL)(
           where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
             and p.proname in ('issue_protected_link', 'redeem_protected_link', 'seal_protected_landing',
                               'read_protected_landing', 'open_protected_landing', 'consume_protected_landing',
-                              'advance_login_link_epoch', 'login_recovery_unused', 'take_link_issuance',
-                              'resolve_verified_name_generation')
+                              'advance_login_link_epoch', 'login_recovery_unused', 'take_link_issuance')
           order by 1`,
       );
       expect(calls.rows.length).toBeGreaterThanOrEqual(10);
@@ -304,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await admin.query(
-        "update public.protected_action_links set created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' where selector = $1",
+        "update public.protected_action_links set created_at = now() - interval '40 minutes', expires_at = now() - interval '1 second' where selector = $1",
         [newer.selector],
       );
       expect(await redeem(newer, generationA, landing())).toEqual({
