@@ -85,6 +85,8 @@ const message = (error: unknown) =>
 
 const REFUSED_CLAIMS = new Set(["organization_inactive", "binding_inactive"]);
 
+const LINKED = new Set(["linked", "already_linked"]);
+
 type StepResult = boolean | "deferred";
 
 export const INLINE_SEND_BUDGET_MS = 25_000;
@@ -99,9 +101,13 @@ export async function sendOneOperation(
     operationId,
     budgetMs: INLINE_SEND_BUDGET_MS,
   });
-  return "answer" in run &&
-    run.answer.result === "succeeded" &&
-    run.report.error === null
+  if (!("answer" in run) || run.answer.result !== "succeeded") return null;
+  const { report } = run;
+  const recorded = isRecord(report.data) ? report.data : null;
+  return report.error === null &&
+    recorded !== null &&
+    LINKED.has(String(recorded.outcome)) &&
+    recorded.provider_object_id === run.answer.providerObjectId
     ? { paymentIntentId: run.answer.providerObjectId }
     : null;
 }
