@@ -1047,14 +1047,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const before = await ties(w.party, person.userId);
         const refused = await accept(person.bearer, link, TB);
         expect(refused.status).toBe(403);
-        expect(await refused.json()).toEqual({
+        const refusedBody: unknown = await refused.json();
+        expect(refusedBody).toEqual({
           error: "Invitation is invalid or no longer available",
           code: "INVITATION_INVALID",
         });
         expect(await ties(w.party, person.userId)).toEqual(before);
         expect(before).toMatchObject({ invitations: ["issued"], links: [] });
         const accepted = await accept(person.bearer, link, TA);
-        const body = (await accepted.json()) as Record<string, unknown>;
+        const body: unknown = await accepted.json();
         expect(accepted.status, JSON.stringify(body)).toBe(200);
         expect(body).toMatchObject({
           user_id: person.userId,
