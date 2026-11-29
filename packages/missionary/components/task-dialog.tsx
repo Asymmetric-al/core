@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -130,6 +131,7 @@ export interface TaskDialogProps {
   initialStatus?: TaskStatus;
   onSuccess?: (task: Task) => void;
   onClose?: () => void;
+  onNotSetUp?: () => void;
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -140,6 +142,7 @@ function useMissionaryTaskForm(options: {
   initialStatus?: TaskStatus;
   onClose?: () => void;
   onSuccess?: (task: Task) => void;
+  onNotSetUp?: () => void;
   profileId?: string;
   setOpen?: (open: boolean) => void;
   task?: Task | null;
@@ -149,6 +152,7 @@ function useMissionaryTaskForm(options: {
     initialStatus,
     onClose,
     onSuccess,
+    onNotSetUp,
     profileId,
     setOpen,
     task,
@@ -197,6 +201,11 @@ function useMissionaryTaskForm(options: {
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+        if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
+          setOpen?.(false);
+          onNotSetUp();
+          return;
+        }
         const message =
           error instanceof Error ? error.message : "Failed to save task";
         toast.error(message);
@@ -505,6 +514,7 @@ export function TaskDialog({
   initialStatus,
   onSuccess,
   onClose,
+  onNotSetUp,
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -538,6 +548,7 @@ export function TaskDialog({
     initialStatus,
     onClose,
     onSuccess,
+    onNotSetUp,
     profileId: profile?.id,
     setOpen,
   });

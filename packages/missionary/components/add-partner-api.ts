@@ -16,12 +16,21 @@ export type AddedPartner = {
 
 export class AddPartnerRefused extends Error {
   readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(status: number) {
+  constructor(status: number, code?: string) {
     super(`Add Partner was refused with status ${status}`);
     this.name = "AddPartnerRefused";
     this.status = status;
+    this.code = code;
   }
+}
+
+async function refusalCode(response: Response) {
+  const payload = (await response.json().catch(() => null)) as {
+    code?: unknown;
+  } | null;
+  return typeof payload?.code === "string" ? payload.code : undefined;
 }
 
 const submissionKeys = new Map<string, string>();
@@ -47,7 +56,7 @@ async function submit(
     submissionKeys.delete(intent);
   }
   if (!response.ok) {
-    throw new AddPartnerRefused(response.status);
+    throw new AddPartnerRefused(response.status, await refusalCode(response));
   }
 
   const payload = (await response.json()) as Partial<AddedPartner> | null;

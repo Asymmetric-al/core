@@ -269,6 +269,7 @@ export function DonorsPageDetail() {
                       <DonorTasks
                         donorId={selectedDonor.id}
                         donorName={selectedDonor.name}
+                        onNotSetUp={view.status.refusedNotSetUp}
                       />
                     </TabsContent>
 
@@ -322,7 +323,11 @@ export function DonorsPageDetail() {
             </Card>
           </motion.div>
         ) : (
-          <DonorDetailEmpty profile={profile} refreshDonors={refreshDonors} />
+          <DonorDetailEmpty
+            profile={profile}
+            refreshDonors={refreshDonors}
+            onNotSetUp={view.status.refusedNotSetUp}
+          />
         )}
       </AnimatePresence>
     </motion.div>
@@ -769,11 +774,13 @@ function DonorDetailTags({
 function DonorDetailEmpty({
   profile,
   refreshDonors,
+  onNotSetUp,
 }: {
   profile: ReturnType<typeof useDonorsPageViewFields>["profile"];
   refreshDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["actions"]["refreshDonors"];
+  onNotSetUp: () => void;
 }) {
   return (
     <motion.div
@@ -800,6 +807,7 @@ function DonorDetailEmpty({
               <EmptyContent>
                 <AddPartnerDialog
                   onSuccess={refreshDonors}
+                  onNotSetUp={onNotSetUp}
                   trigger={
                     <Button>
                       <Plus data-icon="inline-start" /> Add partner

@@ -191,7 +191,7 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fireEvent.click(add);
     const notice = await screen.findByTestId("worker-record-not-set-up");
     await waitFor(() => expect(document.activeElement).toBe(notice));
-    expect(dialog.isConnected).toBe(false);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(fixture.toast.error).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: "Add partner", hidden: true }),

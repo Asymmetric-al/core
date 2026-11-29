@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -24,6 +25,7 @@ import { useParkedSubmit } from "../hooks/use-parked-submit";
 
 export interface AddPartnerDialogProps {
   onSuccess?: () => void;
+  onNotSetUp?: () => void;
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -77,6 +79,7 @@ function AddPartnerButton({
 
 export function AddPartnerDialog({
   onSuccess,
+  onNotSetUp,
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -103,6 +106,11 @@ export function AddPartnerDialog({
         onSuccess?.();
       } catch (error: unknown) {
         console.error("Error adding partner:", error);
+        if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
+          setOpen?.(false);
+          onNotSetUp();
+          return;
+        }
         // Plain words, never the server's own message (WP2b, AL-2675).
         if (error instanceof AddPartnerRefused && error.status === 409) {
           toast.error("This form was already used for a different partner.", {

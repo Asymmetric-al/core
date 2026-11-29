@@ -42,6 +42,7 @@ type DonorsPageViewModel = {
     isLoading: boolean;
     error: string | null;
     notSetUp: boolean;
+    refusedNotSetUp: () => void;
   };
   summary: DonorsPageSummary;
   tabs: {
@@ -152,6 +153,8 @@ function useDonorsPageView(): DonorsPageViewModel {
     React.useState<DonorTagDraft>(EMPTY_TAG_DRAFT);
   const [isSavingTags, setIsSavingTags] = React.useState(false);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
+  const [notSetUpByWrite, setNotSetUpByWrite] = React.useState(false);
+  const refusedNotSetUp = React.useCallback(() => setNotSetUpByWrite(true), []);
   const donors = React.useMemo(
     () =>
       (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),
@@ -331,6 +334,13 @@ function useDonorsPageView(): DonorsPageViewModel {
             : previous,
         );
         void handleRefreshDonors();
+      } else if (isWorkerRecordNotSetUpError(outcome)) {
+        setNoteSession((previous) =>
+          previous?.donorId === donorId
+            ? { ...previous, open: false }
+            : previous,
+        );
+        refusedNotSetUp();
       } else {
         toast.error("Failed to add activity");
         console.error(outcome.error);
@@ -338,7 +348,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     } finally {
       setIsSavingNote(false);
     }
-  }, [activeNote, handleRefreshDonors]);
+  }, [activeNote, handleRefreshDonors, refusedNotSetUp]);
 
   const handleSaveTags = React.useCallback(async () => {
     if (!selectedDonor || selectedDonor.is_anonymous) return;
@@ -354,6 +364,9 @@ function useDonorsPageView(): DonorsPageViewModel {
         toast.success("Tags updated successfully");
         setTagDialogFor((previous) => (previous === donorId ? null : previous));
         void handleRefreshDonors();
+      } else if (isWorkerRecordNotSetUpError(outcome)) {
+        setTagDialogFor((previous) => (previous === donorId ? null : previous));
+        refusedNotSetUp();
       } else {
         toast.error("Failed to update tags");
         console.error(outcome.error);
@@ -361,7 +374,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     } finally {
       setIsSavingTags(false);
     }
-  }, [selectedDonor, selectedTags, handleRefreshDonors]);
+  }, [selectedDonor, selectedTags, handleRefreshDonors, refusedNotSetUp]);
 
   const toggleTag = React.useCallback(
     (tagId: string) => {
@@ -430,7 +443,9 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
-      notSetUp: isWorkerRecordNotSetUpError(donorsQuery.error),
+      notSetUp:
+        notSetUpByWrite || isWorkerRecordNotSetUpError(donorsQuery.error),
+      refusedNotSetUp,
     },
     summary,
     tabs: {

@@ -169,7 +169,8 @@ function DashboardHomeContent({
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
-    isWorkerRecordNotSetUpError(metrics.error);
+    isWorkerRecordNotSetUpError(metrics.error) ||
+    isWorkerRecordNotSetUpError(followRequests.error);
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,

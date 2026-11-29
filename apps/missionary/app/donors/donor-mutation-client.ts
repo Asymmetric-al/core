@@ -3,19 +3,23 @@ import { ownApiFetch } from "@asym/database/own-api";
 import type { EditDonorFormValues } from "./edit-donor-form-model";
 
 export type DonorActivityType = "note" | "call" | "meeting" | "email";
-export type DonorMutationResult = { ok: true } | { ok: false; error: unknown };
+export type DonorMutationResult =
+  { ok: true } | { ok: false; error: unknown; status?: number; code?: string };
 
-async function readDonorMutationError(response: Response): Promise<string> {
+async function readDonorMutationRefusal(response: Response) {
+  const fallback = `Donor mutation failed with status ${response.status}`;
   try {
-    const body = (await response.json()) as { error?: unknown };
-    if (typeof body.error === "string" && body.error.length > 0) {
-      return body.error;
-    }
+    const body = (await response.json()) as { error?: unknown; code?: unknown };
+    return {
+      error:
+        typeof body.error === "string" && body.error.length > 0
+          ? body.error
+          : fallback,
+      code: typeof body.code === "string" ? body.code : undefined,
+    };
   } catch {
-    // Fall through to a status-derived message when the response is not JSON.
+    return { error: fallback, code: undefined };
   }
-
-  return `Donor mutation failed with status ${response.status}`;
 }
 
 async function requestDonorMutation(
@@ -36,7 +40,13 @@ async function requestDonorMutation(
     );
 
     if (!response.ok) {
-      return { ok: false, error: await readDonorMutationError(response) };
+      const { error, code } = await readDonorMutationRefusal(response);
+      return {
+        ok: false,
+        error,
+        status: response.status,
+        ...(code ? { code } : {}),
+      };
     }
 
     return { ok: true };

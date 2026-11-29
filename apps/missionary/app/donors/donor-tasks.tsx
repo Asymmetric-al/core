@@ -62,18 +62,24 @@ const fadeInUp = {
 export function DonorTasks({
   donorId,
   donorName,
+  onNotSetUp,
 }: {
   donorId: string;
   donorName: string;
+  onNotSetUp?: () => void;
 }) {
   const {
     filteredTasks,
     loading,
+    notSetUp,
     completeTask,
     reopenTask,
     deleteTask,
     refresh,
   } = useTasks({ donorId });
+  React.useEffect(() => {
+    if (notSetUp) onNotSetUp?.();
+  }, [notSetUp, onNotSetUp]);
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false);
   const [editingTask, setEditingTask] = React.useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = React.useState<Task | null>(null);
@@ -207,6 +213,7 @@ export function DonorTasks({
             }
           }}
           onSuccess={handleTaskSuccess}
+          onNotSetUp={onNotSetUp}
           trigger={
             <Button
               ref={addTaskRef}
@@ -273,7 +280,7 @@ export function DonorTasks({
         </div>
       )}
       <AlertDialog
-        open={taskToDelete !== null}
+        open={taskToDelete !== null && !notSetUp}
         onOpenChange={(open, details) => {
           if (open) return;
           if (deletionInFlight.current) {

@@ -30,13 +30,29 @@ export interface MissionaryTaskWrite {
   donor_id: string | null;
 }
 
-async function readError(response: Response, fallback: string) {
+export class TaskRouteRefused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+    this.name = "TaskRouteRefused";
+  }
+}
+
+async function refused(response: Response, fallback: string) {
   const payload = (await response.json().catch(() => null)) as {
     error?: unknown;
+    code?: unknown;
   } | null;
-  return typeof payload?.error === "string" && payload.error
-    ? payload.error
-    : fallback;
+  return new TaskRouteRefused(
+    typeof payload?.error === "string" && payload.error
+      ? payload.error
+      : fallback,
+    response.status,
+    typeof payload?.code === "string" ? payload.code : undefined,
+  );
 }
 
 /** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */
@@ -58,11 +74,9 @@ export async function saveMissionaryTask(
     },
   );
   if (!response.ok) {
-    throw new Error(
-      await readError(
-        response,
-        taskId ? "Failed to update task" : "Failed to create task",
-      ),
+    throw await refused(
+      response,
+      taskId ? "Failed to update task" : "Failed to create task",
     );
   }
   const payload = (await response.json()) as { task?: Task };
@@ -83,7 +97,7 @@ export async function listMissionaryTaskPartners(
       { headers: { Accept: "application/json" }, signal },
     );
     if (!response.ok) {
-      throw new Error(await readError(response, "Failed to load partners"));
+      throw await refused(response, "Failed to load partners");
     }
     const page = (await response.json()) as {
       donors?: Array<{

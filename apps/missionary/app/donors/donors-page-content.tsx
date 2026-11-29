@@ -18,20 +18,26 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 export function DonorsPageContent() {
   const { status } = useDonorsPageViewFields();
+  const [shown, setShown] = React.useState(false);
+  if (!shown && !status.notSetUp && !status.isLoading) setShown(true);
+  const replacesPage = status.notSetUp && shown;
   return (
     <>
-      <WorkerRecordStatus notSetUp={status.notSetUp} />
+      <WorkerRecordStatus notSetUp={status.notSetUp} quiet={replacesPage} />
       {status.notSetUp ? (
         <div className="flex flex-col gap-6">
           <PageHeader
             title="Partners"
             description="The people and churches who support your ministry."
           />
-          <WorkerRecordNotSetUp />
+          <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
-      ) : (
-        <DonorsPageView />
-      )}
+      ) : null}
+      {shown || !status.notSetUp ? (
+        <div hidden={status.notSetUp}>
+          <DonorsPageView />
+        </div>
+      ) : null}
     </>
   );
 }

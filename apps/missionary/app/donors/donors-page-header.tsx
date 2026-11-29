@@ -68,6 +68,7 @@ export function DonorsPageHeader() {
       {profile?.id && (
         <AddPartnerDialog
           onSuccess={refreshDonors}
+          onNotSetUp={view.status.refusedNotSetUp}
           open={addOpen}
           onOpenChange={setAddOpen}
           trigger={

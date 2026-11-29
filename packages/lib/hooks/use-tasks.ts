@@ -73,6 +73,7 @@ interface UseTasksReturn {
   loading: boolean;
   error: string | null;
   notSetUp: boolean;
+  markNotSetUp: () => void;
   filters: TaskFilters;
   setFilters: (filters: TaskFilters) => void;
   filteredTasks: Task[];
@@ -133,6 +134,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notSetUp, setNotSetUp] = useState(false);
+  const markNotSetUp = useCallback(() => setNotSetUp(true), []);
   const [filters, setFilters] = useState<TaskFilters>({
     status: "all",
     priority: "all",
@@ -316,8 +318,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       );
 
       if (!result.ok) {
-        toast.error(result.error.message);
         console.error("Task create error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        else toast.error(result.error.message);
         return null;
       }
 
@@ -351,8 +354,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       );
 
       if (!result.ok) {
-        toast.error(result.error.message);
         console.error("Task update error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        else toast.error(result.error.message);
         return false;
       }
 
@@ -425,6 +429,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         setTasks(oldTasks);
         console.error("Move task error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
         return false;
       }
 
@@ -446,8 +451,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     );
 
     if (!result.ok) {
-      toast.error(result.error.message);
       console.error("Task delete error:", result.error);
+      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+      else toast.error(result.error.message);
       return false;
     }
 
@@ -473,8 +479,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     );
 
     if (!result.ok) {
-      toast.error(result.error.message);
       console.error("Task complete error:", result.error);
+      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+      else toast.error(result.error.message);
       return false;
     }
 
@@ -510,8 +517,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     );
 
     if (!result.ok) {
-      toast.error(result.error.message);
       console.error("Task reopen error:", result.error);
+      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+      else toast.error(result.error.message);
       return false;
     }
 
@@ -537,6 +545,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     loading,
     error,
     notSetUp,
+    markNotSetUp,
     filters,
     setFilters,
     filteredTasks,
