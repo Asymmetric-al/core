@@ -765,9 +765,6 @@ BEGIN
   RETURN v_post;
 END;
 $$;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
 CREATE OR REPLACE FUNCTION tenant_guard.save_ministry_update(
   p_tenant_id UUID,
   p_post_id UUID,
@@ -887,6 +884,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('id', v_post, 'revision', v_revision);
 END;
 $$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- 8. An approval writes the uses of what it approved.
 CREATE OR REPLACE FUNCTION tenant_guard.review_ministry_update(

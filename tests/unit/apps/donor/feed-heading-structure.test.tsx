@@ -363,7 +363,9 @@ it("WP7 2a: loads an update's custody photo from its own address, unoptimized, s
   const address = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
   feed.data = [{ ...anna, images: [address] }];
   render(<DonorFeedPage />);
-  expect(screen.getByAltText("Field update").getAttribute("src")).toBe(address);
+  expect((screen.getByAltText("Field update") as HTMLImageElement).src).toBe(
+    new URL(address, document.baseURI).href,
+  );
 });
 
 it("retains the real reaction bar and targets the selected post relationship", async () => {

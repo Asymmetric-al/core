@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
 import { Trash } from "lucide-react";
 import {
@@ -184,7 +185,7 @@ export function ResizableImageView({
         {/* Intentional raw img: TipTap needs a DOM ref for resize handles; uploads provide image URLs and base64 is disabled in extensions.ts. */}
         <img
           ref={imgRef}
-          src={node.attrs.src}
+          src={custodyImageSource(node.attrs.src) ?? node.attrs.src}
           alt={node.attrs.alt ?? ""}
           title={node.attrs.title ?? undefined}
           className="rounded-lg w-full h-auto block"

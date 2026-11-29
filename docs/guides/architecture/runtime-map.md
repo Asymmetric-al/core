@@ -364,7 +364,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/withdraw`                                 | Node.js (no `runtime` segment export) | Request-scoped own-ministry withdrawal                                  |
 | missionary | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
-| missionary | `/api/upload/editor-image`                                     | Node.js (no `runtime` segment export) | Shared editor-image upload, request-scoped client                       |
+| missionary | `/api/updates/media/start`                                     | Node.js (no `runtime` segment export) | Start an own-ministry image upload                                      |
+| missionary | `/api/updates/media/finalize`                                  | Node.js (no `runtime` segment export) | Finalize an own-ministry image upload                                   |
 | missionary | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
 | missionary | `/api/webhooks/stripe`                                         | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
 

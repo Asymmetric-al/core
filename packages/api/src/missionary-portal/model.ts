@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import { commonMoneyCurrency, knownCurrency } from "./currency";
 import {
   isAnonymousToRecipient,
@@ -113,18 +115,13 @@ export type MissionaryPortalPostRow = {
   media?: unknown;
 };
 
-/** The update's picture: its image, or the first image it carries. */
 function postImageUrl(post: MissionaryPortalPostRow): string | null {
-  if (post.image_url) return post.image_url;
   if (!Array.isArray(post.media)) return null;
-  const image = post.media.find(
-    (item): item is { type: string; url: string } =>
-      typeof item === "object" &&
-      item !== null &&
-      (item as { type?: unknown }).type === "image" &&
-      typeof (item as { url?: unknown }).url === "string",
-  );
-  return image?.url ?? null;
+  for (const item of post.media) {
+    const path = item?.type === "image" ? custodyImagePath(item.url) : null;
+    if (path) return path;
+  }
+  return null;
 }
 
 export type MissionaryPortalSnapshot = {

@@ -1449,9 +1449,13 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
       expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
+        "authz.media_asset_candidates",
+        "public.resolve_signed_in_media_tenant",
         "public.resolve_staff_media_access",
+        "tenant_guard.admit_own_media_finalize",
         "tenant_guard.delete_media_asset",
         "tenant_guard.start_media_upload",
+        "tenant_guard.start_own_media_upload",
       ]);
       expect(writers).toEqual([]);
     });

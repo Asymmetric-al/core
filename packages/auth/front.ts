@@ -423,7 +423,11 @@ export async function admitExemptRequest(
   roleClass: "staff" | "missionary" | null,
 ): Promise<NextResponse> {
   const cleaned = withoutFrontHeaders(request);
-  const refusal = await admitApiMutation(cleaned, pathname);
+  const refusal = await admitApiMutation(
+    cleaned,
+    pathname,
+    roleClass === "staff",
+  );
   if (refusal) return refusal;
   const headers = new Headers(cleaned.headers);
   headers.delete(NAME_TENANT_HEADER);

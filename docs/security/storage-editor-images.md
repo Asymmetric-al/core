@@ -8,15 +8,11 @@ the API to the owner, and sets size and type limits. Rollback:
 
 ## Upload route
 
-The editor never writes to storage from the browser. With an `imagePurpose`
-prop it posts `FormData { file, purpose }` with the session bearer to
-`POST /api/upload/editor-image` (admin and missionary apps, shared handler
-`packages/api/src/upload/editor-image.ts`). Without the prop, and without
-`onImageClick`, it shows no upload button.
+The Mission Control care editor posts `FormData { file, purpose }` with its session bearer to
+`POST /api/upload/editor-image`. The handler in `packages/api/src/upload/editor-image.ts`
+accepts `care-thread` and `care-note` from staff. Other purposes return 400.
+Missionary updates use `/api/updates/media/start` and `/api/updates/media/finalize`.
 
-- `purpose` is exactly `feed`, `care-thread` or `care-note`; anything else is 400. `feed` needs a missionary, staff, admin or super_admin role. The care
-  purposes need staff, admin or super_admin, and the missionary app refuses
-  them for everyone (403, before any storage call).
 - The file must be JPEG, PNG, WebP or GIF with matching leading bytes (415)
   and at most 5242880 bytes, checked on the declared and streamed body (413).
 - The route uploads with the caller's bearer client (never the service role)
@@ -115,7 +111,7 @@ note, not the repository. Nothing is moved, deleted or rewritten.
 - Apply the migration and deploy the apps together. Migration first: the old
   editor's direct uploads are refused until the apps deploy. Apps first: the
   new route works, but the old policies still allow direct uploads.
-- After deploy: in the worker feed and org updates, insert an image (201),
+- After deploy: in the Mission Control care editor, insert an image (201),
   publish, open its URL signed out (200); upload an over-limit file and a
   non-image type (413, 415); `list()` the bucket signed out (empty).
 

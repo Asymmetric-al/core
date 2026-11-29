@@ -16,7 +16,9 @@ it("WP7 2a: the updates rail loads an update's custody photo from its own addres
   const { container } = render(
     <UpdateRailThumbnail image={ADDRESS} initials="AL" />,
   );
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(ADDRESS);
+  expect(container.querySelector("img")?.src).toBe(
+    new URL(ADDRESS, document.baseURI).href,
+  );
 });
 
 it("WP7 2a: the featured update loads its custody photo from its own address, unoptimized", () => {
@@ -36,5 +38,7 @@ it("WP7 2a: the featured update loads its custody photo from its own address, un
       }
     />,
   );
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(ADDRESS);
+  expect(container.querySelector("img")?.src).toBe(
+    new URL(ADDRESS, document.baseURI).href,
+  );
 });

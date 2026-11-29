@@ -93,8 +93,9 @@ it("WP7 2a: shows an update's custody photos at the missionary app's own address
     } as Partial<Post>),
   );
   expect(sources()).toEqual([
-    `/missionary/api/media/${PHOTO_A}`,
-    `/missionary/api/media/${PHOTO_B}?variant=w960`,
+    new URL(`/missionary/api/media/${PHOTO_A}`, document.baseURI).href,
+    new URL(`/missionary/api/media/${PHOTO_B}?variant=w960`, document.baseURI)
+      .href,
   ]);
   expect(
     screen.getByRole("region", { name: "Photos from New classroom" }),
