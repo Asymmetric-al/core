@@ -14,11 +14,13 @@ and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 `.github/workflows/release.yml` runs on every push to `production` and on
 manual dispatch from `production`; every job refuses any branch other than
 `production`, so `release.yml` cannot rehearse an unreleased commit on
-`develop`. To rehearse any unreleased commit (including `develop`'s tip when no
-recent pull request carries a migration), dispatch
+`develop`. To rehearse an unreleased branch head (including `develop`'s tip or a release
+candidate branch when no recent pull request carries a migration), dispatch
 `.github/workflows/qa-smoke-preview-deploy.yml` with `commit_sha` (a full
-40-character commit SHA in this repository); migration pull requests also get
-the same `preview-database` job automatically once labelled `qa:smoke`
+40-character commit SHA at the head of a branch in `Asymmetric-al/core`;
+fork-only, unbranched, and older non-head commits are refused); migration pull
+requests also get the same `preview-database` job automatically once labelled
+`qa:smoke`
 ([Pull requests that carry a migration](#pull-requests-that-carry-a-migration)).
 One release runs at a time per database and none is ever cancelled.
 
@@ -604,17 +606,24 @@ any ref other than `production`, so it cannot rehearse an unreleased commit on
 `.github/workflows/qa-smoke-preview-deploy.yml` is the rehearsal path for
 unreleased commits, with two distinct triggers:
 
-1. **Rehearsing any release candidate by commit SHA (recommended before a
+1. **Rehearsing a release candidate by commit SHA (recommended before a
    release, including `develop`'s tip when the latest PR has no migration):**
    dispatch `qa-smoke-preview-deploy.yml` from `develop` with `commit_sha` set
-   to one full 40-character lowercase hexadecimal commit SHA in this repository
-   (and `pr_number` blank). That dispatch skips the `deploy` job entirely,
-   validates and checks out only that SHA, runs only `preview-database` under
-   `release-preview`, **never** runs any Vercel or Playwright step regardless of
-   `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, posts no PR comment, and writes
-   the result to the GitHub Actions job summary. A bad SHA, a SHA not in this
-   repository, passing both `commit_sha` and `pr_number`, or dispatching with
-   neither input fails **red** — never a silent green no-op.
+   to one full 40-character lowercase hexadecimal commit SHA that is the head
+   of a branch in `Asymmetric-al/core` (and `pr_number` blank). That dispatch
+   skips the `deploy` job entirely, validates the SHA via GitHub's
+   `repos/<repo>/commits/<sha>/branches-where-head` check before checkout or
+   any secret-reading step, checks out only that SHA, runs only
+   `preview-database` under `release-preview`, **never** runs any Vercel or
+   Playwright step regardless of `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`,
+   posts no PR comment, and writes the result to the GitHub Actions job
+   summary. Because **Resolve rehearsal target** requires the commit to be the
+   head of a branch in `Asymmetric-al/core`, it does **not** accept fork-only
+   commits, unbranched/dangling commits, or older non-head commits on `develop`
+   or any other branch; any of those, a bad or unknown SHA, passing both
+   `commit_sha` and `pr_number`, or dispatching with neither input fails
+   **red** before checkout or any database step runs — never a silent green
+   no-op.
 2. **Automatic rehearsal on a migration pull request:** on a non-draft,
    non-fork pull request based on `develop` that changes `supabase/migrations/`
    or `apps/admin/src/migrations/`, adding label `qa:smoke` runs
@@ -1953,13 +1962,17 @@ below follow those decisions.
    - **Rehearsing before a production release:** before a production release
      (including commits whose latest pull request carries no migration, such as
      `develop`'s tip after runner, sweep, or tooling changes), rehearse the
-     candidate commit by dispatching `.github/workflows/qa-smoke-preview-deploy.yml`
+     candidate branch head by dispatching `.github/workflows/qa-smoke-preview-deploy.yml`
      from `develop` with `commit_sha` set to the full 40-character commit SHA
-     (leaving `pr_number` blank). That skips the `deploy` job, runs only
+     at the head of a branch in `Asymmetric-al/core` (leaving `pr_number`
+     blank). That skips the `deploy` job, verifies via `branches-where-head`
+     before checkout that a branch in `Asymmetric-al/core` points to that SHA
+     (refusing fork-only, unbranched, and older non-head commits on `develop`
+     or other branches before any secret is read), runs only
      `preview-database-smoke` on that exact SHA, never touches Vercel or
      Playwright regardless of `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`,
      writes the result to the job summary (no PR comment), and fails red on a
-     bad or unknown SHA or any failed/skipped database step. A non-draft,
+     bad, unknown, or non-branch-head SHA or any failed/skipped database step. A non-draft,
      non-fork `develop` PR carrying a migration gets the same database rehearsal
      automatically once labelled `qa:smoke` (do **not** dispatch `pr_number` on
      an unlabelled PR — **Gate PR** exits `0` and skips `preview-database` as a
