@@ -294,6 +294,91 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
       error: "Only a submitted update can be approved",
     });
   });
+
+  it("answers a decision whose outcome it cannot know as unconfirmed, never 'Nothing was changed.', and keeps the answer to an error the database gave with its code (WP7 1c, item 22)", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    stubSession({
+      reject_ministry_update: {
+        error: { code: "", message: "TypeError: fetch failed" },
+      },
+    });
+    const lost = await REVIEW(
+      send(`/api/admin/posts/${POST_ID}/review`, "POST", {
+        decision: "reject",
+        version: 1,
+        reason: "Names a partner church",
+      }),
+      routeParams,
+    );
+    expect(lost.status).toBe(503);
+    expect(await body(lost)).toEqual({
+      error:
+        "Couldn’t confirm whether that went through. Check the update before you try again.",
+      code: "UNCONFIRMED",
+    });
+
+    stubSession({
+      reject_ministry_update: {
+        error: {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+        },
+      },
+    });
+    const failed = await REVIEW(
+      send(`/api/admin/posts/${POST_ID}/review`, "POST", {
+        decision: "reject",
+        version: 1,
+        reason: "Names a partner church",
+      }),
+      routeParams,
+    );
+    expect(failed.status).toBe(500);
+    expect(await body(failed)).toEqual({
+      error: "Something went wrong. Nothing was changed.",
+    });
+  });
+
+  it("says 'Nothing was changed' only for a code that proves the command rolled back; a connection ended or lost after the command may have committed is unconfirmed (WP7 1c fix round, F1)", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const decide = async (code: string) => {
+      stubSession({
+        approve_ministry_update: { error: { code, message: code } },
+      });
+      const response = await REVIEW(
+        send(`/api/admin/posts/${POST_ID}/review`, "POST", {
+          decision: "approve",
+          version: 1,
+        }),
+        routeParams,
+      );
+      return [code, response.status, await body(response)];
+    };
+    for (const code of [
+      "57P01",
+      "57P02",
+      "08006",
+      "08003",
+      "PGRST000",
+      "PGRST001",
+      "XX000",
+    ])
+      expect(await decide(code)).toEqual([
+        code,
+        503,
+        {
+          error:
+            "Couldn’t confirm whether that went through. Check the update before you try again.",
+          code: "UNCONFIRMED",
+        },
+      ]);
+    for (const code of ["40P01", "40001", "55P03", "57014", "P0001", "23505"])
+      expect(await decide(code)).toEqual([
+        code,
+        500,
+        { error: "Something went wrong. Nothing was changed." },
+      ]);
+  });
 });
 
 describe("/api/admin/publication-policies: one policy per missionary path, set with safety.restrict_publication and a reason (AL-2680, invariant 2 and 3)", () => {
@@ -343,6 +428,63 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     expect(blank.status).toBe(400);
     expect(await body(blank)).toEqual({ error: "Give a reason." });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers a change whose outcome it cannot know as unconfirmed, never 'Nothing was changed.' (WP7 1c, item 22)", async () => {
+    h.auth.mockResolvedValue(makeAuth("admin"));
+    stubSession({
+      set_publication_policy: {
+        error: { code: "", message: "TypeError: fetch failed" },
+      },
+    });
+    const lost = await PUT_POLICY(
+      send("/api/admin/publication-policies", "PUT", {
+        ministryAssignmentId: WORKER,
+        path: "update",
+        mode: "automatic",
+        reason: "Trusted writer",
+      }),
+    );
+    expect(lost.status).toBe(503);
+    expect(await body(lost)).toEqual({
+      error:
+        "Couldn’t confirm whether that went through. Check the policy before you try again.",
+      code: "UNCONFIRMED",
+    });
+  });
+
+  it("says 'Nothing was changed' only for a code that proves the command rolled back; a connection ended or lost after it may have committed is unconfirmed (WP7 1c fix round, F1)", async () => {
+    h.auth.mockResolvedValue(makeAuth("admin"));
+    const change = async (code: string) => {
+      stubSession({
+        set_publication_policy: { error: { code, message: code } },
+      });
+      const response = await PUT_POLICY(
+        send("/api/admin/publication-policies", "PUT", {
+          ministryAssignmentId: WORKER,
+          path: "update",
+          mode: "automatic",
+          reason: "Trusted writer",
+        }),
+      );
+      return [code, response.status, await body(response)];
+    };
+    for (const code of ["57P01", "08006", "PGRST001", "XX000"])
+      expect(await change(code)).toEqual([
+        code,
+        503,
+        {
+          error:
+            "Couldn’t confirm whether that went through. Check the policy before you try again.",
+          code: "UNCONFIRMED",
+        },
+      ]);
+    for (const code of ["40P01", "55P03", "57014", "P0001"])
+      expect(await change(code)).toEqual([
+        code,
+        500,
+        { error: "Something went wrong. Nothing was changed." },
+      ]);
   });
 
   it("lists the organization's policies to a reviewer on their own token", async () => {

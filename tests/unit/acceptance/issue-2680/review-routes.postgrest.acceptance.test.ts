@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { GET as moderationFeed } from "../../../../packages/api/src/admin/posts/index";
 import { POST as review } from "../../../../packages/api/src/admin/posts/review";
 import {
   GET as feed,
@@ -334,7 +335,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await seenBy("missionary", author, post.id)).toBe(true);
       await revoke(false);
       try {
-        expect(await seenBy("missionary", author, post.id)).not.toBe(true);
+        expect(await seenBy("missionary", author, post.id)).toBe(false);
       } finally {
         await revoke(true);
       }
@@ -536,6 +537,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(before.rows).toEqual([{ title: "Before" }]);
       const done = await change();
       expect(done.status, JSON.stringify(await done.clone().json())).toBe(200);
+      const after = await fx.db!.query(
+        "select title from public.posts where id = $1",
+        [post.id],
+      );
+      expect(after.rows).toEqual([{ title: "After" }]);
       const audits = await fx.db!.query(
         "select details->>'assignment_id' as assignment from public.audit_logs where tenant_id = $1 and resource_id = $2 and action = 'ministry_update.submit'",
         [TA, post.id],
@@ -594,6 +600,60 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           comment,
         ]);
         await fx.db!.query("delete from public.posts where id = $1", [post]);
+      }
+    });
+
+    it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
+      const inserted = await fx.db!.query<{ id: string; status: string }>(
+        `insert into public.posts (tenant_id, missionary_id, author_user_id, title, content, status, visibility)
+         values ($1, $2, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
+                ($1, $2, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
+                ($1, $2, $2, 'Still a draft', 'Body', 'draft', 'public')
+         returning id, status`,
+        [TA, user.missionary],
+      );
+      const id = (status: string) =>
+        inserted.rows.find((row) => row.status === status)!.id;
+      const read = async (path: string) => {
+        s.auth = reviewer();
+        const response = await moderationFeed(call("admin", path));
+        const json = (await response.json()) as {
+          posts?: { id: string }[];
+          stats?: { hidden: number; flagged: number };
+        };
+        expect(response.status, JSON.stringify(json)).toBe(200);
+        return {
+          seen: (status: string) =>
+            (json.posts ?? []).some((post) => post.id === id(status)),
+          stats: json.stats,
+        };
+      };
+      try {
+        const all = await read("/api/admin/posts?limit=100");
+        expect(["hidden", "flagged", "draft"].map(all.seen)).toEqual([
+          true,
+          true,
+          false,
+        ]);
+        const stored = await fx.db!.query(
+          `select count(*) filter (where status = 'hidden')::int as hidden,
+                  count(*) filter (where status = 'flagged')::int as flagged
+             from public.posts where tenant_id = $1`,
+          [TA],
+        );
+        expect(all.stats).toMatchObject(stored.rows[0]);
+        const filtered = await read(
+          "/api/admin/posts?status=hidden,flagged&limit=100",
+        );
+        expect(["hidden", "flagged", "draft"].map(filtered.seen)).toEqual([
+          true,
+          true,
+          false,
+        ]);
+      } finally {
+        await fx.db!.query("delete from public.posts where id = any($1)", [
+          inserted.rows.map((row) => row.id),
+        ]);
       }
     });
   },
