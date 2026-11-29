@@ -155,6 +155,32 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     ).resolves.toBe(false);
   });
 
+  it("carries the visitor's address the platform set into the stamp, never one a client sent (N4 1b, issue 2877 item 2)", async () => {
+    const res = await donorModule.proxy(
+      new NextRequest(`${FRONT_ONE}/admin/login`, {
+        headers: {
+          host: "one.example.test",
+          "x-forwarded-for": "198.51.100.7, 10.0.0.1",
+          "x-asym-front-visitor": "203.0.113.66",
+        },
+      }),
+    );
+    const visitor = res.headers.get(
+      "x-middleware-request-x-asym-front-visitor",
+    );
+    expect(visitor).toBe("198.51.100.7");
+    await expect(
+      verifyFrontStamp(
+        res.headers.get(`x-middleware-request-${FRONT_ORIGIN_HEADER}`),
+        "/admin",
+        res.headers.get(`x-middleware-request-${FRONT_STAMP_HEADER}`),
+        { key: adminKey },
+        Date.now(),
+        "198.51.100.7",
+      ),
+    ).resolves.toBe(true);
+  });
+
   it.each([
     "/",
     "/workers",

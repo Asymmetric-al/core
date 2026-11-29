@@ -2,8 +2,14 @@ import { canonicalOrigin } from "@asym/env/front-origin";
 
 export const FRONT_STAMP_HEADER = "x-asym-front-stamp";
 export const FRONT_ORIGIN_HEADER = "x-asym-front-origin";
+export const FRONT_VISITOR_HEADER = "x-asym-front-visitor";
 
-const STAMP_VERSION = "v1";
+export const SIGNED_STAMP_VERSION = "v2";
+const VISITORLESS_STAMP_VERSION = "v1";
+export const VERIFIED_STAMP_VERSIONS: readonly string[] = Object.freeze([
+  VISITORLESS_STAMP_VERSION,
+  SIGNED_STAMP_VERSION,
+]);
 const MIN_STAMP_KEY_BYTES = 32;
 const MAX_AGE_SECONDS = 60;
 const MAX_CLOCK_SKEW_SECONDS = 5;
@@ -53,11 +59,17 @@ function hmacKey(secret: string) {
 }
 
 function stampPayload(
+  version: string,
   origin: string,
   prefix: string,
   issuedAt: number,
+  visitor: string,
 ): Uint8Array<ArrayBuffer> {
-  return encoder.encode(`${STAMP_VERSION}\n${origin}\n${prefix}\n${issuedAt}`);
+  return encoder.encode(
+    version === VISITORLESS_STAMP_VERSION
+      ? `${version}\n${origin}\n${prefix}\n${issuedAt}`
+      : `${version}\n${origin}\n${prefix}\n${issuedAt}\n${visitor}`,
+  );
 }
 
 export async function signFrontStamp(
@@ -65,6 +77,7 @@ export async function signFrontStamp(
   prefix: string,
   key: string,
   now: number = Date.now(),
+  visitor: string = "",
 ): Promise<string> {
   const canonical = canonicalOrigin(origin);
   if (!canonical) {
@@ -76,13 +89,16 @@ export async function signFrontStamp(
   if (!hasValidStampKey(key)) {
     throw new Error("Front stamp key must be at least 32 UTF-8 bytes.");
   }
+  if (/[\r\n]/.test(visitor)) {
+    throw new Error("Front stamp visitor must be one header value.");
+  }
   const issuedAt = Math.floor(now / 1000);
   const signature = await crypto.subtle.sign(
     "HMAC",
     await hmacKey(key),
-    stampPayload(canonical, prefix, issuedAt),
+    stampPayload(SIGNED_STAMP_VERSION, canonical, prefix, issuedAt, visitor),
   );
-  return `${STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
+  return `${SIGNED_STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
 }
 
 export async function verifyFrontStamp(
@@ -91,12 +107,16 @@ export async function verifyFrontStamp(
   stamp: string | null,
   keys: VerifyStampKeys,
   now: number = Date.now(),
+  visitor: string | null = null,
 ): Promise<boolean> {
   const canonical = canonicalOrigin(origin);
   if (!canonical || !prefix || !stamp) return false;
   if (!hasValidStampKey(keys.key)) return false;
   const parts = stamp.split(".");
-  if (parts.length !== 3 || parts[0] !== STAMP_VERSION) return false;
+  const version = parts[0] ?? "";
+  if (parts.length !== 3) return false;
+  if (!VERIFIED_STAMP_VERSIONS.includes(version)) return false;
+  if (version === VISITORLESS_STAMP_VERSION && visitor) return false;
   const [, issued = "", signature = ""] = parts;
   if (!/^\d{1,12}$/.test(issued)) return false;
   const issuedAt = Number(issued);
@@ -104,7 +124,13 @@ export async function verifyFrontStamp(
   if (age < -MAX_CLOCK_SKEW_SECONDS || age > MAX_AGE_SECONDS) return false;
   const bytes = fromBase64Url(signature);
   if (!bytes) return false;
-  const payload = stampPayload(canonical, prefix, issuedAt);
+  const payload = stampPayload(
+    version,
+    canonical,
+    prefix,
+    issuedAt,
+    visitor ?? "",
+  );
   if (
     await crypto.subtle.verify("HMAC", await hmacKey(keys.key), bytes, payload)
   ) {
@@ -134,6 +160,7 @@ export async function verifiedStampedOriginForRequest(
     request.headers.get(FRONT_STAMP_HEADER),
     keys,
     now,
+    request.headers.get(FRONT_VISITOR_HEADER),
   );
   if (!stamped || !origin) return null;
   const stampedUrl = new URL(origin);

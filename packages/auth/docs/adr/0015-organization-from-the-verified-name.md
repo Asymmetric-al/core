@@ -217,10 +217,14 @@ surface)` in `verified-name.ts` calls `resolve_verified_host` with the
     the rows of the name's organization when it picks the home class, and
     falls back to `next` on a refused name state without reading a row.
     Accepting an invitation refuses a refused name state with
-    `403 INVITATION_INVALID` before the database, and answers
-    `redirectPath: "/"` for the name's organization and `"/no-access"` for
-    another; off it answers `/<organization>` as before. Refusing another
-    organization's invitation before its write is N4's.
+    `403 INVITATION_INVALID` before the database. On an admitted name the
+    accept route sends the name's organization to the database as
+    `x-asym-tenant`, and `tenant_guard.accept_membership_invitation` refuses
+    an invitation of another organization with that same answer (`42501`)
+    before it enters the organization, locks a row or writes anything; an
+    invitation of the name's organization answers `redirectPath: "/"`. Off,
+    the route sends no organization, the command takes none, and the
+    answer is `/<organization>` as before (N4 1b).
 
 19. **The donor app.** Its proxy sets no generation and its base path is
     empty, so an absent generation is not refused there. The next WP3b part

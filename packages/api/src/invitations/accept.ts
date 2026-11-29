@@ -3,6 +3,7 @@ import {
   isNameTenantRefused,
   nameTenantIdOf,
   readNameTenantState,
+  TENANT_HEADER,
 } from "@asym/auth/request-headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -81,7 +82,11 @@ interface AcceptInvitationClient {
   rpc: (
     fn: "accept_membership_invitation",
     args: { p_selector: string; p_verifier: string },
-  ) => Promise<AcceptRpcResult>;
+  ) => AcceptRpcCall;
+}
+
+interface AcceptRpcCall extends PromiseLike<AcceptRpcResult> {
+  setHeader: (name: string, value: string) => AcceptRpcCall;
 }
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
@@ -165,14 +170,15 @@ export async function POST(request: NextRequest) {
 
   const name = readNameTenantState(request.headers);
   if (isNameTenantRefused(name)) return invitationInvalid();
+  const nameTenantId = nameTenantIdOf(name);
 
-  const { data, error } = await sessionClient.rpc(
-    "accept_membership_invitation",
-    {
-      p_selector: parsed.data.selector,
-      p_verifier: parsed.data.verifier,
-    },
-  );
+  const call = sessionClient.rpc("accept_membership_invitation", {
+    p_selector: parsed.data.selector,
+    p_verifier: parsed.data.verifier,
+  });
+  const { data, error } = await (nameTenantId
+    ? call.setHeader(TENANT_HEADER, nameTenantId)
+    : call);
 
   if (error || !data) {
     const pgCode = error?.code;
@@ -221,7 +227,7 @@ export async function POST(request: NextRequest) {
         ...data,
         redirectPath: redirectPathFor(
           data.tenant_id,
-          nameTenantIdOf(name),
+          nameTenantId,
           name.kind === "off",
         ),
       },

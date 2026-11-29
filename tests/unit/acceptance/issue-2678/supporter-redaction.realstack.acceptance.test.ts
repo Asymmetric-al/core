@@ -27,10 +27,10 @@ const donor = (
   v: Ids,
   key: string,
   tenant: string,
-  partyKey: string | null,
+  partyKey: string,
   login: string | null,
 ) =>
-  `insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${partyKey ? q(v[partyKey]!) : "null"}, ${login ? q(v[login]!) : "null"}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');`;
+  `insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${login ? q(v[login]!) : "null"}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');`;
 const worker = (
   v: Ids,
   key: string,
@@ -161,26 +161,7 @@ const TRUTH: Case[] = [
       },
     ],
   ],
-  [
-    "T11 an organization but no Party",
-    (v) => [
-      {
-        sql:
-          "alter table public.donors disable trigger donors_fill_party_after_insert_temp;" +
-          donor(v, "D", "TA", null, null),
-        expected: true,
-      },
-    ],
-  ],
-  [
-    "T12 no organization, so no Party",
-    (v) => [
-      {
-        sql: `insert into public.donors (id, tenant_id, name, email) values (${q(v.D!)}, null, 'r2s D', 'r2s-' || ${q(v.D!)} || '@example.test');`,
-        expected: true,
-      },
-    ],
-  ],
+
   [
     "T14 every linked Party standard or sensitive, in both organizations",
     (v) => [
@@ -304,6 +285,18 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("rollback");
       }
+    });
+
+    it("T11 and T12 (D-18, AL-2678 r5b: donors.party_id is NOT NULL and the fill trigger is dropped, so Party-less rows cannot be stored; composite records still prove fail-closed behavior): a donor record with an organization but no Party, or with neither, is restricted and never NULL", async () => {
+      const r = await db.query(
+        `select public.donor_is_restricted_party(
+                  jsonb_populate_record(null::public.donors, jsonb_build_object('id', gen_random_uuid(), 'tenant_id', gen_random_uuid()))
+                ) as t11,
+                public.donor_is_restricted_party(
+                  jsonb_populate_record(null::public.donors, jsonb_build_object('id', gen_random_uuid()))
+                ) as t12`,
+      );
+      expect(r.rows[0]).toEqual({ t11: true, t12: true });
     });
 
     it("T13 a NULL row is restricted, never NULL", async () => {

@@ -317,6 +317,7 @@ const REAL_DATABASE_FILES = [
     "issue-2406/profiles-storage.realstack",
     "issue-2407/editor-images.realstack",
     // #2714 (AL-2671 stage 1): run by the program step's glob.
+    "issue-2671/n4-1b-accept-on-name.realstack",
     "issue-2671/n4-sign-in-limits.realstack",
     "issue-2672/role-change-command.realstack",
     "issue-2672/staged-gift-allocations.realstack",
@@ -375,6 +376,7 @@ const REAL_DATABASE_FILES = [
     "issue-2678/backfill.realstack",
     "issue-2678/care-worker-names.realstack",
     "issue-2678/crm-pages.realstack",
+    "issue-2678/donor-party-required.realstack",
     "issue-2678/external-identifiers.realstack",
     "issue-2678/identity-spine.realstack",
     "issue-2678/own-row-policies.realstack",
