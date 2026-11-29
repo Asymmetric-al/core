@@ -8,6 +8,7 @@ node_modules
 /playwright-report/
 /playwright-report-run-status.json
 /test-results/
+/.e2e-logs/
 .auth/
 /apps/donor/generated/
 
