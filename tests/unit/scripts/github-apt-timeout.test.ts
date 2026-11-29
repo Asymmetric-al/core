@@ -839,5 +839,62 @@ describeLinux(
         );
       },
     );
+
+    it.each(installCases)(
+      "%s fails without attempting install and names both sources when official archive and runner image mirror are both unreachable",
+      (script) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unreachableHosts: [
+            "archive.ubuntu.com",
+            "security.ubuntu.com",
+            "azure.archive.ubuntu.com",
+          ],
+        });
+        const output = `${result.stdout}\n${result.stderr}`;
+
+        expect({
+          failed: result.status !== null && result.status !== 0,
+          installCalls: result.calls.filter((call) =>
+            call.includes("apt-get install"),
+          ),
+          mentionsOfficial: output.includes(
+            "https://archive.ubuntu.com/ubuntu",
+          ),
+          mentionsFallback: output.includes(
+            "http://azure.archive.ubuntu.com/ubuntu/",
+          ),
+          mentionsRefresh: /index refresh|apt-get update/i.test(result.stderr),
+        }).toEqual({
+          failed: true,
+          installCalls: [],
+          mentionsOfficial: true,
+          mentionsFallback: true,
+          mentionsRefresh: true,
+        });
+      },
+    );
+
+    it("never prints credentialed mirror URLs on update failure", () => {
+      const fixture = aptFixture({
+        "apt-mirrors.txt":
+          "http://ci-user:top-secret-token@mirror.example.org/ubuntu/\n",
+        "sources.list.d/ubuntu.sources":
+          "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+      });
+      const result = fixture.run({
+        unreachableHosts: [
+          "archive.ubuntu.com",
+          "security.ubuntu.com",
+          "mirror.example.org",
+        ],
+      });
+      const output = `${result.stdout}\n${result.stderr}`;
+
+      expect(result.status).not.toBe(0);
+      expect(output).not.toContain("top-secret-token");
+      expect(output).not.toContain("ci-user:");
+    });
   },
 );
