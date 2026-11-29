@@ -5,6 +5,9 @@ const fixture = vi.hoisted(() => ({
   take: vi.fn(),
   release: vi.fn(),
   clear: vi.fn(),
+  epochs: new Map<string, number>(),
+  recoveryUnused: vi.fn(),
+  advanceEpoch: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -36,6 +39,11 @@ vi.mock(
     };
   },
 );
+
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  loginRecoveryUnused: fixture.recoveryUnused,
+  advanceLoginLinkEpoch: fixture.advanceEpoch,
+}));
 
 import { POST } from "../../../packages/api/src/auth/password";
 import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
@@ -122,7 +130,11 @@ function fakeProvider(
       | "502 after saving"
       | "500 after saving"
       | "dropped after saving"
-      | "unreadable after saving";
+      | "unreadable after saving"
+      | "session not found"
+      | "no user after saving";
+    checkRefusal?: "email_not_confirmed" | "user_banned";
+    checkUser?: "none" | "another";
     userReadsAnswered?: number;
   } = {},
 ) {
@@ -144,6 +156,18 @@ function fakeProvider(
     calls.push(call);
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(call.body) as { email: string; password: string };
+      if (options.checkRefusal)
+        return Response.json(
+          {
+            code: 400,
+            error_code: options.checkRefusal,
+            msg:
+              options.checkRefusal === "user_banned"
+                ? "User is banned"
+                : "Email not confirmed",
+          },
+          { status: 400 },
+        );
       const fresh = stored !== CURRENT;
       if (
         body.email.toLowerCase() === USER.email &&
@@ -160,7 +184,14 @@ function fakeProvider(
           expires_in: 3600,
           expires_at: nowSeconds() + 3600,
           refresh_token: `refresh-${issued.length}`,
-          user: USER,
+          ...(options.checkUser === "none"
+            ? {}
+            : {
+                user:
+                  options.checkUser === "another"
+                    ? { ...USER, id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47" }
+                    : USER,
+              }),
         });
       }
       return Response.json(
@@ -225,6 +256,15 @@ function fakeProvider(
           },
           { status: 422 },
         );
+      if (options.saveAnswer === "session not found")
+        return Response.json(
+          {
+            code: 403,
+            error_code: "session_not_found",
+            msg: "Session from session_id claim in JWT does not exist",
+          },
+          { status: 403 },
+        );
       if (options.saveAnswer === "429")
         return Response.json(
           {
@@ -246,6 +286,8 @@ function fakeProvider(
         throw new TypeError("fetch failed");
       if (options.saveAnswer === "unreadable after saving")
         return new Response("<html>", { status: 200 });
+      if (options.saveAnswer === "no user after saving")
+        return Response.json({});
       return Response.json(USER);
     }
     if (url.endsWith("/auth/v1/user")) {
@@ -298,6 +340,16 @@ beforeEach(() => {
     .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
   fixture.release.mockReset().mockResolvedValue(undefined);
   fixture.clear.mockReset().mockResolvedValue(undefined);
+  fixture.epochs.clear();
+  fixture.recoveryUnused
+    .mockReset()
+    .mockImplementation(
+      async (user: string, startedAt: Date) =>
+        (fixture.epochs.get(user) ?? -Infinity) < startedAt.getTime(),
+    );
+  fixture.advanceEpoch.mockReset().mockImplementation(async (user: string) => {
+    fixture.epochs.set(user, Date.now());
+  });
   provider = fakeProvider();
   vi.stubGlobal("fetch", provider.fetch);
   logged.length = 0;
@@ -596,6 +648,147 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       expect(JSON.stringify(logged)).toContain(
         "recovery_fresh_session_not_ended",
       );
+    });
+  });
+
+  describe("the provider calls carry the visitor address (N4 2a, invariant 9)", () => {
+    it("forwards the visitor address on the current-password check when the key is set, and nothing without it", async () => {
+      vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+      try {
+        withSession("password");
+        await change({ currentPassword: CURRENT, newPassword: NEXT });
+        const grant = provider.fetch.mock.calls.find(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            "grant_type=password",
+          ),
+        )!;
+        const headers = new Headers(grant[1]?.headers);
+        expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");
+        expect(headers.get("apikey")).toBe("sb_secret_fixture");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  describe("a recovery session authorizes one save (N4 2a, issue 2877 item 9)", () => {
+    it("refuses a second save with no current password on the same recovery session, even when the session could not be replaced", async () => {
+      provider = fakeProvider({ refuseFreshSignIn: true });
+      vi.stubGlobal("fetch", provider.fetch);
+      withSession("recovery");
+      const first = await change({ newPassword: NEXT });
+      expect(first.status).toBe(200);
+      expect(logged.flat().join(" ")).toContain(
+        "recovery_session_not_replaced",
+      );
+      const second = await change({ newPassword: "a third account phrase" });
+      expect(second.status).toBe(403);
+      expect(await second.json()).toMatchObject({
+        code: "CURRENT_PASSWORD_REQUIRED",
+      });
+      expect(updates()).toHaveLength(1);
+    });
+
+    it("ends the login's earlier links when a password is saved with the current one", async () => {
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(200);
+      expect(fixture.advanceEpoch).toHaveBeenCalledWith(USER.id);
+    });
+
+    it("answers unavailable, saving nothing, when it cannot read whether the recovery was used", async () => {
+      fixture.recoveryUnused.mockRejectedValue(new Error("down"));
+      withSession("recovery");
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(503);
+      expect(updates()).toEqual([]);
+    });
+  });
+
+  describe("each refusal says the reason it has, or a neutral one (N4 1b, issue 2877 items 3 and 4)", () => {
+    function answering(options: Parameters<typeof fakeProvider>[0]) {
+      provider = fakeProvider(options);
+      vi.stubGlobal("fetch", provider.fetch);
+    }
+
+    it.each(["email_not_confirmed", "user_banned"] as const)(
+      "a current-password check the provider refuses for a reason that is not the password (%s) says it could not check, never that the password is wrong",
+      async (checkRefusal) => {
+        answering({ checkRefusal });
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          ok: false,
+          code: "PASSWORD_CHECK_REFUSED",
+          error:
+            "We couldn’t check your current password, so your password wasn’t changed.",
+        });
+        expect(updates()).toEqual([]);
+      },
+    );
+
+    it.each([
+      ["no one", "none"],
+      ["someone else", "another"],
+    ] as const)(
+      "a current-password check the provider answers 200 naming %s says it could not check, never that the password is wrong (fix round R7)",
+      async (_who, checkUser) => {
+        answering({ checkUser });
+        withSession("password");
+        const response = await change({
+          currentPassword: CURRENT,
+          newPassword: NEXT,
+        });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          code: "PASSWORD_CHECK_REFUSED",
+        });
+        expect(updates()).toEqual([]);
+      },
+    );
+
+    it("a wrong current password is still named as wrong (guard)", async () => {
+      withSession("password");
+      const response = await change({
+        currentPassword: "not the current phrase",
+        newPassword: NEXT,
+      });
+      expect(await response.json()).toMatchObject({
+        code: "CURRENT_PASSWORD_REFUSED",
+      });
+    });
+
+    it("a save the provider refuses because the session is gone says to sign in again, never that the password can't be used", async () => {
+      answering({ saveAnswer: "session not found" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_SIGNED_OUT",
+      });
+    });
+
+    it("a save the provider answers 200 naming no user is unconfirmed, never a success", async () => {
+      answering({ saveAnswer: "no user after saving" });
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        code: "PASSWORD_UNCONFIRMED",
+      });
     });
   });
 

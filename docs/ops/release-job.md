@@ -140,7 +140,7 @@ file applied and not recorded, and the next run applies it again (see
    `ok` for this commit, the expected Supabase project and the exact release
    switch state before the first promotion. A missing state stops promotion.
    Promotion does not rebuild. A failed build or check promotes nothing.
-   Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
+   Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. With the switch on, donor is promoted first, and a dashboard answers `403` to a stamp of a version it does not verify; so a change of the front stamp's version takes two releases: the dashboards verify the new version in the first, donor signs it in the second. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
    After each promotion, and before the next app is promoted, that app's
    production domain must serve the promoted deployment ID, commit, expected
    Supabase project ref and the release's switch state, and pass
@@ -254,7 +254,9 @@ before the first dispatch, or go forward (fix the cause and release again) if
 the pre-release deployment's credentials no longer work — after a credential
 rotation, revoked credentials on the pre-release deployment will not work.
 
-Serving under paths: while the switch is being turned on or off, a stop leaves at most the donor in the new state and a dashboard in the old one; the organization's domain then does not serve that dashboard's path, while an off dashboard still answers on its own address. Dispatch again with the same `apps` value: `plan` builds all three in the release's state whenever any app differs, so the skip check above applies only when every app already reports that state. To abandon a switch-on, set `CORE_SERVE_UNDER_PATHS` to `0` (the GitHub variable and the three projects) and dispatch; `plan` reads the donor as on and builds all three off, dashboards first. Never roll back one app by hand to a deployment of the other switch state.
+Serving under paths: a stop while the switch is being turned on or off leaves the apps in two states, and each direction leaves its own. Turning it on promotes donor first, so a stop leaves donor new and on in front of a dashboard that is old and off: the organization's domain then does not serve that dashboard's path, while the off dashboard still answers on its own address. Turning it off promotes the dashboards first, so a stop after admin leaves admin new and off behind a donor that is old and on, and missionary old and on. Check each app's reported state against these before a recovery dispatch. Dispatch again with the same `apps` value: `plan` builds all three in the release's state whenever any app differs, so the skip check above applies only when every app already reports that state. To abandon a switch-on, set `CORE_SERVE_UNDER_PATHS` to `0` (the GitHub variable and the three projects) and dispatch; `plan` reads the donor as on and builds all three off, dashboards first. Never roll back one app by hand to a deployment of the other switch state. With the switch on, a dashboard is never rolled back to a build that does not verify the version donor signs: the front goes back first.
+
+Sign-in's rollback floor with the switch on: the dashboards key Core's sign-in limit on the visitor's address in donor's stamp (N4 1b). So donor is never rolled back to a build that signs a stamp without that address (a `v1` signer, any build before N4 1b) while the dashboards run N4 1b or later: they would still admit its stamp, and every password sign-in on them would answer `503`, with no address to key the limit on. Compatible: donor on N4 1b or later with dashboards that verify `v2`. When dashboard sign-in must stay available, donor's rollback build is one that signs the visitor's address.
 
 The job has no rollback of its own.
 
@@ -271,6 +273,10 @@ own-profile response; both then carry the care fields again.
 ### If a CI check fails at "Initialize containers"
 
 When a CI or CI Integration job on the release source pull request (`migrate`, `smoke`, `test-e2e-smoke` or `test-e2e`; the required checks `e2e-smoke-gate` and `e2e-gate` only summarize them) fails at **Initialize containers**, check the failed step's log. These jobs pull their Postgres image from the organization's mirror, `ghcr.io/asymmetric-al/core-ci-postgres`, with the workflow's own token, not from a public registry. `manifest unknown` means the mirror does not hold that digest: dispatch **Mirror CI images** from `develop` (see `docs/ci.md`, "Mirror CI images workflow"), then re-run. `denied` means the repository has lost read access to the package; an organization owner restores it under the package's settings, "Manage Actions access". For a transient registry error, re-run the failed jobs (`gh run rerun <run-id> --failed`), and never treat a failed or skipped check as passed. This applies to CI runs on the source pull request or `develop`; do not use **Re-run failed jobs** on a failed `Release` workflow run (dispatch **Release** anew as above).
+
+### If "Install system dependencies" fails
+
+`scripts/github/prepare-apt.sh` (called by `install-canvas-deps.sh` and `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged, or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script repairs interrupted dpkg state when the attempt hit its time bound or failed while unpacking, runs a refresh before the retry on the source that last answered, and stops before a second install if either the repair or that refresh fails. Each install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install attempt, 180 seconds default per refresh), reserving time for the fallback source when both exist and stopping early if the budget runs out. A red **Install system dependencies** (or **Install PostgreSQL client**) step therefore points to one of four failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), package repair or installation, the refresh before the retry, or the step budget. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
 ### If a required check fails on a real defect
 
@@ -808,6 +814,12 @@ already gone). For any such file:
      `select count(*) from public.tenants as t where (t.name !~ '^[[:space:]]|[[:space:]]$' and length(t.name) between 1 and 160) is not true`.
      Find those organizations by hand, out of band, and log no ID, name or
      slug. Correct each name, then dispatch the release again.
+   - `20261129020100`: `23502` when any row in `public.donors` has
+     `party_id IS NULL` (count only, no donor IDs or PII). The file rolls back
+     whole inside its one transaction, earlier migrations in the same release
+     stay applied, and nothing after `20261129020100` runs; see "Requiring
+     `public.donors.party_id` (WP5 r5b: `20261129020100`)" below for the
+     pre-release checks, stopped stages, repair rule and fresh dispatch.
    - `20261125050200`, `20261125050400` and `20261125050500` have no
      preflight or post-assert of their own. Nor have `20261125010000`,
      `20261125010100`, `20261125040000`, `20261125070000`,
@@ -1635,6 +1647,57 @@ For a release that carries it:
   out first. Release when the sites are quiet.
 - Its committed-check and recovery are in the file's header ("Recovery."),
   with "If the migration committed but its ledger row is missing" above.
+
+### Requiring `public.donors.party_id` (WP5 r5b: `20261129020100`)
+
+`20261129020100_wp5_r5b_donor_party_required.sql` is the contract half of an
+expand-then-contract change: it locks `public.donors` in `ACCESS EXCLUSIVE`
+mode under `lock_timeout = '5s'`, refuses with `23502` (count only) if any
+donor row has `party_id IS NULL`, drops the temporary fill trigger
+`donors_fill_party_after_insert_temp` and its function, and sets
+`public.donors.party_id` `NOT NULL` in one transaction.
+
+**Read-only checks before a release that carries `20261129020100`.** Run on
+preview, then production, before dispatching the release:
+
+1. `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` — go value:
+   **`0`**. If it is non-zero, stop and repair first (below).
+2. `SELECT * FROM private.ministry_assignment_key_report();` — go value:
+   **`0` `invalid` and `0` `pending`** on every table. Repair any invalid or
+   pending row before releasing.
+3. `SELECT count(*) FROM public.donors;` — records the table size covered by
+   the lock's two passes (the `NULL` count gate and the `SET NOT NULL`
+   validation).
+4. Confirm the currently live release serves every shipped donor writer with
+   its Party named (release 8 or later).
+
+**What a `23502` refusal at migration time leaves behind.** `20261129020100`
+rolls back whole: the temporary fill trigger, its function, the nullability of
+`public.donors.party_id` and every donor row stay as before, and
+`20261129020100` is not recorded in `supabase_migrations.schema_migrations`.
+Any Supabase migration dated before `20261129020100` in the same release stays
+applied and recorded. Because `supabase db push` stops at the failing file,
+none of the stages after it run: no later Supabase migration; none of the
+remaining work inside `Migrate (Supabase, CMS role passwords, then Payload as
+cms_owner)` (`setCmsRolePasswords`, Payload migrations as `cms_owner`, the
+ledger pending check, or the Site presentation sweep); neither of the later
+`release-database` steps (`Catalog gates and schema fingerprint against the
+replay` and `Record the expected migration heads`); and the `deploy` job
+(`needs: database`: app builds, staging, health checks, promotion and Inngest
+job registration) is skipped, leaving the running apps untouched.
+
+**Repair and retry.** Give a donor row without a Party one only through
+`public.donor_party_for_insert` inside its organization. A donor row with no
+organization (`tenant_id IS NULL`) is never given a Party until its
+organization is established from evidence — the donations (`public.donations`),
+follows (`public.follows`) or missionary assignment (`public.missionaries`)
+that name it; any row that no evidence places in a single organization is
+reported out of band and never guessed. Once repaired, run
+`SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again, confirm it
+reads **`0`**, and start a fresh dispatch of the **Release** workflow from
+branch `production` (`operation: release`), never GitHub's **Re-run**. Its
+committed-check and recovery are in the file's header ("Recovery."), with "If
+the migration committed but its ledger row is missing" above.
 
 ### The database's certificate
 

@@ -107,7 +107,6 @@ export function AddPartnerDialog({
       } catch (error: unknown) {
         console.error("Error adding partner:", error);
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
-          setOpen?.(false);
           onNotSetUp();
           return;
         }

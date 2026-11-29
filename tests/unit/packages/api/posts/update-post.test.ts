@@ -100,14 +100,17 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane on the missionary's own token (AL-2680 fix round C1)", () => {
-  it("passes every field and the autosave's preconditions to submit_ministry_update, reads the update back on the same token, and never opens the service key", async () => {
-    s.rpc.mockResolvedValue({ data: postId, error: null });
+  it("passes every field and the autosave's preconditions to save_ministry_update, reads the update back on the same token, and never opens the service key", async () => {
+    s.rpc.mockResolvedValue({
+      data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
+      error: null,
+    });
     const response = await PATCH(
       request({ ...body, autosave: true, expected_updated_at: version }),
       params,
     );
     expect(response.status).toBe(200);
-    expect(s.rpc).toHaveBeenCalledWith("submit_ministry_update", {
+    expect(s.rpc).toHaveBeenCalledWith("save_ministry_update", {
       p_tenant_id: TENANT,
       p_post_id: postId,
       p_title: "Clinic opens",
@@ -127,15 +130,62 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     );
   });
 
-  it("publishes an edit with no autosave precondition", async () => {
+  it("WP7 1e (issue 2850 item 28): answers the revision its own save stored, whatever the read-back shows: the row, a row another tab has written since, or nothing", async () => {
+    const own = "2026-11-11T12:00:01.000Z";
+    s.rpc.mockResolvedValue({
+      data: { id: postId, revision: own },
+      error: null,
+    });
+    for (const [label, row] of [
+      ["the row as saved", { id: postId, updated_at: own }],
+      ["a later write", { id: postId, updated_at: "2026-11-11T12:00:09.000Z" }],
+      ["no row", null],
+    ] as const) {
+      s.row = row as Record<string, unknown> | null;
+      const log = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const response = await PATCH(
+        request({ ...body, expected_updated_at: version }),
+        params,
+      );
+      log.mockRestore();
+      expect(response.status, label).toBe(200);
+      const answer = (await response.json()) as {
+        post: { id: string };
+        revision: string;
+      };
+      expect(answer.revision, label).toBe(own);
+      expect(answer.post.id, label).toBe(postId);
+    }
+  });
+
+  it("WP7 1e: a command that committed but named no revision is still a save that went through: 200 with no revision, never a read-back's updated_at in its place", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     s.rpc.mockResolvedValue({ data: postId, error: null });
+    const response = await PATCH(
+      request({ ...body, expected_updated_at: version }),
+      params,
+    );
+    log.mockRestore();
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as Record<string, unknown>;
+    expect(answer).not.toHaveProperty("revision");
+    expect(answer.post).toEqual({ id: postId });
+  });
+
+  it("publishes an edit with no autosave precondition", async () => {
+    s.rpc.mockResolvedValue({
+      data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
+      error: null,
+    });
     const response = await PATCH(
       request({ ...body, status: "published", expected_updated_at: null }),
       params,
     );
     expect(response.status).toBe(200);
     expect(s.rpc).toHaveBeenCalledWith(
-      "submit_ministry_update",
+      "save_ministry_update",
       expect.objectContaining({
         p_publish: true,
         p_expected_updated_at: null,
@@ -202,13 +252,16 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     );
     expect(s.rpc).not.toHaveBeenCalled();
 
-    s.rpc.mockResolvedValue({ data: null, error: null });
+    s.rpc.mockResolvedValue({
+      data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
+      error: null,
+    });
     for (const title of ["", "   ", null]) {
       s.rpc.mockClear();
       const cleared = await PATCH(request({ ...body, title }), params);
       expect(cleared.status, JSON.stringify(title)).toBe(200);
       expect(s.rpc).toHaveBeenCalledWith(
-        "submit_ministry_update",
+        "save_ministry_update",
         expect.objectContaining({ p_title: null }),
       );
     }

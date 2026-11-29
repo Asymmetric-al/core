@@ -80,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const INSERT: Record<Table, string> = {
       donors:
-        "insert into public.donors (id, tenant_id, party_id, missionary_id, name) values ($1, $2, case when $2::uuid is null then null else public.donor_party_for_insert($2::uuid, null, 'acc2678r3', null) end, $3, 'acc2678r3')",
+        "insert into public.donors (id, tenant_id, party_id, missionary_id, name) values ($1, $2, public.donor_party_for_insert($2::uuid, null, 'acc2678r3', null), $3, 'acc2678r3')",
       posts:
         "insert into public.posts (id, tenant_id, missionary_id, content) values ($1, $2, $3, 'acc2678r3')",
       follows:
@@ -180,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const INSERT_WITH_KEY: Record<Table, string> = {
       donors:
-        "insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name) values ($1, $2, case when $2::uuid is null then null else public.donor_party_for_insert($2::uuid, null, 'acc2678r3', null) end, $3, $4, 'acc2678r3')",
+        "insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name) values ($1, $2, public.donor_party_for_insert($2::uuid, null, 'acc2678r3', null), $3, $4, 'acc2678r3')",
       posts:
         "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content) values ($1, $2, $3, $4, 'acc2678r3')",
       follows:
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("3. absent, ambiguous and null-tenant rows get NULL, and the report's seven columns partition each table's total exactly; the missionaries row counts the worker rows that share a tenant and profile (red: 42883)", async () => {
+    it("3. absent, ambiguous and null-tenant rows get NULL, and the report's seven columns partition each table's total exactly; the missionaries row counts the worker rows that share a tenant and profile (D-18, AL-2678 r5b: donors.party_id NOT NULL with donors_party_requires_tenant closes null-tenant donors, leaving posts and follows)", async () => {
       await within(async () => {
         const before = await readReport(db);
         const rows: Record<string, string> = {};
@@ -269,7 +269,7 @@ describe.skipIf(!ADMIN_URL)(
           rows[`${table} ambiguous`] = await child(table, id.TA, x.UQ);
           rows[`${table} unowned`] = await child(table, id.TA, null);
           rows[`${table} sole`] = await child(table, id.TA, id.UM);
-          if (["donors", "posts", "follows"].includes(table))
+          if (["posts", "follows"].includes(table))
             rows[`${table} null tenant`] = await child(table, null, id.UM);
         }
         for (const [label, row] of Object.entries(rows)) {
@@ -292,9 +292,7 @@ describe.skipIf(!ADMIN_URL)(
           [...TABLES, "missionaries"].sort(),
         );
         for (const table of TABLES) {
-          const nullTenant = ["donors", "posts", "follows"].includes(table)
-            ? 1
-            : 0;
+          const nullTenant = ["posts", "follows"].includes(table) ? 1 : 0;
           expect(delta(after, before, table), table).toEqual({
             total: 4 + nullTenant,
             unowned: 1,

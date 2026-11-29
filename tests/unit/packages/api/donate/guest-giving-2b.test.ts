@@ -258,6 +258,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
       wayBackHost: null,
+      recipientName: null,
     });
     expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
       p_host: "give.example.test",

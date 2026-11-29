@@ -49,9 +49,9 @@ export const TOTALS: Record<Kind, [number, number]> = {
   workflow_admin_wrapper: [8, 4],
   operation_admin_context: [70, 38],
 };
-/** Addendum 1 §3 key-name rule, verbatim. */
+/** Addendum 1 §3 key-name rule, widened by ruling D-266-Q2 to the provider's secret key. */
 export const KEY_RE =
-  /(?<![A-Za-z0-9_])(SUPABASE_)?SERVICE_ROLE_KEY(?![A-Za-z0-9_])/g;
+  /(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY)(?![A-Za-z0-9_])/g;
 
 export const read = (f: string) =>
   existsSync(f) ? readFileSync(f, "utf8") : "";

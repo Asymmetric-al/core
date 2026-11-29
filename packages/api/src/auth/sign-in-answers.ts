@@ -1,3 +1,12 @@
+import { FRONT_VISITOR_HEADER } from "@asym/auth/front-stamp";
+import {
+  isOperationsAddress,
+  operationsNamesFromEnv,
+} from "@asym/auth/operator-area";
+import {
+  appBasePath,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 
 export const SIGN_IN_PASSWORD_MAX_LENGTH = 1024;
@@ -75,9 +84,34 @@ function clientKey(entry: string): string | null {
     .join(":")}::/64`;
 }
 
+function behindTheFront(request: Request): boolean {
+  return (
+    isServeUnderPathsEnabled() &&
+    appBasePath() !== "" &&
+    !isOperationsAddress(request.headers, operationsNamesFromEnv(process.env))
+  );
+}
+
+function rawVisitor(request: Request): string | null {
+  const first = behindTheFront(request)
+    ? request.headers.get(FRONT_VISITOR_HEADER)
+    : request.headers.get("x-forwarded-for")?.split(",")[0];
+  return first?.trim() || null;
+}
+
 export function signInClientAddress(request: Request): string | null {
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0];
+  const first = rawVisitor(request);
   return first ? clientKey(first) : null;
+}
+
+export function visitorAddress(request: Request): string | null {
+  const first = rawVisitor(request);
+  const key = first ? clientKey(first) : null;
+  if (!first || !key) return null;
+  if (!key.endsWith("::/64")) return key;
+  const text = BRACKETED.exec(first)?.[1] ?? first;
+  const zone = text.indexOf("%");
+  return zone > 0 ? text.slice(0, zone) : text;
 }
 
 export function noStoreJson(body: unknown, status = 200): NextResponse {

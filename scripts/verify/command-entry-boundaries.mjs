@@ -10,7 +10,7 @@ const digest = (body) => createHash("sha256").update(body.trim()).digest("hex");
 const acceptInvitationFunction =
   "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)";
 const acceptInvitationReason =
-  "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000)";
+  "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000); AL-2671 N4 1b (issue 2877 item 1, issue 2835 items 3, 6 and 11): when the request's x-asym-tenant names an organization (the verified name's, with the switch on), another organization's invitation is refused (42501) before tenant_guard.enter; a retry by the login that accepted, also one that overlapped the first (after the invitation's locked read, an invitation no longer issued asks the reader before it refuses), is answered as the first through private.accepted_invitation_answer while the membership it names is active, the organization is active and a worker invitation's login is still tied to that worker (fix round R4 and R5); a Party invitation's READ COMMITTED check precedes the organization's lock; and an active same-role membership is kept when the worker is tied";
 const startAccountClaim = "tenant_guard.start_account_claim(p_tenant_id uuid)";
 const redeemAccountClaim =
   "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)";
@@ -21,7 +21,7 @@ const redeemAccountClaimReason =
 export const reviewedPreMembership = Object.freeze({
   [acceptInvitationFunction]: Object.freeze({
     reason: acceptInvitationReason,
-    digest: "8997d19227f341202de39761f7842cd79ebfea20143cf78b97879417bfeca180",
+    digest: "86136039e0f32c83e340f13d3da1a4aa88d1e93cd87d4c6c7f9ac16bcfd767ef",
   }),
   [startAccountClaim]: Object.freeze({
     reason: startAccountClaimReason,
@@ -63,10 +63,18 @@ const startOwnMediaUploadReason =
   "AL-2680 WP7 PR 2a invariant 8 (Q2): a missionary starts an upload of an image for their own updates. Same opening and checks as submit_ministry_update (begin_human_command(<tenant>, NULL), lock_live_assignment, own_ministry); it refuses (22023) a size outside 1 to 15728640 bytes or a type other than JPEG, PNG or WebP, inserts one uploading media_assets row whose created_by is the caller and one ministry_media_uploads row naming the caller's own ministry, and takes no owner, assignment, Party or profile argument";
 const admitOwnMediaFinalizeReason =
   "AL-2680 WP7 PR 2a invariant 8 (Q2): the admission of a missionary's finalize, before the storage module writes anything. Same opening and checks as submit_ministry_update; it locks FOR SHARE the asset only when it is an uploading or ready upload the caller started for their own ministry and refuses (42501) otherwise; it writes nothing and takes no owner, assignment, Party or profile argument";
+const saveMinistryUpdate =
+  "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
+const saveMinistryUpdateReason =
+  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write; it takes no owner, assignment, Party or profile argument";
 export const reviewedOwnMinistry = Object.freeze({
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
     digest: "1942600496e65ac6cf2c0ecce205aac23345d79ea87c7d9ca38f65ee4c3b5002",
+  }),
+  [saveMinistryUpdate]: Object.freeze({
+    reason: saveMinistryUpdateReason,
+    digest: "8b6743ba94522332025d751798d2331620a7bb0e4bf67961ef36a2df826e72a3",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
@@ -97,6 +105,10 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: admitOwnMediaFinalize,
     reason: admitOwnMediaFinalizeReason,
+  }),
+  Object.freeze({
+    function: saveMinistryUpdate,
+    reason: saveMinistryUpdateReason,
   }),
 ]);
 

@@ -235,6 +235,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["administrator", anon!, token],
           ["service_role", service!, service!],
         ] as [string, string, string][]) {
+          if (label === "service_role" && table === "site_domains") continue;
           const response = await api(
             `rest/v1/${table}?select=tenant_id&tenant_id=eq.${tenant}`,
             key,
@@ -244,6 +245,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(response.status, `${label} ${table}`).not.toBe(200);
           expect(body.code, `${label} ${table}`).toBe("42501");
         }
+    });
+
+    it("lets service_role read only the generation and organization of a verified name, nothing else of it (AL-2671 N4 2a; base: every column refused, 42501)", async () => {
+      const granted = await api(
+        `rest/v1/site_domains?select=generation,tenant_id&tenant_id=eq.${tenant}`,
+        service!,
+        service!,
+      );
+      expect(granted.status).toBe(200);
+      for (const columns of ["host", "*", "tenant_id,host"]) {
+        const response = await api(
+          `rest/v1/site_domains?select=${columns}&tenant_id=eq.${tenant}`,
+          service!,
+          service!,
+        );
+        expect(response.status, columns).not.toBe(200);
+        expect((await response.json()).code, columns).toBe("42501");
+      }
     });
 
     it("runs each command for the administrator through PostgREST with both request headers", async () => {

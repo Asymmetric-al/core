@@ -315,6 +315,76 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     ).toBeNull();
   });
 
+  it("passes downstream only the visitor's address its stamp signed, and refuses a stamp whose visitor was changed (N4 1b, issue 2877 item 2)", async () => {
+    const valid = await signFrontStamp(
+      FRONT_ORIGIN,
+      "/admin",
+      adminKey,
+      Date.now(),
+      "198.51.100.7",
+    );
+    const admitted = await adminModule.proxy(
+      adminRequest("/api/admin/funds", {
+        headers: {
+          [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
+          [FRONT_STAMP_HEADER]: valid,
+          "x-asym-front-visitor": "198.51.100.7",
+        },
+      }),
+    );
+    expect(admitted.headers.get("x-middleware-next")).toBe("1");
+    expect(
+      admitted.headers.get("x-middleware-request-x-asym-front-visitor"),
+    ).toBe("198.51.100.7");
+
+    const changed = await adminModule.proxy(
+      adminRequest("/api/admin/funds", {
+        headers: {
+          [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
+          [FRONT_STAMP_HEADER]: valid,
+          "x-asym-front-visitor": "203.0.113.66",
+        },
+      }),
+    );
+    expect(changed.status).toBe(403);
+  });
+
+  it("the missionary proxy, as the staff proxy, passes downstream only the visitor's address its stamp signed, and refuses a stamp whose visitor was changed (fix round R8)", async () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+    vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
+    const valid = await signFrontStamp(
+      FRONT_ORIGIN,
+      "/missionary",
+      missionaryKey,
+      Date.now(),
+      "198.51.100.7",
+    );
+    const admitted = await missionaryModule.proxy(
+      missionaryRequest("/api/missionary/tasks", {
+        headers: {
+          [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
+          [FRONT_STAMP_HEADER]: valid,
+          "x-asym-front-visitor": "198.51.100.7",
+        },
+      }),
+    );
+    expect(admitted.headers.get("x-middleware-next")).toBe("1");
+    expect(
+      admitted.headers.get("x-middleware-request-x-asym-front-visitor"),
+    ).toBe("198.51.100.7");
+
+    const changed = await missionaryModule.proxy(
+      missionaryRequest("/api/missionary/tasks", {
+        headers: {
+          [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
+          [FRONT_STAMP_HEADER]: valid,
+          "x-asym-front-visitor": "203.0.113.66",
+        },
+      }),
+    );
+    expect(changed.status).toBe(403);
+  });
+
   it("admits ~<sub-role> under /admin with document scope /~finance (D-18, N2 part 2b: on, the address names the sub-role, never the organization)", async () => {
     state.userId = USER;
     state.rows = [

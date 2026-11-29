@@ -12,7 +12,6 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -38,6 +37,8 @@ import {
   UserRound,
 } from "lucide-react";
 import * as React from "react";
+
+import { PausableDropdownMenu } from "./paused-overlays";
 
 import type { Task, TaskType, TaskStatus, TaskPriority } from "../types";
 
@@ -317,7 +318,7 @@ function TaskRowMenu({
   onDelete: () => void;
 }) {
   return (
-    <DropdownMenu>
+    <PausableDropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Actions for ${task.title}`}
         render={
@@ -349,7 +350,7 @@ function TaskRowMenu({
           Delete task
         </DropdownMenuItem>
       </DropdownMenuContent>
-    </DropdownMenu>
+    </PausableDropdownMenu>
   );
 }
 

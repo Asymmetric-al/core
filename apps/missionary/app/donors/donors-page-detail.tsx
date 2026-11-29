@@ -3,6 +3,7 @@
 import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
+import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import {
   Avatar,
   AvatarFallback,
@@ -17,7 +18,6 @@ import {
   type Row,
 } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -270,6 +270,7 @@ export function DonorsPageDetail() {
                         donorId={selectedDonor.id}
                         donorName={selectedDonor.name}
                         onNotSetUp={view.status.refusedNotSetUp}
+                        paused={view.status.notSetUp}
                       />
                     </TabsContent>
 
@@ -593,7 +594,7 @@ function DonorDetailActions({
           </>
         )}
       </motion.div>
-      <DropdownMenu>
+      <PausableDropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button variant="ghost" size="icon" aria-label="Partner actions">
@@ -643,7 +644,7 @@ function DonorDetailActions({
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </PausableDropdownMenu>
     </motion.div>
   );
 }
@@ -782,6 +783,8 @@ function DonorDetailEmpty({
   >["actions"]["refreshDonors"];
   onNotSetUp: () => void;
 }) {
+  const [addOpen, setAddOpen] = React.useState(false);
+  const paused = useDonorsPageViewFields().status.notSetUp;
   return (
     <motion.div
       key="empty"
@@ -808,6 +811,8 @@ function DonorDetailEmpty({
                 <AddPartnerDialog
                   onSuccess={refreshDonors}
                   onNotSetUp={onNotSetUp}
+                  open={addOpen && !paused}
+                  onOpenChange={setAddOpen}
                   trigger={
                     <Button>
                       <Plus data-icon="inline-start" /> Add partner

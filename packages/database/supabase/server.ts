@@ -71,10 +71,13 @@ export async function createClient(
   });
 }
 
-export function createAnonymousClient() {
+export function createAnonymousClient(
+  transport: { fetch?: typeof fetch } = {},
+) {
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) return null;
   return createSessionlessClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
+    ...(transport.fetch ? { global: { fetch: transport.fetch } } : {}),
   });
 }

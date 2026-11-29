@@ -44,6 +44,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
       wayBackHost: null,
+      recipientName: null,
     });
     expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
       p_host: "give.example.test",
@@ -172,4 +173,136 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
     await s.handler(request({ targets: [{ fundId: FUND }] }));
     expect(s.rpc).not.toHaveBeenCalled();
   });
+});
+
+describe("AL-2681 part C item 48: the config read names the recipient the database admitted, and nothing more", () => {
+  const row = (recipient: unknown) => [
+    {
+      connected_account_id: "acct_alpha1",
+      way_back_host: null,
+      recipient_name: recipient,
+    },
+  ];
+
+  it("answers the recipient's public name the database gave, or null when it gave none", async () => {
+    const named = setup({ rows: row("Field Team North") });
+    const res = await named.handler(request({ targets: [{ fundId: FUND }] }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      publishableKey: "pk_test_51abc",
+      connectedAccountId: "acct_alpha1",
+      wayBackHost: null,
+      recipientName: "Field Team North",
+    });
+    const unnamed = setup({ rows: row(null) });
+    expect(
+      await (
+        await unnamed.handler(request({ targets: [{ missionaryId: FUND }] }))
+      ).json(),
+    ).toMatchObject({ recipientName: null });
+  });
+
+  it("a refusal is byte for byte the refusal of before: no name, no account, whatever id was asked", async () => {
+    for (const targets of [[{ missionaryId: FUND }], [{ fundId: FUND }]]) {
+      const res = await setup({ rows: [] }).handler(request({ targets }));
+      expect(res.status).toBe(503);
+      expect(await res.text()).toBe(JSON.stringify(UNAVAILABLE));
+    }
+  });
+
+  it("a name that is not a string is never shown: the read is unavailable", async () => {
+    for (const recipient of [7, { name: "x" }]) {
+      const res = await setup({ rows: row(recipient) }).handler(
+        request({ targets: [{ fundId: FUND }] }),
+      );
+      expect(res.status, JSON.stringify(recipient)).toBe(503);
+      expect(await res.json()).toEqual(UNAVAILABLE);
+    }
+  });
+});
+
+describe("AL-2681 part C fix round F6: an over-long name never takes the giving page down", () => {
+  it("a name over 300 characters, or an empty one, is treated as absent: the answer is 200 and names no one", async () => {
+    for (const recipient of ["x".repeat(301), "y".repeat(5000), ""]) {
+      const res = await setup({
+        rows: [
+          {
+            connected_account_id: "acct_alpha1",
+            way_back_host: null,
+            recipient_name: recipient,
+          },
+        ],
+      }).handler(request({ targets: [{ missionaryId: FUND }] }));
+      expect(res.status, String(recipient.length)).toBe(200);
+      expect(await res.json()).toEqual({
+        publishableKey: "pk_test_51abc",
+        connectedAccountId: "acct_alpha1",
+        wayBackHost: null,
+        recipientName: null,
+      });
+    }
+  });
+
+  it("a name of exactly 300 characters is shown", async () => {
+    const name = "z".repeat(300);
+    const res = await setup({
+      rows: [
+        {
+          connected_account_id: "acct_alpha1",
+          way_back_host: null,
+          recipient_name: name,
+        },
+      ],
+    }).handler(request({ targets: [{ missionaryId: FUND }] }));
+    expect(await res.json()).toMatchObject({ recipientName: name });
+  });
+});
+
+describe("AL-2681 part C item zero, item 69: a recipient's name with a control character is never shown", () => {
+  const answer = async (recipient: string) =>
+    (
+      await setup({
+        rows: [
+          {
+            connected_account_id: "acct_alpha1",
+            way_back_host: null,
+            recipient_name: recipient,
+          },
+        ],
+      }).handler(request({ targets: [{ missionaryId: FUND }] }))
+    ).json();
+
+  it.each([
+    ["a NUL", "Field\u0000Team"],
+    ["a bell", "Field\u0007Team"],
+    ["an escape", "Field\u001b[31mTeam"],
+    ["a line feed", "Field\nTeam"],
+    ["a tab", "Field\tTeam"],
+    ["a delete", "Field\u007fTeam"],
+    ["a C1 next-line", "Field\u0085Team"],
+    ["a right-to-left override", "Field\u202ETeam"],
+    ["a left-to-right isolate", "Field\u2066Team"],
+    ["a right-to-left mark", "Field\u200FTeam"],
+    ["an Arabic letter mark (fix round F4)", "Field\u061cTeam"],
+    ["a line separator (fix round F4)", "Field\u2028Team"],
+    ["a paragraph separator (fix round F4)", "Field\u2029Team"],
+    ["only spaces", "   "],
+    ["only a no-break space", " "],
+  ])("%s: the answer names no one", async (_label, recipient) => {
+    expect(await answer(recipient)).toMatchObject({ recipientName: null });
+  });
+
+  it.each([
+    ["accents", "Équipe Nørd"],
+    ["an apostrophe and a hyphen", "O'Brien-Smith Family"],
+    ["a script other than Latin", "Команда Север"],
+    ["an Arabic name (fix round F4)", "فريق الشمال"],
+  ])(
+    "%s: the name is shown as the database gave it",
+    async (_label, recipient) => {
+      expect(await answer(recipient)).toMatchObject({
+        recipientName: recipient,
+      });
+    },
+  );
 });

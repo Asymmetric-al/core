@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EditDonorDialog } from "../../../../apps/missionary/app/donors/edit-donor-dialog";
@@ -68,7 +69,29 @@ it("parks focus on the form while saving, then returns it to Save on failure", a
   );
 });
 
-it("hands a not-set-up answer to the page, with no toast, and closes without clearing the form (WP7 1d, issue 2835 item 2; red: the 409's text toasted and the dialog left open)", async () => {
+function Page() {
+  const [open, setOpen] = useState(true);
+  const [notSetUp, setNotSetUp] = useState(false);
+  return (
+    <>
+      <p data-testid="page-notice">{notSetUp ? "not set up" : ""}</p>
+      <button type="button" onClick={() => setNotSetUp(false)}>
+        Repair
+      </button>
+      <button type="button" onClick={() => setOpen(true)}>
+        Edit partner
+      </button>
+      <EditDonorDialog
+        donor={donor}
+        open={open && !notSetUp}
+        onOpenChange={setOpen}
+        onNotSetUp={() => setNotSetUp(true)}
+      />
+    </>
+  );
+}
+
+it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
   const { toast } = await import("sonner");
   vi.mocked(toast.error).mockClear();
   boundary.update.mockResolvedValueOnce({
@@ -79,23 +102,28 @@ it("hands a not-set-up answer to the page, with no toast, and closes without cle
     code: "WORKER_RECORD_NOT_SET_UP",
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const onOpenChange = vi.fn();
-  const onNotSetUp = vi.fn();
-  render(
-    <EditDonorDialog
-      donor={donor}
-      open
-      onOpenChange={onOpenChange}
-      onNotSetUp={onNotSetUp}
-    />,
-  );
-  const name = screen.getByLabelText("Full name");
-  fireEvent.change(name, { target: { value: "Avery Stone-Lee" } });
+  render(<Page />);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Avery Stone-Lee" },
+  });
   pressSave();
-  await waitFor(() => expect(onNotSetUp).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(toast.error).not.toHaveBeenCalled();
-  expect(onOpenChange).toHaveBeenCalledWith(false);
-  expect((name as HTMLInputElement).value).toBe("Avery Stone-Lee");
+  fireEvent.click(screen.getByRole("button", { name: "Repair" }));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe(
+    "Avery Stone-Lee",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Edit partner" }));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe(
+    "Avery Stone",
+  );
 });
 
 it("moves focus to the first invalid field when validation stops the save (fix round F17: the e-mail is no longer a field, so an empty name is the invalid one)", async () => {

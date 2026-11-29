@@ -19,12 +19,19 @@ address, no organization and no login.
   address first.
 - **The address key** is the first `x-forwarded-for` entry, which is the
   visitor's own only where the host platform overwrites that header (Vercel
-  does). Every spelling of one address gives one key: brackets, a port and an
+  does). With the serve-under-paths switch on, a dashboard behind the front
+  reads it instead from the front's signed stamp (`x-asym-front-visitor`),
+  never from its own `x-forwarded-for`, which names the front: a request there
+  that carries no stamped visitor has no address key and is answered as
+  unavailable. Only a request that reaches a dashboard directly at the
+  operations address keeps the platform's `x-forwarded-for`. Every spelling of one address gives one key: brackets, a port and an
   IPv6 zone are dropped, and an IPv4-mapped IPv6 address, dotted or in hex, is
   counted as the IPv4 address. An IPv6 client is counted by its /64, so two
   clients share a key only by sharing an IPv4 address or an IPv6 /64. An entry
   that is not an address is no key: the sign-in and password routes answer it
   as unavailable (`503`) and call neither the limits nor the provider.
+
+**The provider's own limit.** Supabase Auth also limits password sign-ins by the client address it sees. Core's server makes those calls, so until the forwarded-address Auth setting (`security_sb_forwarded_for_enabled`) is on and Core forwards the visitor's address, the provider counts every sign-in through Core as one client, Core's server, and its limit can refuse everyone at once ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), Consequences). Turning the setting on is an owner's step in each hosted project.
 
 **What a digest is worth.** An unsalted digest hides a key only from a casual
 reader. There are about four billion IPv4 addresses, so a digest of one can be
@@ -47,3 +54,16 @@ that a sign-in call holds at that moment. A row left either way is removed by th
 next tick whose trim runs, or by the next sign-in attempt. If neither comes (the
 scheduler not running, or the trim failing on every tick, with no sign-ins), the
 row stays until one does.
+
+**Link issuance.** Core also limits the protected links it issues (N4 2a): 3 per
+account and 10 per client address in a fifteen-minute window
+(`public.take_link_issuance`, `private.link_issuance_windows`, keys stored as
+SHA-256 digests). An issuance over the limit is dropped silently: the answer to
+the person is the same for every address. The sign-in limits never block
+recovery. One issuance at a time holds a login's lease
+(`public.take_link_issuance_lease`, `private.link_issuance_leases`, at most
+two minutes), because the provider keeps one recovery token per login: a
+second request while it is held is dropped the same silent way. With the
+provider's secret key set, the provider's sign-in and link
+calls carry the visitor's address (`Sb-Forwarded-For`), from the address the
+limits key on.

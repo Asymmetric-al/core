@@ -28,6 +28,7 @@ import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLogin
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
+const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
   auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
@@ -43,6 +44,11 @@ beforeEach(() => {
         init?.method === "POST"
       )
         return passwordRoute(JSON.parse(String(init.body)));
+      if (
+        String(input).endsWith("/api/auth/recovery") &&
+        init?.method === "POST"
+      )
+        return recoveryRoute(JSON.parse(String(init.body)));
       throw new Error(`Unexpected request from the screen: ${String(input)}`);
     }),
   );
@@ -197,7 +203,110 @@ describe("asking for a reset link", () => {
   });
 });
 
+describe("asking for a reset link on the organization's name, with the switch on (N4 2a)", () => {
+  beforeEach(() => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("asks Core's recovery route, never the provider, and answers every address the same way", async () => {
+    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    render(<ForgotPasswordScreen />);
+    type("Email", "  Ada@Example.com ");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    await waitFor(() =>
+      expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
+    );
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/If an account uses ada@example.com/),
+    ).toBeTruthy();
+  });
+
+  it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
+    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain(
+      "If an account uses ada@example.com, we’ve sent it a link",
+    );
+    expect(status.textContent).toContain(
+      "It works once, in whichever browser you open it in.",
+    );
+    expect(status.textContent).not.toContain("in this browser");
+  });
+
+  it("says so when the organization cannot send email, in the route's words", async () => {
+    const error =
+      "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.";
+    recoveryRoute.mockResolvedValue(
+      Response.json(
+        { ok: false, code: "RECOVERY_MAIL_UNAVAILABLE", error },
+        { status: 503 },
+      ),
+    );
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect(await screen.findByText(error)).toBeTruthy();
+  });
+
+  it("gives the general message for any other failure", async () => {
+    recoveryRoute.mockResolvedValue(
+      Response.json(
+        { ok: false, code: "SOMETHING", error: "raw" },
+        { status: 500 },
+      ),
+    );
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect(
+      await screen.findByText(
+        "The reset link couldn’t be sent. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("raw")).toBeNull();
+  });
+});
+
 describe("choosing a new password", () => {
+  it("says the link cannot be checked right now, never that it expired, when the provider could not be reached, and offers to try again (N4 1b, issue 2877 item 8)", () => {
+    render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "We can’t check your link right now",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("This link has expired")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Try again" })).toBeNull();
+    expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
+  it("tries again by reloading the page, so the link is read again, never by a link to the address it is on (fix round R3; base: a link to /forgot-password/reset)", () => {
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, reload },
+    });
+    try {
+      render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
+
   it("explains an expired or reused link and offers a new one", () => {
     render(<ResetPasswordScreen appId="donor" recovery={null} />);
 

@@ -15,6 +15,7 @@ export const CHECKOUT_WORDS = {
     "Your payment didn't start, and your card wasn't charged. Please try again.",
   challenge:
     "We couldn't finish our quick security check. Your card wasn't charged. Please try again.",
+  challengeUnloaded: "We couldn't load our quick security check.",
   signInRequired:
     "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account, or give as a guest.",
   signInRequiredNoGuest:
@@ -34,6 +35,17 @@ export const CHECKOUT_WORDS = {
   giftClosed:
     "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.",
   received: "Your gift was received.",
+  notStored:
+    "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
+  notStoredAttempt:
+    "We couldn't save your gift in this browser, so this attempt took no payment. Allow this site to store data, then try again.",
+  checkingPayment: "Checking your earlier payment…",
+  earlierUnconfirmed:
+    "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
+  openElsewhere:
+    "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
+  noLocks:
+    "This browser can't keep a gift from being paid twice, so this page can't take a payment. Please give from a current browser.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
   targetNotFound:
@@ -57,7 +69,19 @@ export const CHECKOUT_WORDS = {
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
+  toMissionary: "Your gift goes to a missionary of this ministry.",
+  toFund: "Your gift goes to a fund of this ministry.",
 } as const;
+
+export function recipientLine(
+  kind: "fund" | "missionary",
+  name: string | null,
+): string {
+  if (name) return `Your gift goes to ${name}.`;
+  return kind === "missionary"
+    ? CHECKOUT_WORDS.toMissionary
+    : CHECKOUT_WORDS.toFund;
+}
 
 export type CheckoutNotice = {
   tone: "info" | "error" | "success";
@@ -75,12 +99,20 @@ function money(cents: number, currency: string): string {
   }
 }
 
+export function amountBounds(
+  minCents: number,
+  maxCents: number,
+  currency: string,
+): string {
+  return `Online gifts must be between ${money(minCents, currency)} and ${money(maxCents, currency)}.`;
+}
+
 export function amountOutOfRange(
   minCents: number,
   maxCents: number,
   currency: string,
 ): string {
-  return `Online gifts must be between ${money(minCents, currency)} and ${money(maxCents, currency)}. Your card wasn't charged.`;
+  return `${amountBounds(minCents, maxCents, currency)} Your card wasn't charged.`;
 }
 
 const DETAIL_REFUSALS = new Set([
@@ -91,44 +123,100 @@ const DETAIL_REFUSALS = new Set([
   "fee_cover_out_of_range",
 ]);
 
-const BEFORE_LOOKUP = new Set([
-  "payment_not_started",
-  "challenge_required",
-  "challenge_failed",
-  "actor_not_admitted",
-  "actor_required",
+const ABOUT_THIS_ATTEMPT = new Set([
+  "gift_already_completed",
+  "gift_closed",
+  "idempotency_key_reused",
 ]);
+
+export function notStoredWords(paymentMayExist: boolean): string {
+  return paymentMayExist
+    ? `${CHECKOUT_WORDS.notStoredAttempt} ${CHECKOUT_WORDS.earlierUnconfirmed}`
+    : CHECKOUT_WORDS.notStored;
+}
+
+export function claimWords(
+  claim:
+    | { state: "busy" }
+    | { state: "unsupported" }
+    | { state: "unstorable"; mayHavePayment: boolean },
+): string {
+  if (claim.state === "busy") return CHECKOUT_WORDS.openElsewhere;
+  if (claim.state === "unsupported") return CHECKOUT_WORDS.noLocks;
+  return notStoredWords(claim.mayHavePayment);
+}
 
 export type IntakeRefusal = {
   status: number;
   error: string;
   bucket?: string;
+  retryAfterSeconds?: unknown;
   minCents?: number;
   maxCents?: number;
   currency?: string;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function readRefusal(status: number, body: unknown): IntakeRefusal {
+  const fields = isRecord(body) ? body : {};
+  const { bucket, minCents, maxCents, currency } = fields;
+  return {
+    status,
+    error: typeof fields.error === "string" ? fields.error : "",
+    ...(typeof bucket === "string" ? { bucket } : {}),
+    ...(typeof minCents === "number" ? { minCents } : {}),
+    ...(typeof maxCents === "number" ? { maxCents } : {}),
+    ...(typeof currency === "string" ? { currency } : {}),
+    ...("retryAfterSeconds" in fields
+      ? { retryAfterSeconds: fields.retryAfterSeconds }
+      : {}),
+  };
+}
+
+function waitOf(seconds: unknown): string | null {
+  if (
+    typeof seconds !== "number" ||
+    !Number.isInteger(seconds) ||
+    seconds < 1 ||
+    seconds > 600
+  )
+    return null;
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+function bucketWords(refusal: IntakeRefusal): string {
+  const wait = waitOf(refusal.retryAfterSeconds);
+  if (refusal.bucket === "person")
+    return wait
+      ? `You've started several gifts recently. Your card wasn't charged. Try again in ${wait}.`
+      : CHECKOUT_WORDS.personBucket;
+  return wait
+    ? `Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in ${wait}.`
+    : CHECKOUT_WORDS.addressBucket;
+}
+
 export function intakeRefusalWords(
   refusal: IntakeRefusal,
-  keyHeld = false,
+  paymentMayExist = false,
   guestOffered = true,
 ): string {
   const { status, error } = refusal;
-  if (status === 429)
-    return refusal.bucket === "person"
-      ? CHECKOUT_WORDS.personBucket
-      : CHECKOUT_WORDS.addressBucket;
+  if (paymentMayExist && !ABOUT_THIS_ATTEMPT.has(error)) {
+    if (status === 401) return CHECKOUT_WORDS.signInRequiredUnconfirmed;
+    if (error === "giving_unavailable")
+      return CHECKOUT_WORDS.unavailableUnconfirmed;
+    return CHECKOUT_WORDS.unconfirmed;
+  }
+  if (status === 429) return bucketWords(refusal);
   if (status === 401)
-    return keyHeld
-      ? CHECKOUT_WORDS.signInRequiredUnconfirmed
-      : guestOffered
-        ? CHECKOUT_WORDS.signInRequired
-        : CHECKOUT_WORDS.signInRequiredNoGuest;
-  if (error === "giving_unavailable")
-    return keyHeld
-      ? CHECKOUT_WORDS.unavailableUnconfirmed
-      : CHECKOUT_WORDS.unavailable;
-  if (keyHeld && BEFORE_LOOKUP.has(error)) return CHECKOUT_WORDS.unconfirmed;
+    return guestOffered
+      ? CHECKOUT_WORDS.signInRequired
+      : CHECKOUT_WORDS.signInRequiredNoGuest;
+  if (error === "giving_unavailable") return CHECKOUT_WORDS.unavailable;
   if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
   if (error === "challenge_required" || error === "challenge_failed")
     return CHECKOUT_WORDS.challenge;
@@ -154,7 +242,7 @@ export function intakeRefusalWords(
     );
   if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
     return CHECKOUT_WORDS.detailsRefused;
-  return keyHeld ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.notStarted;
+  return CHECKOUT_WORDS.notStarted;
 }
 
 export type HeldPayment = {

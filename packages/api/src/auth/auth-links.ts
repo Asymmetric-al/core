@@ -1,0 +1,132 @@
+import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+
+type LinkKind = "recovery";
+
+const TIMEOUT_MS = 8000;
+
+function secretKey(): string | null {
+  return process.env.SUPABASE_SECRET_KEY?.trim() || null;
+}
+
+function authBase(): string | null {
+  const url = getSupabasePublicConfig().url;
+  return url ? `${url.replace(/\/+$/, "")}/auth/v1` : null;
+}
+
+export function isAuthLinkKeyConfigured(): boolean {
+  return secretKey() !== null && authBase() !== null;
+}
+
+async function callProvider(
+  path: string,
+  body: Record<string, string>,
+  visitor: string | null,
+): Promise<{ status: number; json: unknown } | null> {
+  const key = secretKey();
+  const base = authBase();
+  if (!key || !base) return null;
+  const headers: Record<string, string> = {
+    apikey: key,
+    authorization: `Bearer ${key}`,
+    "content-type": "application/json",
+  };
+  if (visitor) headers["sb-forwarded-for"] = visitor;
+  try {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    let json: unknown = null;
+    try {
+      json = await response.json();
+    } catch {
+      json = null;
+    }
+    return { status: response.status, json };
+  } catch {
+    return null;
+  }
+}
+
+const refusedByProvider = (status: number) =>
+  status >= 400 && status < 500 && status !== 429;
+
+const text = (value: unknown) =>
+  typeof value === "string" && value !== "" ? value : null;
+
+export async function generateProviderToken(
+  kind: LinkKind,
+  email: string,
+  visitor: string | null,
+): Promise<
+  { userId: string; email: string; tokenHash: string } | null | "unavailable"
+> {
+  const answer = await callProvider(
+    "/admin/generate_link",
+    { type: kind, email },
+    visitor,
+  );
+  if (!answer) return "unavailable";
+  if (refusedByProvider(answer.status)) return null;
+  if (answer.status !== 200) return "unavailable";
+  const record = (answer.json ?? {}) as Record<string, unknown>;
+  const properties = (record.properties ?? {}) as Record<string, unknown>;
+  const userId = text(record.id);
+  const address = text(record.email);
+  const tokenHash = text(record.hashed_token) ?? text(properties.hashed_token);
+  if (!userId || !address || !tokenHash) return "unavailable";
+  return { userId, email: address, tokenHash };
+}
+
+export async function redeemProviderToken(
+  kind: LinkKind,
+  tokenHash: string,
+  visitor: string | null,
+): Promise<
+  | { accessToken: string; refreshToken: string; userId: string }
+  | "refused"
+  | "unavailable"
+> {
+  const answer = await callProvider(
+    "/verify",
+    { type: kind, token_hash: tokenHash },
+    visitor,
+  );
+  if (!answer) return "unavailable";
+  if (refusedByProvider(answer.status)) return "refused";
+  if (answer.status !== 200) return "unavailable";
+  const session = (answer.json ?? {}) as Record<string, unknown>;
+  const user = (session.user ?? {}) as Record<string, unknown>;
+  const accessToken = text(session.access_token);
+  const refreshToken = text(session.refresh_token);
+  const userId = text(user.id);
+  if (!accessToken || !refreshToken || !userId) return "unavailable";
+  return { accessToken, refreshToken, userId };
+}
+
+export function visitorForwardingFetch(
+  visitor: string | null,
+): typeof fetch | undefined {
+  const key = secretKey();
+  const base = authBase();
+  if (!key || !base || !visitor) return undefined;
+  const publicKey = getSupabasePublicConfig().key;
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : null;
+    const url = request ? request.url : String(input);
+    if (!url.startsWith(`${base}/`)) return fetch(input, init);
+    const headers = new Headers(init?.headers ?? request?.headers);
+    const authorization = headers.get("authorization");
+    if (!authorization || authorization === `Bearer ${publicKey}`)
+      headers.set("authorization", `Bearer ${key}`);
+    headers.set("apikey", key);
+    headers.set("sb-forwarded-for", visitor);
+    return fetch(request ? new Request(request, { headers }) : input, {
+      ...init,
+      headers,
+    });
+  }) as typeof fetch;
+}

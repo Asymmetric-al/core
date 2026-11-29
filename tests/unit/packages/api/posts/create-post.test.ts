@@ -23,7 +23,12 @@ function sessionClient(
   readBack: "row" | "fails" = "row",
 ) {
   const rpc = vi.fn(async () =>
-    refusal ? { data: null, error: refusal } : { data: "post-1", error: null },
+    refusal
+      ? { data: null, error: refusal }
+      : {
+          data: { id: "post-1", revision: "2026-11-11T12:00:01.000Z" },
+          error: null,
+        },
   );
   const reads: Array<[string, ...unknown[]]> = [];
   const created = {
@@ -112,7 +117,7 @@ describe("postWriteSchema", () => {
 });
 
 describe("createMissionaryPost: the missionary submits through the own-ministry lane on their own token (AL-2680, WP7 pull request 1, invariant 1)", () => {
-  it("submits every attribute in one call to submit_ministry_update and reads the update back on the same token", async () => {
+  it("submits every attribute in one call to save_ministry_update and reads the update back on the same token", async () => {
     const { client, rpc, reads } = sessionClient();
     const result = await createMissionaryPost({
       supabase: client,
@@ -127,7 +132,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     });
 
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("submit_ministry_update", {
+    expect(rpc).toHaveBeenCalledWith("save_ministry_update", {
       p_tenant_id: "tenant-1",
       p_post_id: null,
       p_title: "Clinic opens",
@@ -147,6 +152,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     ]);
     expect(result).toEqual({
       ok: true,
+      revision: "2026-11-11T12:00:01.000Z",
       post: expect.objectContaining({
         id: "post-1",
         review_state: "submitted",
@@ -162,7 +168,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       input: postWriteSchema.parse({ content: doc("Later"), status: "draft" }),
     });
     expect(rpc).toHaveBeenCalledWith(
-      "submit_ministry_update",
+      "save_ministry_update",
       expect.objectContaining({ p_publish: false, p_title: null }),
     );
   });
@@ -214,7 +220,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     ).toEqual(notSetUp);
   });
 
-  it("is done once the command returned an id: a failed read-back still answers the new update's id (fix round A1)", async () => {
+  it("is done once the command returned an id: a failed read-back still answers the new update's id and the revision its own write stored (fix round A1; WP7 1e, issue 2850 item 28)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { client } = sessionClient(null, "fails");
     const result = await createMissionaryPost({
@@ -222,8 +228,26 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       auth,
       input: postWriteSchema.parse({ content: doc("Hi") }),
     });
-    expect(result).toEqual({ ok: true, post: { id: "post-1" } });
+    expect(result).toEqual({
+      ok: true,
+      post: { id: "post-1" },
+      revision: "2026-11-11T12:00:01.000Z",
+    });
     expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("WP7 1e fix round F4: a command that committed but named no revision answers the bare id and reads nothing back, so no read's updated_at stands in for a revision", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, rpc, reads } = sessionClient();
+    rpc.mockResolvedValueOnce({ data: "post-1", error: null } as never);
+    const result = await createMissionaryPost({
+      supabase: client,
+      auth,
+      input: postWriteSchema.parse({ content: doc("Hi") }),
+    });
+    expect(result).toEqual({ ok: true, post: { id: "post-1" } });
+    expect(reads).toEqual([]);
     log.mockRestore();
   });
 

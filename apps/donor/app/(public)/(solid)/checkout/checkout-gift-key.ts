@@ -1,6 +1,5 @@
-export const GIFT_KEY_STORAGE = "asym.checkout.gift-keys.v2";
+export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
-export const GIFT_KEY_WINDOW_MS = 30 * 60 * 1000;
 
 export type GiftKeyInputs = {
   lines: Array<{ fundId?: string; missionaryId?: string; amountCents: number }>;
@@ -12,10 +11,54 @@ export type GiftKeyInputs = {
   sourceSiteId: string | null;
 };
 
-type StoredKeys = Record<string, { key: string; at: number }>;
+type StoredKey = {
+  key: string;
+  at: number;
+  handedOut: boolean;
+  known: boolean;
+  target: string | null;
+};
+
+type KeyRead =
+  | { state: "missing" }
+  | { state: "unreadable" }
+  | { state: "found"; entry: StoredKey };
+
+type Claim = {
+  key: string;
+  name: string;
+  target: string | null;
+  settling: boolean;
+  released: boolean;
+  signals: Set<AbortSignal>;
+  wake: () => void;
+  release: () => void;
+};
+
+type Listed = { entries: Array<[string, StoredKey]>; unreadable: boolean };
+
+type Acquired =
+  | { state: "granted"; letGo: () => void }
+  | { state: "busy" }
+  | { state: "refused" };
+
+export type GiftLocks = {
+  request(
+    name: string,
+    options: { ifAvailable: boolean },
+    callback: (lock: unknown) => Promise<void> | void,
+  ): Promise<unknown>;
+};
+
+export type GiftClaim =
+  | { state: "held"; key: string; reused: boolean; digest: string }
+  | { state: "busy" }
+  | { state: "unsupported" }
+  | { state: "unstorable"; mayHavePayment: boolean };
 
 export type StoredPayment = {
   key: string;
+  digest?: string;
   clientSecret: string;
   account: string;
   publishableKey: string;
@@ -23,6 +66,7 @@ export type StoredPayment = {
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type ListedStorage = StorageLike & Pick<Storage, "key" | "length">;
 
 function read<T>(storage: StorageLike | null, name: string): T | null {
   try {
@@ -33,13 +77,22 @@ function read<T>(storage: StorageLike | null, name: string): T | null {
   }
 }
 
-function write(storage: StorageLike | null, name: string, value: unknown) {
+function write(
+  storage: StorageLike | null,
+  name: string,
+  value: unknown,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(name, JSON.stringify(value));
+    storage.setItem(name, JSON.stringify(value));
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const trimmed = (value: string | undefined) => value?.trim() || null;
 
@@ -68,45 +121,498 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
   ).join("");
 }
 
-function freshKeys(shared: StorageLike | null, now: number): StoredKeys {
-  const stored = read<StoredKeys>(shared, GIFT_KEY_STORAGE);
-  const kept: StoredKeys = {};
-  if (!stored || typeof stored !== "object") return kept;
-  for (const [digest, entry] of Object.entries(stored)) {
-    if (
-      entry &&
-      typeof entry.key === "string" &&
-      typeof entry.at === "number" &&
-      now - entry.at < GIFT_KEY_WINDOW_MS
-    )
-      kept[digest] = entry;
+function readKey(shared: StorageLike | null, name: string): KeyRead {
+  if (!shared) return { state: "unreadable" };
+  let raw: string | null;
+  try {
+    raw = shared.getItem(name);
+  } catch {
+    return { state: "unreadable" };
   }
-  return kept;
+  if (raw === null) return { state: "missing" };
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { state: "unreadable" };
+  }
+  if (
+    !isRecord(value) ||
+    typeof value.key !== "string" ||
+    value.key === "" ||
+    typeof value.at !== "number"
+  )
+    return { state: "unreadable" };
+  return {
+    state: "found",
+    entry: {
+      key: value.key,
+      at: value.at,
+      handedOut: value.handedOut === true,
+      known: value.known === true,
+      target: typeof value.target === "string" ? value.target : null,
+    },
+  };
 }
 
-export async function giftKeyFor(
+function listKeys(shared: ListedStorage | null): Listed | null {
+  if (!shared) return null;
+  const names: string[] = [];
+  try {
+    for (let i = 0; i < shared.length; i += 1) {
+      const name = shared.key(i);
+      if (name?.startsWith(GIFT_KEY_PREFIX)) names.push(name);
+    }
+  } catch {
+    return null;
+  }
+  const listed: Listed = { entries: [], unreadable: false };
+  for (const name of names) {
+    const found = readKey(shared, name);
+    if (found.state === "found") listed.entries.push([name, found.entry]);
+    else if (found.state === "unreadable") listed.unreadable = true;
+  }
+  return listed;
+}
+
+function browserLocks(): GiftLocks | null {
+  try {
+    const locks =
+      typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks) return null;
+    return {
+      request: (name, options, callback) =>
+        locks.request(name, options, callback),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function acquire(
+  locks: GiftLocks,
+  name: string,
+  ifAvailable = true,
+): Promise<Acquired> {
+  return new Promise((resolve) => {
+    try {
+      locks
+        .request(name, { ifAvailable }, (lock) => {
+          if (!lock) {
+            resolve({ state: "busy" });
+            return;
+          }
+          return new Promise<void>((letGo) =>
+            resolve({ state: "granted", letGo: () => letGo() }),
+          );
+        })
+        .catch(() => resolve({ state: "refused" }));
+    } catch {
+      resolve({ state: "refused" });
+    }
+  });
+}
+
+const KEPT_KEY = "kept";
+
+function keptKey(tab: StorageLike | null, digest: string): string | null {
+  const kept = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
+  return kept &&
+    kept[KEPT_KEY] === true &&
+    kept.digest === digest &&
+    typeof kept.key === "string" &&
+    kept.key !== ""
+    ? kept.key
+    : null;
+}
+
+function keepKey(tab: StorageLike | null, key: string, digest: string) {
+  write(tab, GIFT_PAYMENT_STORAGE, { key, digest, [KEPT_KEY]: true });
+}
+
+function dropKeptKey(tab: StorageLike | null, key: string) {
+  const kept = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
+  if (kept?.[KEPT_KEY] === true && kept.key === key) forgetPayment(tab);
+}
+
+function warns(found: KeyRead, key: string): boolean {
+  if (found.state !== "found" || found.entry.key !== key) return true;
+  return found.entry.handedOut && !found.entry.known;
+}
+
+export const GIFT_CLAIM_SETTLE_MS = 50;
+
+export type GiftBook = ReturnType<typeof createGiftBook>;
+
+export function createGiftBook(
+  options: {
+    locks?: GiftLocks | null;
+    events?: EventTarget | null;
+    settleMs?: number;
+  } = {},
+) {
+  const claims = new Map<string, Claim>();
+  const unresolved = new Map<string, string>();
+  const settleMs = options.settleMs ?? GIFT_CLAIM_SETTLE_MS;
+  const locksNow = () =>
+    options.locks === undefined ? browserLocks() : options.locks;
+  const events =
+    options.events === undefined
+      ? typeof window === "undefined"
+        ? null
+        : window
+      : options.events;
+  const byKey = (key: string) =>
+    [...claims.values()].find((claim) => claim.key === key);
+  const releaseAll = () => {
+    for (const claim of [...claims.values()]) claim.release();
+  };
+  events?.addEventListener("pagehide", releaseAll);
+
+  function open(name: string, target: string | null, letGo: () => void) {
+    const claim: Claim = {
+      key: "",
+      name,
+      target,
+      settling: true,
+      released: false,
+      signals: new Set(),
+      wake: () => undefined,
+      release: () => {
+        if (claim.released) return;
+        claim.released = true;
+        if (claims.get(name) === claim) claims.delete(name);
+        letGo();
+        claim.wake();
+      },
+    };
+    claims.set(name, claim);
+    return claim;
+  }
+
+  function settle(claim: Claim) {
+    if (settleMs <= 0 || claim.released) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, settleMs);
+      claim.wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  function bind(claim: Claim, signal: AbortSignal | undefined) {
+    if (!signal || claim.signals.has(signal)) return;
+    claim.signals.add(signal);
+    if (signal.aborted) claim.release();
+    else
+      signal.addEventListener("abort", () => claim.release(), { once: true });
+  }
+
+  async function underLock(
+    name: string | undefined,
+    act: () => void,
+    wait = false,
+  ) {
+    const locks = locksNow();
+    if (!name || !locks) return;
+    const got = await acquire(locks, name, !wait);
+    if (got.state !== "granted") return;
+    try {
+      act();
+    } finally {
+      got.letGo();
+    }
+  }
+
+  async function keyFor(
+    inputs: GiftKeyInputs,
+    shared: StorageLike | null,
+    given: { now?: number; newKey?: () => string } = {},
+  ): Promise<{ key: string; reused: boolean }> {
+    const name = GIFT_KEY_PREFIX + (await digestGiftInputs(inputs));
+    const found = readKey(shared, name);
+    if (found.state === "found") return { key: found.entry.key, reused: true };
+    const key = (given.newKey ?? (() => crypto.randomUUID()))();
+    const entry: StoredKey = {
+      key,
+      at: given.now ?? Date.now(),
+      handedOut: false,
+      known: false,
+      target: null,
+    };
+    if (found.state === "missing" && write(shared, name, entry)) {
+      const back = readKey(shared, name);
+      return back.state === "found" && back.entry.key !== key
+        ? { key: back.entry.key, reused: true }
+        : { key, reused: false };
+    }
+    throw new Error("the gift's record could not be stored");
+  }
+
+  async function claim(
+    inputs: GiftKeyInputs,
+    shared: StorageLike | null,
+    given: {
+      tab?: StorageLike | null;
+      target?: string | null;
+      now?: number;
+      newKey?: () => string;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<GiftClaim> {
+    const locks = locksNow();
+    if (!locks) return { state: "unsupported" };
+    const digest = await digestGiftInputs(inputs);
+    const name = GIFT_KEY_PREFIX + digest;
+    const target = given.target ?? null;
+    let held = claims.get(name);
+    if (held?.settling) return { state: "busy" };
+    if (!held) {
+      const got = await acquire(locks, name);
+      if (got.state === "refused") return { state: "unsupported" };
+      if (got.state === "busy") return { state: "busy" };
+      const fresh = open(name, target, got.letGo);
+      bind(fresh, given.signal);
+      await settle(fresh);
+      fresh.settling = false;
+      if (fresh.released) return { state: "busy" };
+      held = fresh;
+    }
+    const claimed = held;
+    bind(claimed, given.signal);
+    if (claimed.released) return { state: "busy" };
+    try {
+      return claimFrom(claimed, shared, digest, target, given);
+    } catch (error) {
+      claimed.release();
+      throw error;
+    }
+  }
+
+  function claimFrom(
+    claimed: Claim,
+    shared: StorageLike | null,
+    digest: string,
+    target: string | null,
+    given: { tab?: StorageLike | null; now?: number; newKey?: () => string },
+  ): GiftClaim {
+    const { name } = claimed;
+    const tab = given.tab ?? null;
+    const remembered = rememberedPayment(tab);
+    const tabPayment = remembered?.digest === digest ? remembered : null;
+    const refuse = (
+      mayHavePayment: boolean,
+      keep: string | null,
+    ): GiftClaim => {
+      claimed.release();
+      if (keep) {
+        unresolved.set(name, keep);
+        keepKey(tab, keep, digest);
+      } else if (tabPayment) forgetPayment(tab);
+      return { state: "unstorable", mayHavePayment };
+    };
+    const found = readKey(shared, name);
+    if (found.state === "unreadable") return refuse(true, null);
+    if (found.state === "found") {
+      if (claimed.key && claimed.key !== found.entry.key)
+        return refuse(true, null);
+      if (tabPayment && tabPayment.key !== found.entry.key) forgetPayment(tab);
+      unresolved.delete(name);
+      dropKeptKey(tab, found.entry.key);
+      claimed.key = found.entry.key;
+      claimed.target = found.entry.target ?? target;
+      return { state: "held", key: found.entry.key, reused: true, digest };
+    }
+    const kept =
+      claimed.key ||
+      tabPayment?.key ||
+      keptKey(tab, digest) ||
+      unresolved.get(name) ||
+      "";
+    if (tabPayment && tabPayment.key !== kept) forgetPayment(tab);
+    const key = kept || (given.newKey ?? (() => crypto.randomUUID()))();
+    const entry: StoredKey = {
+      key,
+      at: given.now ?? Date.now(),
+      handedOut: Boolean(kept),
+      known: false,
+      target,
+    };
+    if (!write(shared, name, entry)) return refuse(Boolean(kept), kept || null);
+    const back = readKey(shared, name);
+    if (back.state !== "found" || back.entry.key !== key)
+      return refuse(true, kept || null);
+    unresolved.delete(name);
+    dropKeptKey(tab, key);
+    claimed.key = key;
+    claimed.target = target;
+    return { state: "held", key, reused: Boolean(kept), digest };
+  }
+
+  function holds(key: string): boolean {
+    const held = byKey(key);
+    return Boolean(held && !held.released && !held.settling);
+  }
+
+  async function markHandedOut(
+    shared: StorageLike | null,
+    key: string,
+  ): Promise<boolean> {
+    const held = byKey(key);
+    if (!held || held.released) return false;
+    const found = readKey(shared, held.name);
+    let base: StoredKey;
+    if (found.state === "found") {
+      if (found.entry.key !== key) return false;
+      if (found.entry.handedOut) return true;
+      base = found.entry;
+    } else if (found.state === "missing") {
+      base = {
+        key,
+        at: Date.now(),
+        handedOut: false,
+        known: false,
+        target: held.target,
+      };
+    } else return false;
+    if (!write(shared, held.name, { ...base, handedOut: true })) return false;
+    const back = readKey(shared, held.name);
+    return (
+      back.state === "found" && back.entry.key === key && back.entry.handedOut
+    );
+  }
+
+  const entriesOf = (shared: ListedStorage | null) =>
+    listKeys(shared)?.entries ?? [];
+
+  function markKnownAt(shared: StorageLike | null, name: string, key: string) {
+    const found = readKey(shared, name);
+    if (found.state === "found" && found.entry.key === key)
+      write(shared, name, { ...found.entry, known: true });
+  }
+
+  function removeAt(shared: StorageLike | null, name: string, key: string) {
+    const found = readKey(shared, name);
+    if (found.state !== "found" || found.entry.key !== key) return;
+    try {
+      shared?.removeItem(name);
+    } catch {
+      return;
+    }
+  }
+
+  async function markKnown(shared: ListedStorage | null, key: string) {
+    const held = byKey(key);
+    if (held) {
+      markKnownAt(shared, held.name, key);
+      held.release();
+      return;
+    }
+    const name = entriesOf(shared).find(([, entry]) => entry.key === key)?.[0];
+    await underLock(name, () => markKnownAt(shared, name ?? "", key));
+  }
+
+  function release(key: string) {
+    byKey(key)?.release();
+  }
+
+  function mayHavePayment(shared: ListedStorage | null, key: string): boolean {
+    const held = byKey(key);
+    if (held) return warns(readKey(shared, held.name), key);
+    const listed = listKeys(shared);
+    if (listed === null || listed.unreadable) return true;
+    const entry = listed.entries.find(([, stored]) => stored.key === key)?.[1];
+    return entry ? entry.handedOut && !entry.known : false;
+  }
+
+  async function paymentMayExistFor(
+    inputs: GiftKeyInputs,
+    shared: StorageLike | null,
+  ): Promise<boolean> {
+    const found = readKey(
+      shared,
+      GIFT_KEY_PREFIX + (await digestGiftInputs(inputs)),
+    );
+    if (found.state === "missing") return false;
+    return (
+      found.state === "unreadable" ||
+      (found.entry.handedOut && !found.entry.known)
+    );
+  }
+
+  function unknownPaymentFor(
+    shared: ListedStorage | null,
+    target: string | null,
+    except: string | null = null,
+  ): boolean {
+    if (!target) return false;
+    const listed = listKeys(shared);
+    if (listed === null || listed.unreadable) return true;
+    return listed.entries.some(
+      ([, entry]) =>
+        entry.target === target &&
+        entry.key !== except &&
+        entry.handedOut &&
+        !entry.known,
+    );
+  }
+
+  async function forget(
+    shared: ListedStorage | null,
+    key: string,
+    tab: StorageLike | null = null,
+  ) {
+    for (const [name, kept] of [...unresolved])
+      if (kept === key) unresolved.delete(name);
+    dropKeptKey(tab, key);
+    const held = byKey(key);
+    if (held) {
+      removeAt(shared, held.name, key);
+      held.release();
+      return;
+    }
+    for (const [name] of entriesOf(shared).filter(
+      ([, entry]) => entry.key === key,
+    ))
+      await underLock(name, () => removeAt(shared, name, key), true);
+  }
+
+  return {
+    claim,
+    keyFor,
+    holds,
+    markHandedOut,
+    markKnown,
+    release,
+    mayHavePayment,
+    paymentMayExistFor,
+    unknownPaymentFor,
+    forget,
+    clear: () => {
+      releaseAll();
+      unresolved.clear();
+    },
+  };
+}
+
+export const pageGifts = createGiftBook();
+
+export function forgetPageGifts() {
+  pageGifts.clear();
+}
+
+export function giftKeyFor(
   inputs: GiftKeyInputs,
   shared: StorageLike | null,
   now = Date.now(),
   newKey: () => string = () => crypto.randomUUID(),
 ): Promise<{ key: string; reused: boolean }> {
-  const digest = await digestGiftInputs(inputs);
-  const keys = freshKeys(shared, now);
-  const known = keys[digest];
-  if (known) {
-    write(shared, GIFT_KEY_STORAGE, keys);
-    return { key: known.key, reused: true };
-  }
-  const key = newKey();
-  write(shared, GIFT_KEY_STORAGE, { ...keys, [digest]: { key, at: now } });
-  return { key, reused: false };
+  return pageGifts.keyFor(inputs, shared, { now, newKey });
 }
 
-export function holdsAnyLiveKey(
-  shared: StorageLike | null,
-  now = Date.now(),
-): boolean {
-  return Object.keys(freshKeys(shared, now)).length > 0;
+export function heldGiftKeys(shared: ListedStorage | null): string[] {
+  return (listKeys(shared)?.entries ?? []).map(([, entry]) => entry.key);
 }
 
 const SECRET_PARAMS = [
@@ -133,15 +639,11 @@ export function takeSecretFromAddress(): string | null {
 }
 
 export function forgetGiftKey(
-  shared: StorageLike | null,
+  shared: ListedStorage | null,
   key: string,
-  now = Date.now(),
-) {
-  const keys = freshKeys(shared, now);
-  const kept = Object.fromEntries(
-    Object.entries(keys).filter(([, entry]) => entry.key !== key),
-  );
-  write(shared, GIFT_KEY_STORAGE, kept);
+  tab: StorageLike | null = null,
+): Promise<void> {
+  return pageGifts.forget(shared, key, tab);
 }
 
 export function rememberPayment(
@@ -172,7 +674,7 @@ export function forgetPayment(tab: StorageLike | null) {
   }
 }
 
-export function safeStorage(kind: "local" | "session"): StorageLike | null {
+export function safeStorage(kind: "local" | "session"): ListedStorage | null {
   try {
     return kind === "local" ? window.localStorage : window.sessionStorage;
   } catch {

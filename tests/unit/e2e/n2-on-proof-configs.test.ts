@@ -47,6 +47,7 @@ const STATUS = [
   'API_URL="http://127.0.0.1:34201"',
   'ANON_KEY="anon"',
   'SERVICE_ROLE_KEY="service"',
+  'SECRET_KEY="sb_secret_local"',
   'DB_URL="postgresql://postgres:postgres@127.0.0.1:34202/postgres"',
 ].join("\n");
 
@@ -113,6 +114,39 @@ describe("the runner", () => {
       stackValuesFromStatus(STATUS.replace("127.0.0.1:34201", "example.com")),
     ).toThrow(/not on this machine/);
     expect(() => stackValuesFromStatus("")).toThrow(/did not report/);
+    expect(stackValuesFromStatus(STATUS).secretKey).toBe("sb_secret_local");
+    expect(() =>
+      stackValuesFromStatus(STATUS.replace('SECRET_KEY="sb_secret_local"', "")),
+    ).toThrow(/did not report SECRET_KEY/);
+  });
+
+  it("gives the servers the provider's secret key, the name's port and a mail stub on this machine, and the proof the stub and the run's sender key", () => {
+    const ports = proofPorts({});
+    expect(ports.mail).toBe(ports.front + 3);
+    expect(
+      proofPorts({ N2_ON_FRONT_PORT: "26000", N2_ON_MAIL_PORT: "26100" }).mail,
+    ).toBe(26100);
+    const secrets = freshSecrets();
+    expect(secrets.mailEncryptionKey).not.toBe(
+      freshSecrets().mailEncryptionKey,
+    );
+    const stack = stackValuesFromStatus(STATUS);
+    const env = appEnvironment(stack, ports, secrets, {
+      RESEND_BASE_URL: "https://api.resend.com",
+      RESEND_ENCRYPTION_KEY: "elsewhere",
+    });
+    expect(env).toMatchObject({
+      SUPABASE_SECRET_KEY: "sb_secret_local",
+      CORE_LOCAL_NAME_PORT: String(ports.front),
+      RESEND_BASE_URL: `http://localhost:${ports.mail}`,
+      RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
+    });
+    const proof = proofEnvironment(stack, ports, secrets, {});
+    expect(proof).toMatchObject({
+      N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
+      N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
+    });
+    expect(Object.values(proof)).not.toContain("sb_secret_local");
   });
 
   it("makes new keys for every run and hands each server only its own", () => {

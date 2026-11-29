@@ -49,6 +49,30 @@ describe("production readiness for serving under paths", () => {
       "FRONT_STAMP_KEY",
     );
   });
+  it.each(["admin", "missionary", "donor"])(
+    "%s needs the provider's secret key by name when it serves under paths, and only then (AL-2671 N4 2a)",
+    (app) => {
+      const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+      expect(
+        inspect(app, { CORE_SERVE_UNDER_PATHS: "1" }).missingEnv,
+      ).toContain(key);
+      expect(
+        inspect(app, { CORE_SERVE_UNDER_PATHS: "0" }).missingEnv,
+      ).not.toContain(key);
+      expect(
+        inspect(app, {
+          CORE_SERVE_UNDER_PATHS: "1",
+          [key]: "not-a-secret-key",
+        }).invalidEnv.map((v: { key: string }) => v.key),
+      ).toContain(key);
+      expect(
+        inspect(app, {
+          CORE_SERVE_UNDER_PATHS: "1",
+          [key]: "sb_secret_fixture",
+        }).invalidEnv.map((v: { key: string }) => v.key),
+      ).not.toContain(key);
+    },
+  );
   it("checks both donor origins and counts UTF-8 bytes for keys", () => {
     const values = {
       CORE_SERVE_UNDER_PATHS: "1",
@@ -113,6 +137,7 @@ describe("readiness compares the switch state each app reports", () => {
     FRONT_MISSIONARY_ORIGIN: "https://missionary.asymmetric.al",
     FRONT_STAMP_KEY_ADMIN: "a".repeat(32),
     FRONT_STAMP_KEY_MISSIONARY: "m".repeat(32),
+    SUPABASE_SECRET_KEY: "sb_secret_fixture",
   };
 
   function donorReport(
@@ -204,11 +229,21 @@ describe("readiness compares the switch state each app reports", () => {
 });
 
 const KEY = "k".repeat(32);
+const SECRET = "sb_secret_fixture";
 const PATH_VALUES: Record<string, Record<string, string>> = {
-  admin: { CORE_SERVE_UNDER_PATHS: "1", FRONT_STAMP_KEY: KEY },
-  missionary: { CORE_SERVE_UNDER_PATHS: "1", FRONT_STAMP_KEY: KEY },
+  admin: {
+    CORE_SERVE_UNDER_PATHS: "1",
+    FRONT_STAMP_KEY: KEY,
+    SUPABASE_SECRET_KEY: SECRET,
+  },
+  missionary: {
+    CORE_SERVE_UNDER_PATHS: "1",
+    FRONT_STAMP_KEY: KEY,
+    SUPABASE_SECRET_KEY: SECRET,
+  },
   donor: {
     CORE_SERVE_UNDER_PATHS: "1",
+    SUPABASE_SECRET_KEY: SECRET,
     FRONT_ADMIN_ORIGIN: "https://admin.asymmetric.al",
     FRONT_MISSIONARY_ORIGIN: "https://missionary.asymmetric.al",
     FRONT_STAMP_KEY_ADMIN: KEY,

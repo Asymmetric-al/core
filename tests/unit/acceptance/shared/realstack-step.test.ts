@@ -317,6 +317,8 @@ const REAL_DATABASE_FILES = [
     "issue-2406/profiles-storage.realstack",
     "issue-2407/editor-images.realstack",
     // #2714 (AL-2671 stage 1): run by the program step's glob.
+    "issue-2671/n4-1b-accept-on-name.realstack",
+    "issue-2671/n4-2a-protected-links.realstack",
     "issue-2671/n4-sign-in-limits.realstack",
     "issue-2672/role-change-command.realstack",
     "issue-2672/staged-gift-allocations.realstack",
@@ -375,6 +377,7 @@ const REAL_DATABASE_FILES = [
     "issue-2678/backfill.realstack",
     "issue-2678/care-worker-names.realstack",
     "issue-2678/crm-pages.realstack",
+    "issue-2678/donor-party-required.realstack",
     "issue-2678/external-identifiers.realstack",
     "issue-2678/identity-spine.realstack",
     "issue-2678/own-row-policies.realstack",
@@ -400,6 +403,7 @@ const REAL_DATABASE_FILES = [
     "issue-2680/review-migration.realstack",
     "issue-2680/review-races.realstack",
     "issue-2680/review.realstack",
+    "issue-2680/save-revision.realstack",
     "issue-2681/wp8a-part1.realstack",
     "issue-2681/wp8a-p2-service-role.realstack",
     "issue-2681/wp8a-p2r1a-intake.realstack",
@@ -436,6 +440,7 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8a-rest2a-tenant-gate.realstack",
     "issue-2681/wp8a-rest2b-item-zero.realstack",
     "issue-2681/wp8a-rest2b-limit.realstack",
+    "issue-2681/wp8a-rest2c0-item-zero.realstack",
   ].map((f) => `${A}/${f}.acceptance.test.ts`),
   // #2714: the release job's database suites and Payload's CMS roles.
   "tests/unit/cms/cms-database-roles.realstack.test.ts",

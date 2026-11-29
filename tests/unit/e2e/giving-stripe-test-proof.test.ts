@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
@@ -27,6 +28,7 @@ import {
   caseResults,
   cliAccount,
   compareReadbacks,
+  createEvidenceDir,
   evidencePath,
   main,
   paymentIntentsSince,
@@ -34,6 +36,7 @@ import {
   processSweep,
   readProofSettings,
   readStack,
+  redactEvidence,
   redactor,
   serverEnvironment,
   signingSecret,
@@ -1198,5 +1201,100 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
       /A1 \(acct_1ProofA1\) cannot yet be read through Stripe's accounts API \(account_not_yet_compatible_with_v2\)/,
     );
     expect(h.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
+  const at = new Date("2026-11-30T05:06:07.000Z");
+  const scratch = (prefix: string) =>
+    mkdtempSync(path.join(os.tmpdir(), `giving-proof-${prefix}-`));
+
+  it("two runs started in the same second write to two folders, and neither writes into a folder that was already there", () => {
+    const root = scratch("root");
+    try {
+      const first = createEvidenceDir(root, at);
+      const second = createEvidenceDir(root, at);
+      expect(first).toBe(evidencePath(root, at));
+      expect(second).not.toBe(first);
+      expect(path.dirname(second)).toBe(path.dirname(first));
+      for (const dir of [first, second])
+        expect(existsSync(path.join(dir, "screenshots")), dir).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("the redaction walk redacts what is in the folder and follows no link out of it or back into it", () => {
+    const root = scratch("walk");
+    const outside = scratch("outside");
+    try {
+      const dir = createEvidenceDir(root, at);
+      writeFileSync(path.join(dir, "log.txt"), `key ${TEST_SECRET}\n`);
+      writeFileSync(path.join(outside, "keep.txt"), TEST_SECRET);
+      const kind = process.platform === "win32" ? "junction" : "dir";
+      symlinkSync(outside, path.join(dir, "out"), kind);
+      symlinkSync(dir, path.join(dir, "loop"), kind);
+      redactEvidence(dir, redactor([TEST_SECRET]));
+      expect(readFileSync(path.join(dir, "log.txt"), "utf8")).toBe(
+        "key [redacted]\n",
+      );
+      expect(readFileSync(path.join(outside, "keep.txt"), "utf8")).toBe(
+        TEST_SECRET,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("reads every page of an account's payment intents: it follows Stripe's pages until has_more is false", async () => {
+    const pages = [
+      {
+        data: [{ id: "pi_1", livemode: false, payment_method_types: ["card"] }],
+        has_more: true,
+      },
+      {
+        data: [{ id: "pi_2", livemode: false, payment_method_types: ["card"] }],
+        has_more: false,
+      },
+    ];
+    const fetch = vi.fn(async () => answer(pages.shift()));
+    const read = await paymentIntentsSince(
+      stripeGetter(fetch, TEST_SECRET),
+      "acct_1ProofA1",
+      1_800_000_000,
+    );
+    expect(read.map((intent) => intent.id)).toEqual(["pi_1", "pi_2"]);
+    const [second] = fetch.mock.calls[1] as unknown as [string];
+    expect(new URL(second).searchParams.get("starting_after")).toBe("pi_1");
+  });
+
+  it("a list that never ends fails the read instead of answering part of it", async () => {
+    let n = 0;
+    const fetch = vi.fn(async () => {
+      n += 1;
+      return answer({
+        data: [
+          { id: `pi_${n}`, livemode: false, payment_method_types: ["card"] },
+        ],
+        has_more: true,
+      });
+    });
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(/more than/);
+  });
+
+  it("a page that says there is more but names no intent fails the read", async () => {
+    const fetch = vi.fn(async () => answer({ data: [], has_more: true }));
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(/has_more/);
+  });
+
+  it("the journeys record no Playwright trace, at either level", async () => {
+    const config = (await import("../../../playwright.guest-giving.config"))
+      .default as { use?: { trace?: unknown } };
+    expect(config.use?.trace).toBe("off");
   });
 });

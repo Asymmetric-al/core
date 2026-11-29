@@ -11,7 +11,7 @@ type WorkerCheckoutHrefInput = Omit<CheckoutHrefInput, "missionaryId"> & {
   workerId: string;
 };
 
-const GENERAL_CHECKOUT_ALIAS = "general";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const trimToNull = (value: string | null | undefined): string | null => {
   if (typeof value !== "string") return null;
@@ -38,18 +38,10 @@ const appendParam = (
 };
 
 export function resolveCheckoutFundId(
-  fundIdOrAlias: string | null | undefined,
+  fundId: string | null | undefined,
 ): string | null {
-  const trimmed = trimToNull(fundIdOrAlias);
-  if (!trimmed) return null;
-
-  return isGeneralCheckoutAlias(trimmed) ? null : trimmed;
-}
-
-export function isGeneralCheckoutAlias(
-  value: string | null | undefined,
-): boolean {
-  return trimToNull(value)?.toLowerCase() === GENERAL_CHECKOUT_ALIAS;
+  const trimmed = trimToNull(fundId);
+  return trimmed && UUID.test(trimmed) ? trimmed : null;
 }
 
 export function buildCheckoutHref({
@@ -63,11 +55,7 @@ export function buildCheckoutHref({
 
   appendParam(params, "workerId", workerId);
   appendParam(params, "missionary_id", missionaryId);
-  if (isGeneralCheckoutAlias(fundId)) {
-    appendParam(params, "fund", GENERAL_CHECKOUT_ALIAS);
-  } else {
-    appendParam(params, "fund_id", resolveCheckoutFundId(fundId));
-  }
+  appendParam(params, "fund_id", resolveCheckoutFundId(fundId));
   appendParam(params, "amount", amount);
   appendParam(params, "frequency", frequency);
 

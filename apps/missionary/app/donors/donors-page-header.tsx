@@ -19,13 +19,19 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
  * request is cleared once honoured so a refresh doesn't reopen it. Reading the
  * URL suspends, so it sits in its own boundary and the header stays instant.
  */
-function OpenAddPartnerFromLink({ onOpen }: { onOpen: () => void }) {
+function OpenAddPartnerFromLink({
+  onOpen,
+  paused,
+}: {
+  onOpen: () => void;
+  paused: boolean;
+}) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const wantsAdd = searchParams.has("add");
   React.useEffect(() => {
-    if (!wantsAdd) return;
+    if (!wantsAdd || paused) return;
     onOpen();
     const rest = new URLSearchParams(searchParams.toString());
     rest.delete("add");
@@ -33,7 +39,7 @@ function OpenAddPartnerFromLink({ onOpen }: { onOpen: () => void }) {
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [wantsAdd, onOpen, pathname, router, searchParams]);
+  }, [wantsAdd, onOpen, pathname, paused, router, searchParams]);
   return null;
 }
 
@@ -69,7 +75,7 @@ export function DonorsPageHeader() {
         <AddPartnerDialog
           onSuccess={refreshDonors}
           onNotSetUp={view.status.refusedNotSetUp}
-          open={addOpen}
+          open={addOpen && !view.status.notSetUp}
           onOpenChange={setAddOpen}
           trigger={
             <Button size="sm">
@@ -80,7 +86,10 @@ export function DonorsPageHeader() {
         />
       )}
       <React.Suspense fallback={null}>
-        <OpenAddPartnerFromLink onOpen={openAdd} />
+        <OpenAddPartnerFromLink
+          onOpen={openAdd}
+          paused={view.status.notSetUp || view.status.isLoading}
+        />
       </React.Suspense>
     </PageHeader>
   );

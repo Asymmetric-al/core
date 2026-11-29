@@ -42,6 +42,7 @@ const authProxy = createAuthMiddleware({
     "/register",
     "/forgot-password",
     "/invite",
+    "/auth/link",
     "/api/auth/demo-account",
     "/no-access",
     "/boneyard",
@@ -95,10 +96,13 @@ export async function proxy(request: NextRequest) {
   }
   const response =
     answerAdmittedRedirect(request, legacyRedirects) ??
-    (await authProxy(asStampedRequest(request, admission.origin), {
-      nameTenantId: name.tenantId,
-      nameGeneration: name.generation,
-    }));
+    (await authProxy(
+      asStampedRequest(request, admission.origin, admission.visitor),
+      {
+        nameTenantId: name.tenantId,
+        nameGeneration: name.generation,
+      },
+    ));
   return rebaseLocation(response, request.nextUrl.origin, admission.origin);
 }
 

@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
+  FRONT_VISITOR_HEADER,
   hasValidStampKey,
   signFrontStamp,
   verifyFrontStamp,
@@ -26,6 +27,7 @@ import { lookUpVerifiedName, verifiedNameUnavailable } from "./verified-name";
 export {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
+  FRONT_VISITOR_HEADER,
   hasValidStampKey,
   signFrontStamp,
   verifyFrontStamp,
@@ -71,7 +73,7 @@ export interface AdmissionOptions {
 }
 
 export type FrontAdmission =
-  | { kind: "stamped"; origin: string }
+  | { kind: "stamped"; origin: string; visitor: string | null }
   | { kind: "exempt"; pathname: string }
   | { kind: "refused" };
 
@@ -272,16 +274,23 @@ export async function routeToDashboard(
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
   }
+  const visitor = platformVisitor(request);
   headers.set(FRONT_ORIGIN_HEADER, origin);
+  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
   headers.set(
     FRONT_STAMP_HEADER,
-    await signFrontStamp(origin, dashboard.prefix, dashboard.key, now),
+    await signFrontStamp(origin, dashboard.prefix, dashboard.key, now, visitor),
   );
 
   return NextResponse.rewrite(
     new URL(`${destination}${request.nextUrl.search}`, dashboard.origin),
     { request: { headers } },
   );
+}
+
+function platformVisitor(request: NextRequest): string {
+  const first = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
+  return first.trim().slice(0, 200);
 }
 
 export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
@@ -304,12 +313,14 @@ export async function admitFromFront(
   }
 
   const origin = request.headers.get(FRONT_ORIGIN_HEADER);
+  const visitor = request.headers.get(FRONT_VISITOR_HEADER);
   const stamped = await verifyFrontStamp(
     origin,
     options.prefix,
     request.headers.get(FRONT_STAMP_HEADER),
     { key: options.key, previousKey: options.previousKey },
     now,
+    visitor,
   );
   if (stamped && origin) {
     const forwarded = request.headers
@@ -323,7 +334,7 @@ export async function admitFromFront(
       forwarded === stampedHost ||
       (Boolean(own) && forwarded === own)
     ) {
-      return { kind: "stamped", origin };
+      return { kind: "stamped", origin, visitor: visitor || null };
     }
     return { kind: "refused" };
   }
@@ -364,10 +375,12 @@ export async function admitFromFront(
 export function asStampedRequest(
   request: NextRequest,
   origin: string,
+  visitor: string | null = null,
 ): NextRequest {
   const headers = new Headers(request.headers);
   const host = new URL(origin).host;
   stripFrontHeaders(headers);
+  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
   }

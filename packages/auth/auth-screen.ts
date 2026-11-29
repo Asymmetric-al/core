@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
+import { keySetWatch } from "./password-recovery-session";
 import { redirectInTenant } from "./tenant-server";
 
 import type { AppId } from "./demo-login";
@@ -36,11 +37,39 @@ export interface PasswordRecovery {
   secondsLeft: number;
 }
 
-export async function readPasswordRecovery(): Promise<PasswordRecovery | null> {
+export type PasswordRecoveryRead = PasswordRecovery | null | "unavailable";
+
+function providerRefusedTheSession(error: unknown): boolean {
+  const { name, status } = (error ?? {}) as {
+    name?: unknown;
+    status?: unknown;
+  };
+  return (
+    name !== "AuthRetryableFetchError" &&
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 429
+  );
+}
+
+export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
-  const supabase = await createClient(null);
-  const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims) {
+  const keySet = keySetWatch();
+  let read;
+  try {
+    const supabase = await createClient(null, { fetch: keySet.fetch });
+    read = await supabase.auth.getClaims();
+  } catch {
+    return "unavailable";
+  }
+  const { data, error } = read;
+  if (error) {
+    return keySet.failed || !providerRefusedTheSession(error)
+      ? "unavailable"
+      : null;
+  }
+  if (!data?.claims) {
     return null;
   }
 
