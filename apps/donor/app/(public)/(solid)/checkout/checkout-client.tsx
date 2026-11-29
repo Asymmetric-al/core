@@ -319,7 +319,7 @@ function GiveForm(props: {
       return setOutcome(say(CHECKOUT_WORDS.cancelled));
     if (type === "card_error") return setOutcome(say(CHECKOUT_WORDS.declined));
     if (type === "validation_error")
-      return setOutcome(say(message ?? CHECKOUT_WORDS.notStarted));
+      return setOutcome(say(message ?? CHECKOUT_WORDS.unconfirmed));
     const current = await retrieve(stripe, clientSecret).catch(() => null);
     if (current && paymentOver(current.status))
       return settle(current, key, replayed);
@@ -334,7 +334,18 @@ function GiveForm(props: {
     try {
       const submitted = await elements.submit();
       if (submitted.error) {
-        setOutcome(say(submitted.error.message ?? CHECKOUT_WORDS.notStarted));
+        const mayExist = await pageGifts.paymentMayExistFor(
+          giftInputs(),
+          safeStorage("local"),
+        );
+        setOutcome(
+          say(
+            submitted.error.message ??
+              (mayExist
+                ? CHECKOUT_WORDS.unconfirmed
+                : CHECKOUT_WORDS.notStarted),
+          ),
+        );
         return;
       }
       const tab = safeStorage("session");
