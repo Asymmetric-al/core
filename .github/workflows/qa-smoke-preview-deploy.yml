@@ -11,7 +11,7 @@ on:
         required: false
         type: string
       commit_sha:
-        description: "Full 40-character commit SHA in this repository for database-only rehearsal (no deploy job, no Vercel, no PR)"
+        description: "Full 40-character commit SHA at the head of a branch in this repository for database-only rehearsal (no deploy job, no Vercel, no PR)"
         required: false
         type: string
 
@@ -728,9 +728,20 @@ jobs:
               echo "::error::commit_sha must be a full 40-character lowercase hexadecimal commit SHA."
               exit 1
             fi
-            resolved_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${INPUT_COMMIT_SHA}" --jq '.sha')"
+            commit_json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${INPUT_COMMIT_SHA}")"
+            resolved_sha="$(jq -r '.sha // empty' <<<"${commit_json}")"
             if [[ "${resolved_sha}" != "${INPUT_COMMIT_SHA}" ]]; then
               echo "::error::Commit ${INPUT_COMMIT_SHA} was not found in ${GITHUB_REPOSITORY}."
+              exit 1
+            fi
+            branches_json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${INPUT_COMMIT_SHA}/branches-where-head")"
+            head_branch="$(
+              jq -r --arg sha "${INPUT_COMMIT_SHA}" \
+                'if type == "array" then [.[] | select(type == "object" and (.name | type == "string" and length > 0) and (.commit | type == "object") and .commit.sha == $sha) | .name] | .[0] // empty else empty end' \
+                <<<"${branches_json}"
+            )"
+            if [[ -z "${head_branch}" ]]; then
+              echo "::error::Commit ${INPUT_COMMIT_SHA} is not the head of any branch in ${GITHUB_REPOSITORY} (fork-only, unbranched, and older non-head commits are refused)."
               exit 1
             fi
             {
