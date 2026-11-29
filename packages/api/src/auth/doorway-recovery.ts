@@ -1,5 +1,6 @@
 import { appBasePath } from "@asym/database/app-base-path";
 import { createClient } from "@asym/database/supabase/server";
+import { cookies } from "next/headers";
 
 import { redeemProviderToken, visitorForwardingFetch } from "./auth-links";
 import {
@@ -21,12 +22,18 @@ import {
   visitorAddress,
 } from "./sign-in-answers";
 import {
+  advanceLoginLinkEpoch,
+  confirmProtectedLanding,
   consumeProtectedLanding,
   openProtectedLanding,
+  type LandingKey,
 } from "../identity/protected-links";
 import { clearSignInAccount } from "../identity/sign-in-limits";
 
 const KIND = "recovery";
+const AUTH_COOKIE = /^sb-.+-auth-token(?:\.\d+)?$/;
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 function landingView(context: DoorwayContext, error?: string): DoorwayView {
   return {
@@ -56,6 +63,13 @@ const refused = (context: DoorwayContext) => doorwayRefused(context);
 const again = (context: DoorwayContext, error: string, status = 422) =>
   doorwayResponse(landingView(context, error), { status });
 
+const landingKey = (context: DoorwayContext): LandingKey => ({
+  selector: context.selector,
+  surface: context.surface,
+  landingDigest: landingDigest(context.landingId),
+  nameGeneration: context.nameGeneration,
+});
+
 function refusalOfSave(error: {
   code?: string;
   status?: number;
@@ -65,6 +79,54 @@ function refusalOfSave(error: {
   if (error.code === "same_password")
     return "Choose a password you haven’t used here.";
   return "That password can’t be used. Choose a longer or less common one.";
+}
+
+async function endRecoverySession(supabase: Supabase): Promise<void> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (!error) return;
+  } catch {}
+  console.error("[auth] recovery_session_not_ended");
+  const jar = await cookies();
+  for (const { name } of jar.getAll())
+    if (AUTH_COOKIE.test(name))
+      jar.set(name, "", { path: "/", expires: new Date(0) });
+}
+
+async function afterSave(
+  context: DoorwayContext,
+  supabase: Supabase,
+  person: { id: string; email: string },
+  password: string,
+): Promise<Response> {
+  let used = false;
+  try {
+    used = await consumeProtectedLanding(landingKey(context), KIND, person.id);
+  } catch {}
+  if (!used) {
+    console.error("[auth] recovery_landing_not_consumed");
+    try {
+      await advanceLoginLinkEpoch(person.id);
+    } catch {
+      console.error("[auth] recovery_epoch_not_advanced");
+    }
+  }
+  try {
+    await clearSignInAccount(signInAccountKey(person.email));
+  } catch {
+    console.error("[auth] sign_in_clear_failed");
+  }
+  await endRecoverySession(supabase);
+  try {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: person.email,
+      password,
+    });
+    if (error) console.error("[auth] recovery_session_not_replaced");
+  } catch {
+    console.error("[auth] recovery_session_not_replaced");
+  }
+  return doorwayRedirect(homePath(), [clearLanding(context.path)]);
 }
 
 async function act(context: DoorwayContext, form: URLSearchParams) {
@@ -78,20 +140,22 @@ async function act(context: DoorwayContext, form: URLSearchParams) {
       400,
     );
 
-  const landing = landingDigest(context.landingId);
-  const opening = await openProtectedLanding(
-    landing,
-    context.nameGeneration,
-    KIND,
-  );
+  const key = landingKey(context);
+  const opening = await openProtectedLanding(key, KIND);
   if (opening.status === "refused") return refused(context);
 
   const visitor = visitorAddress(context.request);
   const supabase = await createClient(null, {
     fetch: visitorForwardingFetch(visitor),
   });
-  if (opening.status === "opened") {
-    const tokenHash = openWithLanding(opening.sealed, context.landingId);
+  if (opening.status === "sealed") {
+    const tokenHash = openWithLanding(opening.sealed, context.landingId, {
+      tenantId: context.tenantId,
+      nameGeneration: context.nameGeneration,
+      surface: context.surface,
+      kind: KIND,
+      selector: context.selector,
+    });
     if (!tokenHash) return refused(context);
     const session = await redeemProviderToken(KIND, tokenHash, visitor);
     if (session === "refused") return refused(context);
@@ -103,9 +167,13 @@ async function act(context: DoorwayContext, form: URLSearchParams) {
       refresh_token: session.refreshToken,
     });
     if (error) return doorwayUnavailable(context.recoveryPath);
+    if (!(await confirmProtectedLanding(key, KIND, opening.recipientUserId)))
+      return refused(context);
   }
 
-  const { data: read } = await supabase.auth.getUser();
+  const { data: read, error: readError } = await supabase.auth.getUser();
+  if (readError && providerUnavailable(readError))
+    return doorwayUnavailable(context.recoveryPath);
   const person = read.user;
   if (!person || person.id !== opening.recipientUserId || !person.email)
     return refused(context);
@@ -120,27 +188,12 @@ async function act(context: DoorwayContext, form: URLSearchParams) {
   if (data.user?.id !== person.id)
     return doorwayUnavailable(context.recoveryPath);
 
-  if (
-    !(await consumeProtectedLanding(
-      landing,
-      context.nameGeneration,
-      KIND,
-      person.id,
-    ))
-  )
-    console.error("[auth] recovery_landing_not_consumed");
-  try {
-    await clearSignInAccount(signInAccountKey(person.email));
-  } catch {
-    console.error("[auth] sign_in_clear_failed");
-  }
-  await supabase.auth.signOut({ scope: "local" });
-  const { error: signedIn } = await supabase.auth.signInWithPassword({
-    email: person.email,
+  return afterSave(
+    context,
+    supabase,
+    { id: person.id, email: person.email },
     password,
-  });
-  if (signedIn) console.error("[auth] recovery_session_not_replaced");
-  return doorwayRedirect(homePath(), [clearLanding(context.path)]);
+  );
 }
 
 export const recoveryProducer: DoorwayProducer = {
