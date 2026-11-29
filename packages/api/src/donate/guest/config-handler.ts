@@ -51,8 +51,15 @@ const rowsSchema = z.tuple([
 
 const NAME_MAX = 300;
 
+const UNSHOWABLE = /[\p{Cc}‎‏‪-‮⁦-⁩]/u;
+
 const shownName = (name: string | null | undefined) =>
-  name && name.length <= NAME_MAX ? name : null;
+  name &&
+  name.length <= NAME_MAX &&
+  name.trim() !== "" &&
+  !UNSHOWABLE.test(name)
+    ? name
+    : null;
 
 const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });

@@ -128,6 +128,27 @@ export function evidencePath(root: string, at: Date): string {
   return path.join(root, ".e2e-logs", "giving-stripe-test", stamp);
 }
 
+const EVIDENCE_TRIES = 100;
+
+export function createEvidenceDir(root: string, at: Date): string {
+  const base = evidencePath(root, at);
+  mkdirSync(path.dirname(base), { recursive: true });
+  for (let n = 1; n <= EVIDENCE_TRIES; n += 1) {
+    const dir = n === 1 ? base : `${base}-${n}`;
+    try {
+      mkdirSync(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    mkdirSync(path.join(dir, "screenshots"));
+    return dir;
+  }
+  throw new Error(
+    `${EVIDENCE_TRIES} proof runs already wrote under ${base}: remove the old folders and run again`,
+  );
+}
+
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 export type StripeGet = (path: string, account?: string) => Promise<unknown>;
 
@@ -217,19 +238,45 @@ export type IntentReadback = {
   metadata?: Record<string, string>;
 };
 
+const INTENT_PAGES = 20;
+
 export async function paymentIntentsSince(
   get: StripeGet,
   account: string,
   since: number,
 ): Promise<IntentReadback[]> {
-  const query = new URLSearchParams({
-    "created[gte]": String(since),
-    limit: "100",
-  });
-  const page = (await get(`/v1/payment_intents?${query}`, account)) as {
-    data?: Array<Record<string, unknown>>;
-  };
-  return (page.data ?? []).map((intent) => {
+  const read: IntentReadback[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < INTENT_PAGES; page += 1) {
+    const query = new URLSearchParams({
+      "created[gte]": String(since),
+      limit: "100",
+    });
+    if (after) query.set("starting_after", after);
+    const answer = (await get(`/v1/payment_intents?${query}`, account)) as {
+      data?: Array<Record<string, unknown>>;
+      has_more?: unknown;
+    };
+    const data = answer.data ?? [];
+    read.push(...intentReadbacks(data, account));
+    if (answer.has_more !== true) return read;
+    const last = data.at(-1)?.id;
+    if (typeof last !== "string" || last === "")
+      throw new Error(
+        `Stripe answered has_more for ${account} but named no PaymentIntent to read on from`,
+      );
+    after = last;
+  }
+  throw new Error(
+    `${account} has more than ${INTENT_PAGES * 100} PaymentIntents since the run began: the read stops rather than answer part of them`,
+  );
+}
+
+function intentReadbacks(
+  data: Array<Record<string, unknown>>,
+  account: string,
+): IntentReadback[] {
+  return data.map((intent) => {
     if (intent.livemode !== false) {
       throw new Error(
         `${String(intent.id)} on ${account}: livemode is not false`,
@@ -975,11 +1022,12 @@ export function compareReadbacks(
   return problems;
 }
 
-function redactFiles(dir: string, redact: (text: string) => string) {
+export function redactEvidence(dir: string, redact: (text: string) => string) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) redactFiles(file, redact);
-    else if (!entry.name.endsWith(".png"))
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) redactEvidence(file, redact);
+    else if (entry.isFile() && !entry.name.endsWith(".png"))
       writeFileSync(file, redact(readFileSync(file, "utf8")));
   }
 }
@@ -1054,8 +1102,7 @@ export async function main(
   }
   const startedAt = new Date();
   const since = Math.floor(startedAt.getTime() / 1000) - 60;
-  const evidence = evidencePath(d.evidenceRoot, startedAt);
-  mkdirSync(path.join(evidence, "screenshots"), { recursive: true });
+  const evidence = createEvidenceDir(d.evidenceRoot, startedAt);
   const rawDir = mkdtempSync(path.join(os.tmpdir(), "giving-proof-report-"));
   const rawReport = path.join(rawDir, "playwright.json");
   const quietMs =
@@ -1235,7 +1282,7 @@ export async function main(
       2,
     ),
   );
-  redactFiles(evidence, redact);
+  redactEvidence(evidence, redact);
   if (result instanceof Error) throw result;
   return result;
 }
