@@ -753,8 +753,9 @@ invitation the same login has already accepted, after the same constant-time
 verifier check as `private.resolve_invitation_for_caller`, it answers that
 acceptance as it was answered, from the invitation and its audit row, while
 what it granted still stands: the membership it names active and not revoked,
-the organization active and, for a worker invitation, the login still tied to
-that worker.
+holding the role, staff sub-role and administrator flag the invitation granted
+(`20261129030100`, issue 2877 item 13), the organization active and, for a
+worker invitation, the login still tied to that worker.
 `tenant_guard.accept_membership_invitation` is replaced with its owner,
 security and grantees unchanged: when the request's `x-asym-tenant` names an
 organization it refuses another organization's invitation (42501) before it
