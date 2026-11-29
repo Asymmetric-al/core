@@ -17,7 +17,6 @@ import {
   STAGGER_MEDIUM,
   STAGGER_TIGHT,
 } from "@asym/lib/motion-presets";
-import { buildCheckoutHref } from "@asym/lib/payments/checkout-designations";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { Target, Users, Shield, Heart, Globe, Sparkles } from "lucide-react";
 import Image from "next/image";
@@ -356,13 +355,13 @@ export function AboutCTA() {
                 View Directory
               </Link>
               <Link
-                href={buildCheckoutHref({ fundId: "general" })}
+                href="/workers"
                 className={cn(
                   buttonVariants({ size: "lg", variant: "outline" }),
                   "scroll-mt-24",
                 )}
               >
-                Support Urgent Needs
+                Choose who to support
               </Link>
             </div>
           </m.div>

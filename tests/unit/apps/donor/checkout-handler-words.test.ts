@@ -106,7 +106,8 @@ const CASES: Case[] = [
   {
     code: "too_many_requests (address)",
     status: 429,
-    words: CHECKOUT_WORDS.addressBucket,
+    words:
+      "Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in 1 minute.",
     attempt: {
       data: { admitted: false, retry_after_seconds: 60, bucket: "address" },
       error: null,
@@ -115,7 +116,8 @@ const CASES: Case[] = [
   {
     code: "too_many_requests (person)",
     status: 429,
-    words: CHECKOUT_WORDS.personBucket,
+    words:
+      "You've started several gifts recently. Your card wasn't charged. Try again in 5 minutes.",
     attempt: {
       data: { admitted: false, retry_after_seconds: 300, bucket: "person" },
       error: null,

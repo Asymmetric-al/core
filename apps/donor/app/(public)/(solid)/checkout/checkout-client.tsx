@@ -20,10 +20,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  digestGiftInputs,
   forgetGiftKey,
   forgetPayment,
-  giftKeyFor,
-  holdsAnyLiveKey,
+  pageGifts,
   rememberedPayment,
   rememberPayment,
   safeStorage,
@@ -43,10 +43,13 @@ import {
   CHECKOUT_WORDS,
   FINAL_STATES,
   intakeRefusalWords,
+  claimWords,
+  notStoredWords,
   paymentStateNotice,
+  readRefusal,
+  recipientLine,
   type CheckoutNotice,
   type HeldPayment,
-  type IntakeRefusal,
 } from "./checkout-words";
 
 export type CheckoutSurface = "website" | "donor_account";
@@ -68,6 +71,7 @@ type Config =
       publishableKey: string;
       account: string;
       wayBackHost: string | null;
+      recipientName: string | null;
     };
 
 type Outcome = {
@@ -131,16 +135,38 @@ function sameTarget(held: StoredPayment, target: CheckoutTarget | null) {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function heldOf(
+  intent:
+    | {
+        status: string;
+        last_payment_error?: { code?: string; type?: string } | null;
+      }
+    | undefined,
+): HeldPayment | null {
+  if (!intent?.status) return null;
+  const failed = intent.last_payment_error;
+  return {
+    status: intent.status,
+    last_payment_error: failed
+      ? { code: failed.code, type: failed.type }
+      : null,
+  };
+}
+
 async function retrieve(
   stripe: Stripe | null,
   clientSecret: string,
 ): Promise<HeldPayment | null> {
   if (!stripe) return null;
-  const result = (await stripe.retrievePaymentIntent(clientSecret)) as {
-    paymentIntent?: HeldPayment;
-  };
-  return result.paymentIntent?.status ? result.paymentIntent : null;
+  const result = await stripe.retrievePaymentIntent(clientSecret);
+  return heldOf(result.paymentIntent);
 }
+
+const targetId = (target: CheckoutTarget | null) =>
+  target ? `${target.kind}:${target.id}` : null;
 
 function holdsPaymentFor(target: CheckoutTarget | null): boolean {
   if (typeof window === "undefined") return false;
@@ -248,8 +274,29 @@ function GiveForm(props: {
     sourceSiteId: props.sourceSiteId,
   });
 
+  const claimedKeys = useRef(new Set<string>());
+  useEffect(() => {
+    const keys = claimedKeys.current;
+    return () => {
+      for (const key of keys) pageGifts.release(key);
+    };
+  }, []);
+
+  const refusePayment = (
+    shared: ReturnType<typeof safeStorage>,
+    tab: ReturnType<typeof safeStorage>,
+    key: string,
+  ) => {
+    const mayExist = pageGifts.mayHavePayment(shared, key);
+    forgetPayment(tab);
+    pageGifts.release(key);
+    setOutcome(say(notStoredWords(mayExist)));
+  };
+
   const settle = (payment: HeldPayment, key: string, replayed = false) => {
     const result = outcomeOf(payment);
+    if (payment.status === "succeeded")
+      void pageGifts.markKnown(safeStorage("local"), key);
     if (payment.status === "canceled") {
       forgetGiftKey(safeStorage("local"), key);
       forgetPayment(safeStorage("session"));
@@ -271,7 +318,7 @@ function GiveForm(props: {
     replayed = false,
   ) => {
     if (!stripe || !elements) return setOutcome(LOST);
-    const confirmed = (await stripe.confirmPayment({
+    const confirmed = await stripe.confirmPayment({
       elements,
       clientSecret,
       confirmParams: {
@@ -283,18 +330,18 @@ function GiveForm(props: {
         },
       },
       redirect: "if_required",
-    })) as {
-      error?: { type?: string; code?: string; message?: string };
-      paymentIntent?: HeldPayment;
-    };
+    });
     if (!confirmed.error)
-      return settle(confirmed.paymentIntent ?? { status: "processing" }, key);
+      return settle(
+        heldOf(confirmed.paymentIntent) ?? { status: "processing" },
+        key,
+      );
     const { code, type, message } = confirmed.error;
     if (code === "payment_intent_authentication_failure")
       return setOutcome(say(CHECKOUT_WORDS.cancelled));
     if (type === "card_error") return setOutcome(say(CHECKOUT_WORDS.declined));
     if (type === "validation_error")
-      return setOutcome(say(message ?? CHECKOUT_WORDS.notStarted));
+      return setOutcome(say(message ?? CHECKOUT_WORDS.unconfirmed));
     const current = await retrieve(stripe, clientSecret).catch(() => null);
     if (current && paymentOver(current.status))
       return settle(current, key, replayed);
@@ -307,16 +354,34 @@ function GiveForm(props: {
     setTouched(true);
     setOutcome(null);
     try {
-      const submitted = (await elements.submit()) as {
-        error?: { message?: string };
-      };
+      const submitted = await elements.submit();
       if (submitted.error) {
-        setOutcome(say(submitted.error.message ?? CHECKOUT_WORDS.notStarted));
+        const mayExist = await pageGifts.paymentMayExistFor(
+          giftInputs(),
+          safeStorage("local"),
+        );
+        setOutcome(
+          say(
+            submitted.error.message ??
+              (mayExist
+                ? CHECKOUT_WORDS.unconfirmed
+                : CHECKOUT_WORDS.notStarted),
+          ),
+        );
         return;
       }
       const tab = safeStorage("session");
       const shared = safeStorage("local");
-      const { key, reused } = await giftKeyFor(giftInputs(), shared);
+      const claimed = await pageGifts.claim(giftInputs(), shared, {
+        tab,
+        target: targetId(props.client.link.target),
+      });
+      if (claimed.state !== "held") {
+        setOutcome(say(claimWords(claimed)));
+        return;
+      }
+      const { key, reused } = claimed;
+      claimedKeys.current.add(key);
       const held = rememberedPayment(tab);
       if (held?.key === key) {
         const current = await readHeld(held).catch(() => null);
@@ -329,10 +394,16 @@ function GiveForm(props: {
           return;
         }
         if (held.account !== props.config.account) {
+          forgetPayment(tab);
+          pageGifts.release(key);
           setOutcome(say(CHECKOUT_WORDS.accountChanged));
           return;
         }
         if (OPEN_STATES.has(current.status)) {
+          if (!(await pageGifts.markHandedOut(shared, key))) {
+            refusePayment(shared, tab, key);
+            return;
+          }
           await confirmWith(held.clientSecret, key);
           return;
         }
@@ -340,8 +411,10 @@ function GiveForm(props: {
         return;
       }
       if (!token) {
+        const mayExist = pageGifts.mayHavePayment(shared, key);
+        pageGifts.release(key);
         setOutcome(
-          say(reused ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.challenge),
+          say(mayExist ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.challenge),
         );
         return;
       }
@@ -363,42 +436,53 @@ function GiveForm(props: {
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
         }),
       }).finally(freshChallenge);
-      const answer = (await response.json().catch(() => ({}))) as Record<
-        string,
-        unknown
-      >;
+      const raw: unknown = await response.json().catch(() => ({}));
+      const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
       if (!response.ok) {
-        const refusal = { status: response.status, ...answer } as IntakeRefusal;
+        const refusal = readRefusal(response.status, answer);
         if (refusal.error === "idempotency_key_reused") {
           forgetGiftKey(shared, key);
           setOutcome(say(CHECKOUT_WORDS.keyReused));
           return;
         }
         const completed = refusal.error === "gift_already_completed";
-        if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
+        const mayHavePayment = pageGifts.mayHavePayment(shared, key);
+        if (completed) void pageGifts.markKnown(shared, key);
+        else if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
+        else pageGifts.release(key);
         setOutcome({
           key,
           notice: {
             tone: completed ? "success" : "error",
             text: intakeRefusalWords(
               refusal,
-              reused,
+              mayHavePayment,
               props.guestInstead !== null,
             ),
           },
           final: completed,
           signIn: response.status === 401,
-          signInOnly: response.status === 401 && reused,
+          signInOnly: response.status === 401 && mayHavePayment,
         });
         return;
       }
-      const clientSecret = String(answer.clientSecret);
+      const clientSecret = answer.clientSecret;
+      if (typeof clientSecret !== "string" || clientSecret === "") {
+        pageGifts.release(key);
+        setOutcome(LOST);
+        return;
+      }
+      if (!(await pageGifts.markHandedOut(shared, key))) {
+        refusePayment(shared, tab, key);
+        return;
+      }
       const account =
         typeof answer.connectedAccountId === "string"
           ? answer.connectedAccountId
           : props.config.account;
       rememberPayment(tab, {
         key,
+        digest: await digestGiftInputs(giftInputs()),
         clientSecret,
         account,
         publishableKey: props.config.publishableKey,
@@ -406,6 +490,8 @@ function GiveForm(props: {
       });
       if (account !== props.config.account) {
         if (!reused) {
+          forgetPayment(tab);
+          pageGifts.release(key);
           setOutcome(say(CHECKOUT_WORDS.accountChanged));
           return;
         }
@@ -418,7 +504,11 @@ function GiveForm(props: {
         }).catch(() => null);
         if (!replayed) setOutcome(LOST);
         else if (paymentOver(replayed.status)) settle(replayed, key, true);
-        else setOutcome(say(CHECKOUT_WORDS.accountChanged));
+        else {
+          forgetPayment(tab);
+          pageGifts.release(key);
+          setOutcome(say(CHECKOUT_WORDS.accountChanged));
+        }
         return;
       }
       await confirmWith(clientSecret, key, reused);
@@ -570,7 +660,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [config, setConfig] = useState<Config>({
     state: link.target ? "loading" : "idle",
   });
-  const [keyHeld, setKeyHeld] = useState(false);
+  const [paymentMayExist, setPaymentMayExist] = useState(false);
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
   const [heldReading, setHeldReading] = useState(() =>
@@ -595,6 +685,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           forgetGiftKey(safeStorage("local"), stored.key);
           forgetPayment(safeStorage("session"));
         }
+        if (payment.status === "succeeded")
+          void pageGifts.markKnown(safeStorage("local"), stored.key);
         setHeld({ ...outcomeOf(payment), key: stored.key });
       })
       .catch(() => {
@@ -624,33 +716,46 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       }),
     })
       .then(async (response) => {
-        const body = (await response.json().catch(() => ({}))) as Record<
-          string,
-          unknown
-        >;
+        const raw: unknown = await response.json().catch(() => ({}));
         if (!active) return;
-        const ready =
-          response.ok &&
-          typeof body.publishableKey === "string" &&
-          typeof body.connectedAccountId === "string";
-        if (!ready) setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
-        setConfig(
-          ready
-            ? {
-                state: "ready",
-                publishableKey: body.publishableKey as string,
-                account: body.connectedAccountId as string,
-                wayBackHost:
-                  typeof body.wayBackHost === "string"
-                    ? body.wayBackHost
-                    : null,
-              }
-            : { state: "unavailable" },
-        );
+        const body: Record<string, unknown> = isRecord(raw) ? raw : {};
+        const publishableKey = body.publishableKey;
+        const account = body.connectedAccountId;
+        if (
+          !response.ok ||
+          typeof publishableKey !== "string" ||
+          typeof account !== "string"
+        ) {
+          setPaymentMayExist(
+            pageGifts.unknownPaymentFor(
+              safeStorage("local"),
+              targetId(link.target),
+            ),
+          );
+          setConfig({ state: "unavailable" });
+          return;
+        }
+        const recipientName =
+          typeof body.recipientName === "string"
+            ? body.recipientName.trim()
+            : "";
+        setConfig({
+          state: "ready",
+          publishableKey,
+          account,
+          wayBackHost:
+            typeof body.wayBackHost === "string" ? body.wayBackHost : null,
+          recipientName: recipientName || null,
+        });
       })
       .catch(() => {
         if (!active) return;
-        setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
+        setPaymentMayExist(
+          pageGifts.unknownPaymentFor(
+            safeStorage("local"),
+            targetId(link.target),
+          ),
+        );
         setConfig({ state: "unavailable" });
       });
     return () => {
@@ -673,13 +778,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     let active = true;
     void stripePromise?.then((stripe) => {
       if (!active || stripe) return;
-      setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
+      setPaymentMayExist(
+        pageGifts.unknownPaymentFor(
+          safeStorage("local"),
+          targetId(link.target),
+        ),
+      );
       setStripeFailed(true);
     });
     return () => {
       active = false;
     };
-  }, [stripePromise]);
+  }, [stripePromise, link.target]);
 
   const cents = typedCents ?? lastCents;
   const total = cents + feeCents(cents, coverFees);
@@ -704,7 +814,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ? held.cancelled
       ? CHECKOUT_WORDS.paymentCancelledUnavailable
       : held.notice.text
-    : keyHeld
+    : paymentMayExist
       ? CHECKOUT_WORDS.unavailableUnconfirmed
       : CHECKOUT_WORDS.unavailable;
   const startAgain = () => {
@@ -750,6 +860,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             <>
               {formFinal ? null : (
                 <>
+                  {config.state === "ready" ? (
+                    <p className="text-base font-medium">
+                      {recipientLine(link.target.kind, config.recipientName)}
+                    </p>
+                  ) : null}
                   <p className="text-sm text-muted-foreground">
                     {CHECKOUT_WORDS.oneEntityNotice}
                   </p>

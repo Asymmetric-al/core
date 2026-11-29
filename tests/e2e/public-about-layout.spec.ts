@@ -234,10 +234,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
       }
       await expect(links.nth(0)).toHaveAttribute("href", "/workers");
       await expect(links.nth(1)).toHaveAttribute("href", "/workers");
-      await expect(links.nth(2)).toHaveAttribute(
-        "href",
-        "/checkout?fund=general",
-      );
+      await expect(links.nth(2)).toHaveAttribute("href", "/workers");
       await expect(page.locator("html")).toHaveClass("light");
       // Public sections also inherit an enclosing dark surface. Keep this
       // compatibility check separate from the donor's forced-light document.

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -95,5 +101,115 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
     });
     expect(turnstile.reset).toHaveBeenCalledWith("widget-1");
+  });
+});
+
+describe("AL-2681 part C item 53: a security check that could not load offers a way to try again", () => {
+  async function failEveryLoad() {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const current = scripts();
+      expect(current).toHaveLength(1);
+      await act(async () => {
+        current[0]!.dispatchEvent(new Event("error"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_MS);
+      });
+    }
+  }
+
+  it("after three failed loads the page says so and offers to try again, and no charge is claimed either way", async () => {
+    await mount();
+    expect(
+      screen.queryByRole("button", { name: "Try the security check again" }),
+    ).toBeNull();
+    await failEveryLoad();
+    expect(scripts()).toHaveLength(0);
+    expect(
+      screen.getByText("We couldn't load our quick security check."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/charged/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Try the security check again" }),
+    ).toBeTruthy();
+  });
+
+  it("trying again loads the script anew, and the widget renders once it loads", async () => {
+    await mount();
+    await failEveryLoad();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Try the security check again" }),
+      );
+    });
+    const again = scripts();
+    expect(again).toHaveLength(1);
+    const turnstile = fakeTurnstile();
+    install(turnstile);
+    await act(async () => {
+      again[0]!.dispatchEvent(new Event("load"));
+    });
+    expect(turnstile.render).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText("We couldn't load our quick security check."),
+    ).toBeNull();
+  });
+});
+
+describe("AL-2681 part C fix round F5: 'Try the security check again' really tries again, and its message is announced", () => {
+  async function loadWithoutTheApi() {
+    const current = scripts();
+    expect(current).toHaveLength(1);
+    await act(async () => {
+      current[0]!.dispatchEvent(new Event("load"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+    });
+    return current[0]!;
+  }
+
+  it("a script that loads without defining the check's API is a failed load: its tag is removed and the next attempt requests the script again", async () => {
+    await mount();
+    const first = await loadWithoutTheApi();
+    expect(first.isConnected).toBe(false);
+    expect(scripts()).toHaveLength(1);
+    expect(scripts()[0]).not.toBe(first);
+  });
+
+  it("after three such loads, the button requests the script again, and the widget renders once it defines the API", async () => {
+    await mount();
+    for (let attempt = 1; attempt <= 3; attempt += 1) await loadWithoutTheApi();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Try the security check again" }),
+      );
+    });
+    expect(scripts()).toHaveLength(1);
+    const turnstile = fakeTurnstile();
+    install(turnstile);
+    await act(async () => {
+      scripts()[0]!.dispatchEvent(new Event("load"));
+    });
+    expect(turnstile.render).toHaveBeenCalledTimes(1);
+  });
+
+  it("the status region is there, empty, before the message appears in it", async () => {
+    await mount();
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const current = scripts();
+      await act(async () => {
+        current[0]!.dispatchEvent(new Event("error"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RETRY_MS);
+      });
+    }
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe(
+      "We couldn't load our quick security check.",
+    );
   });
 });

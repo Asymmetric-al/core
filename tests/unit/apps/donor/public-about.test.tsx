@@ -103,7 +103,7 @@ describe("public About route", () => {
     ).toEqual([
       ["Explore the Frontlines", "/workers"],
       ["View Directory", "/workers"],
-      ["Support Urgent Needs", "/checkout?fund=general"],
+      ["Choose who to support", "/workers"],
     ]);
     const breadcrumb = JSON.parse(
       route.querySelector('script[type="application/ld+json"]')!.textContent!,
