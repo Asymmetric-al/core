@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -130,6 +131,7 @@ export interface TaskDialogProps {
   initialStatus?: TaskStatus;
   onSuccess?: (task: Task) => void;
   onClose?: () => void;
+  onNotSetUp?: () => void;
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -140,6 +142,7 @@ function useMissionaryTaskForm(options: {
   initialStatus?: TaskStatus;
   onClose?: () => void;
   onSuccess?: (task: Task) => void;
+  onNotSetUp?: () => void;
   profileId?: string;
   setOpen?: (open: boolean) => void;
   task?: Task | null;
@@ -149,6 +152,7 @@ function useMissionaryTaskForm(options: {
     initialStatus,
     onClose,
     onSuccess,
+    onNotSetUp,
     profileId,
     setOpen,
     task,
@@ -163,7 +167,7 @@ function useMissionaryTaskForm(options: {
     validators: {
       onChange: taskSchema,
     },
-    onSubmit: async ({ value }) => {
+    onSubmit: async ({ value, formApi }) => {
       if (!profileId) {
         toast.error("Not authenticated");
         return;
@@ -192,11 +196,24 @@ function useMissionaryTaskForm(options: {
           task ? "Task updated successfully" : "Task created successfully",
         );
 
+        formApi.reset(
+          task
+            ? value
+            : createInitialTaskFormValues({
+                task,
+                defaultDonorId,
+                initialStatus,
+              }),
+        );
         setOpen?.(false);
         onSuccess?.(result);
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+        if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
+          onNotSetUp();
+          return;
+        }
         const message =
           error instanceof Error ? error.message : "Failed to save task";
         toast.error(message);
@@ -505,6 +522,7 @@ export function TaskDialog({
   initialStatus,
   onSuccess,
   onClose,
+  onNotSetUp,
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -517,9 +535,15 @@ export function TaskDialog({
   const setOpen = isControlled ? controlledOnOpenChange : setInternalOpen;
 
   const [donors, setDonors] = React.useState<TaskPartner[]>([]);
-  const [loadingDonors, setLoadingDonors] = React.useState(false);
+  const [partnersRead, setPartnersRead] = React.useState<
+    "pending" | "loaded" | "failed"
+  >("pending");
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
+  const notSetUpRef = React.useRef(onNotSetUp);
+  React.useEffect(() => {
+    notSetUpRef.current = onNotSetUp;
+  }, [onNotSetUp]);
 
   const isEditing = !!task;
   const initialFormValues = React.useMemo(
@@ -538,38 +562,42 @@ export function TaskDialog({
     initialStatus,
     onClose,
     onSuccess,
+    onNotSetUp,
     profileId: profile?.id,
     setOpen,
   });
 
-  const fetchDonors = React.useCallback(async () => {
-    if (!profile?.id) {
-      return;
-    }
-
-    setLoadingDonors(true);
-
-    try {
-      // The workspace's redacted partner list, through the own-API wrapper.
-      setDonors(await listMissionaryTaskPartners());
-    } catch (error) {
-      console.error("Error fetching donors:", error);
-    } finally {
-      setLoadingDonors(false);
-    }
-  }, [profile?.id]);
-
+  const wantsPartners =
+    open === true && Boolean(profile?.id) && partnersRead === "pending";
   React.useEffect(() => {
-    if (open && profile?.id && donors.length === 0 && !loadingDonors) {
-      void fetchDonors();
-    }
-  }, [open, profile?.id, donors.length, loadingDonors, fetchDonors]);
+    if (!wantsPartners) return;
+    const controller = new AbortController();
+    void listMissionaryTaskPartners(controller.signal).then(
+      (partners) => {
+        if (controller.signal.aborted) return;
+        setDonors(partners);
+        setPartnersRead("loaded");
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
+          notSetUpRef.current();
+          return;
+        }
+        console.error("Error fetching partners:", error);
+        setPartnersRead("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [wantsPartners]);
 
+  const identity = `${task?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
+  const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (open) {
-      form.reset(initialFormValues);
-    }
-  }, [open, form, initialFormValues]);
+    if (shownIdentity.current === identity) return;
+    shownIdentity.current = identity;
+    form.reset(initialFormValues);
+  }, [form, identity, initialFormValues]);
 
   const handleClose = React.useCallback(() => {
     form.reset(initialFormValues);
@@ -640,9 +668,24 @@ export function TaskDialog({
               donors={donors}
               selectedPartner={task?.donor}
               form={form}
-              loadingDonors={loadingDonors}
+              loadingDonors={partnersRead === "pending"}
               onDonorSearchOpenChange={setDonorSearchOpen}
             />
+            {partnersRead === "failed" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="alert" className="text-sm text-destructive">
+                  Couldn’t load your partners.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPartnersRead("pending")}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
 
             <TaskDescriptionField form={form} />
             <TaskNotesField form={form} />

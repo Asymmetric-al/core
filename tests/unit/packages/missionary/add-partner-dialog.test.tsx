@@ -254,6 +254,50 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(sent(1).key).not.toBe(sent(0).key);
   });
 
+  it("hands a not-set-up answer to the page, with no toast; under the page's notice the dialog is gone, and when the page comes back the details are still in the form (WP7 1d, issue 2835 item 2; pull request 2884 F5: the dialog no longer closes itself, the page hides it)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    boundary.fetch.mockResolvedValueOnce(
+      answer(409, {
+        error:
+          "Your sign-in isn’t connected to a worker record in this organization yet.",
+        code: "WORKER_RECORD_NOT_SET_UP",
+      }),
+    );
+    const onNotSetUp = vi.fn();
+    function Page() {
+      const [open, setOpen] = React.useState(false);
+      const [notSetUp, setNotSetUp] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setNotSetUp(false)}>
+            Repair
+          </button>
+          <AddPartnerDialog
+            open={open && !notSetUp}
+            onOpenChange={setOpen}
+            onNotSetUp={() => {
+              onNotSetUp();
+              setNotSetUp(true);
+            }}
+            trigger={<Button>Open partner</Button>}
+          />
+        </>
+      );
+    }
+    render(<Page />);
+    await openDialog();
+    fillValidFields("Unconnected partner");
+    await submit();
+    await waitFor(() => expect(onNotSetUp).toHaveBeenCalledTimes(1));
+    expect(boundary.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Repair" }));
+    await screen.findByRole("dialog");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Unconnected partner",
+    );
+  });
+
   it("after a lost answer the other button, given the same partner, sends the same submission key, so the server answers the partner it stored; a later new partner gets a new key (AL-2678 WP5 rest, brief section 4)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     boundary.fetch

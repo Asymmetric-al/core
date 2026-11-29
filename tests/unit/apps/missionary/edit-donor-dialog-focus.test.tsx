@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EditDonorDialog } from "../../../../apps/missionary/app/donors/edit-donor-dialog";
@@ -65,6 +66,63 @@ it("parks focus on the form while saving, then returns it to Save on failure", a
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Save Changes" }),
     ),
+  );
+});
+
+function Page() {
+  const [open, setOpen] = useState(true);
+  const [notSetUp, setNotSetUp] = useState(false);
+  return (
+    <>
+      <p data-testid="page-notice">{notSetUp ? "not set up" : ""}</p>
+      <button type="button" onClick={() => setNotSetUp(false)}>
+        Repair
+      </button>
+      <button type="button" onClick={() => setOpen(true)}>
+        Edit partner
+      </button>
+      <EditDonorDialog
+        donor={donor}
+        open={open && !notSetUp}
+        onOpenChange={setOpen}
+        onNotSetUp={() => setNotSetUp(true)}
+      />
+    </>
+  );
+}
+
+it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
+  const { toast } = await import("sonner");
+  vi.mocked(toast.error).mockClear();
+  boundary.update.mockResolvedValueOnce({
+    ok: false,
+    error:
+      "Your sign-in isn’t connected to a worker record in this organization yet.",
+    status: 409,
+    code: "WORKER_RECORD_NOT_SET_UP",
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  render(<Page />);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Avery Stone-Lee" },
+  });
+  pressSave();
+  await waitFor(() =>
+    expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(toast.error).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Repair" }));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe(
+    "Avery Stone-Lee",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Edit partner" }));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe(
+    "Avery Stone",
   );
 });
 

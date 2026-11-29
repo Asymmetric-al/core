@@ -213,6 +213,7 @@ export function DonorsPageActivityDialogs() {
           editDialog.close();
         }}
         onSuccess={refreshDonors}
+        onNotSetUp={view.status.refusedNotSetUp}
         open={editDialog.isOpen}
       />
     </>

@@ -1,21 +1,17 @@
 import { ownApiFetch } from "@asym/database/own-api";
+import { readRouteRefusal } from "@asym/database/worker-record-state";
 
 import type { EditDonorFormValues } from "./edit-donor-form-model";
 
 export type DonorActivityType = "note" | "call" | "meeting" | "email";
-export type DonorMutationResult = { ok: true } | { ok: false; error: unknown };
+export type DonorMutationResult =
+  { ok: true } | { ok: false; error: unknown; status?: number; code?: string };
 
-async function readDonorMutationError(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as { error?: unknown };
-    if (typeof body.error === "string" && body.error.length > 0) {
-      return body.error;
-    }
-  } catch {
-    // Fall through to a status-derived message when the response is not JSON.
-  }
-
-  return `Donor mutation failed with status ${response.status}`;
+function readDonorMutationRefusal(response: Response) {
+  return readRouteRefusal(
+    response,
+    `Donor mutation failed with status ${response.status}`,
+  );
 }
 
 async function requestDonorMutation(
@@ -36,7 +32,13 @@ async function requestDonorMutation(
     );
 
     if (!response.ok) {
-      return { ok: false, error: await readDonorMutationError(response) };
+      const { error, code } = await readDonorMutationRefusal(response);
+      return {
+        ok: false,
+        error,
+        status: response.status,
+        ...(code ? { code } : {}),
+      };
     }
 
     return { ok: true };

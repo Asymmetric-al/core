@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import React from "react";
@@ -420,6 +421,17 @@ describe("missionary home", () => {
     offersNothingRefused();
   });
 
+  it("WP7 1d, issue 2835 item 3: when only the follow-request count answers it, Home shows the one notice and offers nothing that would be refused (red: Home with Add partner and Write an update)", () => {
+    setup();
+    mocks.followRequests.mockReturnValue({
+      data: undefined,
+      error: NOT_SET_UP,
+    });
+    show();
+    expect(notice()).toBeTruthy();
+    offersNothingRefused();
+  });
+
   it("fix round C5: when the portal answers it, the notice comes with no subtitle and no action link (red: Add partner and Write an update above the notice)", () => {
     setup({ data: undefined, error: NOT_SET_UP });
     show();
@@ -448,6 +460,51 @@ describe("missionary home", () => {
       "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
     );
     expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
+  const showAgain = (view: ReturnType<typeof show>) =>
+    view.rerender(
+      <MotionProvider>
+        <DashboardHome
+          missionaryId="explicit-fixture"
+          belowHeaderSlot={<p>Inserted dashboard content</p>}
+        />
+      </MotionProvider>,
+    );
+
+  it("2884 F7: when the answer replaces a Home in use, focus goes to the notice and the status region stays quiet, so the sentence is said once (red: focus is left on nothing)", async () => {
+    setup();
+    const view = show();
+    screen.getByRole("link", { name: "Add partner" }).focus();
+    mocks.followRequests.mockReturnValue({
+      data: undefined,
+      error: NOT_SET_UP,
+    });
+    showAgain(view);
+    await waitFor(() => expect(document.activeElement).toBe(notice()));
+    expect(screen.getByTestId("worker-record-status").textContent).toBe("");
+  });
+
+  it("2884 F7: after a Try again that meets the answer, focus goes to the notice (red: focus is left on nothing)", async () => {
+    setup({ error: new Error("Local fixture failure"), data: undefined });
+    const view = show();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    setup({ data: undefined, error: NOT_SET_UP });
+    showAgain(view);
+    await waitFor(() => expect(document.activeElement).toBe(notice()));
+  });
+
+  it("2884 F7: on a first load the notice takes no focus and the status region says the sentence", async () => {
+    setup({ isLoading: true, data: undefined });
+    const view = show();
+    setup({ data: undefined, error: NOT_SET_UP });
+    showAgain(view);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(notice()).toBeTruthy();
+    expect(document.activeElement).not.toBe(notice());
+    expect(screen.getByTestId("worker-record-status").textContent).not.toBe("");
   });
 
   it("names the busy loading group while keeping the inserted content", () => {
