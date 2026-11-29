@@ -1554,6 +1554,35 @@ which runs that run's commit and workflow again.
 **Rollback.** Revert the apps; the presentations stay, since pages key on
 them. Admin never goes below WP6 part 2b's release.
 
+### The review's locks (WP7 pull request 1: `20261127070000`)
+
+The file's own note on locks (its header, "Locks.", lines 62-73) says
+"readers pass, writers wait". That holds for `public.tenants`,
+`public.missionaries` and `public.parties`, which it locks in
+`SHARE ROW EXCLUSIVE`. It is wrong for `public.posts`: line 111 takes
+`ACCESS EXCLUSIVE`, which conflicts with every lock, a plain `SELECT`
+included, and holds it to `COMMIT`. Until the file commits, every read of
+`posts` waits: the public and donor feeds, the missionary's Updates page,
+Mission Control's review queue, and every read whose policy or embed reaches
+`posts` (a post's comments and reactions among them). While the file still
+waits for that lock, later reads of `posts` queue behind it too. The file is
+applied and is not edited (council R9), so the correction is here.
+
+For a release that carries it:
+
+- The wait lasts as long as the file's work after the lock: the backfill of
+  every post (approved, its author, withheld where its worker is restricted)
+  and its policy and function changes. Count the posts first, read-only:
+  `SELECT count(*) FROM public.posts;` (36 on `develop`'s seed).
+- `lock_timeout` (5s) bounds the wait for the lock, not how long it is held.
+  A long reader of `posts` makes the file stop with `55P03` before anything
+  is applied; dispatch the release again when the database is quiet.
+- A read that arrives while the lock is held waits for it, and fails if its
+  own `lock_timeout` (when it is not zero) or its `statement_timeout` runs
+  out first. Release when the sites are quiet.
+- Its committed-check and recovery are in the file's header ("Recovery."),
+  with "If the migration committed but its ledger row is missing" above.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's

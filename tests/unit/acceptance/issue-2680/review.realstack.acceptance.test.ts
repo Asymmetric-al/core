@@ -384,13 +384,14 @@ describe.skipIf(!ADMIN_URL)(
         const later = await submit(missionary, id.TA, "Waits again");
         expect((await state(later)).review_state).toBe("submitted");
 
-        const policies = async (caller: Who) =>
-          (
-            await read(
-              caller,
-              "select mode from public.publication_policies order by mode",
-            )
-          ).rows;
+        const policies = async (caller: Who) => {
+          const r = await read(
+            caller,
+            "select mode from public.publication_policies order by mode",
+          );
+          expect(r.code, r.message).toBeNull();
+          return r.rows;
+        };
         expect(await policies(admin)).toEqual([{ mode: "review" }]);
         expect(await policies(reviewer)).toEqual([{ mode: "review" }]);
         for (const caller of [follower, missionary, staffBnamingA])
@@ -615,13 +616,14 @@ describe.skipIf(!ADMIN_URL)(
             [`public.${table}`],
           );
           expect(forced.rows[0].relforcerowsecurity, table).toBe(true);
-          const seen = async (caller: Who | null) =>
-            (
-              await read(
-                caller,
-                `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`,
-              )
-            ).rows.map((r) => r.post_id);
+          const seen = async (caller: Who | null) => {
+            const r = await read(
+              caller,
+              `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`,
+            );
+            expect(r.code, `${table}: ${r.message}`).toBeNull();
+            return r.rows.map((row) => row.post_id);
+          };
           expect(await seen(null), table).toEqual([post]);
           expect(await seen(follower), table).toEqual([post]);
           expect(await seen(followerInB), table).toEqual([]);
