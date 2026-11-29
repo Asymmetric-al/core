@@ -116,10 +116,35 @@ export type IntakeRefusal = {
   status: number;
   error: string;
   bucket?: string;
+  retryAfterSeconds?: unknown;
   minCents?: number;
   maxCents?: number;
   currency?: string;
 };
+
+function waitOf(seconds: unknown): string | null {
+  if (
+    typeof seconds !== "number" ||
+    !Number.isInteger(seconds) ||
+    seconds < 1 ||
+    seconds > 600
+  )
+    return null;
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+function bucketWords(refusal: IntakeRefusal): string {
+  const wait = waitOf(refusal.retryAfterSeconds);
+  if (refusal.bucket === "person")
+    return wait
+      ? `You've started several gifts recently. Your card wasn't charged. Try again in ${wait}.`
+      : CHECKOUT_WORDS.personBucket;
+  return wait
+    ? `Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in ${wait}.`
+    : CHECKOUT_WORDS.addressBucket;
+}
 
 export function intakeRefusalWords(
   refusal: IntakeRefusal,
@@ -127,10 +152,7 @@ export function intakeRefusalWords(
   guestOffered = true,
 ): string {
   const { status, error } = refusal;
-  if (status === 429)
-    return refusal.bucket === "person"
-      ? CHECKOUT_WORDS.personBucket
-      : CHECKOUT_WORDS.addressBucket;
+  if (status === 429) return bucketWords(refusal);
   if (status === 401)
     return paymentMayExist
       ? CHECKOUT_WORDS.signInRequiredUnconfirmed
