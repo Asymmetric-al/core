@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
+import { keySetWatch } from "./password-recovery-session";
 import { redirectInTenant } from "./tenant-server";
 
 import type { AppId } from "./demo-login";
@@ -50,27 +51,6 @@ function providerRefusedTheSession(error: unknown): boolean {
     status < 500 &&
     status !== 429
   );
-}
-
-const KEY_SET_PATH = /\/\.well-known\/jwks\.json(?:[?#]|$)/;
-
-function keySetWatch() {
-  const watch = {
-    failed: false,
-    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = input instanceof Request ? input.url : String(input);
-      const keySet = KEY_SET_PATH.test(url);
-      try {
-        const response = await fetch(input, init);
-        if (keySet && !response.ok) watch.failed = true;
-        return response;
-      } catch (error) {
-        if (keySet) watch.failed = true;
-        throw error;
-      }
-    }) as typeof fetch,
-  };
-  return watch;
 }
 
 export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {

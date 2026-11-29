@@ -1,4 +1,7 @@
-import { readRecoveryWindow } from "@asym/auth/password-recovery-session";
+import {
+  keySetWatch,
+  readRecoveryWindow,
+} from "@asym/auth/password-recovery-session";
 import {
   createAnonymousClient,
   createClient,
@@ -336,10 +339,11 @@ export async function POST(request: Request) {
   if ("status" in change) return refuse(change);
 
   const witness = passwordSaveWitness();
+  const keySet = keySetWatch(witness.fetch);
   let supabase;
   let person;
   try {
-    supabase = await createClient(null, { fetch: witness.fetch });
+    supabase = await createClient(null, { fetch: keySet.fetch });
     const { data, error } = await supabase.auth.getUser();
     if (error && error.name !== "AuthSessionMissingError")
       return refuse(
@@ -356,7 +360,7 @@ export async function POST(request: Request) {
     let recovery: { startedAt: number } | null;
     let unused: boolean;
     try {
-      recovery = await readRecoveryWindow(supabase);
+      recovery = await readRecoveryWindow(supabase, undefined, keySet);
       recoveryToken =
         (await supabase.auth.getSession()).data.session?.access_token ?? null;
       unused =
