@@ -35,8 +35,14 @@ export const CHECKOUT_WORDS = {
   giftClosed:
     "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.",
   received: "Your gift was received.",
-  notSaved:
-    "We couldn't save this gift in your browser, so we didn't take the payment. Allow this site to store data, then try again.",
+  notStored:
+    "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
+  earlierUnconfirmed:
+    "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
+  openElsewhere:
+    "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
+  noLocks:
+    "This browser can't keep a gift from being paid twice, so this page can't take a payment. Please give from a current browser.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
   targetNotFound:
@@ -106,13 +112,28 @@ const DETAIL_REFUSALS = new Set([
   "fee_cover_out_of_range",
 ]);
 
-const BEFORE_LOOKUP = new Set([
-  "payment_not_started",
-  "challenge_required",
-  "challenge_failed",
-  "actor_not_admitted",
-  "actor_required",
+const ABOUT_THIS_ATTEMPT = new Set([
+  "gift_already_completed",
+  "gift_closed",
+  "idempotency_key_reused",
 ]);
+
+export function notStoredWords(paymentMayExist: boolean): string {
+  return paymentMayExist
+    ? `${CHECKOUT_WORDS.notStored} ${CHECKOUT_WORDS.earlierUnconfirmed}`
+    : CHECKOUT_WORDS.notStored;
+}
+
+export function claimWords(
+  claim:
+    | { state: "busy" }
+    | { state: "unsupported" }
+    | { state: "unstorable"; mayHavePayment: boolean },
+): string {
+  if (claim.state === "busy") return CHECKOUT_WORDS.openElsewhere;
+  if (claim.state === "unsupported") return CHECKOUT_WORDS.noLocks;
+  return notStoredWords(claim.mayHavePayment);
+}
 
 export type IntakeRefusal = {
   status: number;
@@ -173,19 +194,18 @@ export function intakeRefusalWords(
   guestOffered = true,
 ): string {
   const { status, error } = refusal;
+  if (paymentMayExist && !ABOUT_THIS_ATTEMPT.has(error)) {
+    if (status === 401) return CHECKOUT_WORDS.signInRequiredUnconfirmed;
+    if (error === "giving_unavailable")
+      return CHECKOUT_WORDS.unavailableUnconfirmed;
+    return CHECKOUT_WORDS.unconfirmed;
+  }
   if (status === 429) return bucketWords(refusal);
   if (status === 401)
-    return paymentMayExist
-      ? CHECKOUT_WORDS.signInRequiredUnconfirmed
-      : guestOffered
-        ? CHECKOUT_WORDS.signInRequired
-        : CHECKOUT_WORDS.signInRequiredNoGuest;
-  if (error === "giving_unavailable")
-    return paymentMayExist
-      ? CHECKOUT_WORDS.unavailableUnconfirmed
-      : CHECKOUT_WORDS.unavailable;
-  if (paymentMayExist && BEFORE_LOOKUP.has(error))
-    return CHECKOUT_WORDS.unconfirmed;
+    return guestOffered
+      ? CHECKOUT_WORDS.signInRequired
+      : CHECKOUT_WORDS.signInRequiredNoGuest;
+  if (error === "giving_unavailable") return CHECKOUT_WORDS.unavailable;
   if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
   if (error === "challenge_required" || error === "challenge_failed")
     return CHECKOUT_WORDS.challenge;
@@ -211,9 +231,7 @@ export function intakeRefusalWords(
     );
   if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
     return CHECKOUT_WORDS.detailsRefused;
-  return paymentMayExist
-    ? CHECKOUT_WORDS.unconfirmed
-    : CHECKOUT_WORDS.notStarted;
+  return CHECKOUT_WORDS.notStarted;
 }
 
 export type HeldPayment = {
