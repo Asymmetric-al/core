@@ -326,16 +326,23 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts).toHaveLength(0);
   });
 
-  test("F1: with localStorage disabled in the browser, Give, the confirmation's answer lost, Give again in the same tab: one intent requested, and the page goes on with that payment", async ({
+  test("F1: with localStorage refusing every write the page makes (a full store), Give, the confirmation's answer lost, Give again in the same tab: one intent requested, and the page goes on with that payment", async ({
     page,
   }) => {
     await page.context().addInitScript(() => {
-      Object.defineProperty(window, "localStorage", {
-        configurable: true,
-        get() {
-          throw new DOMException("The operation is insecure.", "SecurityError");
-        },
-      });
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (this === window.localStorage && key.startsWith("asym.checkout."))
+          throw new DOMException(
+            "The quota has been exceeded.",
+            "QuotaExceededError",
+          );
+        return setItem.call(this, key, value);
+      };
     });
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [LOST] });
