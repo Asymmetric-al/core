@@ -610,3 +610,40 @@ describe("AL-2681 part C item 50: a payment is handed to the browser only when i
     ).toEqual({ paymentIntentId: "pi_inline1" });
   });
 });
+
+describe("AL-2681 part C item 55: a refusal is a deferral, never work done", () => {
+  it("a claim refused for an organization or a binding that is not active is counted as deferred, not handled", async () => {
+    const { rpc } = fakeRpc(
+      [OP, OP2, OP3].map((id) => ({
+        kind: "operation",
+        id,
+        tenant_id: TENANT,
+        detail: "create_payment",
+      })),
+    );
+    const outcomes: Record<string, string> = {
+      [OP]: "organization_inactive",
+      [OP2]: "binding_inactive",
+      [OP3]: "closed",
+    };
+    const runOperation = vi.fn(
+      async ({ operationId }: { operationId: string }) => ({
+        sent: false,
+        claim: {
+          data: { outcome: outcomes[operationId], operation_id: operationId },
+          error: null,
+        },
+      }),
+    );
+    const result = await runMoneySchedule(
+      deps({ runOperation: runOperation as never }, rpc),
+    );
+    expect(result.parts[0]).toMatchObject({
+      part: "worker",
+      status: "done",
+      handled: 1,
+      failures: 0,
+      deferred: 2,
+    });
+  });
+});
