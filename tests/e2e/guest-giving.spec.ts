@@ -424,7 +424,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts).toHaveLength(0);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.notStarted)).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveText(WORDS.notStarted);
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      WORDS.notStarted,
+    );
     await expectNoSeriousAxeViolations(page);
     await waitForReset(page);
     await waitForChallenge(page);
