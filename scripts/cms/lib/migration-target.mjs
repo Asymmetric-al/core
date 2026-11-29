@@ -7,7 +7,7 @@ import {
   isLoopbackDatabaseUrl,
   libpqQueryEntries,
 } from "../../../packages/env/src/database-url.mjs";
-import { readDatabaseCa } from "../../release/release-database.mjs";
+import { readDatabaseCa } from "../../release/lib/release-environment.mjs";
 import { CMS_MIGRATION_ROLE } from "./migration-connection.mjs";
 import { assertProjectCaFile } from "./postgres.mjs";
 
