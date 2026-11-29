@@ -78,6 +78,26 @@ export function registrationMail(
   return { subject, text, html };
 }
 
+export function invitationMail(
+  organization: string | null,
+  url: string,
+  role: "staff" | "missionary",
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const place =
+    role === "staff" ? "Mission Control" : "the missionary workspace";
+  const subject = `You’re invited to join ${name}`;
+  const text = [
+    `${name} invited you to join them in ${place}.`,
+    "",
+    `To accept, open this link: ${url}`,
+    "",
+    "The link works once, in one browser, until the invitation expires. If you didn’t expect this, ignore this email.",
+  ].join("\n");
+  const html = `<p>${escape(name)} invited you to join them in ${escape(place)}.</p><p><a href="${escape(url)}">Accept the invitation</a></p><p>The link works once, in one browser, until the invitation expires. If you didn’t expect this, ignore this email.</p>`;
+  return { subject, text, html };
+}
+
 export async function sendAuthMail(
   sender: AuthSender,
   to: string,

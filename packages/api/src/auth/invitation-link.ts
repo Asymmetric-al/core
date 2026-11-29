@@ -1,0 +1,123 @@
+import { APP_BASE_PATHS } from "@asym/database/app-base-path";
+
+import { generateProviderToken } from "./auth-links";
+import { invitationMail, sendAuthMail, type AuthSender } from "./auth-mail";
+import { linkOrigin } from "./link-request";
+import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
+import { hasHardSuppression } from "../identity/auth-mail-store";
+import {
+  admitLinkRecipient,
+  extendLinkIssuanceLease,
+  homeNameGeneration,
+  issueProtectedLink,
+  releaseLinkIssuanceLease,
+  takeLinkIssuanceLease,
+} from "../identity/protected-links";
+
+export const INVITATION_LINK_MAX_SECONDS = 7 * 24 * 60 * 60;
+const SEND_LEASE_SECONDS = 300;
+
+export interface InvitationDelivery {
+  tenantId: string;
+  email: string;
+  role: "staff" | "missionary";
+  invitation: { selector: string; verifier: string; expiresAt: string };
+  visitor: string | null;
+  sender: AuthSender;
+}
+
+export type InvitationMailOutcome = "sent" | "not-sent" | "unavailable";
+
+function lifetimeOf(expiresAt: string): number {
+  const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
+  return Number.isFinite(left)
+    ? Math.min(INVITATION_LINK_MAX_SECONDS, left)
+    : 0;
+}
+
+export async function mailInvitationLink(
+  delivery: InvitationDelivery,
+): Promise<InvitationMailOutcome> {
+  const surface = delivery.role === "staff" ? "staff" : "missionary";
+  const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
+  if (lifetimeSeconds < 60) return "not-sent";
+  try {
+    const generation = await homeNameGeneration(delivery.tenantId, surface);
+    if (!generation) return "not-sent";
+    if (await hasHardSuppression(delivery.tenantId, delivery.email))
+      return "not-sent";
+    if (
+      !(await admitLinkRecipient(
+        generation,
+        surface,
+        "invitation",
+        delivery.email,
+      ))
+    )
+      return "not-sent";
+    const lease = await takeLinkIssuanceLease(delivery.email);
+    if (!lease) return "not-sent";
+    try {
+      const login = await generateProviderToken(
+        "signup",
+        delivery.email,
+        delivery.visitor,
+      );
+      if (login === "unavailable") return "unavailable";
+      const { selector, verifier } = newLinkSecrets();
+      const issued = await issueProtectedLink({
+        nameGeneration: generation,
+        surface,
+        kind: "invitation",
+        recipientUserId: login?.userId ?? null,
+        recipientEmail: delivery.email,
+        selector,
+        verifierDigest: verifierDigest(selector, verifier),
+        sealedCredential: sealWithVerifier(
+          JSON.stringify({
+            selector: delivery.invitation.selector,
+            verifier: delivery.invitation.verifier,
+            email: delivery.email,
+          }),
+          verifier,
+          {
+            tenantId: delivery.tenantId,
+            nameGeneration: generation,
+            surface,
+            kind: "invitation",
+            selector,
+          },
+        ),
+        lifetimeSeconds,
+      });
+      if (!issued) return "not-sent";
+      const base =
+        surface === "staff" ? APP_BASE_PATHS.admin : APP_BASE_PATHS.missionary;
+      const url = `${linkOrigin(issued.host)}${base}/auth/link/${selector}#v1.${verifier}`;
+      if (
+        !(await extendLinkIssuanceLease(
+          delivery.email,
+          lease,
+          SEND_LEASE_SECONDS,
+        ))
+      )
+        return "not-sent";
+      const sent = await sendAuthMail(
+        delivery.sender,
+        delivery.email,
+        invitationMail(delivery.sender.fromName, url, delivery.role),
+        `auth-link:${selector}`,
+      );
+      return sent ? "sent" : "unavailable";
+    } finally {
+      try {
+        await releaseLinkIssuanceLease(delivery.email, lease);
+      } catch {
+        console.error("[auth] invitation_lease_not_released");
+      }
+    }
+  } catch {
+    console.error("[auth] invitation_link_unavailable");
+    return "unavailable";
+  }
+}
