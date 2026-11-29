@@ -1,3 +1,12 @@
+import { FRONT_VISITOR_HEADER } from "@asym/auth/front-stamp";
+import {
+  isOperationsAddress,
+  operationsNamesFromEnv,
+} from "@asym/auth/operator-area";
+import {
+  appBasePath,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 
 export const SIGN_IN_PASSWORD_MAX_LENGTH = 1024;
@@ -75,8 +84,18 @@ function clientKey(entry: string): string | null {
     .join(":")}::/64`;
 }
 
+function behindTheFront(request: Request): boolean {
+  return (
+    isServeUnderPathsEnabled() &&
+    appBasePath() !== "" &&
+    !isOperationsAddress(request.headers, operationsNamesFromEnv(process.env))
+  );
+}
+
 export function signInClientAddress(request: Request): string | null {
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0];
+  const first = behindTheFront(request)
+    ? request.headers.get(FRONT_VISITOR_HEADER)
+    : request.headers.get("x-forwarded-for")?.split(",")[0];
   return first ? clientKey(first) : null;
 }
 

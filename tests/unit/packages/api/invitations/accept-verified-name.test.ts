@@ -45,6 +45,17 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000b2";
 
 let rpc: ReturnType<typeof vi.fn>;
+let setHeader: ReturnType<typeof vi.fn>;
+
+function answering(answer: ReturnType<typeof accepted>) {
+  const call = Object.assign(Promise.resolve(answer), {
+    setHeader: (name: string, value: string) => {
+      setHeader(name, value);
+      return call;
+    },
+  });
+  return call;
+}
 
 function accepted(tenantId: string) {
   return {
@@ -78,7 +89,8 @@ function accept(headers: Record<string, string> = {}) {
 
 beforeEach(() => {
   h.hasSession.mockReturnValue(true);
-  rpc = vi.fn().mockResolvedValue(accepted(TA));
+  setHeader = vi.fn();
+  rpc = vi.fn().mockImplementation(() => answering(accepted(TA)));
   h.createSessionClient.mockResolvedValue({
     auth: {
       getUser: vi
@@ -137,8 +149,13 @@ describe("on: an accepted invitation lands on the name's address", () => {
     });
   });
 
+  it("names the name's organization to the database as x-asym-tenant, so the command refuses another organization's invitation before it writes (N4 1b, issue 2877 item 1)", async () => {
+    await accept({ "x-asym-name-tenant": TA });
+    expect(setHeader).toHaveBeenCalledWith("x-asym-tenant", TA);
+  });
+
   it("sends an invitation of another organization to /no-access", async () => {
-    rpc.mockResolvedValue(accepted(TB));
+    rpc.mockImplementation(() => answering(accepted(TB)));
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -159,5 +176,6 @@ describe.each([
       const response = await accept(headers);
       expect(await response.json()).toMatchObject({ redirectPath: `/${TA}` });
     }
+    expect(setHeader).not.toHaveBeenCalled();
   });
 });
