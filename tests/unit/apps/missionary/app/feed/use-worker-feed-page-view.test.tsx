@@ -516,7 +516,7 @@ describe("composer autosave", () => {
     expect(result.current.postContent).toBe("<p>Draft, edited</p>");
   });
 
-  it("serializes overlapping autosaves before publishing", async () => {
+  it("serializes overlapping autosaves before publishing (since the 1e fix round, F1: a second autosave waits for the first, so the publish follows the first)", async () => {
     mockFeed();
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
@@ -542,15 +542,12 @@ describe("composer autosave", () => {
     act(() => {
       publishing = result.current.handlePost("published");
     });
-    await act(async () => finish[0](jsonResponse(200, { post: draft })));
-    expect(patchCalls()).toHaveLength(2);
-    expect(JSON.parse(String(patchCalls()[1][1]?.body)).status).toBe("draft");
     await act(async () => {
-      finish[1](jsonResponse(200, { post: draft }));
+      finish[0](jsonResponse(200, { post: draft }));
       await publishing;
     });
-    expect(patchCalls()).toHaveLength(3);
-    expect(JSON.parse(String(patchCalls()[2][1]?.body))).toMatchObject({
+    expect(patchCalls()).toHaveLength(2);
+    expect(JSON.parse(String(patchCalls()[1][1]?.body))).toMatchObject({
       status: "published",
       content: "<p>Latest edit</p>",
     });
@@ -1323,6 +1320,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           heldAnswers.push(() => resolve(answer)),
         );
       }
+      if (patched && init?.method === "DELETE") {
+        stored.delete(patched[1]!);
+        return jsonResponse(200, { success: true });
+      }
       const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
       if (withdrawn) {
         const row = stored.get(withdrawn[1]!)!;
@@ -2023,7 +2024,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         if (view.result.current.pendingEdit)
           act(() => view.result.current.confirmEditPost());
         expect(view.result.current.postContent).toBe("<p>Other tab</p>");
-        expect(view.result.current.saveHold).toBeNull();
+        expect(view.result.current.saveHold?.message).toBe(
+          "Refresh this update before you save it. What you wrote is still here.",
+        );
       });
 
       it("F2: a save that ends in a changed hold leaves the writing unsaved, so Reload and Edit ask before they replace it", async () => {
