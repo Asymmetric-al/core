@@ -11,7 +11,7 @@ export type GiftKeyInputs = {
   sourceSiteId: string | null;
 };
 
-type StoredKey = { key: string; at: number };
+type StoredKey = { key: string; at: number; handedOut?: true };
 
 export type StoredPayment = {
   key: string;
@@ -70,12 +70,16 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
 
 function storedKey(shared: StorageLike | null, name: string): StoredKey | null {
   const entry = read<Partial<StoredKey>>(shared, name);
-  return entry &&
-    typeof entry.key === "string" &&
-    entry.key !== "" &&
-    typeof entry.at === "number"
-    ? { key: entry.key, at: entry.at }
-    : null;
+  if (
+    !entry ||
+    typeof entry.key !== "string" ||
+    entry.key === "" ||
+    typeof entry.at !== "number"
+  )
+    return null;
+  return entry.handedOut === true
+    ? { key: entry.key, at: entry.at, handedOut: true }
+    : { key: entry.key, at: entry.at };
 }
 
 function keyEntries(shared: ListedStorage | null): Array<[string, StoredKey]> {
@@ -115,8 +119,25 @@ export function heldGiftKeys(shared: ListedStorage | null): string[] {
   return keyEntries(shared).map(([, entry]) => entry.key);
 }
 
-export function holdsAnyLiveKey(shared: ListedStorage | null): boolean {
-  return keyEntries(shared).length > 0;
+export function markPaymentHandedOut(
+  shared: ListedStorage | null,
+  key: string,
+) {
+  for (const [name, entry] of keyEntries(shared))
+    if (entry.key === key) write(shared, name, { ...entry, handedOut: true });
+}
+
+export function paymentHandedOutFor(
+  shared: ListedStorage | null,
+  key: string,
+): boolean {
+  return keyEntries(shared).some(
+    ([, entry]) => entry.key === key && entry.handedOut === true,
+  );
+}
+
+export function holdsAnyHandedOutKey(shared: ListedStorage | null): boolean {
+  return keyEntries(shared).some(([, entry]) => entry.handedOut === true);
 }
 
 const SECRET_PARAMS = [

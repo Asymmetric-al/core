@@ -23,7 +23,9 @@ import {
   forgetGiftKey,
   forgetPayment,
   giftKeyFor,
-  holdsAnyLiveKey,
+  holdsAnyHandedOutKey,
+  markPaymentHandedOut,
+  paymentHandedOutFor,
   rememberedPayment,
   rememberPayment,
   safeStorage,
@@ -343,7 +345,11 @@ function GiveForm(props: {
       }
       if (!token) {
         setOutcome(
-          say(reused ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.challenge),
+          say(
+            paymentHandedOutFor(shared, key)
+              ? CHECKOUT_WORDS.unconfirmed
+              : CHECKOUT_WORDS.challenge,
+          ),
         );
         return;
       }
@@ -377,6 +383,7 @@ function GiveForm(props: {
           return;
         }
         const completed = refusal.error === "gift_already_completed";
+        const mayHavePayment = paymentHandedOutFor(shared, key);
         if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
         setOutcome({
           key,
@@ -384,17 +391,18 @@ function GiveForm(props: {
             tone: completed ? "success" : "error",
             text: intakeRefusalWords(
               refusal,
-              reused,
+              mayHavePayment,
               props.guestInstead !== null,
             ),
           },
           final: completed,
           signIn: response.status === 401,
-          signInOnly: response.status === 401 && reused,
+          signInOnly: response.status === 401 && mayHavePayment,
         });
         return;
       }
       const clientSecret = String(answer.clientSecret);
+      markPaymentHandedOut(shared, key);
       const account =
         typeof answer.connectedAccountId === "string"
           ? answer.connectedAccountId
@@ -572,7 +580,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [config, setConfig] = useState<Config>({
     state: link.target ? "loading" : "idle",
   });
-  const [keyHeld, setKeyHeld] = useState(false);
+  const [paymentMayExist, setPaymentMayExist] = useState(false);
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
   const [heldReading, setHeldReading] = useState(() =>
@@ -635,7 +643,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           response.ok &&
           typeof body.publishableKey === "string" &&
           typeof body.connectedAccountId === "string";
-        if (!ready) setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
+        if (!ready)
+          setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
         setConfig(
           ready
             ? {
@@ -657,7 +666,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       })
       .catch(() => {
         if (!active) return;
-        setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
+        setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
         setConfig({ state: "unavailable" });
       });
     return () => {
@@ -680,7 +689,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     let active = true;
     void stripePromise?.then((stripe) => {
       if (!active || stripe) return;
-      setKeyHeld(holdsAnyLiveKey(safeStorage("local")));
+      setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
       setStripeFailed(true);
     });
     return () => {
@@ -711,7 +720,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ? held.cancelled
       ? CHECKOUT_WORDS.paymentCancelledUnavailable
       : held.notice.text
-    : keyHeld
+    : paymentMayExist
       ? CHECKOUT_WORDS.unavailableUnconfirmed
       : CHECKOUT_WORDS.unavailable;
   const startAgain = () => {

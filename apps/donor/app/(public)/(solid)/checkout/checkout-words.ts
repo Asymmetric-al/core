@@ -122,7 +122,7 @@ export type IntakeRefusal = {
 
 export function intakeRefusalWords(
   refusal: IntakeRefusal,
-  keyHeld = false,
+  paymentMayExist = false,
   guestOffered = true,
 ): string {
   const { status, error } = refusal;
@@ -131,16 +131,17 @@ export function intakeRefusalWords(
       ? CHECKOUT_WORDS.personBucket
       : CHECKOUT_WORDS.addressBucket;
   if (status === 401)
-    return keyHeld
+    return paymentMayExist
       ? CHECKOUT_WORDS.signInRequiredUnconfirmed
       : guestOffered
         ? CHECKOUT_WORDS.signInRequired
         : CHECKOUT_WORDS.signInRequiredNoGuest;
   if (error === "giving_unavailable")
-    return keyHeld
+    return paymentMayExist
       ? CHECKOUT_WORDS.unavailableUnconfirmed
       : CHECKOUT_WORDS.unavailable;
-  if (keyHeld && BEFORE_LOOKUP.has(error)) return CHECKOUT_WORDS.unconfirmed;
+  if (paymentMayExist && BEFORE_LOOKUP.has(error))
+    return CHECKOUT_WORDS.unconfirmed;
   if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
   if (error === "challenge_required" || error === "challenge_failed")
     return CHECKOUT_WORDS.challenge;
@@ -166,7 +167,9 @@ export function intakeRefusalWords(
     );
   if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
     return CHECKOUT_WORDS.detailsRefused;
-  return keyHeld ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.notStarted;
+  return paymentMayExist
+    ? CHECKOUT_WORDS.unconfirmed
+    : CHECKOUT_WORDS.notStarted;
 }
 
 export type HeldPayment = {

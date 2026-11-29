@@ -1727,8 +1727,8 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     donateAnswers = [notStarted];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    await screen.findByText(NOT_STARTED);
     turnstile.withhold = true;
+    await screen.findByText(NOT_STARTED);
     await waitFor(() => expect(turnstile.resets).toBe(1));
     fireEvent.click(giveButton());
     expect(
