@@ -1,6 +1,5 @@
-export const GIFT_KEY_STORAGE = "asym.checkout.gift-keys.v2";
+export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
-export const GIFT_KEY_WINDOW_MS = 30 * 60 * 1000;
 
 export type GiftKeyInputs = {
   lines: Array<{ fundId?: string; missionaryId?: string; amountCents: number }>;
@@ -12,7 +11,7 @@ export type GiftKeyInputs = {
   sourceSiteId: string | null;
 };
 
-type StoredKeys = Record<string, { key: string; at: number }>;
+type StoredKey = { key: string; at: number };
 
 export type StoredPayment = {
   key: string;
@@ -23,6 +22,7 @@ export type StoredPayment = {
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type ListedStorage = StorageLike & Pick<Storage, "key" | "length">;
 
 function read<T>(storage: StorageLike | null, name: string): T | null {
   try {
@@ -68,20 +68,30 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
   ).join("");
 }
 
-function freshKeys(shared: StorageLike | null, now: number): StoredKeys {
-  const stored = read<StoredKeys>(shared, GIFT_KEY_STORAGE);
-  const kept: StoredKeys = {};
-  if (!stored || typeof stored !== "object") return kept;
-  for (const [digest, entry] of Object.entries(stored)) {
-    if (
-      entry &&
-      typeof entry.key === "string" &&
-      typeof entry.at === "number" &&
-      now - entry.at < GIFT_KEY_WINDOW_MS
-    )
-      kept[digest] = entry;
+function storedKey(shared: StorageLike | null, name: string): StoredKey | null {
+  const entry = read<Partial<StoredKey>>(shared, name);
+  return entry &&
+    typeof entry.key === "string" &&
+    entry.key !== "" &&
+    typeof entry.at === "number"
+    ? { key: entry.key, at: entry.at }
+    : null;
+}
+
+function keyEntries(shared: ListedStorage | null): Array<[string, StoredKey]> {
+  const names: string[] = [];
+  try {
+    for (let i = 0; shared && i < shared.length; i += 1) {
+      const name = shared.key(i);
+      if (name?.startsWith(GIFT_KEY_PREFIX)) names.push(name);
+    }
+  } catch {
+    return [];
   }
-  return kept;
+  return names.flatMap((name) => {
+    const entry = storedKey(shared, name);
+    return entry ? [[name, entry] as [string, StoredKey]] : [];
+  });
 }
 
 export async function giftKeyFor(
@@ -90,23 +100,23 @@ export async function giftKeyFor(
   now = Date.now(),
   newKey: () => string = () => crypto.randomUUID(),
 ): Promise<{ key: string; reused: boolean }> {
-  const digest = await digestGiftInputs(inputs);
-  const keys = freshKeys(shared, now);
-  const known = keys[digest];
-  if (known) {
-    write(shared, GIFT_KEY_STORAGE, keys);
-    return { key: known.key, reused: true };
-  }
+  const name = GIFT_KEY_PREFIX + (await digestGiftInputs(inputs));
+  const known = storedKey(shared, name);
+  if (known) return { key: known.key, reused: true };
   const key = newKey();
-  write(shared, GIFT_KEY_STORAGE, { ...keys, [digest]: { key, at: now } });
-  return { key, reused: false };
+  write(shared, name, { key, at: now });
+  const kept = storedKey(shared, name);
+  return kept && kept.key !== key
+    ? { key: kept.key, reused: true }
+    : { key, reused: false };
 }
 
-export function holdsAnyLiveKey(
-  shared: StorageLike | null,
-  now = Date.now(),
-): boolean {
-  return Object.keys(freshKeys(shared, now)).length > 0;
+export function heldGiftKeys(shared: ListedStorage | null): string[] {
+  return keyEntries(shared).map(([, entry]) => entry.key);
+}
+
+export function holdsAnyLiveKey(shared: ListedStorage | null): boolean {
+  return keyEntries(shared).length > 0;
 }
 
 const SECRET_PARAMS = [
@@ -132,16 +142,15 @@ export function takeSecretFromAddress(): string | null {
   }
 }
 
-export function forgetGiftKey(
-  shared: StorageLike | null,
-  key: string,
-  now = Date.now(),
-) {
-  const keys = freshKeys(shared, now);
-  const kept = Object.fromEntries(
-    Object.entries(keys).filter(([, entry]) => entry.key !== key),
-  );
-  write(shared, GIFT_KEY_STORAGE, kept);
+export function forgetGiftKey(shared: ListedStorage | null, key: string) {
+  for (const [name, entry] of keyEntries(shared)) {
+    if (entry.key !== key) continue;
+    try {
+      shared?.removeItem(name);
+    } catch {
+      return;
+    }
+  }
 }
 
 export function rememberPayment(
@@ -172,7 +181,7 @@ export function forgetPayment(tab: StorageLike | null) {
   }
 }
 
-export function safeStorage(kind: "local" | "session"): StorageLike | null {
+export function safeStorage(kind: "local" | "session"): ListedStorage | null {
   try {
     return kind === "local" ? window.localStorage : window.sessionStorage;
   } catch {
