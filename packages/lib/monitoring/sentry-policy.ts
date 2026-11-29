@@ -7,9 +7,9 @@ type ReplayIntegrationOptions = NonNullable<
   Parameters<typeof replayIntegration>[0]
 >;
 
-const INVITE_PATH_PATTERN = /^\/invite\/[^/?#]+\/?$/;
+const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 const INVITE_URL_FRAGMENT_PATTERN =
-  /(\/invite\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
+  /(\/(?:invite|auth\/link)\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
 
 let pendingInviteFragment: { pathname: string; verifier: string } | null = null;
 

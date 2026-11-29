@@ -538,6 +538,11 @@ export function TaskDialog({
   const [partnersRead, setPartnersRead] = React.useState<
     "pending" | "loaded" | "failed"
   >("pending");
+  const [readForOpen, setReadForOpen] = React.useState(open);
+  if (readForOpen !== open) {
+    setReadForOpen(open);
+    if (open) setPartnersRead("pending");
+  }
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
   const notSetUpRef = React.useRef(onNotSetUp);

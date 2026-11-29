@@ -287,7 +287,11 @@ function PostComposerCard({
   const editing = vm.editingPostId !== null;
   const isComposerEmpty = isPostContentEmpty(vm.postContent);
   const postActionDisabled =
-    vm.isSaving || vm.isUploading || isComposerEmpty || !vm.canWrite;
+    vm.isSaving ||
+    vm.isUploading ||
+    isComposerEmpty ||
+    !vm.canWrite ||
+    vm.saveHold !== null;
 
   return (
     <Card role="region" aria-labelledby={titleId}>

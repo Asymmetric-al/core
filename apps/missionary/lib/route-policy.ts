@@ -11,6 +11,7 @@ export const MISSIONARY_PUBLIC_ROUTES = [
   "/register",
   "/forgot-password",
   "/invite",
+  "/auth/link",
   "/api/auth/demo-account",
   "/no-access",
   "/boneyard",
@@ -24,6 +25,7 @@ const MISSIONARY_ROLE_GATE_PUBLIC_PREFIXES = [
   "/auth/callback",
   "/forgot-password",
   "/invite",
+  "/auth/link",
   "/no-access",
   // The chooser lists the person's own rows before one is selected, so the
   // role gate, which needs a selected row, does not apply there (AL-2675).

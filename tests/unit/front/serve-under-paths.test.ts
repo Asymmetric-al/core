@@ -583,7 +583,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which no longer match /api or /auth, whose misses the donor app answers with its own uncached 404: N3 rest PR 1, F2)", async () => {
+  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which no longer match /api or /auth, whose misses the donor app answers with its own uncached 404: N3 rest PR 1, F2; and the protected-action doorway's path on all three, AL-2671 N4 2a)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -599,6 +599,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/invite",
       "/invite/:path*",
+      "/auth/link/:path*",
     ]);
     expect((await adminCfg.redirects?.())?.map((r) => r.source)).toEqual([
       "/mc",
@@ -614,6 +615,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/invite",
       "/invite/:path*",
+      "/auth/link/:path*",
     ]);
     expect((await missionaryCfg.redirects?.())?.map((r) => r.source)).toEqual([
       "/ministry-updates",
@@ -637,6 +639,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/((?!(?:api|auth)(?:/|$)).*(?:woff|woff2|ttf|otf|eot))",
       "/sitemap.xml",
       "/robots.txt",
+      "/auth/link/:path*",
     ]);
     expect((await donorCfg.redirects?.())?.map((r) => r.source)).toEqual([
       "/home",
@@ -679,6 +682,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/invite",
       "/invite/:path*",
+      "/auth/link/:path*",
     ]);
     expect(await adminCfg.redirects?.()).toEqual([]);
     expect(adminCfg.skipTrailingSlashRedirect).toBe(true);
@@ -690,6 +694,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/invite",
       "/invite/:path*",
+      "/auth/link/:path*",
     ]);
     expect(await missionaryCfg.redirects?.()).toEqual([]);
     expect(missionaryCfg.skipTrailingSlashRedirect).toBe(true);

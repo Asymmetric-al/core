@@ -165,6 +165,7 @@ export function typedPost(
   earlier: Post | undefined,
   id: string,
   saved: SavedWords,
+  revision?: string,
 ): Post {
   return {
     ...earlier,
@@ -176,6 +177,54 @@ export function typedPost(
     id,
     created_at: earlier?.created_at ?? new Date().toISOString(),
     review_state: undefined,
-    updated_at: undefined,
+    updated_at: revision,
   };
+}
+
+export type Hold = { words: SavedWords; changed: boolean; refresh?: boolean };
+
+export type Ledger = {
+  holds: Readonly<Record<string, Hold>>;
+  revisions: Readonly<Record<string, string | null>>;
+  gone: readonly string[];
+};
+
+export const LEDGER_GONE_LIMIT = 50;
+
+function onlyEntry<Value>(
+  record: Readonly<Record<string, Value>>,
+  key: string | null,
+): Record<string, Value> {
+  return key !== null && Object.hasOwn(record, key)
+    ? { [key]: record[key] as Value }
+    : {};
+}
+
+export function boundLedger(ledger: Ledger, open: string | null): Ledger {
+  return {
+    holds: onlyEntry(ledger.holds, open),
+    revisions: onlyEntry(ledger.revisions, open),
+    gone: ledger.gone.slice(-LEDGER_GONE_LIMIT),
+  };
+}
+
+export function rememberGone(gone: readonly string[], postId: string) {
+  return (gone.includes(postId) ? gone : [...gone, postId]).slice(
+    -LEDGER_GONE_LIMIT,
+  );
+}
+
+export type DraftMove = {
+  postId: string;
+  read: number;
+  apply: (list: Post[]) => Post[];
+};
+
+export function recordDraftMove(
+  moves: readonly DraftMove[],
+  move: DraftMove,
+  readsUnderWay: number,
+): DraftMove[] {
+  if (readsUnderWay <= 0) return [];
+  return [...moves.filter((entry) => entry.postId !== move.postId), move];
 }

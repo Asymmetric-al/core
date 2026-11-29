@@ -42,6 +42,7 @@ const authProxy = createAuthMiddleware({
     "/register",
     "/forgot-password",
     "/invite",
+    "/auth/link",
     "/api/auth/demo-account",
     "/no-access",
     "/boneyard",

@@ -318,6 +318,7 @@ const REAL_DATABASE_FILES = [
     "issue-2407/editor-images.realstack",
     // #2714 (AL-2671 stage 1): run by the program step's glob.
     "issue-2671/n4-1b-accept-on-name.realstack",
+    "issue-2671/n4-2a-protected-links.realstack",
     "issue-2671/n4-sign-in-limits.realstack",
     "issue-2672/role-change-command.realstack",
     "issue-2672/staged-gift-allocations.realstack",
@@ -402,6 +403,7 @@ const REAL_DATABASE_FILES = [
     "issue-2680/review-migration.realstack",
     "issue-2680/review-races.realstack",
     "issue-2680/review.realstack",
+    "issue-2680/save-revision.realstack",
     "issue-2681/wp8a-part1.realstack",
     "issue-2681/wp8a-p2-service-role.realstack",
     "issue-2681/wp8a-p2r1a-intake.realstack",

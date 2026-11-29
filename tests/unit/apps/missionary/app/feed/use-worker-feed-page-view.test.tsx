@@ -431,6 +431,7 @@ describe("composer autosave", () => {
     status: "published",
     media: [],
     created_at: "2026-01-29T12:00:00Z",
+    updated_at: "2026-01-29T12:00:00Z",
   };
   const draft = { ...published, id: "post-draft", status: "draft" };
 
@@ -515,7 +516,7 @@ describe("composer autosave", () => {
     expect(result.current.postContent).toBe("<p>Draft, edited</p>");
   });
 
-  it("serializes overlapping autosaves before publishing", async () => {
+  it("serializes overlapping autosaves before publishing (since the 1e fix round, F1: a second autosave waits for the first, so the publish follows the first)", async () => {
     mockFeed();
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
@@ -541,15 +542,12 @@ describe("composer autosave", () => {
     act(() => {
       publishing = result.current.handlePost("published");
     });
-    await act(async () => finish[0](jsonResponse(200, { post: draft })));
-    expect(patchCalls()).toHaveLength(2);
-    expect(JSON.parse(String(patchCalls()[1][1]?.body)).status).toBe("draft");
     await act(async () => {
-      finish[1](jsonResponse(200, { post: draft }));
+      finish[0](jsonResponse(200, { post: draft }));
       await publishing;
     });
-    expect(patchCalls()).toHaveLength(3);
-    expect(JSON.parse(String(patchCalls()[2][1]?.body))).toMatchObject({
+    expect(patchCalls()).toHaveLength(2);
+    expect(JSON.parse(String(patchCalls()[1][1]?.body))).toMatchObject({
       status: "published",
       content: "<p>Latest edit</p>",
     });
@@ -671,6 +669,7 @@ describe("saving moves a post to the list for its saved status", () => {
     status: "published",
     media: [],
     created_at: "2026-01-29T12:00:00Z",
+    updated_at: "2026-01-29T12:00:00Z",
   };
   const draft = { ...live, id: "post-draft", status: "draft" };
 
@@ -1223,11 +1222,13 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     ] as Row[],
     bare = [1],
     bareCreate = true,
+    answerRevision = true,
     refuse = () => false,
   }: {
     rows?: Row[];
     bare?: number[];
     bareCreate?: boolean;
+    answerRevision?: boolean;
     refuse?: (url: string, method: string) => boolean;
   } = {}) {
     const stored = new Map(rows.map((row) => [row.id, { ...row }]));
@@ -1281,6 +1282,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         stored.set(row.id, row);
         return jsonResponse(201, {
           post: bareCreate ? { id: row.id } : { ...row },
+          ...(answerRevision ? { revision: row.updated_at } : {}),
         });
       }
       const patched = /^\/api\/posts\/([^/?]+)$/.exec(url);
@@ -1307,15 +1309,20 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           updated_at: next(),
           ...(body.status === "published" ? { review_state: "submitted" } : {}),
         });
+        const bound = answerRevision ? { revision: row.updated_at } : {};
         const answer = bare.includes(saves)
-          ? jsonResponse(200, { post: { id: row.id } })
-          : jsonResponse(200, { post: { ...row } });
+          ? jsonResponse(200, { post: { id: row.id }, ...bound })
+          : jsonResponse(200, { post: { ...row }, ...bound });
         if (bare.includes(saves)) afterBareSave?.();
         if (!holdNextAnswer) return answer;
         holdNextAnswer = false;
         return new Promise<Response>((resolve) =>
           heldAnswers.push(() => resolve(answer)),
         );
+      }
+      if (patched && init?.method === "DELETE") {
+        stored.delete(patched[1]!);
+        return jsonResponse(200, { success: true });
       }
       const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
       if (withdrawn) {
@@ -1549,7 +1556,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("holds the update's saves when its save cannot be confirmed, says so, and a refresh that finds the same words lets the next save go with that revision", async () => {
-      const srv = server();
+      const srv = server({ answerRevision: false });
       const { result } = await editing(srv);
       const base = fetchMock.getMockImplementation()!;
       let failNextRead = true;
@@ -1626,7 +1633,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     }
 
     it("14: a new update whose save cannot be confirmed keeps its hold through a remount of the page, so its next save is held and never sent without a revision", async () => {
-      const srv = server({ rows: [] });
+      const srv = server({ rows: [], answerRevision: false });
       const view = remountable();
       await waitFor(() =>
         expect(view.result.current.isLoadingDrafts).toBe(false),
@@ -1651,7 +1658,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("14: a revision a refresh confirmed outlives a remount of the page, so the next save goes with it", async () => {
-      const srv = server();
+      const srv = server({ answerRevision: false });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1803,7 +1810,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("18: a save that ends held raises no success toast, so the hold's message is its one announcement", async () => {
-      server();
+      server({ answerRevision: false });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1813,7 +1820,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     it("2835 item 1: a create's confirming read that the not-set-up answer meets turns the page to the notice, with no stand-in row, no toast, and the writing kept", async () => {
-      server({ rows: [], refuse: (url) => url.includes("&id=") });
+      server({
+        rows: [],
+        answerRevision: false,
+        refuse: (url) => url.includes("&id="),
+      });
       const view = remountable();
       await waitFor(() =>
         expect(view.result.current.isLoadingDrafts).toBe(false),
@@ -1830,7 +1841,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
     it("2835 item 1: Refresh update that the not-set-up answer meets turns the page to the notice, with no toast and the writing kept", async () => {
       let refusing = false;
-      server({ refuse: (url) => refusing && url.includes("&id=") });
+      server({
+        answerRevision: false,
+        refuse: (url) => refusing && url.includes("&id="),
+      });
       const view = await editingDraft();
       failIdReads(1);
       act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -1970,34 +1984,29 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(srv.stored.get(id)!.content).toBe("<p>Other tab</p>");
       });
 
-      it("F1: an update stored without a revision opens with no hold; its first save goes without one and the next with the revision that save gave it", async () => {
+      it("F1, since WP7 1e: an update read without a revision (none is stored since 20261129060000) is never saved without one", async () => {
         const srv = server({ rows: [unrevised({ id: "draft-1" })], bare: [] });
         const view = await editingDraft();
-        expect(view.result.current.saveHold).toBeNull();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.saveHold).toBeNull();
-        act(() =>
-          view.result.current.handleEditDraft(view.result.current.drafts[0]!),
-        );
-        act(() => view.result.current.setPostContent("<p>Three</p>"));
-        await act(() => view.result.current.handlePost("draft"));
-        expect(srv.sent).toEqual([null, srv.sent[1]]);
-        expect(typeof srv.sent[1]).toBe("string");
-        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+        expect(srv.sent).not.toContain(null);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+        expect(view.result.current.postContent).toBe("<p>Two</p>");
       });
 
-      it("F1: a confirming read that finds the same words stored without a revision does not call the update changed", async () => {
-        const srv = server({ rows: [unrevised({ id: "draft-1" })] });
-        srv.afterBareSave(() => {
-          (srv.stored.get("draft-1") as { updated_at: unknown }).updated_at =
-            null;
+      it("F1, since WP7 1e: an update read without a revision is held, never called changed, and never saved without one", async () => {
+        const srv = server({
+          rows: [unrevised({ id: "draft-1" })],
+          answerRevision: false,
         });
         const view = await editingDraft();
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
-        expect(view.result.current.saveHold).toBeNull();
+        expect(view.result.current.saveHold?.message).toBe(
+          "Refresh this update before you save it. What you wrote is still here.",
+        );
         expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+        expect(srv.sent).not.toContain(null);
       });
 
       it("F1: Reload on a changed hold whose stored update has no revision loads it and ends the hold, so Reload does not loop", async () => {
@@ -2015,7 +2024,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         if (view.result.current.pendingEdit)
           act(() => view.result.current.confirmEditPost());
         expect(view.result.current.postContent).toBe("<p>Other tab</p>");
-        expect(view.result.current.saveHold).toBeNull();
+        expect(view.result.current.saveHold?.message).toBe(
+          "Refresh this update before you save it. What you wrote is still here.",
+        );
       });
 
       it("F2: a save that ends in a changed hold leaves the writing unsaved, so Reload and Edit ask before they replace it", async () => {
@@ -2039,7 +2050,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
 
       it("F2: writing typed while Refresh reads stays unsaved writing", async () => {
-        const srv = server();
+        const srv = server({ answerRevision: false });
         const view = await editingDraft();
         failIdReads(1);
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2127,7 +2138,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       });
 
       it("F3: “Draft saved” is not shown beside a hold or beside the not-set-up notice", async () => {
-        server();
+        server({ answerRevision: false });
         const view = await editingDraft();
         failIdReads(1);
         act(() => view.result.current.setPostContent("<p>Two</p>"));
@@ -2209,6 +2220,484 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           status: "draft",
           content: "<p>Typed</p>",
         });
+      });
+    });
+
+    describe("WP7 1e: the server is the guard (issue 2850 items 28 to 31, 33 and 34)", () => {
+      const TRY_AGAIN = "Couldn’t save your update. Try again.";
+      const UNCONFIRMED =
+        "Couldn’t reach the server, so this save may not have gone through. What you wrote is still here.";
+      async function changedHold() {
+        const srv = server();
+        srv.afterBareSave(() =>
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
+        );
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        return { srv, view };
+      }
+      async function reload(
+        view: Awaited<ReturnType<typeof changedHold>>["view"],
+      ) {
+        await act(() => view.result.current.refreshHeldUpdate());
+        if (view.result.current.pendingEdit)
+          act(() => view.result.current.confirmEditPost());
+        expect(view.result.current.saveHold).toBeNull();
+      }
+      const REFRESH_REQUIRED =
+        "Refresh this update before you save it. What you wrote is still here.";
+      const draftRow = (id: string, title: string, at: string): Row => ({
+        id,
+        post_type: "Update",
+        title,
+        content: "<p>One</p>",
+        created_at: at,
+        updated_at: at,
+        visibility: "public",
+        status: "draft",
+        media: [],
+      });
+
+      it("item 28: the next save expects the revision its own write stored, never one a later read finds, so another tab's write in between is not replaced", async () => {
+        const srv = server();
+        srv.afterBareSave(() => srv.otherTab("draft-1", {}));
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.saveHold?.message).toBe(CHANGED),
+        );
+        expect(srv.sent).not.toContain(R3);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(view.result.current.postContent).toBe("<p>Three</p>");
+      });
+
+      it("item 29: a save refused because the stored update moved puts the page in the changed state with the writing kept, says no Try again, and autosave does not run in it", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold).toMatchObject({
+          message: CHANGED,
+          changed: true,
+        });
+        expect(view.result.current.postContent).toBe("<p>Mine</p>");
+        expect(toast.error).not.toHaveBeenCalledWith(TRY_AGAIN);
+        const sent = srv.sent.length;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>More</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.sent).toHaveLength(sent);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("item 29: an autosave refused because the stored update moved puts the page in the changed state too", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        srv.otherTab("draft-1", { content: "<p>Other tab</p>" });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Mine</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.saveHold).toMatchObject({
+            message: CHANGED,
+            changed: true,
+          }),
+        );
+        expect(view.result.current.postContent).toBe("<p>Mine</p>");
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");
+      });
+
+      it("item 29: a save whose answer never arrived is not called a failed save: it may have gone through", async () => {
+        server({ bare: [] });
+        const view = await editingDraft();
+        const base = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (input, init) =>
+          init?.method === "PATCH"
+            ? Promise.reject(new TypeError("Failed to fetch"))
+            : base(input, init),
+        );
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(toast.error).not.toHaveBeenCalledWith(TRY_AGAIN);
+        expect(toast.error).toHaveBeenCalledWith(UNCONFIRMED);
+        expect(view.result.current.postContent).toBe("<p>Two</p>");
+      });
+
+      it("item 30: “Draft saved” and its time belong to the draft they were said of; opening another draft shows none", async () => {
+        server({
+          rows: [
+            draftRow("draft-1", "Clinic", R1),
+            draftRow("draft-2", "Second", R2),
+          ],
+          bare: [],
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
+        const byId = (id: string) =>
+          view.result.current.drafts.find((post) => post.id === id)!;
+        act(() => view.result.current.handleEditDraft(byId("draft-1")));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.lastSaved).not.toBeNull(),
+        );
+        act(() => view.result.current.handleEditDraft(byId("draft-2")));
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("fix round F5 (a): a draft saved by hand leaves no saved time beside the new, empty update the composer starts", async () => {
+        server({ bare: [] });
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(toast.success).toHaveBeenCalledWith("Draft saved");
+        expect(view.result.current.editingPostId).toBeNull();
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("fix round F5 (b): an update opened without a revision is held with its own refresh notice; a save sends nothing and does not say a save went through", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        act(() =>
+          view.result.current.handleEditDraft({
+            ...view.result.current.drafts[0]!,
+            updated_at: undefined,
+          }),
+        );
+        expect(view.result.current.saveHold?.message).toBe(REFRESH_REQUIRED);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent).toEqual([]);
+        expect(toast.error).not.toHaveBeenCalledWith(HOLD);
+        expect(toast.error).toHaveBeenCalledWith(REFRESH_REQUIRED);
+      });
+
+      it("fix round F1 (a): a slow Refresh read that finishes after the update was reopened at a newer revision does not put the older one back", async () => {
+        const srv = server({ answerRevision: false });
+        const view = await editingDraft();
+        failIdReads(1);
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(HOLD);
+        srv.deferNextRead("draft");
+        let refreshing: Promise<void> = Promise.resolve();
+        act(() => {
+          refreshing = view.result.current.refreshHeldUpdate();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        srv.otherTab("draft-1", {});
+        act(() =>
+          view.result.current.handleEditDraft({
+            ...srv.stored.get("draft-1")!,
+          } as never),
+        );
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await refreshing;
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(srv.sent.at(-1)).toBe(R3);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Three</p>");
+      });
+
+      it("fix round F1 (b): a second autosave waits for the first save to finish, so the first one's late confirmation never calls the update changed", async () => {
+        const srv = server();
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(view.result.current.saveHold).toBeNull();
+        expect(toast.error).not.toHaveBeenCalledWith(CHANGED);
+      });
+
+      it("fix round F1 (c): a confirmation that finishes after its draft was deleted does not bring it back", async () => {
+        const srv = server();
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.deferNextRead("draft");
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        act(() => view.result.current.requestDeletePost("draft-1"));
+        await act(() => view.result.current.confirmDeletePost());
+        expect(view.result.current.drafts).toEqual([]);
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(view.result.current.drafts).toEqual([]);
+      });
+
+      it("fix round F2: when the page comes back, drafts whose first read met the notice are read again", async () => {
+        let refusing = true;
+        server({
+          refuse: (url) =>
+            refusing &&
+            (url.startsWith("/api/follower-requests") ||
+              url.startsWith("/api/posts?status=draft")),
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        expect(view.result.current.draftsError).toBe(true);
+        refusing = false;
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+        await waitFor(() =>
+          expect(view.result.current.draftsError).toBe(false),
+        );
+        expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+          "draft-1",
+        ]);
+      });
+
+      describe("round 2, R1: only the worker's own reads bring the page back", () => {
+        type Mode = "refused" | "failing" | "requests-only" | "repaired";
+        function probeServer() {
+          let mode: Mode = "refused";
+          let publishedFails = false;
+          const srv = server({
+            refuse: (url) =>
+              mode === "refused" &&
+              (url.startsWith("/api/follower-requests") ||
+                url.startsWith("/api/posts?status=draft")),
+          });
+          const base = fetchMock.getMockImplementation()!;
+          fetchMock.mockImplementation(async (input, init) => {
+            const url = String(input);
+            const gated =
+              url.startsWith("/api/follower-requests") ||
+              url.startsWith("/api/posts?status=draft");
+            if (url.startsWith("/api/posts?status=published") && publishedFails)
+              return jsonResponse(500, { error: "unavailable" });
+            if (gated && mode === "refused") {
+              await new Promise((resolve) => setTimeout(resolve, 15));
+              return base(input, init);
+            }
+            if (
+              (gated && mode === "failing") ||
+              (mode === "requests-only" &&
+                url.startsWith("/api/posts?status=draft"))
+            )
+              return jsonResponse(500, { error: "unavailable" });
+            return base(input, init);
+          });
+          return {
+            srv,
+            setMode: (next: Mode) => {
+              mode = next;
+            },
+            failPublished: (fails: boolean) => {
+              publishedFails = fails;
+            },
+          };
+        }
+        function watched() {
+          const history: boolean[] = [];
+          const view = renderPlainHook(
+            () => {
+              const current = useWorkerFeedPageView();
+              history.push(current.notSetUp);
+              return current;
+            },
+            {
+              wrapper: ({ children }) => (
+                <DraftTestProvider>{children}</DraftTestProvider>
+              ),
+            },
+          );
+          return { view, history };
+        }
+        async function probe() {
+          await act(async () => {
+            window.dispatchEvent(new Event("focus"));
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          });
+        }
+
+        it("R1: a published read that answers before the refused ones never lifts the notice, not even for a moment", async () => {
+          probeServer();
+          const { view, history } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          const from = history.length;
+          act(() => {
+            window.dispatchEvent(new Event("focus"));
+          });
+          for (let step = 0; step < 6; step += 1)
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            });
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          });
+          expect(history.slice(from)).not.toContain(false);
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: a published read that succeeds while the worker's reads fail for another reason keeps the notice", async () => {
+          const control = probeServer();
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("failing");
+          await probe();
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: follower requests that succeed while drafts fail keep the notice", async () => {
+          const control = probeServer();
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("requests-only");
+          await probe();
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: once both of the worker's reads succeed the page comes back, with its drafts and the published updates that had failed", async () => {
+          const control = probeServer();
+          control.failPublished(true);
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          await waitFor(() =>
+            expect(view.result.current.feedError).not.toBeNull(),
+          );
+          control.failPublished(false);
+          control.setMode("repaired");
+          await probe();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+          expect(view.result.current.draftsError).toBe(false);
+          expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+            "draft-1",
+          ]);
+          await waitFor(() => expect(view.result.current.feedError).toBeNull());
+        });
+      });
+
+      it("fix round F6: a background ask that meets the notice again does not take focus", async () => {
+        server({ refuse: (url) => url.startsWith("/api/follower-requests") });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        expect(view.result.current.notSetUpTakesFocus).toBe(false);
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(view.result.current.notSetUp).toBe(true);
+        expect(view.result.current.notSetUpTakesFocus).toBe(false);
+      });
+
+      it("item 30: an autosave that finishes after newer typing does not stamp the composer as saved", async () => {
+        const srv = server({ bare: [] });
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        srv.holdNextAnswer();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+        act(() => view.result.current.setPostContent("<p>Three</p>"));
+        await act(async () => {
+          srv.heldAnswers[0]!();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>Two</p>");
+        expect(view.result.current.lastSaved).toBeNull();
+        expect(view.result.current.hasUnsavedWriting).toBe(true);
+      });
+
+      it("issue 2835 point 2: under the notice the page asks again when the window is focused, and comes back in the same mount once the record is repaired", async () => {
+        let refusing = true;
+        server({
+          refuse: (url) => refusing && url.startsWith("/api/follower-requests"),
+        });
+        const view = remountable();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        refusing = false;
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+      });
+
+      it("issue 2835 point 1: while the notice replaces the page, an open draft's autosave sends nothing", async () => {
+        const srv = server({
+          bare: [],
+          refuse: (url) => url.startsWith("/api/follower-requests"),
+        });
+        const view = await editingDraft();
+        await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+        const sent = srv.sent.length;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.sent).toHaveLength(sent);
+        expect(srv.stored.get("draft-1")!.content).toBe("<p>One</p>");
+      });
+
+      it("item 34: a draft read asked before an update was published elsewhere and reloaded does not put it back among the drafts", async () => {
+        const { srv, view } = await changedHold();
+        srv.deferNextRead("draft");
+        let reading: Promise<void> = Promise.resolve();
+        act(() => {
+          reading = view.result.current.reloadDrafts();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        srv.otherTab("draft-1", { status: "published" });
+        await reload(view);
+        expect(view.result.current.drafts).toEqual([]);
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await reading;
+        });
+        expect(view.result.current.drafts).toEqual([]);
+        expect(
+          view.result.current.posts.find((post) => post.id === "draft-1")
+            ?.status,
+        ).toBe("published");
       });
     });
   });

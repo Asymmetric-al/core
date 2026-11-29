@@ -28,8 +28,9 @@ export const KINDS = [
 // The key name is assembled here so this file holds no site of its own and is
 // scanned like any other file, with no self-exemption.
 const KEY_NAME = ["SERVICE", "ROLE", "KEY"].join("_");
+const SECRET_KEY_NAME = ["SUPABASE", "SECRET", "KEY"].join("_");
 const KEY_RE = new RegExp(
-  `(?<![A-Za-z0-9_])(SUPABASE_)?${KEY_NAME}(?![A-Za-z0-9_])`,
+  `(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?${KEY_NAME}|${SECRET_KEY_NAME})(?![A-Za-z0-9_])`,
   "g",
 );
 /** The modules whose bindings are tracked, by the site kind they produce. */
@@ -105,6 +106,7 @@ packages/api/src/admin/support/tickets.ts admin_client 1
 packages/api/src/admin/support/tickets.ts operation_admin_context 1
 packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 2
 packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
+packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/donations/index.ts admin_client 1
@@ -180,7 +182,7 @@ scripts/cms/lib/local-data.mjs service_role_key 1
 scripts/document-cutover/assess-document-cutover.ts service_role_key 2
 scripts/supabase-env-smoke.mjs service_role_key 2
 scripts/verify-money-units.ts service_role_key 1
-scripts/verify/vercel-production-readiness.mjs service_role_key 1
+scripts/verify/vercel-production-readiness.mjs service_role_key 2 ruling:D-266-Q2
 `;
 
 const RULING_TOKEN_RE = /^ruling:(?:W\d+[a-z]?-R\d+|D-\d+(?:-Q\d+)?)$/;

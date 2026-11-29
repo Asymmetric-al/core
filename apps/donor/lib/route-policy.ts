@@ -42,6 +42,7 @@ export const DONOR_ACCOUNT_ROOTS = [
   "/register",
   "/forgot-password",
   "/auth/callback",
+  "/auth/link",
   "/checkout",
   "/no-access",
   "/api",
@@ -103,6 +104,13 @@ function denormalizeTransportPagePath(pagePath: string): string {
     return pagePath.slice(NEXT_ROOT_TRANSPORT_PATH.length);
   }
   return pagePath;
+}
+
+export function carriesNameGeneration(normalizedPathname: string): boolean {
+  return (
+    normalizedPathname === "/api/auth/recovery" ||
+    normalizedPathname.startsWith("/auth/link/")
+  );
 }
 
 export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {

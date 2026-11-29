@@ -14,6 +14,7 @@ import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 
 import { homeRedirect } from "./lib/home-redirect";
 import {
+  carriesNameGeneration,
   classifyDonorPath,
   isDonorExemptPath,
   isGuestGivingOpen,
@@ -32,6 +33,7 @@ const authOptions: AuthMiddlewareOptions = {
     "/",
     "/about",
     "/auth/callback",
+    "/auth/link",
     "/faq",
     "/financials",
     "/register",
@@ -123,7 +125,12 @@ export async function proxy(request: NextRequest) {
           : website;
 
   if (admitted.kind !== "admitted") return frontNotFound();
-  return namedAuthProxy(cleaned, { nameTenantId: admitted.tenantId });
+  return namedAuthProxy(cleaned, {
+    nameTenantId: admitted.tenantId,
+    ...(carriesNameGeneration(resolved.pathname)
+      ? { nameGeneration: admitted.generation }
+      : {}),
+  });
 }
 
 export const config = {

@@ -19,7 +19,10 @@ consumes authority can expire before the person acts.
 ## Decision
 
 Protected actions are tenant-scope-only in this Phase 17 generation and require
-one exact Party/contact authority. Every platform-scoped contract must declare
+one exact Party/contact authority, or, on the identity branch added on
+2026-11-29 (AL-2671 N4), the login itself (password recovery, change of e-mail)
+or the address registering a login, with no Party, contact, membership or
+claim created. Every platform-scoped contract must declare
 `action: none`, and the compiler rejects a platform protected-action descriptor.
 A future platform protected action requires a separate ratified authority model
 and ADR; it may not borrow tenant Party, site, session, or Supabase-invitation

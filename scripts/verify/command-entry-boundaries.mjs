@@ -55,10 +55,18 @@ const submitMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state";
 const withdrawOwnMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary withdraws their own update with no reason. Same opening and checks as submit_ministry_update; it locks and changes only a submitted or approved post of the caller's own ministry that the caller authored (22023 for any other state) and writes one audit row";
+const saveMinistryUpdate =
+  "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
+const saveMinistryUpdateReason =
+  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write; it takes no owner, assignment, Party or profile argument";
 export const reviewedOwnMinistry = Object.freeze({
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
     digest: "47a0e304d8e702e622b073c514b593cad7a41b2a88251250d412be517a1d23b8",
+  }),
+  [saveMinistryUpdate]: Object.freeze({
+    reason: saveMinistryUpdateReason,
+    digest: "8b6743ba94522332025d751798d2331620a7bb0e4bf67961ef36a2df826e72a3",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
@@ -73,6 +81,10 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: withdrawOwnMinistryUpdate,
     reason: withdrawOwnMinistryUpdateReason,
+  }),
+  Object.freeze({
+    function: saveMinistryUpdate,
+    reason: saveMinistryUpdateReason,
   }),
 ]);
 
