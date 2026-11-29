@@ -70,11 +70,11 @@ const saveMinistryUpdateReason =
 export const reviewedOwnMinistry = Object.freeze({
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
-    digest: "1942600496e65ac6cf2c0ecce205aac23345d79ea87c7d9ca38f65ee4c3b5002",
+    digest: "69af37a96ca7aab886dff907fec4b4c1b1c325668245552548211040663eb6fd",
   }),
   [saveMinistryUpdate]: Object.freeze({
     reason: saveMinistryUpdateReason,
-    digest: "92086ac7f6dcedd3493ea7b46c67e9d4921ad91317a1250db30ff8c39a7a0a7a",
+    digest: "ed5f1e6cab35b850d3747fcd1ca6305315962b88eee26bc534ecfdd0db432018",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
