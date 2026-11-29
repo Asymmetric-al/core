@@ -3,7 +3,10 @@
 import { answerReadsAsSent } from "@asym/auth/auth-email-request";
 import { passwordRecoveryRedirectUrl } from "@asym/auth/password-recovery";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import { ownApiFetch } from "@asym/database/own-api";
 import { createBrowserClient } from "@asym/database/supabase";
+import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { KeyRound } from "lucide-react";
 import * as React from "react";
 
@@ -62,6 +65,28 @@ export function ForgotPasswordScreen({
 
     try {
       const address = email.trim().toLowerCase();
+      if (isServeUnderPathsEnabled()) {
+        const response = await ownApiFetch("/api/auth/recovery", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: address }),
+        });
+        if (response.ok) {
+          setSentTo(address);
+          return;
+        }
+        const { body } = await readJsonBody<{
+          code?: unknown;
+          error?: unknown;
+        }>(response);
+        setError(
+          body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
+            typeof body.error === "string"
+            ? body.error
+            : REQUEST_FAILED_MESSAGE,
+        );
+        return;
+      }
       const supabase = createBrowserClient();
       const { error: requestError } = await supabase.auth.resetPasswordForEmail(
         address,
