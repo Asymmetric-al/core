@@ -511,8 +511,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   // Initial loads stay declared inside the effect so react-hooks/set-state-in-effect
   // does not treat hook-level callbacks as synchronous setState.
   const loadPosts = useCallback(
-    async (status: PostStatus, takesFocus = true) => {
-      const asked = askedAfterRefusal();
+    async (status: PostStatus, takesFocus = true): Promise<boolean> => {
       const requestSequence =
         status === "published"
           ? ++publishedRequestSequenceRef.current
@@ -529,7 +528,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
             : draftReadRef.current);
       if (stale) {
         if (status === "draft") endDraftRead();
-        return;
+        return false;
       }
       if (result.ok) {
         if (status === "published") {
@@ -539,7 +538,6 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           setDrafts(receiveDrafts(result.data.posts || [], requestSequence));
           setDraftsError(false);
         }
-        answeredAfterRefusal(asked);
       } else {
         if (
           result.error.kind === "http" &&
@@ -562,10 +560,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         setIsLoadingDrafts(false);
         endDraftRead();
       }
+      return result.ok;
     },
     [
-      answeredAfterRefusal,
-      askedAfterRefusal,
       beginDraftRead,
       endDraftRead,
       isCurrent,
@@ -704,16 +701,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const loadFollowerRequests = useCallback(
-    async (takesFocus = true) => {
-      const asked = askedAfterRefusal();
+    async (takesFocus = true): Promise<boolean> => {
       const result = await fetchJsonResult<{ requests?: FollowerRequest[] }>(
         "/api/follower-requests?status=pending",
       );
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       if (result.ok) {
         setFollowerRequests(result.data.requests || []);
         setRequestsError(false);
-        answeredAfterRefusal(asked);
       } else {
         console.error(
           "Failed to fetch follower requests:",
@@ -722,8 +717,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (refusedAsNotSetUp(result.error)) markNotSetUp(takesFocus);
         setRequestsError(true);
       }
+      return result.ok;
     },
-    [answeredAfterRefusal, askedAfterRefusal, isCurrent, markNotSetUp],
+    [isCurrent, markNotSetUp],
   );
 
   const reloadRequests = useCallback(async () => {
@@ -732,13 +728,26 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     setIsLoadingRequests(false);
   }, [loadFollowerRequests, setIsLoadingRequests]);
 
-  useAskAgainWhile(notSetUp, () =>
-    Promise.all([
+  const askWhileNotSetUp = useCallback(async () => {
+    const asked = askedAfterRefusal();
+    const [requestsRead, draftsRead] = await Promise.all([
       loadFollowerRequests(false),
       loadPosts("draft", false),
-      loadPosts("published", false),
-    ]),
-  );
+    ]);
+    if (!requestsRead || !draftsRead || !isCurrent()) return;
+    answeredAfterRefusal(asked);
+    if (!notSetUpRef.current && feedError !== null)
+      await loadPosts("published", false);
+  }, [
+    answeredAfterRefusal,
+    askedAfterRefusal,
+    feedError,
+    isCurrent,
+    loadFollowerRequests,
+    loadPosts,
+  ]);
+
+  useAskAgainWhile(notSetUp, askWhileNotSetUp);
 
   useEffect(() => {
     let cancelled = false;

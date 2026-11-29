@@ -161,7 +161,10 @@ function useDonorsPageView(): DonorsPageViewModel {
     void refetchDonors();
   }, [refetchDonors]);
   const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
-  if (refusedAt === null && firstReadRefused)
+  if (
+    firstReadRefused &&
+    (refusedAt === null || refusedAt < donorsQuery.dataUpdatedAt)
+  )
     setRefusedAt(donorsQuery.dataUpdatedAt);
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||

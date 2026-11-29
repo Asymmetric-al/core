@@ -5,6 +5,7 @@ import {
   LEDGER_GONE_LIMIT,
   recordDraftMove,
   rememberGone,
+  type DraftMove,
   type Ledger,
 } from "../../../../../../apps/missionary/app/feed/feed-model";
 
@@ -63,7 +64,7 @@ describe("WP7 1e fix round F7: the ledger's gone ids and the draft moves stay bo
   });
 
   it("recordDraftMove keeps the latest move per update, and none when no draft read is under way", () => {
-    const apply = (list: never[]) => list;
+    const apply: DraftMove["apply"] = (list) => list;
     const first = { postId: "a", read: 1, apply };
     const second = { postId: "a", read: 2, apply };
     expect(recordDraftMove([first], second, 1)).toEqual([second]);
