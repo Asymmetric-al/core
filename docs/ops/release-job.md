@@ -814,6 +814,12 @@ already gone). For any such file:
      `select count(*) from public.tenants as t where (t.name !~ '^[[:space:]]|[[:space:]]$' and length(t.name) between 1 and 160) is not true`.
      Find those organizations by hand, out of band, and log no ID, name or
      slug. Correct each name, then dispatch the release again.
+   - `20261129020100`: `23502` when any row in `public.donors` has
+     `party_id IS NULL` (count only, no donor IDs or PII). The file rolls back
+     whole inside its one transaction, earlier migrations in the same release
+     stay applied, and nothing after `20261129020100` runs; see "Requiring
+     `public.donors.party_id` (WP5 r5b: `20261129020100`)" below for the
+     pre-release checks, stopped stages, repair rule and fresh dispatch.
    - `20261125050200`, `20261125050400` and `20261125050500` have no
      preflight or post-assert of their own. Nor have `20261125010000`,
      `20261125010100`, `20261125040000`, `20261125070000`,
@@ -1641,6 +1647,57 @@ For a release that carries it:
   out first. Release when the sites are quiet.
 - Its committed-check and recovery are in the file's header ("Recovery."),
   with "If the migration committed but its ledger row is missing" above.
+
+### Requiring `public.donors.party_id` (WP5 r5b: `20261129020100`)
+
+`20261129020100_wp5_r5b_donor_party_required.sql` is the contract half of an
+expand-then-contract change: it locks `public.donors` in `ACCESS EXCLUSIVE`
+mode under `lock_timeout = '5s'`, refuses with `23502` (count only) if any
+donor row has `party_id IS NULL`, drops the temporary fill trigger
+`donors_fill_party_after_insert_temp` and its function, and sets
+`public.donors.party_id` `NOT NULL` in one transaction.
+
+**Read-only checks before a release that carries `20261129020100`.** Run on
+preview, then production, before dispatching the release:
+
+1. `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` — go value:
+   **`0`**. If it is non-zero, stop and repair first (below).
+2. `SELECT * FROM private.ministry_assignment_key_report();` — go value:
+   **`0` `invalid` and `0` `pending`** on every table. Repair any invalid or
+   pending row before releasing.
+3. `SELECT count(*) FROM public.donors;` — records the table size covered by
+   the lock's two passes (the `NULL` count gate and the `SET NOT NULL`
+   validation).
+4. Confirm the currently live release serves every shipped donor writer with
+   its Party named (release 8 or later).
+
+**What a `23502` refusal at migration time leaves behind.** `20261129020100`
+rolls back whole: the temporary fill trigger, its function, the nullability of
+`public.donors.party_id` and every donor row stay as before, and
+`20261129020100` is not recorded in `supabase_migrations.schema_migrations`.
+Any Supabase migration dated before `20261129020100` in the same release stays
+applied and recorded. Because `supabase db push` stops at the failing file,
+none of the stages after it run: no later Supabase migration; none of the
+remaining work inside `Migrate (Supabase, CMS role passwords, then Payload as
+cms_owner)` (`setCmsRolePasswords`, Payload migrations as `cms_owner`, the
+ledger pending check, or the Site presentation sweep); neither of the later
+`release-database` steps (`Catalog gates and schema fingerprint against the
+replay` and `Record the expected migration heads`); and the `deploy` job
+(`needs: database`: app builds, staging, health checks, promotion and Inngest
+job registration) is skipped, leaving the running apps untouched.
+
+**Repair and retry.** Give a donor row without a Party one only through
+`public.donor_party_for_insert` inside its organization. A donor row with no
+organization (`tenant_id IS NULL`) is never given a Party until its
+organization is established from evidence — the donations (`public.donations`),
+follows (`public.follows`) or missionary assignment (`public.missionaries`)
+that name it; any row that no evidence places in a single organization is
+reported out of band and never guessed. Once repaired, run
+`SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again, confirm it
+reads **`0`**, and start a fresh dispatch of the **Release** workflow from
+branch `production` (`operation: release`), never GitHub's **Re-run**. Its
+committed-check and recovery are in the file's header ("Recovery."), with "If
+the migration committed but its ledger row is missing" above.
 
 ### The database's certificate
 

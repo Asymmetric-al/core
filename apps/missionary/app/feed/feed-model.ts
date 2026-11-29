@@ -1,3 +1,5 @@
+import { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
+
 import type { MediaItem } from "@asym/database/types";
 
 export type AccessLevel = "view" | "comment";
@@ -150,7 +152,7 @@ export function holdsSavedWords(row: Post, saved: SavedWords) {
   return (
     (row.title?.trim() || null) === (saved.title?.trim() || null) &&
     sortedJson(storedContent(row.content)) ===
-      sortedJson(storedContent(saved.content)) &&
+      sortedJson(storedContent(normalizeStoredPostContent(saved.content))) &&
     row.post_type === saved.post_type &&
     normalizeVisibility(row.visibility) ===
       normalizeVisibility(saved.visibility) &&

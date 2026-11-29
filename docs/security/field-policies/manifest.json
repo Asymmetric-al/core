@@ -1759,7 +1759,7 @@
       },
       "party_id": {
         "type": "uuid",
-        "nullable": true,
+        "nullable": false,
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",

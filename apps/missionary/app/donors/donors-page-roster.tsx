@@ -2,12 +2,12 @@
 
 import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
+import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardHeader, CardTitle } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
@@ -232,7 +232,7 @@ function DonorRosterSorting({
   >["sorting"]["toggleSortAsc"];
 }) {
   return (
-    <DropdownMenu>
+    <PausableDropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button variant="ghost" size="icon" aria-label="Sort partners">
@@ -268,7 +268,7 @@ function DonorRosterSorting({
           </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
-    </DropdownMenu>
+    </PausableDropdownMenu>
   );
 }
 
@@ -306,7 +306,7 @@ function DonorRosterFilterMenu({
   >["filters"]["clearAll"];
 }) {
   return (
-    <DropdownMenu>
+    <PausableDropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
@@ -384,7 +384,7 @@ function DonorRosterFilterMenu({
           </>
         )}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </PausableDropdownMenu>
   );
 }
 

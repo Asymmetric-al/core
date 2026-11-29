@@ -73,6 +73,7 @@ interface UseTasksReturn {
   loading: boolean;
   error: string | null;
   notSetUp: boolean;
+  markNotSetUp: () => void;
   filters: TaskFilters;
   setFilters: (filters: TaskFilters) => void;
   filteredTasks: Task[];
@@ -95,7 +96,7 @@ interface UseTasksReturn {
     newStatus: TaskStatus,
     newIndex: number,
   ) => Promise<boolean>;
-  deleteTask: (id: string) => Promise<boolean>;
+  deleteTask: (id: string) => Promise<boolean | "not_set_up">;
   completeTask: (id: string) => Promise<boolean>;
   reopenTask: (id: string) => Promise<boolean>;
   refresh: () => Promise<void>;
@@ -133,6 +134,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notSetUp, setNotSetUp] = useState(false);
+  const markNotSetUp = useCallback(() => setNotSetUp(true), []);
   const [filters, setFilters] = useState<TaskFilters>({
     status: "all",
     priority: "all",
@@ -316,8 +318,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       );
 
       if (!result.ok) {
-        toast.error(result.error.message);
         console.error("Task create error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        else toast.error(result.error.message);
         return null;
       }
 
@@ -351,8 +354,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       );
 
       if (!result.ok) {
-        toast.error(result.error.message);
         console.error("Task update error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+        else toast.error(result.error.message);
         return false;
       }
 
@@ -425,6 +429,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         setTasks(oldTasks);
         console.error("Move task error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
         return false;
       }
 
@@ -433,30 +438,37 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     [tasks],
   );
 
-  const deleteTask = useCallback(async (id: string): Promise<boolean> => {
-    const result = await fetchJsonResult<{ success: true }>(
-      `/api/missionary/tasks/${id}`,
-      {
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
+  const deleteTask = useCallback(
+    async (id: string): Promise<boolean | "not_set_up"> => {
+      const result = await fetchJsonResult<{ success: true }>(
+        `/api/missionary/tasks/${id}`,
+        {
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+          },
+          method: "DELETE",
         },
-        method: "DELETE",
-      },
-    );
+      );
 
-    if (!result.ok) {
-      toast.error(result.error.message);
-      console.error("Task delete error:", result.error);
-      return false;
-    }
+      if (!result.ok) {
+        console.error("Task delete error:", result.error);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          setNotSetUp(true);
+          return "not_set_up";
+        }
+        toast.error(result.error.message);
+        return false;
+      }
 
-    if (mountedRef.current) {
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-    }
-    toast.success("Task deleted");
-    return true;
-  }, []);
+      if (mountedRef.current) {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+      }
+      toast.success("Task deleted");
+      return true;
+    },
+    [],
+  );
 
   const completeTask = useCallback(async (id: string): Promise<boolean> => {
     const result = await fetchJsonResult<{ task: Task }>(
@@ -473,8 +485,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     );
 
     if (!result.ok) {
-      toast.error(result.error.message);
       console.error("Task complete error:", result.error);
+      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+      else toast.error(result.error.message);
       return false;
     }
 
@@ -510,8 +523,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     );
 
     if (!result.ok) {
-      toast.error(result.error.message);
       console.error("Task reopen error:", result.error);
+      if (isWorkerRecordNotSetUpError(result.error)) setNotSetUp(true);
+      else toast.error(result.error.message);
       return false;
     }
 
@@ -537,6 +551,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     loading,
     error,
     notSetUp,
+    markNotSetUp,
     filters,
     setFilters,
     filteredTasks,

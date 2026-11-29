@@ -1,5 +1,6 @@
 "use client";
 
+import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useParkedSubmit } from "@asym/missionary/hooks/use-parked-submit";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -50,13 +51,17 @@ export interface EditDonorDialogProps {
   donor: EditableDonor | null;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
+  onNotSetUp?: () => void;
   open: boolean;
 }
 
 async function updateDonor(donorId: string, value: EditDonorFormValues) {
   const outcome = await updateDonorDetails({ donorId, value });
   if (!outcome.ok) {
-    throw new Error(String(outcome.error));
+    throw Object.assign(new Error(String(outcome.error)), {
+      status: outcome.status,
+      code: outcome.code,
+    });
   }
 }
 
@@ -64,6 +69,7 @@ export function EditDonorDialog({
   donor,
   onOpenChange,
   onSuccess,
+  onNotSetUp,
   open,
 }: EditDonorDialogProps) {
   const pendingActionLabelId = React.useId();
@@ -74,13 +80,21 @@ export function EditDonorDialog({
     [donor],
   );
 
-  const form = useEditDonorForm(donor, initialValues, onOpenChange, onSuccess);
+  const form = useEditDonorForm(
+    donor,
+    initialValues,
+    onOpenChange,
+    onSuccess,
+    onNotSetUp,
+  );
 
+  const identity = donor?.id ?? "";
+  const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (open) {
-      form.reset(initialValues);
-    }
-  }, [form, initialValues, open]);
+    if (shownIdentity.current === identity) return;
+    shownIdentity.current = identity;
+    form.reset(initialValues);
+  }, [form, identity, initialValues]);
 
   const handleClose = React.useCallback(() => {
     form.reset(initialValues);
@@ -350,13 +364,14 @@ function useEditDonorForm(
   initialValues: EditDonorFormValues,
   onOpenChange: EditDonorDialogProps["onOpenChange"],
   onSuccess: EditDonorDialogProps["onSuccess"],
+  onNotSetUp: EditDonorDialogProps["onNotSetUp"],
 ) {
   const form = useAsymForm({
     defaultValues: initialValues,
     validators: {
       onChange: editDonorSchema,
     },
-    onSubmit: async ({ value }) => {
+    onSubmit: async ({ value, formApi }) => {
       if (!donor?.id) {
         toast.error("Select a partner first");
         return;
@@ -365,10 +380,15 @@ function useEditDonorForm(
       try {
         await updateDonor(donor.id, value);
         toast.success("Partner updated successfully");
+        formApi.reset(value);
         onOpenChange(false);
         onSuccess?.();
       } catch (error: unknown) {
         console.error("Error updating partner:", error);
+        if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
+          onNotSetUp();
+          return;
+        }
         const message =
           error instanceof Error ? error.message : "Failed to update partner";
         toast.error(message);

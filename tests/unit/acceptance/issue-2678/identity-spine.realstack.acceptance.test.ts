@@ -80,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(shape["parties.display_name"]?.[0]).toBe("NO");
       for (const t of ["parties", "donors", "missionaries", "funds"])
         expect(shape[`${t}.import_batch_id`], t).toEqual(["YES", null]);
-      expect(shape["donors.party_id"]?.[0]).toBe("YES");
+      expect(shape["donors.party_id"]?.[0]).toBe("NO");
       expect(shape["missionaries.party_id"]?.[0]).toBe("NO");
       await tx(db, async () => {
         await db.query(fixtureSql(id));
@@ -150,15 +150,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([false, false, false, true, true]);
     });
 
-    describe("the temporary donor trigger (W5-R2, amended)", () => {
-      it("D-18 (AL-2678 r3 adds the two BEFORE ROW triggers that derive donors.ministry_assignment_id; the fill trigger stays the only AFTER trigger): is one AFTER INSERT row trigger, a postgres-owned definer with an empty search path, and beside r3's two key triggers the only user trigger on donors", async () => {
+    describe("the donor Party contract after r5b (W5-R2, amended; D-18: r5b drops donors_fill_party_after_insert_temp and sets donors.party_id NOT NULL)", () => {
+      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function): only r3's two BEFORE ROW assignment-key triggers remain on donors", async () => {
         const r =
           await db.query(`select t.tgname, t.tgtype, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
        where t.tgrelid = 'public.donors'::regclass and not t.tgisinternal order by t.tgname`);
         expect(r.rows).toEqual(
           [
-            ["donors_fill_party_after_insert_temp", 5],
             ["zz_wp5_assignment_key_insert", 7],
             ["zz_wp5_assignment_key_update", 19],
           ].map(([tgname, tgtype]) => ({
@@ -169,6 +168,13 @@ describe.skipIf(!ADMIN_URL)(
             proconfig: ['search_path=""'],
           })),
         );
+        expect(
+          (
+            await db.query(
+              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+            )
+          ).rows[0].oid,
+        ).toBeNull();
       });
 
       it("gives each server writer's new donor its own Party in the donor's tenant and no account link; a gift that meets an existing donor makes none; a donor with no tenant gets none", () =>
@@ -244,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, atomicUser],
           );
           const inserted = await db.query(
-            "insert into public.donors (tenant_id, profile_id, giving_preferences, total_given) values ($1, null, '{}'::jsonb, 0) returning id, stripe_customer_id, profile_id",
+            "insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given) values ($1, public.donor_party_for_insert($1, null, null, null), null, '{}'::jsonb, 0) returning id, stripe_customer_id, profile_id",
             [id.TA],
           );
           expect(Object.keys(inserted.rows[0]).sort()).toEqual([
@@ -252,22 +258,32 @@ describe.skipIf(!ADMIN_URL)(
             "profile_id",
             "stripe_customer_id",
           ]);
-          const noTenant = await db.query(
-            "insert into public.donors (name, email) values ('No tenant', 'acc2678-no-tenant-' || gen_random_uuid() || '@example.test') returning id",
-          );
+          expect(
+            await failure(
+              db,
+              `insert into public.donors (tenant_id, profile_id, giving_preferences, total_given) values ('${id.TA}', null, '{}'::jsonb, 0)`,
+            ),
+            "r5b refuses a donor insert without party_id",
+          ).toBe("23502");
+          expect(
+            await failure(
+              db,
+              "insert into public.donors (name, email) values ('No tenant', 'acc2678-no-tenant-' || gen_random_uuid() || '@example.test')",
+            ),
+            "r5b refuses a donor insert with neither tenant nor Party",
+          ).toBe("23502");
           expect(await parties()).toBe(startParties + 3);
           const filled = await db.query(
             `select d.id, d.party_id is not null filled, p.tenant_id = d.tenant_id same_tenant
              from public.donors d left join public.parties p on p.id = d.party_id
-            where d.id = $1 or d.id = $2 or d.profile_id = $3`,
-            [inserted.rows[0].id, noTenant.rows[0].id, atomicUser],
+            where d.id = $1 or d.profile_id = $2`,
+            [inserted.rows[0].id, atomicUser],
           );
           const byId = Object.fromEntries(
             filled.rows.map((r) => [r.id, [r.filled, r.same_tenant]]),
           );
           expect(byId[inserted.rows[0].id]).toEqual([true, true]);
-          expect(byId[noTenant.rows[0].id]).toEqual([false, null]);
-          expect(filled.rows).toHaveLength(3);
+          expect(filled.rows).toHaveLength(2);
           expect(await links(), "the trigger never links an account").toBe(
             startLinks,
           );
@@ -363,8 +379,8 @@ describe.skipIf(!ADMIN_URL)(
           const result = await queryAs(
             "authenticated",
             caller(id, "UM", "mM", "TA"),
-            `insert into public.donors (missionary_id, name, email, phone, type, frequency, location, status, total_given, last_gift_amount, score)
-           values ('${id.UM}', 'Partner', 'partner-${id.UM}@example.test', null, 'individual', 'monthly', 'Here', 'Active', 0, 0, 70)`,
+            `insert into public.donors (tenant_id, party_id, missionary_id, name, email, phone, type, frequency, location, status, total_given, last_gift_amount, score)
+           values ('${id.TA}', '${id.pDA}', '${id.UM}', 'Partner', 'partner-${id.UM}@example.test', null, 'individual', 'monthly', 'Here', 'Active', 0, 0, 70)`,
           );
           expect(result.code).toBe("42501");
           const grants = await db.query(

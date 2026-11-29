@@ -80,16 +80,18 @@ function HomeFrame({
   title,
   description,
   notSetUp,
+  quiet = false,
   children,
 }: {
   title: string;
   description: string;
   notSetUp: boolean;
+  quiet?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-6 pb-20">
-      <WorkerRecordStatus notSetUp={notSetUp} />
+      <WorkerRecordStatus notSetUp={notSetUp} quiet={quiet} />
       <PageHeader
         title={title}
         description={notSetUp ? undefined : description}
@@ -169,7 +171,8 @@ function DashboardHomeContent({
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
-    isWorkerRecordNotSetUpError(metrics.error);
+    isWorkerRecordNotSetUpError(metrics.error) ||
+    isWorkerRecordNotSetUpError(followRequests.error);
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,
@@ -178,13 +181,16 @@ function DashboardHomeContent({
     onRetry: portalQuery.refetch,
     landing: pageHeading,
   });
+  const [inUse, setInUse] = React.useState(false);
+  if (!inUse && !notSetUp && (!portalLoading || portalRetry.retrying))
+    setInUse(true);
 
   if (notSetUp) {
     return (
-      <HomeFrame title={title} description={description} notSetUp>
+      <HomeFrame title={title} description={description} notSetUp quiet={inUse}>
         <div className="section-gap">
           {belowHeaderSlot}
-          <WorkerRecordNotSetUp />
+          <WorkerRecordNotSetUp focusOnMount={inUse} />
         </div>
       </HomeFrame>
     );

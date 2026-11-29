@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "@asym/lib/motion";
+import { PausedOverlays } from "@asym/missionary/components/paused-overlays";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -18,20 +19,36 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 export function DonorsPageContent() {
   const { status } = useDonorsPageViewFields();
+  const [rendered, setRendered] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
+  const [inUse, setInUse] = React.useState(false);
+  if (!rendered && !status.notSetUp) setRendered(true);
+  if (!loaded && !status.notSetUp && !status.isLoading) setLoaded(true);
+  const replacesPage = status.notSetUp && (loaded || inUse);
   return (
     <>
-      <WorkerRecordStatus notSetUp={status.notSetUp} />
+      <WorkerRecordStatus notSetUp={status.notSetUp} quiet={replacesPage} />
       {status.notSetUp ? (
         <div className="flex flex-col gap-6">
           <PageHeader
             title="Partners"
             description="The people and churches who support your ministry."
           />
-          <WorkerRecordNotSetUp />
+          <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
-      ) : (
-        <DonorsPageView />
-      )}
+      ) : null}
+      {rendered ? (
+        <div
+          hidden={status.notSetUp}
+          onFocusCapture={() => {
+            if (!inUse) setInUse(true);
+          }}
+        >
+          <PausedOverlays value={status.notSetUp}>
+            <DonorsPageView />
+          </PausedOverlays>
+        </div>
+      ) : null}
     </>
   );
 }
