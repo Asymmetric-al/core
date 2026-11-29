@@ -845,9 +845,9 @@ export function migrate({
     log,
     sleep,
     now,
-    next: "This release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Wait two minutes, then re-run the release; a password that then logs in is left alone.",
+    next: "This release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Wait two minutes, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run; a password that then logs in is left alone.",
     nextUnchanged:
-      "Supabase migrations may already be applied. This release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix what the refusal names, then re-run the release.",
+      "Supabase migrations may already be applied. This release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix what the refusal names, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run.",
   });
   payloadMigrate({ settings, runCommand });
   const { checks } = checkLedgers({
