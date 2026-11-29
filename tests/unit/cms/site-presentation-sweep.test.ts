@@ -333,13 +333,8 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
   });
 
   it("shares identical ReleaseStop, RELEASE_ENVIRONMENTS and readDatabaseCa exports between the small module and release-database.mjs", async () => {
-    const releaseEnvPath =
-      "../../../scripts/release/lib/release-environment.mjs";
-    const small = (await import(releaseEnvPath)) as {
-      ReleaseStop: typeof Error;
-      RELEASE_ENVIRONMENTS: unknown;
-      readDatabaseCa: (pem: unknown, opts?: { name?: string }) => string;
-    };
+    const small =
+      await import("../../../scripts/release/lib/release-environment.mjs");
     const release =
       await import("../../../scripts/release/release-database.mjs");
     expect(small.ReleaseStop).toBe(release.ReleaseStop);

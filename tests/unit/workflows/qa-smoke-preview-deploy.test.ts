@@ -1331,4 +1331,21 @@ describe("commit-SHA database rehearsal dispatch (AL-2671, G6)", () => {
       expect(cancelled.summary).not.toContain("DATABASE REHEARSAL PASS");
     },
   );
+
+  it("avoids Bash 4+ case-modification expansions in bash steps exercised by unit tests (Bash 3.2 portable)", () => {
+    for (const [name, step] of [
+      ["Gate PR", deploySteps.find((s) => s.name === "Gate PR")],
+      [
+        "Resolve rehearsal target",
+        previewStepByName("Resolve rehearsal target"),
+      ],
+      [
+        "Comment preview database smoke result",
+        previewStepByName("Comment preview database smoke result"),
+      ],
+    ] as const) {
+      expect(step?.run, name).toBeTruthy();
+      expect(String(step!.run), name).not.toMatch(/\$\{[^}]*(?:,,|\^\^)\}/);
+    }
+  });
 });
