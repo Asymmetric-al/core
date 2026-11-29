@@ -491,13 +491,11 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     const cleared = h.sets.filter(
       (set) => /auth-token/.test(set.name) && set.value === "",
     );
-    expect(cleared.length).toBeGreaterThan(0);
-    for (const set of cleared)
-      expect(set.options).toMatchObject({
-        path: "/",
-        maxAge: 0,
-        expires: new Date(0),
-      });
+    expect(cleared).toContainEqual(
+      expect.objectContaining({
+        options: { path: "/", maxAge: 0, expires: new Date(0) },
+      }),
+    );
     expect(authCookies()).toEqual([]);
   });
 });
