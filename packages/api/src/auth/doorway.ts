@@ -115,9 +115,12 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
 
 function trustedPost(request: Request, form: URLSearchParams): boolean {
   const origin = request.headers.get("origin");
-  if (!origin || origin !== requestOrigin(request)) return false;
   const site = request.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin") return false;
+  const sameOrigin =
+    (!!origin && origin === requestOrigin(request)) ||
+    (origin === "null" && site === "same-origin");
+  if (!sameOrigin) return false;
   const sent = form.get("csrf");
   const kept = readCookie(request, CSRF_COOKIE);
   return !!sent && !!kept && sameText(sent, kept);
