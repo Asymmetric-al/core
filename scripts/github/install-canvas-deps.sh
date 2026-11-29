@@ -1,17 +1,89 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-bash scripts/github/prepare-apt.sh
+export LC_ALL=C
 
-# `apt-get update` finishes in seconds when healthy. Canvas `apt-get install`
-# pulls ~80 packages (~13 MB) and can take several minutes on a slow Azure
-# mirror. A 180s cap killed in-progress downloads (exit 124) on build and
-# instant-nav while format/typecheck/migrate on the same SHA succeeded.
-APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-600}"
-if ! [[ "$APT_GET_INSTALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
-  echo "APT_GET_INSTALL_TIMEOUT_SECONDS must be a positive integer, got: ${APT_GET_INSTALL_TIMEOUT_SECONDS}" >&2
+APT_ETC_DIR="${APT_ETC_DIR:-/etc/apt}"
+APT_MONOTONIC_CLOCK_FILE="${APT_MONOTONIC_CLOCK_FILE:-/proc/uptime}"
+APT_STEP_TIMEOUT_SECONDS="${APT_STEP_TIMEOUT_SECONDS:-480}"
+if ! [[ "$APT_STEP_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_STEP_TIMEOUT_SECONDS}" -gt 4 ] || [ "$APT_STEP_TIMEOUT_SECONDS" -gt 3600 ]; then
+  echo "APT_STEP_TIMEOUT_SECONDS must be a positive integer <= 3600, got: ${APT_STEP_TIMEOUT_SECONDS}" >&2
   exit 1
 fi
+
+monotonic_seconds() {
+  local uptime_secs=""
+  if [ ! -r "$APT_MONOTONIC_CLOCK_FILE" ]; then
+    echo "Cannot read monotonic clock file: ${APT_MONOTONIC_CLOCK_FILE}" >&2
+    exit 1
+  fi
+  IFS='. ' read -r uptime_secs _ <"$APT_MONOTONIC_CLOCK_FILE" || true
+  if ! [[ "$uptime_secs" =~ ^[0-9]+$ ]] || [ "${#uptime_secs}" -gt 10 ]; then
+    echo "Invalid monotonic clock reading from ${APT_MONOTONIC_CLOCK_FILE}" >&2
+    exit 1
+  fi
+  printf '%s\n' "$uptime_secs"
+}
+
+format_source_origin() {
+  local uri="$1"
+  printf '%s' "$uri" | sed -E 's|^(https?://)([^/@]+@)?([^/:?#]+).*|\1\3|'
+}
+
+install_stdout=""
+install_stderr=""
+trap 'rm -f "$install_stdout" "$install_stderr"' EXIT
+install_stdout=$(mktemp)
+install_stderr=$(mktemp)
+
+APT_STEP_DEADLINE_SECONDS=$(($(monotonic_seconds) + APT_STEP_TIMEOUT_SECONDS))
+export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
+
+APT_PRESERVE_ACTIVE_SOURCE=0 bash scripts/github/prepare-apt.sh
+
+# Keep each install attempt bounded inside the 480s total step cap so the worst
+# case fits strictly under the smallest pinned job limit (smoke: 10 minutes),
+# while leaving headroom above the 180s cap that killed slow mirror downloads.
+APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"
+if ! [[ "$APT_GET_INSTALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || [ "${#APT_GET_INSTALL_TIMEOUT_SECONDS}" -gt 4 ] || [ "$APT_GET_INSTALL_TIMEOUT_SECONDS" -gt 3600 ]; then
+  echo "APT_GET_INSTALL_TIMEOUT_SECONDS must be a positive integer <= 3600, got: ${APT_GET_INSTALL_TIMEOUT_SECONDS}" >&2
+  exit 1
+fi
+
+active_apt_source() {
+  local kind uri origin
+  if [ -f "$APT_ETC_DIR/.core-ci-apt-source" ] && IFS=$'\t' read -r kind uri <"$APT_ETC_DIR/.core-ci-apt-source"; then
+    origin=$(format_source_origin "$uri")
+    if [ "$kind" = "fallback" ]; then
+      printf 'runner image mirror (%s)' "$origin"
+    else
+      printf 'official Ubuntu archive (%s)' "$origin"
+    fi
+    return 0
+  fi
+  printf 'official Ubuntu archive (https://archive.ubuntu.com)'
+}
+
+attempt_timeout=""
+budget_exhausted=0
+last_install_status=0
+
+resolve_install_timeout() {
+  local now remaining max_attempt
+  now=$(monotonic_seconds)
+  remaining=$((APT_STEP_DEADLINE_SECONDS - now))
+  max_attempt=$((remaining - 10))
+  if [ "$max_attempt" -lt 1 ]; then
+    echo "apt-get install (canvas) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted using $(active_apt_source)" >&2
+    budget_exhausted=1
+    return 124
+  fi
+  if [ "$APT_GET_INSTALL_TIMEOUT_SECONDS" -lt "$max_attempt" ]; then
+    attempt_timeout="$APT_GET_INSTALL_TIMEOUT_SECONDS"
+  else
+    attempt_timeout="$max_attempt"
+  fi
+}
 
 canvas_packages=(
   libpixman-1-dev
@@ -23,12 +95,92 @@ canvas_packages=(
 )
 
 bounded_apt_install() {
-  sudo timeout --kill-after=10s "${APT_GET_INSTALL_TIMEOUT_SECONDS}s" \
-    apt-get install -y "${canvas_packages[@]}"
+  if ! resolve_install_timeout; then
+    last_install_status=124
+    return 124
+  fi
+  if sudo timeout --kill-after=10s "${attempt_timeout}s" \
+    apt-get install -y "${canvas_packages[@]}" >"$install_stdout" 2>"$install_stderr"; then
+    cat "$install_stdout"
+    cat "$install_stderr" >&2
+    last_install_status=0
+    return 0
+  else
+    last_install_status=$?
+    cat "$install_stdout"
+    cat "$install_stderr" >&2
+    return "$last_install_status"
+  fi
 }
 
 if ! bounded_apt_install; then
-  echo "apt-get install (canvas) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s; retrying once"
+  first_status=$last_install_status
+  if [ "$budget_exhausted" -eq 1 ]; then
+    exit "$first_status"
+  fi
+  remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+  if [ "$remaining" -le 15 ]; then
+    echo "apt-get install (canvas) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted using $(active_apt_source) (exit ${first_status})" >&2
+    exit "$first_status"
+  fi
+
+  need_repair=0
+  if [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
+    need_repair=1
+  elif grep -Eq '(dpkg was interrupted|dpkg: error|Sub-process /usr/bin/dpkg|Unpacking |Setting up |half-installed|unconfigured)' "$install_stdout" "$install_stderr"; then
+    need_repair=1
+  fi
+
+  if [ "$need_repair" -eq 1 ]; then
+    if ! resolve_install_timeout; then
+      exit 124
+    fi
+    repair_status=0
+    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
+      repair_status=0
+    else
+      repair_status=$?
+    fi
+    if [ "$repair_status" -ne 0 ]; then
+      echo "apt-get install (canvas) stopped: interrupted package state repair (dpkg --configure -a) failed (exit ${repair_status})" >&2
+      exit "$repair_status"
+    fi
+    remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+    if [ "$remaining" -le 15 ]; then
+      echo "apt-get install (canvas) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted after package repair using $(active_apt_source) (exit ${first_status})" >&2
+      exit "$first_status"
+    fi
+    echo "apt-get install (canvas) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); repaired interrupted package state (dpkg --configure -a), refreshing apt index and retrying once"
+  else
+    echo "apt-get install (canvas) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); refreshing apt index and retrying once"
+  fi
+
   sleep 5
-  bounded_apt_install
+  APT_PRESERVE_ACTIVE_SOURCE=1
+  export APT_PRESERVE_ACTIVE_SOURCE
+  bash scripts/github/prepare-apt.sh
+
+  if [ "$need_repair" -eq 1 ]; then
+    if ! resolve_install_timeout; then
+      exit 124
+    fi
+    repair_status=0
+    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
+      repair_status=0
+    else
+      repair_status=$?
+    fi
+    if [ "$repair_status" -ne 0 ]; then
+      echo "apt-get install (canvas) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+      exit "$repair_status"
+    fi
+  fi
+
+  if ! bounded_apt_install; then
+    second_status=$last_install_status
+    if [ "$budget_exhausted" -eq 0 ]; then
+      echo "apt-get install (canvas) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
+    fi
+    exit "$second_status"
+  fi
 fi
