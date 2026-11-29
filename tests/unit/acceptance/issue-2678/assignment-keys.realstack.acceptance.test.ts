@@ -796,6 +796,7 @@ describe.skipIf(!ADMIN_URL)(
           .map((r: { t: string; conname: string }) => `${r.t} ${r.conname}`)
           .sort(),
       ).toEqual([
+        "ministry_media_uploads ministry_media_uploads_assignment_fkey",
         "publication_policies publication_policies_assignment_fkey",
         "publication_policies publication_policies_one_per_path",
         "publication_policies publication_policies_one_per_path",
@@ -805,12 +806,19 @@ describe.skipIf(!ADMIN_URL)(
           where table_schema = 'public' and column_name = 'ministry_assignment_id' order by 1`,
       );
       expect(columns.rows).toEqual(
-        [...TABLES, "publication_policies"].sort().map((table_name) => ({
-          table_name,
-          data_type: "uuid",
-          is_nullable: table_name === "publication_policies" ? "NO" : "YES",
-          column_default: null,
-        })),
+        [...TABLES, "ministry_media_uploads", "publication_policies"]
+          .sort()
+          .map((table_name) => ({
+            table_name,
+            data_type: "uuid",
+            is_nullable: [
+              "ministry_media_uploads",
+              "publication_policies",
+            ].includes(table_name)
+              ? "NO"
+              : "YES",
+            column_default: null,
+          })),
       );
       const indexes = await db.query(
         `select indexdef from pg_indexes where schemaname = 'public' and tablename = any($1::text[])

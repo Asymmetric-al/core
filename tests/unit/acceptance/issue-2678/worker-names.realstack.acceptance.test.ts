@@ -758,19 +758,32 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("r2a test 1, guard (passes on the base): post_comment_authors runs as its definer postgres, and only postgres and authenticated hold it", async () => {
+    it("r2a test 1, guard: the names are read as the definer postgres (since AL-2680 WP7 2a, in authz.post_comment_author_names, under the invoker post_comment_authors), and only postgres and authenticated hold either", async () => {
       const r = await db.query(
-        `select (select array_agg(distinct pg_get_userbyid(a.grantee)::text order by pg_get_userbyid(a.grantee)::text)
-                   from pg_proc as p, aclexplode(p.proacl) as a
-                  where p.oid = 'public.post_comment_authors(uuid)'::regprocedure) as grantees,
-                (select prosecdef from pg_proc where oid = 'public.post_comment_authors(uuid)'::regprocedure) as definer,
-                (select pg_get_userbyid(proowner) from pg_proc where oid = 'public.post_comment_authors(uuid)'::regprocedure) as owner`,
+        `select p.oid::regprocedure::text as fn,
+                (select array_agg(distinct pg_get_userbyid(a.grantee)::text order by pg_get_userbyid(a.grantee)::text)
+                   from aclexplode(p.proacl) as a) as grantees,
+                p.prosecdef as definer,
+                pg_get_userbyid(p.proowner) as owner
+           from pg_proc as p
+          where p.oid in ('public.post_comment_authors(uuid)'::regprocedure,
+                          'authz.post_comment_author_names(uuid)'::regprocedure)
+          order by 1`,
       );
-      expect(r.rows[0]).toEqual({
-        grantees: ["authenticated", "postgres"],
-        definer: true,
-        owner: "postgres",
-      });
+      expect(r.rows).toEqual([
+        {
+          fn: "authz.post_comment_author_names(uuid)",
+          grantees: ["authenticated", "postgres"],
+          definer: true,
+          owner: "postgres",
+        },
+        {
+          fn: "post_comment_authors(uuid)",
+          grantees: ["authenticated", "postgres"],
+          definer: false,
+          owner: "postgres",
+        },
+      ]);
     });
 
     it("r2a test 1 (N3, with the fix rounds' F1 and C1; C1 holds ta_restricted's allowlist for high-risk: a worker with a second, high-risk Party here gets no name, a high-risk non-worker its alias): a commenter's Parties count in every organization, at every level:R1, A and a high-risk worker by their alias here, L by the alias of a worker row it is linked to, a sensitive worker by its Party name and a sensitive or whitespace-aliased person by the display name, both with the photo; R2 (by link or by donor row), R3, R3b, R3c, R4, R5, a high-risk person without an alias, a person whose alias is only invisible characters, a standard worker of another organization only and a linked person whose profile is gone by no name and no photo; no row holds a forbidden name", async () => {

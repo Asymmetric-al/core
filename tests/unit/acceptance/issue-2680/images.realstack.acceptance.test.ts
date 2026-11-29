@@ -168,7 +168,9 @@ describe.skipIf(!ADMIN_URL)(
       act(admin, sql).then((r) => expect(r.code, r.message).toBeNull());
     const restrict = (party: string, level: string) =>
       command(
-        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, ${level === "standard" ? "null" : "'Cedar'"}, null, 'Threat reported') as r`,
+        level === "standard"
+          ? `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(party)}, 'standard', false, 'Returned home') as r`
+          : `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, 'Cedar', null, 'Threat reported') as r`,
       );
     const uses = async (asset?: string) =>
       (
