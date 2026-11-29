@@ -74,8 +74,14 @@ export async function issueProtectedLink(link: {
 }
 
 export type Redemption =
-  | { status: "redeemed"; kind: string; surface: string; sealed: Buffer }
-  | { status: "resumed"; kind: string; surface: string }
+  | {
+      status: "redeemed";
+      kind: string;
+      surface: string;
+      sealed: Buffer;
+      landingSeconds: number;
+    }
+  | { status: "resumed"; kind: string; surface: string; landingSeconds: number }
   | { status: "replayed" }
   | { status: "refused" };
 
@@ -93,15 +99,20 @@ export async function redeemProtectedLink(link: {
   });
   const kind = text(answer.kind);
   const surface = text(answer.surface);
+  const landingSeconds =
+    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+      ? answer.landing_seconds
+      : null;
   if (answer.status === "redeemed") {
     const sealed = base64Bytes(answer.sealed_credential);
-    if (!kind || !surface || !sealed)
+    if (!kind || !surface || !sealed || landingSeconds === null)
       throw new ProtectedLinksUnavailableError();
-    return { status: "redeemed", kind, surface, sealed };
+    return { status: "redeemed", kind, surface, sealed, landingSeconds };
   }
   if (answer.status === "resumed") {
-    if (!kind || !surface) throw new ProtectedLinksUnavailableError();
-    return { status: "resumed", kind, surface };
+    if (!kind || !surface || landingSeconds === null)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "resumed", kind, surface, landingSeconds };
   }
   if (answer.status === "replayed") return { status: "replayed" };
   return { status: "refused" };

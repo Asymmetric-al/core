@@ -1,0 +1,173 @@
+import { randomBytes } from "node:crypto";
+
+export const DOORWAY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "Cache-Control": "private, no-store, no-transform, max-age=0",
+  "CDN-Cache-Control": "no-store",
+  "Vercel-CDN-Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+});
+
+export function doorwayPolicy(nonce: string): string {
+  return `default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'nonce-${nonce}'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'`;
+}
+
+export const VERIFIER_FRAGMENT = /^#v1\.([A-Za-z0-9_-]{43})$/;
+
+const BOOTSTRAP = `(function(){var m=/^#v1\\.([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);var f=document.getElementById("verifier");if(m&&f){f.value=m[1];}})();`;
+
+const STYLE = `:root{color-scheme:light dark;--background:#ffffff;--foreground:#09090b;--muted:#71717a;--border:#e4e4e7;--primary:#18181b;--primary-foreground:#fafafa;--destructive:#dc2626}@media (prefers-color-scheme:dark){:root{--background:#09090b;--foreground:#fafafa;--muted:#a1a1aa;--border:#27272a;--primary:#fafafa;--primary-foreground:#18181b;--destructive:#f87171}}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--background);color:var(--foreground);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}main{width:100%;max-width:400px;border:1px solid var(--border);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px}h1{margin:0;font-size:20px;font-weight:600}p{margin:0;color:var(--muted)}form{display:flex;flex-direction:column;gap:12px}label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:500}input[type=password]{font:inherit;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground)}button{font:inherit;font-weight:500;padding:10px 16px;border:0;border-radius:8px;background:var(--primary);color:var(--primary-foreground);cursor:pointer}.error{color:var(--destructive);font-size:14px}a{color:var(--foreground)}`;
+
+export interface DoorwayForm {
+  action: string;
+  csrf: string;
+  step: string;
+  button: string;
+  verifier?: boolean;
+  password?: { label: string; hint: string };
+  error?: string;
+}
+
+export interface DoorwayView {
+  title: string;
+  message: string;
+  form?: DoorwayForm;
+  link?: { href: string; label: string };
+}
+
+const ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+
+function formHtml(form: DoorwayForm): string {
+  const fields = [
+    `<input type="hidden" name="csrf" value="${escape(form.csrf)}">`,
+    `<input type="hidden" name="step" value="${escape(form.step)}">`,
+  ];
+  if (form.verifier)
+    fields.push(`<input type="hidden" name="verifier" id="verifier" value="">`);
+  if (form.password)
+    fields.push(
+      `<label>${escape(form.password.label)}<input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="72"></label><p>${escape(form.password.hint)}</p>`,
+    );
+  if (form.error)
+    fields.push(`<p class="error" role="alert">${escape(form.error)}</p>`);
+  return `<form method="post" action="${escape(form.action)}">${fields.join("")}<button type="submit">${escape(form.button)}</button></form>`;
+}
+
+export function renderDoorway(view: DoorwayView, nonce: string): string {
+  const body = [
+    `<h1>${escape(view.title)}</h1>`,
+    `<p>${escape(view.message)}</p>`,
+    view.form ? formHtml(view.form) : "",
+    view.link
+      ? `<p><a href="${escape(view.link.href)}">${escape(view.link.label)}</a></p>`
+      : "",
+  ].join("");
+  const script = view.form?.verifier
+    ? `<script nonce="${nonce}">${BOOTSTRAP}</script>`
+    : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>${escape(view.title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
+}
+
+export function doorwayResponse(
+  view: DoorwayView | null,
+  init: { status?: number; cookies?: readonly string[] } = {},
+): Response {
+  const nonce = randomBytes(16).toString("base64");
+  const headers = new Headers(DOORWAY_HEADERS);
+  headers.set("Content-Security-Policy", doorwayPolicy(nonce));
+  for (const cookie of init.cookies ?? []) headers.append("Set-Cookie", cookie);
+  if (view === null)
+    return new Response(null, { status: init.status ?? 200, headers });
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  return new Response(renderDoorway(view, nonce), {
+    status: init.status ?? 200,
+    headers,
+  });
+}
+
+export function doorwayRedirect(
+  location: string,
+  cookies: readonly string[] = [],
+): Response {
+  const headers = new Headers(DOORWAY_HEADERS);
+  headers.set("Location", location);
+  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  return new Response(null, { status: 303, headers });
+}
+
+export const CSRF_COOKIE = "asym_doorway_csrf";
+export const LANDING_COOKIE = "asym_landing";
+
+export function doorwayCookie(
+  name: string,
+  value: string,
+  path: string,
+  maxAge: number,
+  sameSite: "Strict" | "Lax",
+): string {
+  return `${name}=${value}; Path=${path}; Max-Age=${Math.max(0, Math.floor(maxAge))}; Secure; HttpOnly; SameSite=${sameSite}`;
+}
+
+export const clearLanding = (path: string) =>
+  doorwayCookie(LANDING_COOKIE, "", path, 0, "Lax");
+
+export interface DoorwayContext {
+  request: Request;
+  selector: string;
+  path: string;
+  recoveryPath: string;
+  nameGeneration: number;
+  landingId: string;
+  csrf: string;
+}
+
+export interface DoorwayProducer {
+  kind: string;
+  landing(context: DoorwayContext, error?: string): DoorwayView;
+  act(context: DoorwayContext, form: URLSearchParams): Promise<Response>;
+}
+
+export function refusedView(recoveryPath: string): DoorwayView {
+  return {
+    title: "This link can’t be used",
+    message:
+      "It may have expired, been used already, or been replaced by a newer one. Ask for a new link.",
+    link: { href: recoveryPath, label: "Ask for a new link" },
+  };
+}
+
+export function replayedView(recoveryPath: string): DoorwayView {
+  return {
+    title: "This link was already opened",
+    message:
+      "A link works once, in the browser that opened it. If that wasn’t you, ask for a new link.",
+    link: { href: recoveryPath, label: "Ask for a new link" },
+  };
+}
+
+export const doorwayRefused = (context: {
+  path: string;
+  recoveryPath: string;
+}) =>
+  doorwayResponse(refusedView(context.recoveryPath), {
+    status: 410,
+    cookies: [clearLanding(context.path)],
+  });
+
+export const doorwayUnavailable = (recoveryPath: string) =>
+  doorwayResponse(
+    {
+      title: "We can’t open this link right now",
+      message: "Your link may still work. Try again in a few minutes.",
+      link: { href: recoveryPath, label: "Ask for a new link" },
+    },
+    { status: 503 },
+  );
