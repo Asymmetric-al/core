@@ -480,3 +480,21 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(store.open).not.toHaveBeenCalled();
   });
 });
+
+describe("AL-2671 N4 2a: a cleared doorway cookie stays cleared through Next's own cookie merge", () => {
+  it("still ends the landing cookie after Next re-reads a route's cookies to add the ones the route set through next/headers", async () => {
+    const { ResponseCookies } =
+      await import("next/dist/server/web/spec-extension/cookies");
+    const { clearLanding } =
+      await import("../../../packages/api/src/auth/doorway-page");
+    const headers = new Headers();
+    headers.append("set-cookie", clearLanding("/admin/auth/link/sss"));
+    const merged = new ResponseCookies(headers);
+    for (const cookie of merged.getAll()) merged.set(cookie);
+    const line = headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith("asym_landing="));
+    expect(line).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
+    expect(line).toContain("Path=/admin/auth/link/sss");
+  });
+});
