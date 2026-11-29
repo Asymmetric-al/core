@@ -115,33 +115,23 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     "the %s build answers the doorway's path with the protected-action headers last, over any site-wide header",
     async (app) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-      const exported: unknown = (await APPS[app].config()).default;
-      const config = (
+      const exported = (await APPS[app].config()).default;
+      const config =
         typeof exported === "function"
           ? await exported("phase-production-build", { defaultConfig: {} })
-          : exported
-      ) as {
-        headers?: () => Promise<
-          { source: string; headers: { key: string; value: string }[] }[]
-        >;
-      };
+          : exported;
       const rules = (await config.headers?.()) ?? [];
       const doorwayRule = rules.findIndex(
-        (rule: { source: string }) => rule.source === "/auth/link/:path*",
+        (rule) => rule.source === "/auth/link/:path*",
       );
       expect(doorwayRule).toBeGreaterThanOrEqual(0);
       const headers = Object.fromEntries(
-        rules[doorwayRule].headers.map((h: { key: string; value: string }) => [
-          h.key.toLowerCase(),
-          h.value,
-        ]),
+        rules[doorwayRule]!.headers.map((h) => [h.key.toLowerCase(), h.value]),
       );
       expect(headers).toMatchObject(PROTECTED);
       for (const later of rules.slice(doorwayRule + 1))
         expect(
-          later.headers.some(
-            (h: { key: string }) => h.key.toLowerCase() === "referrer-policy",
-          ),
+          later.headers.some((h) => h.key.toLowerCase() === "referrer-policy"),
         ).toBe(false);
     },
   );
