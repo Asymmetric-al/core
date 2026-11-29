@@ -34,10 +34,7 @@ export function DonorsPageContent() {
             title="Partners"
             description="The people and churches who support your ministry."
           />
-          <WorkerRecordNotSetUp
-            focusOnMount={replacesPage}
-            onRetry={status.retryNotSetUp}
-          />
+          <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}
       {rendered ? (

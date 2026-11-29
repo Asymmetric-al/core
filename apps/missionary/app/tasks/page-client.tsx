@@ -1237,7 +1237,7 @@ function TasksPageView() {
             title="Tasks"
             description="Calls, emails and thank-yous that keep you close to your partners."
           />
-          <WorkerRecordNotSetUp focusOnMount={replacesPage} onRetry={refresh} />
+          <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}
       {rendered ? (

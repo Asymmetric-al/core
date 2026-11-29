@@ -43,7 +43,6 @@ type DonorsPageViewModel = {
     error: string | null;
     notSetUp: boolean;
     refusedNotSetUp: () => void;
-    retryNotSetUp: () => Promise<void>;
   };
   summary: DonorsPageSummary;
   tabs: {
@@ -155,10 +154,10 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [isSavingTags, setIsSavingTags] = React.useState(false);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
   const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
-  const refusedNotSetUp = React.useCallback(() => setRefusedAt(Date.now()), []);
   const { refetch: refetchDonors } = donorsQuery;
-  const retryNotSetUp = React.useCallback(async () => {
-    await refetchDonors();
+  const refusedNotSetUp = React.useCallback(() => {
+    setRefusedAt(Date.now());
+    void refetchDonors();
   }, [refetchDonors]);
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
@@ -452,7 +451,6 @@ function useDonorsPageView(): DonorsPageViewModel {
       error,
       notSetUp,
       refusedNotSetUp,
-      retryNotSetUp,
     },
     summary,
     tabs: {
