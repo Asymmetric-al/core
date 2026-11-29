@@ -49,6 +49,44 @@ describe("normalizeStoredPostContent", () => {
     );
   });
 
+  it("keeps a link mark to one plain e-mail address and removes one that carries more (WP7 1d, item 16)", () => {
+    const linked = (href: string) =>
+      JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "pat@example.org",
+                marks: [{ type: "link", attrs: { href } }],
+              },
+            ],
+          },
+        ],
+      });
+
+    expect(
+      JSON.parse(normalizeStoredPostContent(linked("mailto:pat@example.org"))),
+    ).toEqual(JSON.parse(linked("mailto:pat@example.org")));
+    expect(
+      JSON.parse(
+        normalizeStoredPostContent(
+          linked("mailto:pat@example.org?bcc=lee@example.org"),
+        ),
+      ),
+    ).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "pat@example.org" }],
+        },
+      ],
+    });
+  });
+
   it("removes unsafe link marks while preserving surrounding content", () => {
     const input = JSON.stringify({
       type: "doc",
