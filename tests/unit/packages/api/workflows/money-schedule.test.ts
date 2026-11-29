@@ -554,60 +554,111 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
   });
 });
 
+type RunOperation = NonNullable<MoneyScheduleDeps["runOperation"]>;
+type SentRun = Extract<Awaited<ReturnType<RunOperation>>, { report: unknown }>;
+
+const linked = (objectId = "pi_inline1"): SentRun["report"] => ({
+  data: {
+    outcome: "linked",
+    operation_id: OP,
+    attempt: 1,
+    provider_object_id: objectId,
+  },
+  error: null,
+});
+
+const sentWith = (
+  report: SentRun["report"],
+  objectId = "pi_inline1",
+): RunOperation =>
+  vi.fn<RunOperation>(async () => ({
+    sent: true,
+    claim: { data: { outcome: "claimed" }, error: null },
+    attempt: 1,
+    answer: { result: "succeeded", providerObjectId: objectId },
+    report,
+  }));
+
 describe("AL-2681 PR 2b: one operation sent inline for the intake route", () => {
   it("runs the operation through the runner with a 25-second budget and answers its PaymentIntent only when it succeeded", async () => {
-    const budgets: Array<number | undefined> = [];
-    const answers = [
-      { result: "succeeded", providerObjectId: "pi_inline1" },
-      { result: "unknown", errorCode: "stripe_timeout" },
-    ];
-    const runOperation = vi.fn(async (input: { budgetMs?: number }) => {
-      budgets.push(input.budgetMs);
-      return {
+    const runOperation = vi
+      .fn<RunOperation>()
+      .mockResolvedValueOnce({
         sent: true,
         claim: { data: { outcome: "claimed" }, error: null },
-        answer: answers.shift(),
-        report: { data: null, error: null },
-      } as never;
-    });
+        attempt: 1,
+        answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+        report: linked(),
+      })
+      .mockResolvedValueOnce({
+        sent: true,
+        claim: { data: { outcome: "claimed" }, error: null },
+        attempt: 2,
+        answer: { result: "unknown", errorCode: "stripe_timeout" },
+        report: {
+          data: { outcome: "retry_scheduled", operation_id: OP, attempt: 2 },
+          error: null,
+        },
+      });
     const { rpc } = fakeRpc([]);
-    const base = deps({ runOperation: runOperation as never }, rpc);
+    const base = deps({ runOperation }, rpc);
     expect(await sendOneOperation(base, OP)).toEqual({
       paymentIntentId: "pi_inline1",
     });
     expect(await sendOneOperation(base, OP)).toBeNull();
-    expect(budgets).toEqual([25_000, 25_000]);
+    expect(runOperation.mock.calls.map(([input]) => input.budgetMs)).toEqual([
+      25_000, 25_000,
+    ]);
   });
 });
 
 describe("AL-2681 part C item 50: a payment is handed to the browser only when its provider result is recorded", () => {
-  const sentWith = (report: { data: unknown; error: unknown }) =>
-    vi.fn(async () => ({
-      sent: true,
-      claim: { data: { outcome: "claimed" }, error: null },
-      attempt: 1,
-      answer: { result: "succeeded", providerObjectId: "pi_inline1" },
-      report,
-    }));
-
   it("Stripe created the payment but recording its result failed: no PaymentIntent is answered, so the route answers 503 and hands out no client secret", async () => {
     const runOperation = sentWith({
       data: null,
       error: { message: "could not record the result" },
     });
-    expect(
-      await sendOneOperation(deps({ runOperation: runOperation as never }), OP),
-    ).toBeNull();
+    expect(await sendOneOperation(deps({ runOperation }), OP)).toBeNull();
   });
 
-  it("the result recorded: the PaymentIntent is answered", async () => {
+  it("the result recorded as linked to this PaymentIntent: the PaymentIntent is answered", async () => {
+    expect(
+      await sendOneOperation(deps({ runOperation: sentWith(linked()) }), OP),
+    ).toEqual({ paymentIntentId: "pi_inline1" });
+  });
+});
+
+describe("AL-2681 part C fix round F2: a client secret is handed out only when the result was recorded as linked to this provider object", () => {
+  it("already_linked to the same PaymentIntent counts as linked", async () => {
     const runOperation = sentWith({
-      data: { outcome: "recorded" },
+      data: {
+        outcome: "already_linked",
+        operation_id: OP,
+        attempt: 1,
+        provider_object_id: "pi_inline1",
+      },
       error: null,
     });
+    expect(await sendOneOperation(deps({ runOperation }), OP)).toEqual({
+      paymentIntentId: "pi_inline1",
+    });
+  });
+
+  it.each<[string, SentRun["report"]]>([
+    [
+      "unknown_anchor with no error",
+      { data: { outcome: "unknown_anchor", operation_id: OP }, error: null },
+    ],
+    ["a null body with no error", { data: null, error: null }],
+    ["linked to another PaymentIntent", linked("pi_other")],
+    [
+      "an outcome the command gives for another result",
+      { data: { outcome: "refused", operation_id: OP }, error: null },
+    ],
+  ])("%s: no PaymentIntent is answered", async (_case, report) => {
     expect(
-      await sendOneOperation(deps({ runOperation: runOperation as never }), OP),
-    ).toEqual({ paymentIntentId: "pi_inline1" });
+      await sendOneOperation(deps({ runOperation: sentWith(report) }), OP),
+    ).toBeNull();
   });
 });
 
@@ -626,18 +677,14 @@ describe("AL-2681 part C item 55: a refusal is a deferral, never work done", () 
       [OP2]: "binding_inactive",
       [OP3]: "closed",
     };
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) => ({
-        sent: false,
-        claim: {
-          data: { outcome: outcomes[operationId], operation_id: operationId },
-          error: null,
-        },
-      }),
-    );
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, rpc),
-    );
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) => ({
+      sent: false,
+      claim: {
+        data: { outcome: outcomes[operationId], operation_id: operationId },
+        error: null,
+      },
+    }));
+    const result = await runMoneySchedule(deps({ runOperation }, rpc));
     expect(result.parts[0]).toMatchObject({
       part: "worker",
       status: "done",
