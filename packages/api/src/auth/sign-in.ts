@@ -1,6 +1,7 @@
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { createClient } from "@asym/database/supabase/server";
 
+import { visitorForwardingFetch } from "./auth-links";
 import {
   noStoreJson,
   providerUnavailable,
@@ -8,6 +9,7 @@ import {
   readPassword,
   signInClientAddress,
   signInAccountKey,
+  visitorAddress,
 } from "./sign-in-answers";
 import {
   releaseSignInAttempt,
@@ -92,7 +94,9 @@ export async function POST(request: Request) {
 
   let error: { status?: number; name?: string } | null;
   try {
-    const supabase = await createClient(null);
+    const supabase = await createClient(null, {
+      fetch: visitorForwardingFetch(visitorAddress(request)),
+    });
     ({ error } = await supabase.auth.signInWithPassword(credentials));
   } catch {
     await giveBack(reservation, { cleared: false });

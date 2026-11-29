@@ -4,12 +4,14 @@ import {
   createClient,
 } from "@asym/database/supabase/server";
 
+import { visitorForwardingFetch } from "./auth-links";
 import {
   noStoreJson,
   providerUnavailable,
   readPassword,
   signInClientAddress,
   signInAccountKey,
+  visitorAddress,
 } from "./sign-in-answers";
 import {
   advanceLoginLinkEpoch,
@@ -197,7 +199,9 @@ async function checkCurrentPassword(
   }
   if (!reservation) return REFUSALS.limited;
 
-  const verifier = createAnonymousClient();
+  const verifier = createAnonymousClient({
+    fetch: visitorForwardingFetch(visitorAddress(request)),
+  });
   if (!verifier) {
     await giveBack(reservation, { cleared: false });
     return REFUSALS.unavailable;
@@ -248,8 +252,11 @@ async function replaceRecoverySession(
   email: string | undefined,
   password: string,
   recoveryToken: string | null,
+  visitor: string | null,
 ): Promise<void> {
-  const fresh = createAnonymousClient();
+  const fresh = createAnonymousClient({
+    fetch: visitorForwardingFetch(visitor),
+  });
   if (!fresh || !email) {
     console.error("[auth] recovery_session_not_replaced");
     return;
@@ -401,6 +408,7 @@ export async function POST(request: Request) {
       person.email,
       change.next,
       recoveryToken,
+      visitorAddress(request),
     );
   }
   return noStoreJson({ ok: true });
