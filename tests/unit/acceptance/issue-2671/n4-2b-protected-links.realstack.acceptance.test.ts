@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   digest,
+  newSelector,
   protectedLinkFixtures,
   type Answer,
   type Link,
@@ -138,10 +139,10 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role
            from pg_proc p
           where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
-            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient')
+            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient', 'home_name_generation')
           order by 1`,
       );
-      expect(calls.rows).toHaveLength(6);
+      expect(calls.rows).toHaveLength(8);
       for (const row of calls.rows)
         expect(row, row.signature).toMatchObject({
           anon: false,
@@ -154,11 +155,12 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege('tenant_guard', p.oid, 'EXECUTE') as guard
            from pg_proc p
           where p.pronamespace = 'private'::regnamespace
-            and p.proname in ('protected_link_host', 'recovery_recipient_eligible', 'digests_equal', 'login_awaits_confirmation')
+            and p.proname in ('protected_link_host', 'recovery_recipient_eligible', 'digests_equal', 'login_awaits_confirmation', 'live_invitation_expiry')
           order by 1`,
       );
       expect(helpers.rows.map((row) => row.signature)).toEqual([
         "private.digests_equal(bytea,bytea)",
+        "private.live_invitation_expiry(uuid,text,text)",
         "private.login_awaits_confirmation(uuid)",
         "private.protected_link_host(uuid,bigint,text)",
         "private.recovery_recipient_eligible(uuid,uuid)",
@@ -178,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
       const left = randomBytes(32);
       expect(await equal(left, Buffer.from(left))).toBe(true);
       const other = Buffer.from(left);
-      other[31] ^= 1;
+      other.writeUInt8(other.readUInt8(31) ^ 1, 31);
       expect(await equal(left, other)).toBe(false);
       expect(await equal(left, left.subarray(0, 31))).toBe(false);
       expect(await equal(null, left)).toBe(false);
@@ -475,22 +477,78 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(refused);
     });
 
-    it("issues an invitation link only on the staff or missionary surface, to the login of its own address, member or not, confirmed or not", async () => {
+    it("issues an invitation link only to an address with a live emailed invitation of the surface's role, to the login its address has, up to seven days and never past its invitation (N4 2b, invariant 12)", async () => {
       const newcomer = await login({ confirmed: false });
       const existing = await login();
-      for (const [who, surface] of [
-        [newcomer, "staff"],
-        [existing, "missionary"],
-      ] as const)
-        expect(
-          (await issue(who, { kind: "invitation", surface })).answer,
-          `${surface}`,
-        ).toMatchObject({ issued: true });
+      const revoked = await login();
+      const handed = await login();
+      const lapsed = await login();
+      await f.invitation(newcomer.email, "staff", { expiresIn: "3 days" });
+      await f.invitation(existing.email, "missionary", { expiresIn: "2 days" });
+      await f.invitation(revoked.email, "staff", { status: "revoked" });
+      await f.invitation(handed.email, "staff", {
+        delivery: "operator_handoff",
+      });
+      await f.invitation(lapsed.email, "staff", {
+        createdAgo: "2 days",
+        expiresIn: "-1 day",
+      });
+      const day = 24 * 60 * 60;
+      expect(
+        (await issue(newcomer, { kind: "invitation", lifetime: 2 * day }))
+          .answer,
+      ).toMatchObject({ issued: true });
       expect(
         (
           await issue(existing, {
             kind: "invitation",
+            surface: "missionary",
+            lifetime: 3 * day,
+          })
+        ).answer,
+        "never past its invitation",
+      ).toEqual({ issued: false });
+      expect(
+        (
+          await issue(existing, {
+            kind: "invitation",
+            surface: "staff",
+            lifetime: 3600,
+          })
+        ).answer,
+        "only the invitation's own role",
+      ).toEqual({ issued: false });
+      const byAddress = await call(
+        "select public.issue_protected_link($1, $2, 'invitation', null, $3, $4, $5, $6, $7) as r",
+        [
+          g.A,
+          "missionary",
+          existing.email,
+          newSelector(),
+          digest("v:address"),
+          randomBytes(60),
+          day,
+        ],
+      );
+      expect(byAddress, "the login its address already has").toMatchObject({
+        issued: true,
+      });
+      const recipient = await admin.query(
+        "select recipient_user_id from public.protected_action_links where recipient_email_normalized = $1 and kind = 'invitation' and status = 'issued'",
+        [existing.email],
+      );
+      expect(recipient.rows).toEqual([{ recipient_user_id: existing.user }]);
+      for (const who of [revoked, handed, lapsed])
+        expect(
+          (await issue(who, { kind: "invitation", lifetime: 3600 })).answer,
+          who.email,
+        ).toEqual({ issued: false });
+      expect(
+        (
+          await issue(newcomer, {
+            kind: "invitation",
             surface: "donor_account",
+            lifetime: 3600,
           })
         ).answer,
       ).toEqual({ issued: false });
@@ -498,13 +556,94 @@ describe.skipIf(!ADMIN_URL)(
         (
           await issue(existing, {
             kind: "invitation",
+            surface: "missionary",
             email: newcomer.email,
+            lifetime: 3600,
           })
         ).answer,
+      ).toEqual({ issued: false });
+      const seven = await login();
+      await f.invitation(seven.email, "staff", { expiresIn: "10 days" });
+      expect(
+        (await issue(seven, { kind: "invitation", lifetime: 7 * day + 60 }))
+          .answer,
+        "never past seven days",
+      ).toEqual({ issued: false });
+      expect(
+        (await issue(seven, { kind: "invitation", lifetime: 7 * day })).answer,
+      ).toMatchObject({ issued: true });
+      const member = await staff();
+      expect(
+        (await issue(member, { kind: "recovery", lifetime: 3601 })).answer,
+        "every other link keeps the one-hour bound",
       ).toEqual({ issued: false });
       expect(
         (await issue(existing, { kind: "some_other_kind" })).answer,
       ).toEqual({ issued: false });
+    });
+
+    it("admits an invitation recipient before any provider call only with a live emailed invitation of the surface's role in the name's organization", async () => {
+      const invited = await login({ confirmed: false });
+      const elsewhere = await login();
+      await f.invitation(invited.email, "staff");
+      await f.invitation(elsewhere.email, "staff", { tenant: f.tenantB });
+      const admit = (generation: number, surface: string, email: string) =>
+        asService(
+          async (c) =>
+            (
+              await c.query(
+                "select public.admit_link_recipient($1, $2, 'invitation', $3) as r",
+                [generation, surface, email],
+              )
+            ).rows[0].r as boolean,
+        );
+      expect(await admit(g.A, "staff", invited.email)).toBe(true);
+      expect(await admit(g.A, "missionary", invited.email)).toBe(false);
+      expect(await admit(g.A, "donor_account", invited.email)).toBe(false);
+      expect(await admit(g.A, "staff", elsewhere.email)).toBe(false);
+      expect(await admit(g.A2, "staff", invited.email)).toBe(false);
+    });
+
+    it("gives the generation of the organization's home name for a surface it serves in the state it needs, and none otherwise", async () => {
+      const home = (tenant: string, surface: string) =>
+        asService(
+          async (c) =>
+            (
+              await c.query("select public.home_name_generation($1, $2) as r", [
+                tenant,
+                surface,
+              ])
+            ).rows[0].r as string | null,
+        );
+      expect(Number(await home(f.tenantA, "staff"))).toBe(g.A);
+      expect(Number(await home(f.tenantA, "missionary"))).toBe(g.A);
+      expect(Number(await home(f.tenantC, "staff"))).toBe(g.C);
+      expect(await home(f.tenantC, "missionary")).toBeNull();
+      expect(await home(f.tenantB, "missionary")).toBeNull();
+      expect(await home(randomUUID(), "staff")).toBeNull();
+    });
+
+    it("answers, when a sealed landing opens, whether its login still awaits confirmation", async () => {
+      const waiting = await login({ confirmed: false });
+      const known = await login();
+      for (const [who, awaits] of [
+        [waiting, true],
+        [known, false],
+      ] as const) {
+        await f.invitation(who.email, "staff");
+        const link = await issue(who, { kind: "invitation", lifetime: 3600 });
+        const mine = landing();
+        expect(await f.redeem(link, g.A, mine)).toMatchObject({
+          status: "redeemed",
+        });
+        expect(await f.seal(link, mine, g.A, [randomBytes(70)])).toEqual({
+          status: "sealed",
+        });
+        expect(
+          await open(link, mine, g.A, ["invitation"]),
+          who.email,
+        ).toMatchObject({ status: "sealed", awaits_confirmation: awaits });
+      }
     });
 
     it("extends a held issuance lease to cover the send, only for its holder, only while held, and never past five minutes (issue 2877 item 23)", async () => {

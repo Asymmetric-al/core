@@ -217,6 +217,43 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     return { link, mine, resealed };
   }
 
+  async function invitation(
+    email: string,
+    role: "staff" | "missionary",
+    options: {
+      tenant?: string;
+      status?: "issued" | "revoked";
+      delivery?: "email" | "operator_handoff";
+      expiresIn?: string;
+      createdAgo?: string;
+    } = {},
+  ) {
+    const { rows } = await admin.query(
+      `insert into public.membership_invitations
+         (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
+          selector, verifier_digest, reason, created_at, expires_at, status, revoked_at)
+       values ($1, $2, $3::authz.membership_role,
+               case when $3 = 'staff' then 'development'::authz.staff_role end,
+               $4 = 'operator_handoff',
+               case when $4 = 'operator_handoff' then 'operator_admin_invite' else 'member_invite' end,
+               $4, $5, $6, 'n4 2b fixture', now() - $7::interval, now() + $8::interval, $9,
+               case when $9 = 'revoked' then now() end)
+       returning expires_at`,
+      [
+        options.tenant ?? tenantA,
+        email,
+        role,
+        options.delivery ?? "email",
+        newSelector(),
+        randomBytes(32),
+        options.createdAgo ?? "0 seconds",
+        options.expiresIn ?? "3 days",
+        options.status ?? "issued",
+      ],
+    );
+    return rows[0].expires_at as Date;
+  }
+
   const trackWindowKey = (key: string) => windowKeys.add(key.trim());
   const trackLeaseAccount = (account: string) =>
     leaseAccounts.add(account.trim().toLowerCase());
@@ -286,6 +323,10 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         [users],
       );
       await admin.query(
+        "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
         "delete from authz.memberships where tenant_id = any($1::uuid[])",
         [tenants],
       );
@@ -337,6 +378,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     confirm,
     consume,
     landing,
+    invitation,
     stored,
     admit,
     redeemedAndSealed,
