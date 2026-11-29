@@ -28,9 +28,11 @@ mail, `/auth/callback` and `/forgot-password/callback` stay.
    cache headers, and a form the person must press. The script only reads the
    verifier from the fragment (`#v1.<verifier>`), removes the fragment from
    history and puts the verifier in the form. The `POST` is accepted only from
-   the same origin, with `Sec-Fetch-Site` absent or `same-origin`, a
-   form-encoded body and the CSRF token of a cookie set by the `GET`. It is
-   served only with the switch on and a verified name.
+   the same origin: its `Origin` is the name's origin, or `null` (what a
+   browser sends from a `no-referrer` page) together with
+   `Sec-Fetch-Site: same-origin`, and any other `Sec-Fetch-Site` is refused.
+   It also needs a form-encoded body and the CSRF token of a cookie set by the
+   `GET`. It is served only with the switch on and a verified name.
 
 2. **What is stored.** `public.protected_action_links` keeps, per link, the
    organization, the verified name's host and generation, the surface, the
