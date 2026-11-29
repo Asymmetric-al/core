@@ -197,6 +197,8 @@ const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
 const { GIFT_PAYMENT_STORAGE, giftKeyFor } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+const checkoutTargets =
+  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets");
 
 function storedGiftKeys(): string[] {
   const found: string[] = [];
@@ -1779,5 +1781,41 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     render(<CheckoutPageClient {...props()} />);
     expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
     expect(screen.queryByText(UNCONFIRMED)).toBeNull();
+  });
+});
+
+describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off link to the box", () => {
+  const { handOffHref, readCheckoutLink } = checkoutTargets;
+  const boxFor = async (search: Record<string, string>) => {
+    const link = readCheckoutLink({ fund_id: FUND, amount: "25", ...search });
+    const view = render(<CheckoutPageClient {...props({ link })} />);
+    const checked = (
+      await screen.findByRole("checkbox", { name: /Add the card fee/ })
+    ).getAttribute("aria-checked");
+    view.unmount();
+    return checked;
+  };
+
+  it("the hand-off's own link, read back by the checkout, ticks the box exactly when the donor had ticked it", async () => {
+    for (const coverFees of [true, false]) {
+      const url = new URL(
+        handOffHref({
+          homeHost: "home.give.example.test",
+          target: { kind: "fund", id: FUND },
+          amountCents: 2500,
+          coverFees,
+          sourceSiteId: null,
+        }),
+      );
+      expect(await boxFor(Object.fromEntries(url.searchParams))).toBe(
+        String(coverFees),
+      );
+    }
+  });
+
+  it("a link with no fee flag, or with 0, leaves the box unchecked", async () => {
+    expect(await boxFor({})).toBe("false");
+    expect(await boxFor({ coverFees: "0" })).toBe("false");
+    expect(await boxFor({ coverFees: "true" })).toBe("false");
   });
 });
