@@ -146,9 +146,12 @@ export function normalizeStoredPostContent(content: string): string {
     : content;
 }
 
-export function withholdPostImages(content: string): string {
+export function withholdPostImages(
+  content: string,
+  source = canonicalPath,
+): string {
   const doc = parsedDoc(content);
   return doc
-    ? JSON.stringify(mapPostImages(doc, canonicalPath))
+    ? JSON.stringify(mapPostImages(doc, source))
     : content.replace(/<img\b[^>]*>/gi, "");
 }

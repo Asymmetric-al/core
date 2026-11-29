@@ -2,7 +2,7 @@
 
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { SafeHtml } from "@asym/lib/components/safe-html";
-import { mapPostImages } from "@asym/lib/posts/link-policy";
+import { withholdPostImages } from "@asym/lib/posts/link-policy";
 import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -16,23 +16,15 @@ export interface PostContentProps {
   htmlClassName?: string;
 }
 
-export function postDisplayContent(value: string): string {
-  if (!isRichText(value)) return value.replace(/<img\b[^>]*>/gi, "");
-  try {
-    return JSON.stringify(
-      mapPostImages(JSON.parse(value) as unknown, withAppBasePath),
-    );
-  } catch {
-    return value;
-  }
-}
-
 export function PostContent({
   value,
   richTextClassName,
   htmlClassName,
 }: PostContentProps) {
-  const shown = React.useMemo(() => postDisplayContent(value), [value]);
+  const shown = React.useMemo(
+    () => withholdPostImages(value, withAppBasePath),
+    [value],
+  );
   if (!value) return null;
 
   const richTextClasses = richTextClassName ?? htmlClassName;

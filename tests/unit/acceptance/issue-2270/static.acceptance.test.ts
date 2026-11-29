@@ -69,6 +69,8 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         "assignment_holds",
         "caller_missionary_ids",
         "caller_tenant_ids",
+        "media_asset_candidates",
+        "post_comment_author_names",
         "request_assignment",
       ].sort(),
     );
