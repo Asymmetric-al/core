@@ -829,3 +829,37 @@ operator; `private.login_by_email` finds the login by its address for that
 check. The issuance lease functions keep one issuance per login at a time.
 `20261129050100_n4_2a_retry_answer_grant.sql` replaces
 `private.accepted_invitation_answer` with its owner and grantees unchanged.
+
+## Functions added by AL-2671 (N4 2b, registration and invitations)
+
+| Function                                                                                           | Security | EXECUTE grantees (exact)               |
+| -------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.admit_link_recipient(bigint, text, text, text)`                                            | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.press_protected_link(text, text, bytea, bigint, bytea, bytea, bytea)`                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.stash_protected_landing_session(text, text, bytea, bigint, text, uuid, bytea)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.home_name_generation(uuid, text)`                                                          | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.extend_link_issuance_lease(text, uuid, integer)`                                           | DEFINER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.admit_link_recipient(uuid, bigint, text, text, text)`                                | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.press_protected_link(uuid, text, text, bytea, bigint, bytea, bytea, bytea)`          | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.stash_protected_landing_session(uuid, text, text, bytea, bigint, text, uuid, bytea)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.home_name_generation(uuid, text)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.protected_link_host(uuid, bigint, text)`                                                  | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.digests_equal(bytea, bytea)`                                                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.recovery_recipient_eligible(uuid, uuid)`                                                  | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.login_awaits_confirmation(uuid)`                                                          | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.live_invitation_expiry(uuid, text, text)`                                                 | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261129080000_n4_2b_doorway_hardening_and_producers.sql` revokes `PUBLIC`,
+`anon`, `authenticated` and `service_role` by name before granting, and
+replaces the 2a link commands (`issue`, `redeem`, `seal`, `read`, `open`,
+`confirm` and `consume`) and `private.advance_login_link_epoch` with their
+signatures, owners, security and grantees unchanged. The wrappers take no
+organization except `public.home_name_generation`, whose organization comes
+from the inviting staff member's operation context: admission reads it from
+the verified name's generation, the press and the stash from the link's row by
+its selector. `public.home_name_generation` answers the generation of the
+organization's home name only when that name serves the surface in the state
+it needs. An invitation link is admitted only for an address with a live
+emailed membership invitation of the surface's role
+(`private.live_invitation_expiry`), a registration link only on the donor
+account surface for an address with no confirmed login.

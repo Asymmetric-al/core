@@ -309,6 +309,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | donor      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
 | donor      | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name |
+| donor      | `/api/auth/registration`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for a registration link with the address alone |
 | donor      | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                      |
 | donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user for the browser, no token                                |
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
