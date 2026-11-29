@@ -113,7 +113,9 @@ export function doorwayCookie(
   maxAge: number,
   sameSite: "Strict" | "Lax",
 ): string {
-  return `${name}=${value}; Path=${path}; Max-Age=${Math.max(0, Math.floor(maxAge))}; Secure; HttpOnly; SameSite=${sameSite}`;
+  const seconds = Math.max(0, Math.floor(maxAge));
+  const ended = seconds === 0 ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : "";
+  return `${name}=${value}; Path=${path}; Max-Age=${seconds}${ended}; Secure; HttpOnly; SameSite=${sameSite}`;
 }
 
 export const clearLanding = (path: string) =>
