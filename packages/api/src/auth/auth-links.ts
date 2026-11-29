@@ -1,6 +1,6 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 
-type LinkKind = "recovery";
+export type ProviderTokenKind = "recovery";
 
 const TIMEOUT_MS = 8000;
 
@@ -58,7 +58,7 @@ const text = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : null;
 
 export async function generateProviderToken(
-  kind: LinkKind,
+  kind: ProviderTokenKind,
   email: string,
   visitor: string | null,
 ): Promise<
@@ -82,7 +82,7 @@ export async function generateProviderToken(
 }
 
 export async function redeemProviderToken(
-  kind: LinkKind,
+  kind: ProviderTokenKind,
   tokenHash: string,
   visitor: string | null,
 ): Promise<
