@@ -33,6 +33,16 @@
 -- a login still awaiting confirmation, an invitation link only on the staff or
 -- missionary surface, and every recipient login only for its own address.
 --
+-- An invitation link goes only to an address with a live issued membership
+-- invitation of the surface's role in the organization
+-- (private.live_invitation_expiry), on the organization's home name for that
+-- surface (public.home_name_generation, read from the stored name, never from
+-- a request), to the login its address already has. It may live up to seven
+-- days and never past its invitation; every other link keeps the one-hour
+-- bound. Opening a landing also answers whether its login still awaits
+-- confirmation, so the invitation's landing step asks a new person for a
+-- password and an existing login to accept while signed in.
+--
 -- 20261129050000's calls keep their signatures for the build that runs during
 -- the release; the ones replaced here gain checks and lose none.
 --
@@ -52,7 +62,10 @@
 -- version, 20261129080000.
 --
 -- Down (only after the build that calls them is rolled back; in one
--- transaction): DROP FUNCTION public.extend_link_issuance_lease(text, uuid,
+-- transaction): DELETE the invitation links (kind 'invitation'); DROP FUNCTION
+-- public.home_name_generation(uuid, text),
+-- tenant_guard.home_name_generation(uuid, text),
+-- public.extend_link_issuance_lease(text, uuid,
 -- integer), public.stash_protected_landing_session(text,
 -- text, bytea, bigint, text, uuid, bytea),
 -- tenant_guard.stash_protected_landing_session(uuid, text, text, bytea,
@@ -69,11 +82,13 @@
 -- with their text in 20261129050000_n4_2a_protected_action_links.sql (as
 -- tenant_guard for the guard's, under SET LOCAL ROLE tenant_guard with GRANT
 -- CREATE ON SCHEMA tenant_guard TO tenant_guard before and REVOKE after); DROP
--- FUNCTION private.login_awaits_confirmation(uuid),
+-- FUNCTION private.live_invitation_expiry(uuid, text, text),
+-- private.login_awaits_confirmation(uuid),
 -- private.recovery_recipient_eligible(uuid, uuid),
 -- private.digests_equal(bytea, bytea), private.protected_link_host(uuid,
 -- bigint, text); restore protected_action_links_seal_check to seal versions 1
--- and 2 (after setting any version 3 row's seal to NULL); then NOTIFY pgrst,
+-- and 2 (after setting any version 3 row's seal to NULL) and
+-- protected_action_links_expiry_check to one hour for every kind; then NOTIFY pgrst,
 -- 'reload schema'.
 
 BEGIN;
@@ -83,7 +98,13 @@ ALTER TABLE public.protected_action_links
   DROP CONSTRAINT protected_action_links_seal_check,
   ADD CONSTRAINT protected_action_links_seal_check
     CHECK ((sealed_credential IS NULL) = (seal_version IS NULL)
-           AND (seal_version IS NULL OR seal_version IN (1, 2, 3)));
+           AND (seal_version IS NULL OR seal_version IN (1, 2, 3))),
+  DROP CONSTRAINT protected_action_links_expiry_check,
+  ADD CONSTRAINT protected_action_links_expiry_check
+    CHECK (expires_at > created_at
+           AND expires_at <= created_at + CASE WHEN kind = 'invitation'
+                                               THEN INTERVAL '7 days'
+                                               ELSE INTERVAL '1 hour' END);
 
 CREATE FUNCTION private.protected_link_host(
   p_tenant_id UUID,
@@ -179,6 +200,35 @@ REVOKE ALL ON FUNCTION private.login_awaits_confirmation(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.login_awaits_confirmation(UUID) TO tenant_guard;
 
+CREATE FUNCTION private.live_invitation_expiry(
+  p_tenant_id UUID,
+  p_surface TEXT,
+  p_email TEXT
+)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.max(i.expires_at)
+    FROM public.membership_invitations AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.email_normalized = public.normalize_email(p_email)
+     AND i.status = 'issued'
+     AND i.delivery_mode = 'email'
+     AND i.expires_at > pg_catalog.now()
+     AND i.role::TEXT = CASE p_surface
+                          WHEN 'staff' THEN 'staff'
+                          WHEN 'missionary' THEN 'missionary'
+                        END;
+$$;
+
+ALTER FUNCTION private.live_invitation_expiry(UUID, TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.live_invitation_expiry(UUID, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.live_invitation_expiry(UUID, TEXT, TEXT) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION private.advance_login_link_epoch(p_user_id UUID)
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -257,6 +307,10 @@ BEGIN
        AND public.normalize_email(p_email) IS NOT NULL
        AND (v_user IS NULL OR private.login_awaits_confirmation(v_user));
   END IF;
+  IF p_kind = 'invitation' THEN
+    RETURN p_surface IN ('staff', 'missionary')
+       AND private.live_invitation_expiry(p_tenant_id, p_surface, p_email) IS NOT NULL;
+  END IF;
   RETURN false;
 END;
 $$;
@@ -282,6 +336,7 @@ AS $$
 DECLARE
   v_host TEXT;
   v_email TEXT;
+  v_recipient UUID;
   v_epoch BIGINT;
   v_expires TIMESTAMPTZ;
   v_allowed BOOLEAN;
@@ -289,28 +344,34 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_host := private.protected_link_host(p_tenant_id, p_name_generation, p_surface);
   v_email := public.normalize_email(p_recipient_email);
+  v_recipient := p_recipient_user_id;
+  IF p_kind = 'invitation' AND v_recipient IS NULL AND v_email IS NOT NULL THEN
+    v_recipient := private.login_by_email(v_email);
+  END IF;
   IF v_host IS NULL
      OR v_email IS NULL
-     OR p_recipient_user_id IS NULL
+     OR v_recipient IS NULL
      OR p_sealed_credential IS NULL
      OR p_lifetime_seconds IS NULL
-     OR p_lifetime_seconds NOT BETWEEN 60 AND 3600
-     OR private.login_by_email(v_email) IS DISTINCT FROM p_recipient_user_id THEN
+     OR p_lifetime_seconds NOT BETWEEN 60
+          AND (CASE WHEN p_kind = 'invitation' THEN 604800 ELSE 3600 END)
+     OR private.login_by_email(v_email) IS DISTINCT FROM v_recipient THEN
     RETURN pg_catalog.jsonb_build_object('issued', false);
   END IF;
+  v_expires := pg_catalog.now() + pg_catalog.make_interval(secs => p_lifetime_seconds);
   v_allowed := CASE p_kind
-    WHEN 'recovery' THEN private.recovery_recipient_eligible(p_tenant_id, p_recipient_user_id)
+    WHEN 'recovery' THEN private.recovery_recipient_eligible(p_tenant_id, v_recipient)
     WHEN 'registration' THEN p_surface = 'donor_account'
-                             AND private.login_awaits_confirmation(p_recipient_user_id)
+                             AND private.login_awaits_confirmation(v_recipient)
     WHEN 'invitation' THEN p_surface IN ('staff', 'missionary')
+                           AND v_expires <= private.live_invitation_expiry(p_tenant_id, p_surface, v_email)
     ELSE false
   END;
   IF v_allowed IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('issued', false);
   END IF;
 
-  v_epoch := private.login_link_epoch(p_recipient_user_id);
-  v_expires := pg_catalog.now() + pg_catalog.make_interval(secs => p_lifetime_seconds);
+  v_epoch := private.login_link_epoch(v_recipient);
 
   UPDATE public.protected_action_links AS l
      SET status = 'replaced',
@@ -328,7 +389,7 @@ BEGIN
     verifier_digest_version, verifier_digest, seal_version, sealed_credential,
     expires_at, status
   ) VALUES (
-    p_tenant_id, p_kind, p_surface, v_host, p_name_generation, p_recipient_user_id,
+    p_tenant_id, p_kind, p_surface, v_host, p_name_generation, v_recipient,
     v_email, v_epoch, p_selector,
     1, p_verifier_digest, 1, p_sealed_credential,
     v_expires, 'issued'
@@ -658,6 +719,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'status', 'sealed',
     'recipient_user_id', v_link.recipient_user_id,
+    'awaits_confirmation', private.login_awaits_confirmation(v_link.recipient_user_id),
     'sealed_credential', pg_catalog.encode(v_link.sealed_credential, 'base64')
   );
 END;
@@ -824,8 +886,48 @@ REVOKE ALL ON FUNCTION tenant_guard.stash_protected_landing_session(UUID, TEXT, 
 GRANT EXECUTE ON FUNCTION tenant_guard.stash_protected_landing_session(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID, BYTEA)
   TO service_role;
 
+CREATE FUNCTION tenant_guard.home_name_generation(p_tenant_id UUID, p_surface TEXT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_generation BIGINT;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  SELECT d.generation INTO v_generation
+    FROM public.donor_portal_hosts AS h
+    JOIN public.site_domains AS d
+      ON d.tenant_id = h.tenant_id AND d.host = h.primary_domain
+   WHERE h.tenant_id = p_tenant_id
+     AND private.protected_link_host(p_tenant_id, d.generation, p_surface) IS NOT NULL;
+  RETURN v_generation;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.home_name_generation(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.home_name_generation(UUID, TEXT) TO service_role;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.home_name_generation(p_tenant_id UUID, p_surface TEXT)
+RETURNS BIGINT
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.home_name_generation(p_tenant_id, p_surface);
+$$;
+
+ALTER FUNCTION public.home_name_generation(UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.home_name_generation(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.home_name_generation(UUID, TEXT) TO service_role;
 
 CREATE FUNCTION public.admit_link_recipient(
   p_name_generation BIGINT,
