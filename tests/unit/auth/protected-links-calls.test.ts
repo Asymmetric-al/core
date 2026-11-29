@@ -23,6 +23,8 @@ import {
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
+  homeNameGeneration,
+  issueProtectedLink,
   openProtectedLanding,
   pressProtectedLink,
   ProtectedLinksUnavailableError,
@@ -363,6 +365,75 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
     admin.error = { message: "down" };
     await expect(
       extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+  });
+});
+
+describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
+  it("issues an invitation for the login its address has by naming no recipient", async () => {
+    admin.answer = {
+      issued: true,
+      host: "a.example.test",
+      expires_at: "2026-12-01T00:00:00Z",
+    };
+    expect(
+      await issueProtectedLink({
+        nameGeneration: 7,
+        surface: "staff",
+        kind: "invitation",
+        recipientUserId: null,
+        recipientEmail: "a@example.test",
+        selector: SELECTOR,
+        verifierDigest: FRESH,
+        sealedCredential: Buffer.from("sealed"),
+        lifetimeSeconds: 86400,
+      }),
+    ).toEqual({ host: "a.example.test", expiresAt: "2026-12-01T00:00:00Z" });
+    expect(admin.calls[0]![1]).toMatchObject({
+      p_kind: "invitation",
+      p_recipient_user_id: null,
+      p_lifetime_seconds: 86400,
+    });
+  });
+
+  it("opens a sealed landing with whether its login still awaits confirmation, false when unsaid", async () => {
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      awaits_confirmation: true,
+      sealed_credential: Buffer.from("sealed").toString("base64"),
+    };
+    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+      status: "sealed",
+      awaitsConfirmation: true,
+    });
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      sealed_credential: Buffer.from("sealed").toString("base64"),
+    };
+    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+      status: "sealed",
+      awaitsConfirmation: false,
+    });
+  });
+
+  it("reads the generation of the organization's home name for a surface, or none", async () => {
+    admin.answer = 42;
+    expect(await homeNameGeneration("tenant-1", "missionary")).toBe(42);
+    expect(admin.calls[0]).toEqual([
+      "home_name_generation",
+      { p_tenant_id: "tenant-1", p_surface: "missionary" },
+    ]);
+    admin.answer = "43";
+    expect(await homeNameGeneration("tenant-1", "staff")).toBe(43);
+    for (const answer of [null, 0, -1, "x", 1.5]) {
+      admin.answer = answer;
+      expect(await homeNameGeneration("tenant-1", "staff")).toBeNull();
+    }
+    admin.error = { message: "down" };
+    await expect(
+      homeNameGeneration("tenant-1", "staff"),
     ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
   });
 });
