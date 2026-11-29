@@ -66,7 +66,7 @@ const admitOwnMediaFinalizeReason =
 const saveMinistryUpdate =
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
 const saveMinistryUpdateReason =
-  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write; it takes no owner, assignment, Party or profile argument";
+  "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument";
 export const reviewedOwnMinistry = Object.freeze({
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
@@ -74,7 +74,7 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [saveMinistryUpdate]: Object.freeze({
     reason: saveMinistryUpdateReason,
-    digest: "8b6743ba94522332025d751798d2331620a7bb0e4bf67961ef36a2df826e72a3",
+    digest: "92086ac7f6dcedd3493ea7b46c67e9d4921ad91317a1250db30ff8c39a7a0a7a",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,

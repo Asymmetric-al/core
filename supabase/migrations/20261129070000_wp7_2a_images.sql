@@ -22,7 +22,7 @@
 --    (42501), before the storage module writes anything, unless the caller
 --    started that upload for their own ministry and it is uploading or
 --    ready.
--- 4. tenant_guard.submit_ministry_update refuses (22023) an update that
+-- 4. tenant_guard.save_ministry_update and tenant_guard.submit_ministry_update refuse (22023) an update that
 --    names an image that is not a ready upload the caller started for
 --    their own ministry; under the automatic policy it writes the uses of
 --    the update it approved. tenant_guard.review_ministry_update writes the
@@ -66,7 +66,7 @@
 -- committed when this read-only check is true:
 -- SELECT to_regclass('public.media_uses') IS NOT NULL. Then follow
 -- docs/ops/release-job.md, "If the migration committed but its ledger row
--- is missing", with this check and this file's version, 20261129050000.
+-- is missing", with this check and this file's version, 20261129070000.
 --
 -- Down, only after the build that calls the commands and resolvers is
 -- rolled back, in one transaction: restore public.post_comment_authors as
@@ -75,7 +75,8 @@
 -- public.resolve_staff_media_access as 20261123020000 creates it; restore
 -- tenant_guard.review_ministry_update as 20261127070000 creates it; GRANT
 -- CREATE ON SCHEMA tenant_guard TO tenant_guard, SET LOCAL ROLE
--- tenant_guard, restore tenant_guard.submit_ministry_update as
+-- tenant_guard, restore tenant_guard.save_ministry_update from 20261129060000
+-- and tenant_guard.submit_ministry_update as
 -- 20261127070000 creates it, RESET ROLE, REVOKE CREATE ON SCHEMA
 -- tenant_guard FROM tenant_guard; DROP the public wrappers
 -- public.start_own_media_upload and public.admit_own_media_finalize, the
@@ -766,6 +767,126 @@ END;
 $$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.save_ministry_update(
+  p_tenant_id UUID,
+  p_post_id UUID,
+  p_title TEXT,
+  p_content TEXT,
+  p_media JSONB,
+  p_visibility TEXT,
+  p_post_type TEXT,
+  p_publish BOOLEAN,
+  p_expected_updated_at TIMESTAMPTZ,
+  p_expected_draft BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_ministry UUID;
+  v_worker RECORD;
+  v_post UUID;
+  v_state TEXT;
+  v_revision TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, NULL);
+  v_ministry := tenant_guard.own_ministry(v_ctx);
+  IF p_visibility IS NULL OR p_visibility NOT IN ('public', 'partners_only') THEN
+    RAISE EXCEPTION 'Unknown visibility' USING ERRCODE = '22023';
+  END IF;
+  IF p_media IS NOT NULL AND pg_catalog.jsonb_typeof(p_media) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Media must be a list' USING ERRCODE = '22023';
+  END IF;
+  PERFORM private.require_own_update_media(
+    v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_content, p_media
+  );
+  SELECT worker.profile_id, worker.party_id
+    INTO v_worker
+    FROM public.missionaries AS worker
+   WHERE worker.tenant_id = v_ctx.tenant_id
+     AND worker.id = v_ministry;
+  PERFORM 1
+    FROM public.parties AS party
+   WHERE party.tenant_id = v_ctx.tenant_id
+     AND party.id = v_worker.party_id
+     FOR SHARE;
+  IF v_worker.profile_id IS NULL
+     OR (
+       SELECT pg_catalog.count(*)
+         FROM public.missionaries AS other
+        WHERE other.tenant_id = v_ctx.tenant_id
+          AND other.profile_id = v_worker.profile_id
+     ) <> 1 THEN
+    RAISE EXCEPTION 'tenant_guard: the caller''s worker record is not linked to their sign-in'
+      USING ERRCODE = '42501', HINT = 'worker_not_linked';
+  END IF;
+  IF p_post_id IS NULL THEN
+    INSERT INTO public.posts (
+      tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content,
+      media, visibility, post_type, status
+    )
+    VALUES (
+      v_ctx.tenant_id, v_worker.profile_id, v_ministry, v_ctx.actor_id, p_title, p_content,
+      COALESCE(p_media, '[]'::JSONB), p_visibility, COALESCE(p_post_type, 'Update'),
+      CASE WHEN p_publish THEN 'published' ELSE 'draft' END
+    )
+    RETURNING id, review_state, updated_at INTO v_post, v_state, v_revision;
+  ELSE
+    UPDATE public.posts AS post
+       SET title = p_title,
+           content = p_content,
+           media = COALESCE(p_media, post.media),
+           visibility = p_visibility,
+           post_type = COALESCE(p_post_type, post.post_type),
+           status = CASE WHEN p_publish THEN 'published' ELSE 'draft' END,
+           updated_at = pg_catalog.now()
+     WHERE post.id = p_post_id
+       AND post.tenant_id = v_ctx.tenant_id
+       AND post.ministry_assignment_id = v_ministry
+       AND post.author_user_id = v_ctx.actor_id
+       AND (p_expected_updated_at IS NULL OR post.updated_at = p_expected_updated_at)
+       AND (p_expected_draft IS NOT TRUE OR post.status = 'draft')
+    RETURNING post.id, post.review_state, post.updated_at INTO v_post, v_state, v_revision;
+    IF v_post IS NULL THEN
+      PERFORM 1
+        FROM public.posts AS post
+       WHERE post.id = p_post_id
+         AND post.tenant_id = v_ctx.tenant_id
+         AND post.ministry_assignment_id = v_ministry
+         AND post.author_user_id = v_ctx.actor_id;
+      IF FOUND THEN
+        RAISE EXCEPTION 'Post changed since it was loaded' USING ERRCODE = '40001';
+      END IF;
+      RAISE EXCEPTION 'tenant_guard: the update is not the caller''s own'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF v_state = 'approved' THEN
+    PERFORM private.record_media_uses(v_ctx.tenant_id, v_post, v_ctx.actor_id);
+  END IF;
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'ministry_update.submit',
+    'post',
+    v_post::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'ministry_assignment_id', v_ministry,
+      'review_state', v_state,
+      'published', COALESCE(p_publish, false)
+    )
+  );
+  RETURN pg_catalog.jsonb_build_object('id', v_post, 'revision', v_revision);
+END;
+$$;
 
 -- 8. An approval writes the uses of what it approved.
 CREATE OR REPLACE FUNCTION tenant_guard.review_ministry_update(

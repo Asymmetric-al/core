@@ -600,7 +600,7 @@ security and grantees unchanged.
 
 ## Functions added by AL-2680 (WP7 pull request 2a, images)
 
-`20261129050000_wp7_2a_images.sql`. The helpers a signed-in caller reaches live in `authz`, where `authenticated` holds USAGE and PostgREST serves nothing; `private` stays the command role's.
+`20261129070000_wp7_2a_images.sql`. The helpers a signed-in caller reaches live in `authz`, where `authenticated` holds USAGE and PostgREST serves nothing; `private` stays the command role's.
 
 | Function                                                                                                                           | Security | EXECUTE grantees (exact)                            |
 | ---------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------- |
