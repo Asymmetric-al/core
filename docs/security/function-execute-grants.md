@@ -770,32 +770,44 @@ worker invitation grants keeps it when tied to the worker.
 
 | Function                                                                                               | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------- |
+| `public.admit_recovery_recipient(bigint, text)`                                                        | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.issue_protected_link(bigint, text, text, uuid, text, text, bytea, bytea, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.redeem_protected_link(text, bytea, bigint, bytea)`                                             | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.seal_protected_landing(bytea, bigint, bytea)`                                                  | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.read_protected_landing(bytea, bigint)`                                                         | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.open_protected_landing(bytea, bigint, text)`                                                   | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.consume_protected_landing(bytea, bigint, text, uuid)`                                          | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.redeem_protected_link(text, text, bytea, bigint, bytea, bytea)`                                | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.seal_protected_landing(text, text, bytea, bigint, bytea)`                                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.read_protected_landing(text, text, bytea, bigint)`                                             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.open_protected_landing(text, text, bytea, bigint, text)`                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.confirm_protected_landing(text, text, bytea, bigint, text, uuid)`                              | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.consume_protected_landing(text, text, bytea, bigint, text, uuid)`                              | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.admit_recovery_recipient(uuid, bigint, text)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.issue_protected_link(uuid, bigint, text, text, uuid, text, text, bytea, bytea, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.redeem_protected_link(uuid, text, bytea, bigint, bytea)`                                 | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.seal_protected_landing(uuid, bytea, bigint, bytea)`                                      | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.read_protected_landing(uuid, bytea, bigint)`                                             | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.open_protected_landing(uuid, bytea, bigint, text)`                                       | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.consume_protected_landing(uuid, bytea, bigint, text, uuid)`                              | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.redeem_protected_link(uuid, text, text, bytea, bigint, bytea, bytea)`                    | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.seal_protected_landing(uuid, text, text, bytea, bigint, bytea)`                          | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.read_protected_landing(uuid, text, text, bytea, bigint)`                                 | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.open_protected_landing(uuid, text, text, bytea, bigint, text)`                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.confirm_protected_landing(uuid, text, text, bytea, bigint, text, uuid)`                  | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.consume_protected_landing(uuid, text, text, bytea, bigint, text, uuid)`                  | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.advance_login_link_epoch(uuid)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
 | `public.login_recovery_unused(uuid, timestamptz)`                                                      | DEFINER  | `postgres` (owner), `service_role`     |
 | `public.take_link_issuance(text, text)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.take_link_issuance_lease(text)`                                                                | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.release_link_issuance_lease(text, uuid)`                                                       | DEFINER  | `postgres` (owner), `service_role`     |
 | `private.login_link_epoch(uuid)`                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.advance_login_link_epoch(uuid)`                                                               | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.login_by_email(text)`                                                                         | DEFINER  | `postgres` (owner), `tenant_guard`     |
 
 `20261129030000_n4_2a_protected_action_links.sql` revokes `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting. The public link
-wrappers take no organization: issuance reads it from the verified name's
-`public.site_domains` row by its generation (service_role reads two columns of
-that table, `generation` and `tenant_id`), every later call from the link's own
-row by its selector or landing digest (service_role reads `selector`,
-`landing_digest` and `tenant_id` of `public.protected_action_links`). Each
+wrappers take no organization: issuance and the recovery recipient check read
+it from the verified name's `public.site_domains` row by its generation
+(service_role reads two columns of that table, `generation` and `tenant_id`),
+every later call from the link's own row by its selector (service_role reads
+`selector` and `tenant_id` of `public.protected_action_links`). Every landing
+call names the selector, the surface and the landing digest together. Each
 `tenant_guard` command enters the link's organization first and re-checks the
-name's generation, the expiry, the status and the login's epoch.
+name (its generation, the surface among its surfaces, the organization's home,
+active or, for staff, ready), the expiry, the status and the login's epoch. A
+recovery link goes only to an active, unrevoked member who is not a platform
+operator; `private.login_by_email` finds the login by its address for that
+check. The issuance lease functions keep one issuance per login at a time.
 `20261129030100_n4_2a_retry_answer_grant.sql` replaces
 `private.accepted_invitation_answer` with its owner and grantees unchanged.
