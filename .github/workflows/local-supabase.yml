@@ -166,6 +166,7 @@ on:
       - scripts/e2e/run-auth-mail.mjs
       - scripts/lib/psql.mjs
       - scripts/release/lib/database-target.mjs
+      - scripts/release/lib/release-environment.mjs
       - packages/env/src/database-url.mjs
       # The operators' second factor (AL-2675, WP2c).
       - scripts/e2e/run-operator-mfa.mjs
@@ -339,11 +340,36 @@ jobs:
         run: bun ci --no-cache --backend=copyfile
       # Applies every migration and the seed to a real Supabase stack (roles,
       # Auth, PostgREST, Mailpit), which CI's plain Postgres does not have.
+      # Transient image-pull limits from public.ecr.aws can fail a single start
+      # (#2851); clean up and retry a bounded number of times, exiting non-zero
+      # if every attempt fails.
       - name: Start the local Supabase stack
         id: stack
-        run: >-
-          bun run supabase -- start
-          -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor
+        shell: bash
+        run: |
+          set -euo pipefail
+          max_attempts=3
+          retry_delay_seconds=15
+          for attempt in $(seq 1 "${max_attempts}"); do
+            status=0
+            bun run supabase -- start -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor || status=$?
+            if [[ "${status}" -eq 0 ]]; then
+              exit 0
+            fi
+            if [[ "${attempt}" -eq "${max_attempts}" ]]; then
+              echo "Local Supabase stack failed to start after ${max_attempts} attempts (exit ${status})." >&2
+              exit "${status}"
+            fi
+            echo "Local Supabase stack start attempt ${attempt}/${max_attempts} failed (exit ${status}); cleaning up before retry..." >&2
+            cleanup_status=0
+            bun run supabase -- stop --no-backup || cleanup_status=$?
+            if [[ "${cleanup_status}" -ne 0 ]]; then
+              echo "Cleanup after failed start attempt ${attempt} exited ${cleanup_status}; continuing to retry." >&2
+            fi
+            delay="$((retry_delay_seconds * attempt))"
+            echo "Waiting ${delay}s before attempt $((attempt + 1))/${max_attempts}..." >&2
+            sleep "${delay}"
+          done
       # The release job's replay, made as it makes it, must fingerprint exactly
       # as the stack does, before the round trips write to the stack.
       - name: Install PostgreSQL client
