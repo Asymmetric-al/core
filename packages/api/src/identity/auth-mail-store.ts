@@ -9,8 +9,14 @@ export class AuthMailStoreUnavailableError extends Error {
   }
 }
 
-const escapeLike = (value: string) =>
-  value.replace(/[\\%_]/g, (character) => `\\${character}`);
+const likePattern = (address: string) =>
+  address
+    .replace(/[\\%_]/g, (character) => `\\${character}`)
+    .replace(/\*/g, "_");
+
+const sameAddress = (stored: unknown, address: string) =>
+  typeof stored === "string" &&
+  stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0;
 
 export async function hasHardSuppression(
   tenantId: string,
@@ -18,16 +24,20 @@ export async function hasHardSuppression(
 ): Promise<boolean> {
   const { client } = getAdminClient();
   if (!client) throw new AuthMailStoreUnavailableError();
+  const address = email.trim();
   try {
     const { data, error } = await client
       .from("email_suppressions")
-      .select("suppression_type")
+      .select("email, suppression_type")
       .eq("tenant_id", tenantId)
-      .ilike("email", escapeLike(email.trim()))
+      .ilike("email", likePattern(address))
       .in("suppression_type", [...HARD_SUPPRESSIONS])
-      .limit(1);
+      .limit(50);
     if (error) throw new AuthMailStoreUnavailableError();
-    return Array.isArray(data) && data.length > 0;
+    return (
+      Array.isArray(data) &&
+      data.some((row: { email?: unknown }) => sameAddress(row.email, address))
+    );
   } catch {
     throw new AuthMailStoreUnavailableError();
   }
