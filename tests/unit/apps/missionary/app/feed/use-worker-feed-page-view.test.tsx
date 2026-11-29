@@ -1430,7 +1430,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         vi.advanceTimersByTime(31_000);
       });
       vi.useRealTimers();
-      await waitFor(() => expect(result.current.lastSaved).not.toBeNull());
+      await waitFor(() =>
+        expect(result.current.saveHold?.message).toBe(CHANGED),
+      );
+      expect(result.current.lastSaved).toBeNull();
       act(() => result.current.setPostContent("<p>Three</p>"));
       await act(() => result.current.handlePost("draft"));
       expect(srv.stored.get("draft-1")!.content).toBe("<p>Other tab</p>");

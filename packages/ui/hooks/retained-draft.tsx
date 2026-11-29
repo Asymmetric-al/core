@@ -340,6 +340,10 @@ export function useRetainedDraft<Value>(resource: string) {
     () => store.canRead(resource),
     [store, resource],
   );
+  const readDirty = useCallback(
+    () => store.isDirty(resource),
+    [store, resource],
+  );
   return {
     value: read(),
     read,
@@ -350,6 +354,7 @@ export function useRetainedDraft<Value>(resource: string) {
     revokeWrite,
     revokeRead,
     dirty: store.isDirty(resource),
+    readDirty,
     /** A session owns the drafts. Revoking a resource leaves this true. */
     active: store.isActive(),
     canRead: store.canRead(resource),
