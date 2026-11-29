@@ -2263,7 +2263,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
   it("item 64: a form that goes away while its claim settles lets the gift's lock go and sends nothing", async () => {
     const page = render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    await waitFor(() => expect(pageLocks.held.size).toBe(1));
+    await waitFor(() => expect(pageLocks.held.size).toBe(1), { interval: 1 });
     page.unmount();
     await sleep(120);
     expect(pageLocks.held.size).toBe(0);
