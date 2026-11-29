@@ -20,7 +20,9 @@ import {
   RELEASE_ENVIRONMENTS,
   ROLE_LOGIN_VERIFICATION,
   ReleaseStop,
+  SWEEP_RERUN,
   classifyLoginRefusal,
+  gates,
   migrate,
   payloadMigrate,
   preflight,
@@ -357,6 +359,38 @@ describe("release database steps", () => {
     ).rejects.toThrow(/must not touch/);
     expect(requireDisposable).not.toHaveBeenCalled();
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses development (production's database) in gates and record-heads when RELEASE_ENVIRONMENT is preview (guard)", () => {
+    const development = readReleaseSettings({
+      RELEASE_ENVIRONMENT: "preview",
+      RELEASE_SUPABASE_PROJECT_REF: "pnmlrbgjiqzzsthsoikm",
+      RELEASE_DATABASE_URL: databaseUrl.replace(ref, "pnmlrbgjiqzzsthsoikm"),
+      RELEASE_DATABASE_SSL_CA: CA,
+    });
+    const query = vi.fn();
+    const run = vi.fn();
+    const catalogGates = vi.fn();
+    expect(() =>
+      gates({
+        settings: development,
+        replayFingerprintFile: "/tmp/nonexistent-fingerprint.json",
+        query,
+        catalogGates,
+        log: silent,
+      }),
+    ).toThrow(/must not touch Supabase project pnmlrbgjiqzzsthsoikm/);
+    expect(() =>
+      recordHeads({
+        settings: development,
+        query,
+        run,
+        log: silent,
+      }),
+    ).toThrow(/must not touch Supabase project pnmlrbgjiqzzsthsoikm/);
+    expect(query).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(catalogGates).not.toHaveBeenCalled();
   });
 
   it("lets the preview environment rebuild the preview project, and still keeps the production environment off it (D-18, AL-2678: the fake database answers the seed's new counts, among them Parties, account links and the restricted worker; AL-2679: the settings carry the cms_runtime password the sweep needs)", async () => {
@@ -833,7 +867,8 @@ describe("release database steps", () => {
   it("migrate and set-cms-role-passwords: an unrecognised refusal says what to run next", () => {
     const refusal = 'FATAL:  too many connections for role "cms_owner"';
     const fake = fakeDatabase({ cmsRefusal: refusal });
-    expect(() =>
+    let migrateError = "";
+    try {
       migrate({
         settings: settings(),
         env: passwords,
@@ -841,10 +876,14 @@ describe("release database steps", () => {
         run: fake.run,
         runCommand: vi.fn(() => ({ status: 0 })),
         log: silent,
-      }),
-    ).toThrow(
-      /Supabase migrations may already be applied.*before Payload.*nothing was deployed.*re-run the release/s,
+      });
+    } catch (error) {
+      migrateError = error instanceof Error ? error.message : String(error);
+    }
+    expect(migrateError).toMatch(
+      /Supabase migrations may already be applied.*before Payload.*nothing was deployed.*fresh dispatch.*branch production.*operation release.*GitHub's Re-run/s,
     );
+    expect(migrateError).not.toMatch(/re-run the release/i);
     expect(() =>
       setCmsRolePasswords({
         settings: settings(),
@@ -876,12 +915,13 @@ describe("release database steps", () => {
     );
   });
 
-  it("migrate: when a new CMS role password never logs in, says nothing was deployed and to re-run the release", () => {
+  it("migrate: when a new CMS role password never logs in, says nothing was deployed and to start a fresh production dispatch", () => {
     const fake = fakeDatabase({ cmsNeverAccept: true });
     const runCommand = vi.fn((_command: string, _args: string[]) => ({
       status: 0,
     }));
-    expect(() =>
+    let migrateError = "";
+    try {
       migrate({
         settings: settings(),
         env: passwords,
@@ -890,10 +930,14 @@ describe("release database steps", () => {
         runCommand,
         sleep: () => {},
         log: silent,
-      }),
-    ).toThrow(
-      /password was set.*release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed.*re-run the release/s,
+      });
+    } catch (error) {
+      migrateError = error instanceof Error ? error.message : String(error);
+    }
+    expect(migrateError).toMatch(
+      /password was set.*release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed.*Wait two minutes.*fresh dispatch.*branch production.*operation release.*GitHub's Re-run/s,
     );
+    expect(migrateError).not.toMatch(/re-run the release/i);
     expect(runCommand.mock.calls.some(([command]) => command === "bun")).toBe(
       false,
     );
@@ -2301,7 +2345,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     expect(fake.events).not.toContain("sweep");
   });
 
-  it("stops after a sweep that stopped part way, says every write is kept and to re-run the release, and the re-run writes only what is still missing", () => {
+  it("stops after a sweep that stopped part way, says every write is kept and to start a fresh dispatch from branch production, and the next dispatch writes only what is still missing", () => {
     const fake = fakeDatabase({
       sites: [
         { id: S1, tenantId: T1 },
@@ -2312,9 +2356,16 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       write: sites.slice(0, 1),
       status: 1,
     }));
-    expect(() => migrateWith(fake, failing.runCommand)).toThrow(
-      /kept[\s\S]*re-run the release/i,
+    let failureMessage = "";
+    try {
+      migrateWith(fake, failing.runCommand);
+    } catch (error) {
+      failureMessage = (error as Error).message;
+    }
+    expect(failureMessage).toMatch(
+      /kept[\s\S]*next fresh dispatch[\s\S]*fresh dispatch[\s\S]*branch production/i,
     );
+    expect(failureMessage).not.toMatch(/re-run the release|a re-run writes/i);
     const rerun = sweeping(fake);
     migrateWith(fake, rerun.runCommand);
     expect(rerun.children.map((child) => child.sites)).toEqual([
@@ -2515,12 +2566,23 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       message = (error as Error).message;
     }
     const printed = [...lines, message].join("\n");
-    expect(message).toMatch(/kept[\s\S]*re-run the release/i);
+    expect(message).toMatch(
+      /kept[\s\S]*fresh dispatch[\s\S]*branch production/i,
+    );
+    expect(message).not.toMatch(/re-run the release|a re-run writes/i);
     expect(printed).toContain("connect failed");
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     expect(printed).not.toContain(secret);
     expect(printed).not.toContain(passwords.RELEASE_CMS_RUNTIME_PASSWORD);
     expect(printed).not.toMatch(/postgres(?:ql)?:\/\//);
+  });
+
+  it("instructs a fresh dispatch from branch production rather than GitHub's Re-run when the sweep stops (#2874 item 4)", () => {
+    expect(SWEEP_RERUN).toMatch(/fresh dispatch/i);
+    expect(SWEEP_RERUN).toMatch(/branch production/i);
+    expect(SWEEP_RERUN).toMatch(/operation release/i);
+    expect(SWEEP_RERUN).toMatch(/GitHub's Re-run/i);
+    expect(SWEEP_RERUN).not.toMatch(/re-run the release/i);
   });
 
   it("scrubs the cms_runtime password in the percent-encoded form the sweep's PAYLOAD_DATABASE_URI carries (#2839, item zero 3)", () => {

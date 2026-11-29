@@ -9,7 +9,7 @@ import { assertDatabaseTarget } from "../release/lib/database-target.mjs";
 import {
   RELEASE_ENVIRONMENTS,
   readDatabaseCa,
-} from "../release/release-database.mjs";
+} from "../release/lib/release-environment.mjs";
 import { uuidKey } from "./lib/site-presentation-records.mjs";
 import { scrubbed } from "./lib/sweep-output.mjs";
 import { adminAppDir } from "./lib/paths.mjs";
