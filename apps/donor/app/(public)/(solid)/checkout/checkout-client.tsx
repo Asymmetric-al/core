@@ -17,7 +17,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   forgetGiftKey,
@@ -160,11 +160,21 @@ function FinalView(props: {
   wayBackHost: string | null;
   onAgain: () => void;
 }) {
+  const announced = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = announced.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    if (typeof node.scrollIntoView === "function")
+      node.scrollIntoView({ block: "start" });
+  }, []);
   return (
     <div className="flex flex-col gap-4">
-      <Alert role="status">
-        <AlertDescription>{props.outcome.notice.text}</AlertDescription>
-      </Alert>
+      <div ref={announced} role="status" tabIndex={-1} className="scroll-mt-28">
+        <Alert role="none">
+          <AlertDescription>{props.outcome.notice.text}</AlertDescription>
+        </Alert>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" onClick={props.onAgain}>
           Give again
@@ -195,6 +205,7 @@ function GiveForm(props: {
   guestInstead: GuestInstead;
   onGuest: () => void;
   heldOutcome: Outcome | null;
+  onFinal: (final: boolean) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -211,6 +222,11 @@ function GiveForm(props: {
     props.amountCents + feeCents(props.amountCents, props.coverFees);
   const signedIn = props.mode === "signed_in";
   const shown = touched ? outcome : (outcome ?? props.heldOutcome);
+  const { onFinal } = props;
+  const isFinal = Boolean(shown?.final);
+  useEffect(() => {
+    onFinal(isFinal);
+  }, [onFinal, isFinal]);
 
   const freshChallenge = () => {
     setToken(null);
@@ -556,6 +572,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   });
   const [keyHeld, setKeyHeld] = useState(false);
   const [held, setHeld] = useState<Outcome | null>(null);
+  const [formFinal, setFormFinal] = useState(false);
   const [heldReading, setHeldReading] = useState(() =>
     holdsPaymentFor(link.target),
   );
@@ -731,77 +748,87 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             />
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">
-                {CHECKOUT_WORDS.oneEntityNotice}
-              </p>
-              <Field>
-                <FieldLabel htmlFor="checkout-amount">Amount (USD)</FieldLabel>
-                <Input
-                  id="checkout-amount"
-                  inputMode="decimal"
-                  value={amountText}
-                  aria-invalid={typedCents === null}
-                  aria-describedby={
-                    typedCents === null ? "checkout-amount-error" : undefined
-                  }
-                  onChange={(event) => {
-                    setAmountText(event.target.value);
-                    const next = parseTypedAmount(event.target.value);
-                    if (next !== null) setLastCents(next);
-                  }}
-                  onBlur={() => {
-                    if (typedCents !== null)
-                      setAmountText(amountTextOf(typedCents));
-                  }}
-                />
-                {typedCents === null ? (
-                  <p
-                    id="checkout-amount-error"
-                    className="text-sm text-destructive"
-                  >
-                    {CHECKOUT_WORDS.amountInvalid}
+              {formFinal ? null : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {CHECKOUT_WORDS.oneEntityNotice}
                   </p>
-                ) : null}
-              </Field>
-              <div className="flex items-center gap-3">
-                <Checkbox
-                  id="checkout-cover"
-                  aria-labelledby="checkout-cover-label"
-                  checked={coverFees}
-                  onCheckedChange={(checked) => setCoverFees(checked === true)}
-                />
-                <label
-                  id="checkout-cover-label"
-                  htmlFor="checkout-cover"
-                  className="text-sm"
-                >
-                  Add the card fee so the full amount reaches the ministry
-                </label>
-              </div>
-              {props.surface === "website" &&
-              !props.isHome &&
-              props.homeHost ? (
-                <a
-                  className="self-start text-sm underline"
-                  href={handOffHref({
-                    homeHost: props.homeHost,
-                    target: link.target,
-                    amountCents: cents,
-                    coverFees,
-                    sourceSiteId: props.siteId,
-                  })}
-                >
-                  Give signed in
-                </a>
-              ) : null}
-              {props.surface === "website" && props.isHome && !email ? (
-                <Link
-                  className="self-start text-sm underline"
-                  href={signInHref}
-                >
-                  Sign in to give from your account
-                </Link>
-              ) : null}
+                  <Field>
+                    <FieldLabel htmlFor="checkout-amount">
+                      Amount (USD)
+                    </FieldLabel>
+                    <Input
+                      id="checkout-amount"
+                      inputMode="decimal"
+                      value={amountText}
+                      aria-invalid={typedCents === null}
+                      aria-describedby={
+                        typedCents === null
+                          ? "checkout-amount-error"
+                          : undefined
+                      }
+                      onChange={(event) => {
+                        setAmountText(event.target.value);
+                        const next = parseTypedAmount(event.target.value);
+                        if (next !== null) setLastCents(next);
+                      }}
+                      onBlur={() => {
+                        if (typedCents !== null)
+                          setAmountText(amountTextOf(typedCents));
+                      }}
+                    />
+                    {typedCents === null ? (
+                      <p
+                        id="checkout-amount-error"
+                        className="text-sm text-destructive"
+                      >
+                        {CHECKOUT_WORDS.amountInvalid}
+                      </p>
+                    ) : null}
+                  </Field>
+                  <div className="flex items-center gap-3">
+                    <Checkbox
+                      id="checkout-cover"
+                      aria-labelledby="checkout-cover-label"
+                      checked={coverFees}
+                      onCheckedChange={(checked) =>
+                        setCoverFees(checked === true)
+                      }
+                    />
+                    <label
+                      id="checkout-cover-label"
+                      htmlFor="checkout-cover"
+                      className="text-sm"
+                    >
+                      Add the card fee so the full amount reaches the ministry
+                    </label>
+                  </div>
+                  {props.surface === "website" &&
+                  !props.isHome &&
+                  props.homeHost ? (
+                    <a
+                      className="self-start text-sm underline"
+                      href={handOffHref({
+                        homeHost: props.homeHost,
+                        target: link.target,
+                        amountCents: cents,
+                        coverFees,
+                        sourceSiteId: props.siteId,
+                      })}
+                    >
+                      Give signed in
+                    </a>
+                  ) : null}
+                  {props.surface === "website" && props.isHome && !email ? (
+                    <Link
+                      className="self-start text-sm underline"
+                      href={signInHref}
+                    >
+                      Sign in to give from your account
+                    </Link>
+                  ) : null}
+                </>
+              )}
               {(config.state === "unavailable" || stripeFailed) &&
               heldReading ? null : config.state === "unavailable" ? (
                 <Alert role="alert" variant="destructive">
@@ -842,6 +869,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     guestInstead={guestInstead}
                     onGuest={() => setMode("guest")}
                     heldOutcome={held}
+                    onFinal={setFormFinal}
                   />
                 </Elements>
               ) : null}
