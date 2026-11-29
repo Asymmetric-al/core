@@ -596,3 +596,41 @@ describe("AL-2681 bounded addition R4: a comma group that starts with zero is no
     expect(parseTypedAmount(text)).toBe(cents);
   });
 });
+
+describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
+  const limited = (bucket: string, retryAfterSeconds?: unknown) =>
+    ({
+      status: 429,
+      error: "too_many_requests",
+      bucket,
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+    }) as Parameters<typeof intakeRefusalWords>[0];
+
+  it.each([
+    [1, "1 second"],
+    [40, "40 seconds"],
+    [59, "59 seconds"],
+    [60, "1 minute"],
+    [61, "2 minutes"],
+    [300, "5 minutes"],
+    [600, "10 minutes"],
+  ] as const)("%i seconds reads as %s", (seconds, wait) => {
+    expect(intakeRefusalWords(limited("address", seconds))).toBe(
+      `Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in ${wait}.`,
+    );
+    expect(intakeRefusalWords(limited("person", seconds))).toBe(
+      `You've started several gifts recently. Your card wasn't charged. Try again in ${wait}.`,
+    );
+  });
+
+  it("without a wait the server stands behind, the sentences stay as they were", () => {
+    for (const odd of [undefined, 0, 601, 1.5, "40"]) {
+      expect(intakeRefusalWords(limited("address", odd))).toBe(
+        CHECKOUT_WORDS.addressBucket,
+      );
+      expect(intakeRefusalWords(limited("person", odd))).toBe(
+        CHECKOUT_WORDS.personBucket,
+      );
+    }
+  });
+});

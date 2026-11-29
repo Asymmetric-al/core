@@ -492,7 +492,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     ];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    await screen.findByText(/Many people are giving from this network/);
+    await screen.findByText(
+      "Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in 40 seconds.",
+    );
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(
       "gail@example.test",
     );
