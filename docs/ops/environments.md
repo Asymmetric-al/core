@@ -273,14 +273,14 @@ Set `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` to the HTTPS development or
 Supabase-specific development values must resolve to project ref
 `pnmlrbgjiqzzsthsoikm`:
 
-| Variable                        | Admin | Donor | Missionary | Notes                                                                         |
-| ------------------------------- | ----- | ----- | ---------- | ----------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Yes   | Yes   | Yes        | `https://pnmlrbgjiqzzsthsoikm.supabase.co`                                    |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes   | Yes   | Yes        | Client-safe key from the development Supabase project                         |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Yes   | Yes   | Yes        | Server-only key from the development Supabase project                         |
-| `SUPABASE_DB_URL`               | No    | No    | No         | Release-only; remove project and team-shared entries that reach any app.      |
-| `PAYLOAD_DATABASE_URI`          | Yes   | No    | No         | Restricted `cms_runtime` role on the development session pooler; verify-full. |
-| `PAYLOAD_DATABASE_SSL_CA`       | Yes   | No    | No         | Development project CA used to verify the pooler.                             |
+| Variable                        | Admin | Donor | Missionary | Notes                                                                                                      |
+| ------------------------------- | ----- | ----- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Yes   | Yes   | Yes        | `https://pnmlrbgjiqzzsthsoikm.supabase.co`                                                                 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes   | Yes   | Yes        | Client-safe key from the development Supabase project                                                      |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Yes   | Yes   | Yes        | Server-only key from the development Supabase project                                                      |
+| `SUPABASE_DB_URL`               | No    | No    | No         | Release-only; remove project entries and unlink team-shared entries from every app environment they reach. |
+| `PAYLOAD_DATABASE_URI`          | Yes   | No    | No         | Restricted `cms_runtime` role on the development session pooler; verify-full.                              |
+| `PAYLOAD_DATABASE_SSL_CA`       | Yes   | No    | No         | Development project CA used to verify the pooler.                                                          |
 
 On admin also set `PAYLOAD_SECRET`. Payload and the Web Studio tenant cookie take their signing key from it; if it is unset, the admin app throws outside local development and tests (`apps/admin/src/cms/payload-secret.ts`). Donor and missionary do not use it.
 
