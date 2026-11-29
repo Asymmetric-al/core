@@ -29,7 +29,7 @@ under `/admin/` alike.
    `VerifyStampKeys`, `hasValidStampKey`, `signFrontStamp`, `verifyFrontStamp`
    and `verifiedStampedOriginForRequest`. It imports only `canonicalOrigin` from
    `@asym/env/front-origin`, which imports nothing. `front.ts` re-exports its
-   six existing stamp symbols. The assistant's service imports
+   seven stamp symbols. The assistant's service imports
    `verifiedStampedOriginForRequest` directly from `@asym/auth/front-stamp`.
    The front, the dashboards and the assistant's service share the same
    signing and verification functions.
@@ -43,7 +43,20 @@ under `/admin/` alike.
    programs. Restoring the annotation breaks the service's typecheck.
 
 3. **What a stamp binds.** A stamp signs the version, the canonical origin the
-   visitor used, the dashboard prefix and the issue time in seconds. It is
+   visitor used, the dashboard prefix, the issue time in seconds and, from
+   version 2 (N4 1b), the visitor's address: the first `x-forwarded-for`
+   entry the platform set on the front's request, sent beside the stamp as
+   `x-asym-front-visitor`. A dashboard admits a stamp only with the visitor it
+   signed and passes that one value downstream as `x-asym-front-visitor`
+   after removing every client copy; a version 1 stamp, which names no
+   visitor, still verifies for one release and never with a visitor. With the
+   switch on, donor is promoted first, and a dashboard answers `403` to a stamp
+   of a version it does not verify; so a change of the stamp's version takes
+   two releases (the dashboards verify the new version in the first, donor
+   signs it in the second), and a dashboard is never rolled back to a build
+   that does not verify the version donor signs: the front goes back first.
+   `tests/unit/front/front-stamp.test.ts` pins that the version the tree signs
+   is among the versions it verifies. It is
    valid for 60 seconds and 5 seconds ahead. Nothing verifies unless the
    primary key is at least 32 UTF-8 bytes; the previous key only verifies,
    beside a valid primary, and never rescues an absent or short one. A stamp

@@ -740,6 +740,31 @@ grantees, and `public.money_due_work` with the same security and grantees; it
 now leaves out a provider request the claim would refuse for an inactive
 organization or binding, unless its attempts or send window have run out).
 
+## Functions added or replaced by AL-2671 (N4 1b, sign-in leftovers)
+
+| Function                                               | Security | EXECUTE grantees (exact)           |
+| ------------------------------------------------------ | -------- | ---------------------------------- |
+| `private.accepted_invitation_answer(text, text, uuid)` | DEFINER  | `postgres` (owner), `tenant_guard` |
+
+`20261129020000_n4_1b_accept_on_name.sql` revokes `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting.
+`private.accepted_invitation_answer` takes no lock and writes nothing: for an
+invitation the same login has already accepted, after the same constant-time
+verifier check as `private.resolve_invitation_for_caller`, it answers that
+acceptance as it was answered, from the invitation and its audit row, while
+what it granted still stands: the membership it names active and not revoked,
+the organization active and, for a worker invitation, the login still tied to
+that worker.
+`tenant_guard.accept_membership_invitation` is replaced with its owner,
+security and grantees unchanged: when the request's `x-asym-tenant` names an
+organization it refuses another organization's invitation (42501) before it
+enters the organization; it answers a retry by the login that accepted
+through the reader above, also one that overlapped the first (after the
+invitation's locked read, an invitation no longer issued asks the reader before
+it refuses); a worker invitation's READ COMMITTED check comes
+before the organization's lock; and a login already holding the membership a
+worker invitation grants keeps it when tied to the worker.
+
 ## Functions changed by AL-2681 (WP8a part 2 rest, part C, item zero)
 
 | Function                                                 | Security | EXECUTE grantees (exact)                    |

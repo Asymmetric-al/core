@@ -140,7 +140,7 @@ file applied and not recorded, and the next run applies it again (see
    `ok` for this commit, the expected Supabase project and the exact release
    switch state before the first promotion. A missing state stops promotion.
    Promotion does not rebuild. A failed build or check promotes nothing.
-   Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
+   Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. With the switch on, donor is promoted first, and a dashboard answers `403` to a stamp of a version it does not verify; so a change of the front stamp's version takes two releases: the dashboards verify the new version in the first, donor signs it in the second. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
    After each promotion, and before the next app is promoted, that app's
    production domain must serve the promoted deployment ID, commit, expected
    Supabase project ref and the release's switch state, and pass
@@ -254,7 +254,7 @@ before the first dispatch, or go forward (fix the cause and release again) if
 the pre-release deployment's credentials no longer work — after a credential
 rotation, revoked credentials on the pre-release deployment will not work.
 
-Serving under paths: while the switch is being turned on or off, a stop leaves at most the donor in the new state and a dashboard in the old one; the organization's domain then does not serve that dashboard's path, while an off dashboard still answers on its own address. Dispatch again with the same `apps` value: `plan` builds all three in the release's state whenever any app differs, so the skip check above applies only when every app already reports that state. To abandon a switch-on, set `CORE_SERVE_UNDER_PATHS` to `0` (the GitHub variable and the three projects) and dispatch; `plan` reads the donor as on and builds all three off, dashboards first. Never roll back one app by hand to a deployment of the other switch state.
+Serving under paths: while the switch is being turned on or off, a stop leaves at most the donor in the new state and a dashboard in the old one; the organization's domain then does not serve that dashboard's path, while an off dashboard still answers on its own address. Dispatch again with the same `apps` value: `plan` builds all three in the release's state whenever any app differs, so the skip check above applies only when every app already reports that state. To abandon a switch-on, set `CORE_SERVE_UNDER_PATHS` to `0` (the GitHub variable and the three projects) and dispatch; `plan` reads the donor as on and builds all three off, dashboards first. Never roll back one app by hand to a deployment of the other switch state. With the switch on, a dashboard is never rolled back to a build that does not verify the version donor signs: the front goes back first.
 
 The job has no rollback of its own.
 

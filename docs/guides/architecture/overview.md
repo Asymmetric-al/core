@@ -67,7 +67,8 @@ class on that name. Staff land at `/admin`, missionaries at `/missionary`, and
 donors at `/donor-dashboard`.
 
 When enabled, `packages/auth/front.ts` stamps proxied requests from the donor
-front with HMAC-SHA256 (`x-asym-front-stamp`, `x-asym-front-origin`) using a
+front with HMAC-SHA256 (`x-asym-front-stamp`, `x-asym-front-origin`, and the
+visitor's address the platform set as `x-asym-front-visitor`) using a
 distinct >=32-byte key per dashboard (`FRONT_STAMP_KEY_ADMIN`,
 `FRONT_STAMP_KEY_MISSIONARY` on the front; `FRONT_STAMP_KEY` and optional
 verify-only `FRONT_STAMP_KEY_PREVIOUS` on each dashboard). Every proxy strips

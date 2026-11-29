@@ -682,7 +682,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(dispatches.rows[0]!.c).toBe(0);
       }));
 
-    it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use, expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
+    it("item 4, F3, R2, D-80 & D-82: accept_membership_invitation enforces single-use (a replay by the login that accepted is answered as the first and writes nothing: N4 1b, issue 2835 item 3), expiry, email verification, inactive tenant preservation, row revival, cross-class preservation, and restricted crm_notes isolation", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
         const unconfirmedEmail = `unconfirmed-${i.tenantA.slice(0, 8)}@example.org`;
@@ -798,11 +798,11 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "authenticated",
           i.inviteeStaff,
-          "select public.accept_membership_invitation($1, $2)",
+          "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
-        expect(replay.code).toBe("42501");
-        expect(replay.message).toBe(GENERIC_ACCEPT_REFUSAL);
+        expect(replay.code, replay.message ?? "").toBeNull();
+        expect(replay.rows[0]!.r).toEqual(ok.rows[0]!.r);
 
         const dupInv = (
           await runAs(
@@ -1299,7 +1299,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("F1 & R6: concurrent double-accept, concurrent revoke-vs-accept, and concurrent issue_admin_invitation-vs-accept serialize cleanly with zero invariant violations", async () => {
+    it("F1 & R6: concurrent double-accept, concurrent revoke-vs-accept, and concurrent issue_admin_invitation-vs-accept serialize cleanly with zero invariant violations (AL-2671 N4 1b fix round R5: the same login's two overlapping acceptances both get the first answer; base: one was refused 42501)", async () => {
       const i = makeIds();
       const barrier = new pg.Client({ connectionString: ADMIN_URL });
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
@@ -1349,12 +1349,9 @@ describe.skipIf(!ADMIN_URL)(
         await new Promise((r) => setTimeout(r, 120));
         await barrier.query("rollback");
         const [r1, r2] = await Promise.all([a1, a2]);
-        const winners = [r1, r2].filter((r) => r.code === null);
-        const losers = [r1, r2].filter((r) => r.code !== null);
-        expect(winners).toHaveLength(1);
-        expect(losers).toHaveLength(1);
-        expect(losers[0]!.code).toBe("42501");
-        expect(losers[0]!.message).toBe(GENERIC_ACCEPT_REFUSAL);
+        expect(r1.code, r1.message).toBeNull();
+        expect(r2.code, r2.message).toBeNull();
+        expect(r2.rows[0]!.r).toEqual(r1.rows[0]!.r);
 
         const revInv = (
           await runCommittedAs(
