@@ -95,7 +95,9 @@ export async function sendOneOperation(
     operationId,
     budgetMs: INLINE_SEND_BUDGET_MS,
   });
-  return "answer" in run && run.answer.result === "succeeded"
+  return "answer" in run &&
+    run.answer.result === "succeeded" &&
+    run.report.error === null
     ? { paymentIntentId: run.answer.providerObjectId }
     : null;
 }
