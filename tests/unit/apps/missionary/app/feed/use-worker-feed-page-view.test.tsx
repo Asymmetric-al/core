@@ -2148,5 +2148,68 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.lastSaved).toBeNull();
       });
     });
+
+    describe("round 2, R1: an autosave never unpublishes (issue 2850 item 32, the page's half)", () => {
+      async function changedHold() {
+        const srv = server();
+        srv.afterBareSave(() =>
+          srv.otherTab("draft-1", { content: "<p>Other tab</p>" }),
+        );
+        const view = await editingDraft();
+        act(() => view.result.current.setPostContent("<p>Two</p>"));
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.saveHold?.message).toBe(CHANGED);
+        expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+          "draft-1",
+        ]);
+        return { srv, view };
+      }
+
+      async function reload(
+        view: Awaited<ReturnType<typeof changedHold>>["view"],
+      ) {
+        await act(() => view.result.current.refreshHeldUpdate());
+        if (view.result.current.pendingEdit)
+          act(() => view.result.current.confirmEditPost());
+        expect(view.result.current.editingPostId).toBe("draft-1");
+        expect(view.result.current.saveHold).toBeNull();
+      }
+
+      it("R1: Reload update on a changed hold whose update was published in another tab opens it from Published, not Drafts, and no autosave is sent", async () => {
+        const { srv, view } = await changedHold();
+        srv.otherTab("draft-1", { status: "published" });
+        await reload(view);
+        expect(view.result.current.drafts).toEqual([]);
+        expect(
+          view.result.current.posts.find((post) => post.id === "draft-1")
+            ?.status,
+        ).toBe("published");
+        const sent = srv.sent.length;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Typed</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.sent).toHaveLength(sent);
+        expect(srv.stored.get("draft-1")!.status).toBe("published");
+      });
+
+      it("R1: Reload update on a changed hold whose update is still a draft keeps it in Drafts, where autosave still saves it", async () => {
+        const { srv, view } = await changedHold();
+        await reload(view);
+        expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+          "draft-1",
+        ]);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Typed</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        expect(srv.stored.get("draft-1")).toMatchObject({
+          status: "draft",
+          content: "<p>Typed</p>",
+        });
+      });
+    });
   });
 });
