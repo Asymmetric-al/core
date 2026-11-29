@@ -207,10 +207,27 @@ describe("choosing a new password", () => {
       }),
     ).toBeTruthy();
     expect(screen.queryByText("This link has expired")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Try again" }).getAttribute("href"),
-    ).toBe("/forgot-password/reset");
+    expect(screen.queryByRole("link", { name: "Try again" })).toBeNull();
     expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
+  it("tries again by reloading the page, so the link is read again, never by a link to the address it is on (fix round R3; base: a link to /forgot-password/reset)", () => {
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, reload },
+    });
+    try {
+      render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: original,
+      });
+    }
   });
 
   it("explains an expired or reused link and offers a new one", () => {
