@@ -2491,6 +2491,127 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         ]);
       });
 
+      describe("round 2, R1: only the worker's own reads bring the page back", () => {
+        type Mode = "refused" | "failing" | "requests-only" | "repaired";
+        function probeServer() {
+          let mode: Mode = "refused";
+          let publishedFails = false;
+          const srv = server({
+            refuse: (url) =>
+              mode === "refused" &&
+              (url.startsWith("/api/follower-requests") ||
+                url.startsWith("/api/posts?status=draft")),
+          });
+          const base = fetchMock.getMockImplementation()!;
+          fetchMock.mockImplementation(async (input, init) => {
+            const url = String(input);
+            const gated =
+              url.startsWith("/api/follower-requests") ||
+              url.startsWith("/api/posts?status=draft");
+            if (url.startsWith("/api/posts?status=published") && publishedFails)
+              return jsonResponse(500, { error: "unavailable" });
+            if (gated && mode === "refused") {
+              await new Promise((resolve) => setTimeout(resolve, 15));
+              return base(input, init);
+            }
+            if (
+              (gated && mode === "failing") ||
+              (mode === "requests-only" &&
+                url.startsWith("/api/posts?status=draft"))
+            )
+              return jsonResponse(500, { error: "unavailable" });
+            return base(input, init);
+          });
+          return {
+            srv,
+            setMode: (next: Mode) => {
+              mode = next;
+            },
+            failPublished: (fails: boolean) => {
+              publishedFails = fails;
+            },
+          };
+        }
+        function watched() {
+          const history: boolean[] = [];
+          const view = renderPlainHook(
+            () => {
+              const current = useWorkerFeedPageView();
+              history.push(current.notSetUp);
+              return current;
+            },
+            {
+              wrapper: ({ children }) => (
+                <DraftTestProvider>{children}</DraftTestProvider>
+              ),
+            },
+          );
+          return { view, history };
+        }
+        async function probe() {
+          await act(async () => {
+            window.dispatchEvent(new Event("focus"));
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          });
+        }
+
+        it("R1: a published read that answers before the refused ones never lifts the notice, not even for a moment", async () => {
+          probeServer();
+          const { view, history } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          const from = history.length;
+          act(() => {
+            window.dispatchEvent(new Event("focus"));
+          });
+          for (let step = 0; step < 6; step += 1)
+            await act(async () => {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            });
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          });
+          expect(history.slice(from)).not.toContain(false);
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: a published read that succeeds while the worker's reads fail for another reason keeps the notice", async () => {
+          const control = probeServer();
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("failing");
+          await probe();
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: follower requests that succeed while drafts fail keep the notice", async () => {
+          const control = probeServer();
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("requests-only");
+          await probe();
+          expect(view.result.current.notSetUp).toBe(true);
+        });
+
+        it("R1: once both of the worker's reads succeed the page comes back, with its drafts and the published updates that had failed", async () => {
+          const control = probeServer();
+          control.failPublished(true);
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          await waitFor(() =>
+            expect(view.result.current.feedError).not.toBeNull(),
+          );
+          control.failPublished(false);
+          control.setMode("repaired");
+          await probe();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+          expect(view.result.current.draftsError).toBe(false);
+          expect(view.result.current.drafts.map((post) => post.id)).toEqual([
+            "draft-1",
+          ]);
+          await waitFor(() => expect(view.result.current.feedError).toBeNull());
+        });
+      });
+
       it("fix round F6: a background ask that meets the notice again does not take focus", async () => {
         server({ refuse: (url) => url.startsWith("/api/follower-requests") });
         const view = remountable();
