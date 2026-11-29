@@ -87,15 +87,21 @@ export type Redemption =
 
 export async function redeemProtectedLink(link: {
   selector: string;
+  surface: ProtectedSurface;
   verifierDigest: Buffer;
   nameGeneration: number;
-  landingDigest: Buffer;
+  existingLandingDigest: Buffer | null;
+  newLandingDigest: Buffer;
 }): Promise<Redemption> {
   const answer = await answerOf("redeem_protected_link", {
     p_selector: link.selector,
+    p_surface: link.surface,
     p_verifier_digest: bytea(link.verifierDigest),
     p_name_generation: link.nameGeneration,
-    p_landing_digest: bytea(link.landingDigest),
+    p_existing_landing_digest: link.existingLandingDigest
+      ? bytea(link.existingLandingDigest)
+      : null,
+    p_new_landing_digest: bytea(link.newLandingDigest),
   });
   const kind = text(answer.kind);
   const surface = text(answer.surface);
@@ -118,14 +124,26 @@ export async function redeemProtectedLink(link: {
   return { status: "refused" };
 }
 
+export interface LandingKey {
+  selector: string;
+  surface: ProtectedSurface;
+  landingDigest: Buffer;
+  nameGeneration: number;
+}
+
+const landingArgs = (key: LandingKey) => ({
+  p_selector: key.selector,
+  p_surface: key.surface,
+  p_landing_digest: bytea(key.landingDigest),
+  p_name_generation: key.nameGeneration,
+});
+
 export async function sealProtectedLanding(
-  landingDigest: Buffer,
-  nameGeneration: number,
+  key: LandingKey,
   sealedCredential: Buffer,
 ): Promise<boolean> {
   const answer = await answerOf("seal_protected_landing", {
-    p_landing_digest: bytea(landingDigest),
-    p_name_generation: nameGeneration,
+    ...landingArgs(key),
     p_sealed_credential: bytea(sealedCredential),
   });
   return answer.status === "sealed";
@@ -141,13 +159,9 @@ export type LandingRead =
   | { status: "refused" };
 
 export async function readProtectedLanding(
-  landingDigest: Buffer,
-  nameGeneration: number,
+  key: LandingKey,
 ): Promise<LandingRead> {
-  const answer = await answerOf("read_protected_landing", {
-    p_landing_digest: bytea(landingDigest),
-    p_name_generation: nameGeneration,
-  });
+  const answer = await answerOf("read_protected_landing", landingArgs(key));
   const kind = text(answer.kind);
   const surface = text(answer.surface);
   if (
@@ -161,25 +175,23 @@ export async function readProtectedLanding(
 }
 
 export type LandingOpening =
-  | { status: "opened"; recipientUserId: string; sealed: Buffer }
+  | { status: "sealed"; recipientUserId: string; sealed: Buffer }
   | { status: "open"; recipientUserId: string }
   | { status: "refused" };
 
 export async function openProtectedLanding(
-  landingDigest: Buffer,
-  nameGeneration: number,
+  key: LandingKey,
   kind: string,
 ): Promise<LandingOpening> {
   const answer = await answerOf("open_protected_landing", {
-    p_landing_digest: bytea(landingDigest),
-    p_name_generation: nameGeneration,
+    ...landingArgs(key),
     p_kind: kind,
   });
   const recipientUserId = text(answer.recipient_user_id);
-  if (answer.status === "opened") {
+  if (answer.status === "sealed") {
     const sealed = base64Bytes(answer.sealed_credential);
     if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
-    return { status: "opened", recipientUserId, sealed };
+    return { status: "sealed", recipientUserId, sealed };
   }
   if (answer.status === "open") {
     if (!recipientUserId) throw new ProtectedLinksUnavailableError();
@@ -188,19 +200,67 @@ export async function openProtectedLanding(
   return { status: "refused" };
 }
 
+export async function confirmProtectedLanding(
+  key: LandingKey,
+  kind: string,
+  recipientUserId: string,
+): Promise<boolean> {
+  const answer = await answerOf("confirm_protected_landing", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+  });
+  return answer.status === "opened";
+}
+
 export async function consumeProtectedLanding(
-  landingDigest: Buffer,
-  nameGeneration: number,
+  key: LandingKey,
   kind: string,
   recipientUserId: string,
 ): Promise<boolean> {
   const answer = await answerOf("consume_protected_landing", {
-    p_landing_digest: bytea(landingDigest),
-    p_name_generation: nameGeneration,
+    ...landingArgs(key),
     p_kind: kind,
     p_recipient_user_id: recipientUserId,
   });
   return answer.status === "landed";
+}
+
+export async function admitRecoveryRecipient(
+  nameGeneration: number,
+  email: string,
+): Promise<boolean> {
+  return (
+    (await callLinks("admit_recovery_recipient", {
+      p_name_generation: nameGeneration,
+      p_email: email,
+    })) === true
+  );
+}
+
+const LEASE_TOKEN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export async function takeLinkIssuanceLease(
+  account: string,
+): Promise<string | null> {
+  const token = await callLinks("take_link_issuance_lease", {
+    p_account: account,
+  });
+  if (token === null) return null;
+  if (typeof token !== "string" || !LEASE_TOKEN.test(token))
+    throw new ProtectedLinksUnavailableError();
+  return token;
+}
+
+export async function releaseLinkIssuanceLease(
+  account: string,
+  token: string,
+): Promise<void> {
+  await callLinks("release_link_issuance_lease", {
+    p_account: account,
+    p_token: token,
+  });
 }
 
 export async function advanceLoginLinkEpoch(userId: string): Promise<void> {
