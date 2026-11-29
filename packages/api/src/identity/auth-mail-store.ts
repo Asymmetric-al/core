@@ -23,7 +23,7 @@ export async function hasHardSuppression(
       .from("email_suppressions")
       .select("suppression_type")
       .eq("tenant_id", tenantId)
-      .ilike("email", escapeLike(email.trim().toLowerCase()))
+      .ilike("email", escapeLike(email.trim()))
       .in("suppression_type", [...HARD_SUPPRESSIONS])
       .limit(1);
     if (error) throw new AuthMailStoreUnavailableError();
