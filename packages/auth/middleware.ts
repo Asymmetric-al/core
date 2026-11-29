@@ -107,12 +107,11 @@ const DEFAULT_AUTH_ROUTES = ["/login", "/register"] as const;
 
 const TENANT_REWRITE_MARKER = crypto.randomUUID();
 
-const PROTECTED_ACTION_PATH_PREFIX = "/invite";
+const PROTECTED_ACTION_PATH_PREFIXES = ["/invite", "/auth/link"] as const;
 
 function isProtectedActionDoorwayPath(pathname: string): boolean {
-  return (
-    pathname === PROTECTED_ACTION_PATH_PREFIX ||
-    pathname.startsWith(`${PROTECTED_ACTION_PATH_PREFIX}/`)
+  return PROTECTED_ACTION_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 }
 

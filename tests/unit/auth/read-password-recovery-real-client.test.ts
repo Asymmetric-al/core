@@ -118,6 +118,17 @@ describe("reading a recovery session through the real client (fix round R3)", ()
     await expect(readPasswordRecovery()).resolves.toBe("unavailable");
   });
 
+  it("reads the link as unavailable, never expired, when the key set answers a structured JSON 404 the client reads as a numeric 4xx (issue 2877, item 9 of 29 November)", async () => {
+    withRecoverySession("ES256");
+    provider(() =>
+      Response.json(
+        { code: 404, error_code: "not_found", msg: "Not found" },
+        { status: 404 },
+      ),
+    );
+    await expect(readPasswordRecovery()).resolves.toBe("unavailable");
+  });
+
   it("reads the link as unavailable when the network to the provider fails", async () => {
     withRecoverySession("ES256");
     provider(() => {

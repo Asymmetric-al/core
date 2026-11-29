@@ -24,6 +24,8 @@
     "./auth/sign-in": "./src/auth/sign-in.ts",
     "./auth/session": "./src/auth/session.ts",
     "./auth/password": "./src/auth/password.ts",
+    "./auth/doorway": "./src/auth/doorway.ts",
+    "./auth/recovery": "./src/auth/recovery-request.ts",
     "./auth/cleanup-demo-users": "./src/auth/cleanup-demo-users.ts",
     "./invitations/accept": "./src/invitations/accept.ts",
     "./document-cutover": "./src/document-cutover/index.ts",

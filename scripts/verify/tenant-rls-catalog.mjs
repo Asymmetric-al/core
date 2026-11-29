@@ -356,6 +356,13 @@ select jsonb_build_object(
       and n.nspname not like 'pg\\_toast%'
       and (${BODY} ~* '(${COMMAND_SCHEMA_PATTERN})'
         or ${SEARCH_PATH} ~* '(${COMMAND_SCHEMA_PATTERN})')), '[]'::jsonb),
+  'anchor_functions', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'name', format('%s.%s', n.nspname, p.proname)) order by n.nspname, p.proname, p.oid)
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where format('%s.%s', n.nspname, p.proname) in (${quoted(WORKER_WRAPPER_ANCHOR_LOOKUPS)})), '[]'::jsonb),
   'grants', coalesce((
     select jsonb_agg(to_jsonb(g) order by g.relation, g.grantee, g.privilege)
     from (${UNADMITTED_TABLE_GRANTS_SQL}) g), '[]'::jsonb),
@@ -1338,6 +1345,19 @@ export function evaluateTenantRlsCatalog(
             w.function,
             `${lookup} anchors a wrapper's tenant only while ${ANON_DEFINER_ALLOWLIST_PATH} lists it, where the gate holds it to a STABLE SECURITY DEFINER with an empty search path (ruling W8-R41)`,
           );
+        const overloads = (snapshot.anchor_functions ?? [])
+          .filter(
+            (f) =>
+              f.name === lookup &&
+              f.function !== WORKER_WRAPPER_ANCHOR_SIGNATURES[lookup],
+          )
+          .map((f) => f.function);
+        if (called && overloads.length > 0)
+          failFn(
+            "WORKER_WRAPPER_ANCHOR_LOOKUP_OVERLOADED",
+            w.function,
+            `${lookup} anchors a wrapper's tenant only while ${WORKER_WRAPPER_ANCHOR_SIGNATURES[lookup]} is the one function of that name; another overload could take the call: ${overloads.join(", ")} (issue 2857 item 58)`,
+          );
       }
       if (
         workerWrapperHasWrite(w.body, stripComments, w.language, w.search_path)
@@ -1732,6 +1752,7 @@ function assertSnapshotShape(snapshot) {
     "published",
     "every_policy",
     "policy_functions",
+    "anchor_functions",
   ];
   if (!lists.every((k) => Array.isArray(snapshot?.[k])))
     throw new Error(

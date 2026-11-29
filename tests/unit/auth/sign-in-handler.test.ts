@@ -352,3 +352,36 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     expect(text).not.toContain("fixture-access-token");
   });
 });
+
+describe("the provider sign-in call carries the visitor address (N4 2a, invariant 9)", () => {
+  const grant = () => {
+    const call = provider.mock.calls.find(([input]) =>
+      String(input instanceof Request ? input.url : input).includes(
+        "grant_type=password",
+      ),
+    );
+    expect(call).toBeDefined();
+    return new Headers(call![1]?.headers);
+  };
+
+  it("forwards the visitor address with the secret key when the key is set", async () => {
+    vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+    try {
+      const response = await signIn({ email: USER.email, password: RIGHT });
+      expect(response.status).toBe(200);
+      const headers = grant();
+      expect(headers.get("sb-forwarded-for")).toBe("198.51.100.7");
+      expect(headers.get("apikey")).toBe("sb_secret_fixture");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("forwards nothing without the key", async () => {
+    const response = await signIn({ email: USER.email, password: RIGHT });
+    expect(response.status).toBe(200);
+    const headers = grant();
+    expect(headers.has("sb-forwarded-for")).toBe(false);
+    expect(headers.get("apikey")).toBe("fixture-anon-key");
+  });
+});

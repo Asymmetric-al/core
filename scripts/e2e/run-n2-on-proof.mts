@@ -26,6 +26,7 @@ export interface ProofPorts {
   front: number;
   admin: number;
   missionary: number;
+  mail: number;
 }
 
 export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
@@ -34,6 +35,7 @@ export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
     front,
     admin: Number(env.N2_ON_ADMIN_PORT ?? front + 1),
     missionary: Number(env.N2_ON_MISSIONARY_PORT ?? front + 2),
+    mail: Number(env.N2_ON_MAIL_PORT ?? front + 3),
   };
 }
 
@@ -41,6 +43,7 @@ export interface StackValues {
   apiUrl: string;
   anonKey: string;
   serviceKey: string;
+  secretKey: string;
   dbUrl: string;
 }
 
@@ -53,9 +56,13 @@ export function stackValuesFromStatus(
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
     if (match) reported[match[1]!] = match[2]!;
   }
-  const missing = ["API_URL", "ANON_KEY", "SERVICE_ROLE_KEY", "DB_URL"].filter(
-    (name) => !reported[name],
-  );
+  const missing = [
+    "API_URL",
+    "ANON_KEY",
+    "SERVICE_ROLE_KEY",
+    "SECRET_KEY",
+    "DB_URL",
+  ].filter((name) => !reported[name]);
   if (missing.length > 0) {
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}; start it with \`bun run supabase -- start --workdir <scratch copy>\` and set ${workdirVariable}`,
@@ -65,6 +72,7 @@ export function stackValuesFromStatus(
     apiUrl: reported.API_URL!,
     anonKey: reported.ANON_KEY!,
     serviceKey: reported.SERVICE_ROLE_KEY!,
+    secretKey: reported.SECRET_KEY!,
     dbUrl: reported.DB_URL!,
   };
   if (!isLoopbackDatabaseUrl(values.dbUrl)) {
@@ -80,6 +88,7 @@ export interface RunSecrets {
   adminStampKey: string;
   missionaryStampKey: string;
   payloadSecret: string;
+  mailEncryptionKey: string;
   password: string;
 }
 
@@ -88,6 +97,7 @@ export function freshSecrets(): RunSecrets {
     adminStampKey: randomBytes(32).toString("hex"),
     missionaryStampKey: randomBytes(32).toString("hex"),
     payloadSecret: randomBytes(32).toString("hex"),
+    mailEncryptionKey: randomBytes(32).toString("hex"),
     password: `N2on-${randomBytes(18).toString("base64url")}`,
   };
 }
@@ -106,6 +116,7 @@ export function appEnvironment(
     NEXT_PUBLIC_SUPABASE_URL: stack.apiUrl,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: stack.anonKey,
     SUPABASE_SERVICE_ROLE_KEY: stack.serviceKey,
+    SUPABASE_SECRET_KEY: stack.secretKey,
     SUPABASE_DB_URL: stack.dbUrl,
     PAYLOAD_DATABASE_URI: stack.dbUrl,
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
@@ -120,6 +131,9 @@ export function appEnvironment(
     E2E_AUTH_BYPASS: "false",
     FRONT_ADMIN_ORIGIN: `http://localhost:${ports.admin}`,
     FRONT_MISSIONARY_ORIGIN: `http://localhost:${ports.missionary}`,
+    CORE_LOCAL_NAME_PORT: String(ports.front),
+    RESEND_BASE_URL: `http://localhost:${ports.mail}`,
+    RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
   };
 }
 
@@ -157,6 +171,8 @@ export function proofEnvironment(
     N2_ON_OPERATIONS_URL: `http://localhost:${ports.admin}`,
     N2_ON_DB_URL: stack.dbUrl,
     N2_ON_PASSWORD: secrets.password,
+    N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
+    N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
     N2_ON_REQUIRED: "1",
   };
 }
@@ -651,7 +667,12 @@ export async function main(
 
   const servers: ChildProcess[] = [];
   const restore = emptyRestore();
-  await assertPortsFree([ports.front, ports.admin, ports.missionary]);
+  await assertPortsFree([
+    ports.front,
+    ports.admin,
+    ports.missionary,
+    ports.mail,
+  ]);
   const interrupts = holdInterrupts();
   try {
     const started: Array<{ name: string; process: ChildProcess }> = [];

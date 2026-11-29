@@ -30,12 +30,13 @@ describe("missionary edge gate", () => {
   // (public site pages, a signing page, root files the matcher never runs
   // on); each one left lies outside the tenant segment. Only narrower: a
   // removed path now needs a signed-in person.
-  it("keeps the proxy's public routes exactly", () => {
+  it("keeps the proxy's public routes exactly (AL-2671 N4 2a adds the doorway's /auth/link)", () => {
     expect(MISSIONARY_PUBLIC_ROUTES).toEqual([
       "/auth/callback",
       "/register",
       "/forgot-password",
       "/invite",
+      "/auth/link",
       "/api/auth/demo-account",
       "/no-access",
       "/boneyard",
