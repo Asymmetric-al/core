@@ -396,6 +396,45 @@ describe.skipIf(!ADMIN_URL)(
         expect(edit.code).toBe("22023");
       }));
 
+    it.each(["submit_ministry_update", "save_ministry_update"] as const)(
+      "%s drops the previous legacy image and attachments when the author saves the displayed custody media",
+      (commandName) =>
+        inSavepoint(async () => {
+          const post = await submit("Previous update", { publish: false });
+          await db.query(
+            "update public.posts set image_url = $2, media = $3::jsonb where id = $1",
+            [
+              post,
+              "https://example.org/legacy.jpg",
+              JSON.stringify([
+                { url: "https://example.org/attachment.jpg", type: "image" },
+              ]),
+            ],
+          );
+          const asset = await ownImage();
+          const result = await act(
+            missionary,
+            submitSqlWith(id.TA, "Edited", {
+              command: commandName,
+              post,
+              media: [asset],
+              publish: false,
+            }),
+          );
+          expect(result.code, result.message).toBeNull();
+          const stored = await db.query(
+            "select image_url, media from public.posts where id = $1",
+            [post],
+          );
+          expect(stored.rows).toEqual([
+            {
+              image_url: null,
+              media: [{ type: "image", url: `/api/media/${asset}` }],
+            },
+          ]);
+        }),
+    );
+
     it("save_ministry_update refuses another ministry's image before it writes", () =>
       inSavepoint(async () => {
         const foreign = await ownImage(secondMissionary);
