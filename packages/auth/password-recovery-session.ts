@@ -1,4 +1,7 @@
-import { passwordRecoverySecondsLeft } from "./password-recovery";
+import {
+  passwordRecoverySecondsLeft,
+  passwordRecoveryStartedAt,
+} from "./password-recovery";
 
 interface ClaimsReader {
   auth: {
@@ -30,13 +33,24 @@ function providerDidNotAnswer(error: unknown): boolean {
   );
 }
 
-export async function recoverySecondsLeft(
+export async function readRecoveryWindow(
   supabase: ClaimsReader,
   nowSeconds = Math.floor(Date.now() / 1000),
-): Promise<number | null> {
+): Promise<{ secondsLeft: number; startedAt: number } | null> {
   const { data, error } = await supabase.auth.getClaims();
   if (error && providerDidNotAnswer(error))
     throw new RecoveryWindowUnreadableError();
   if (error || !data?.claims) return null;
-  return passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
+  const secondsLeft = passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
+  const startedAt = passwordRecoveryStartedAt(data.claims.amr, nowSeconds);
+  return secondsLeft === null || startedAt === null
+    ? null
+    : { secondsLeft, startedAt };
+}
+
+export async function recoverySecondsLeft(
+  supabase: ClaimsReader,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Promise<number | null> {
+  return (await readRecoveryWindow(supabase, nowSeconds))?.secondsLeft ?? null;
 }

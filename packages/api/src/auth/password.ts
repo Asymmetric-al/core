@@ -1,4 +1,4 @@
-import { recoverySecondsLeft } from "@asym/auth/password-recovery-session";
+import { readRecoveryWindow } from "@asym/auth/password-recovery-session";
 import {
   createAnonymousClient,
   createClient,
@@ -11,6 +11,10 @@ import {
   signInClientAddress,
   signInAccountKey,
 } from "./sign-in-answers";
+import {
+  advanceLoginLinkEpoch,
+  loginRecoveryUnused,
+} from "../identity/protected-links";
 import {
   clearSignInAccount,
   releaseSignInAttempt,
@@ -342,15 +346,22 @@ export async function POST(request: Request) {
 
   let recoveryToken: string | null = null;
   if (change.current === null) {
-    let secondsLeft: number | null;
+    let recovery: { startedAt: number } | null;
+    let unused: boolean;
     try {
-      secondsLeft = await recoverySecondsLeft(supabase);
+      recovery = await readRecoveryWindow(supabase);
       recoveryToken =
         (await supabase.auth.getSession()).data.session?.access_token ?? null;
+      unused =
+        recovery !== null &&
+        (await loginRecoveryUnused(
+          person.id,
+          new Date(recovery.startedAt * 1000),
+        ));
     } catch {
       return refuse(REFUSALS.unavailable);
     }
-    if (secondsLeft === null) return refuse(REFUSALS.currentRequired);
+    if (!unused) return refuse(REFUSALS.currentRequired);
   } else {
     if (!person.email) return refuse(REFUSALS.signedOut);
     const refusal = await checkCurrentPassword(
@@ -377,6 +388,11 @@ export async function POST(request: Request) {
     if (data.user?.id !== person.id) return refuse(unconfirmed);
   } catch {
     return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
+  }
+  try {
+    await advanceLoginLinkEpoch(person.id);
+  } catch {
+    console.error("[auth] password_change_not_recorded");
   }
   if (change.current === null) {
     await clearAfterRecovery(person.email);
