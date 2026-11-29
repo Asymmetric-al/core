@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
+import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -75,7 +76,7 @@ export const PUT = withOperation(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
       );
-    if (error && !error.code)
+    if (error && !provesRollback(error.code))
       return NextResponse.json(
         {
           error:

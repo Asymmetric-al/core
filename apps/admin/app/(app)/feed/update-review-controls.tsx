@@ -26,6 +26,7 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useId, useRef, useState, type ReactNode } from "react";
 
 import {
+  authorName,
   useModerationActions,
   type ModerationPost,
   type PublicationMode,
@@ -202,7 +203,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
           setBound({
             version: changedTo.content_version,
             content: changedTo.content,
-            name: changedTo.title || bound.name,
+            name: changedTo.title || authorName(changedTo.author),
             changed: true,
           });
         return error;

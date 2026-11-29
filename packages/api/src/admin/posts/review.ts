@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { commandClient } from "../../posts/command-client";
 import { postIdParamSchema } from "../../schemas/posts";
+import { provesRollback } from "../../shared/command-outcome";
 import { readJsonBodyOrNull } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { normalizesToNothing } from "../workers/safety-text";
@@ -55,7 +56,7 @@ export const POST = withOperation(
         { error: error.message ?? "This update can’t be reviewed now." },
         { status: 409 },
       );
-    if (error && !error.code)
+    if (error && !provesRollback(error.code))
       return NextResponse.json(
         {
           error:
