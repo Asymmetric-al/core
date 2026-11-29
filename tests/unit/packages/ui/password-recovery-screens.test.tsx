@@ -198,6 +198,38 @@ describe("asking for a reset link", () => {
 });
 
 describe("choosing a new password", () => {
+  it("says the link cannot be checked right now, never that it expired, when the provider could not be reached, and offers to try again (N4 1b, issue 2877 item 8)", () => {
+    render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "We can’t check your link right now",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("This link has expired")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Try again" })).toBeNull();
+    expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
+  it("tries again by reloading the page, so the link is read again, never by a link to the address it is on (fix round R3; base: a link to /forgot-password/reset)", () => {
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, reload },
+    });
+    try {
+      render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
+
   it("explains an expired or reused link and offers a new one", () => {
     render(<ResetPasswordScreen appId="donor" recovery={null} />);
 

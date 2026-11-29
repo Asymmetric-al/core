@@ -46,19 +46,25 @@ beforeEach(() => {
         .fn()
         .mockResolvedValue({ data: { user: { id: USER } }, error: null }),
     },
-    rpc: vi.fn().mockResolvedValue({
-      data: {
-        invitation_id: "00000000-0000-4000-8000-0000000000c3",
-        tenant_id: TA,
-        membership_id: "00000000-0000-4000-8000-0000000000d3",
-        user_id: USER,
-        role: "missionary",
-        staff_role: null,
-        is_tenant_admin: false,
-        revived: false,
-        accepted_at: "2026-11-27T09:00:00.000Z",
-      },
-      error: null,
+    rpc: vi.fn().mockImplementation(() => {
+      const call = Object.assign(
+        Promise.resolve({
+          data: {
+            invitation_id: "00000000-0000-4000-8000-0000000000c3",
+            tenant_id: TA,
+            membership_id: "00000000-0000-4000-8000-0000000000d3",
+            user_id: USER,
+            role: "missionary",
+            staff_role: null,
+            is_tenant_admin: false,
+            revived: false,
+            accepted_at: "2026-11-27T09:00:00.000Z",
+          },
+          error: null,
+        }),
+        { setHeader: () => call },
+      );
+      return call;
     }),
   });
 });

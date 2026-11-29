@@ -12,7 +12,7 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { KeyRound, LinkIcon } from "lucide-react";
+import { CloudOff, KeyRound, LinkIcon } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -28,7 +28,7 @@ import {
   AuthMessage,
   AuthShell,
 } from "./auth-primitives";
-import { ButtonLink } from "../shadcn/button";
+import { Button, ButtonLink } from "../shadcn/button";
 
 /** Matches registration and the change-password form. */
 const MIN_PASSWORD_LENGTH = 8;
@@ -41,7 +41,8 @@ export interface ResetPasswordScreenProps {
    * `secondsLeft` is the time left in the recovery window when the page was
    * read; the form refuses to save after it.
    */
-  recovery: { email: string | null; secondsLeft: number } | null;
+  recovery:
+    { email: string | null; secondsLeft: number } | null | "unavailable";
   requestHref?: string;
   loginHref?: string;
 }
@@ -127,6 +128,9 @@ export function ResetPasswordScreen({
   requestHref = PASSWORD_RECOVERY_PATHS.request,
   loginHref = "/login",
 }: ResetPasswordScreenProps) {
+  if (recovery === "unavailable") {
+    return <RecoveryUnavailable loginHref={loginHref} />;
+  }
   if (!recovery) {
     return (
       <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
@@ -140,6 +144,32 @@ export function ResetPasswordScreen({
       secondsLeft={recovery.secondsLeft}
       requestHref={requestHref}
     />
+  );
+}
+
+function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
+  return (
+    <AuthShell>
+      <AuthCard>
+        <AuthCardHeader>
+          <AuthMark icon={<CloudOff />} />
+          <AuthCardTitle>We can’t check your link right now</AuthCardTitle>
+          <AuthCardDescription>
+            Your reset link may still work. Try again in a few minutes.
+          </AuthCardDescription>
+        </AuthCardHeader>
+        <AuthCardContent>
+          <div className="flex flex-col gap-3">
+            <Button type="button" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+            <ButtonLink variant="ghost" render={<Link href={loginHref} />}>
+              Back to sign in
+            </ButtonLink>
+          </div>
+        </AuthCardContent>
+      </AuthCard>
+    </AuthShell>
   );
 }
 

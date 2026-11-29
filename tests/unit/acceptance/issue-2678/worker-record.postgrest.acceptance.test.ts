@@ -921,6 +921,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     async function accept(
       bearer: string,
       link: { selector: string; verifier: string },
+      nameTenant: string = TA,
     ) {
       const { POST } =
         await import("../../../../packages/api/src/invitations/accept");
@@ -930,7 +931,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           headers: {
             authorization: `Bearer ${bearer}`,
             "content-type": "application/json",
-            "x-asym-name-tenant": TA,
+            "x-asym-name-tenant": nameTenant,
           },
           body: JSON.stringify(link),
         }),
@@ -1034,6 +1035,35 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         links: [{ user_id: first.userId, linked_via: "invitation" }],
         memberships: [],
       });
+    });
+
+    it("AL-2671 N4 1b fix round R8: with the switch on, the accept route sends the verified name's organization through the data API; on another organization's name the command refuses the invitation (403 INVITATION_INVALID) and nothing is written, and on its own name it accepts", async () => {
+      const previous = process.env.CORE_SERVE_UNDER_PATHS;
+      process.env.CORE_SERVE_UNDER_PATHS = "1";
+      try {
+        const w = await newWorker("Worker Limpkin");
+        const person = await freshLogin("limpkin");
+        const { link } = await invited(w.worker, person.email);
+        const before = await ties(w.party, person.userId);
+        const refused = await accept(person.bearer, link, TB);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toEqual({
+          error: "Invitation is invalid or no longer available",
+          code: "INVITATION_INVALID",
+        });
+        expect(await ties(w.party, person.userId)).toEqual(before);
+        expect(before).toMatchObject({ invitations: ["issued"], links: [] });
+        const accepted = await accept(person.bearer, link, TA);
+        const body = (await accepted.json()) as Record<string, unknown>;
+        expect(accepted.status, JSON.stringify(body)).toBe(200);
+        expect(body).toMatchObject({
+          user_id: person.userId,
+          party_id: w.party,
+        });
+      } finally {
+        if (previous === undefined) delete process.env.CORE_SERVE_UNDER_PATHS;
+        else process.env.CORE_SERVE_UNDER_PATHS = previous;
+      }
     });
 
     it("W7 (fix round of 2869): D, a donor of the organization on another Party, accepts an invitation to a worker through POST /api/invitations/accept with D's real token and reads 409 LOGIN_TIED_ELSEWHERE (21000) with its sentence; nothing is written: the worker keeps no login, no link, D keeps only the donor membership, the invitation is still issued (guard: the route's mapping was proven against a mock only)", async () => {

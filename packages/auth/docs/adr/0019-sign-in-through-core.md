@@ -81,12 +81,15 @@ own password.
    the host platform overwrites that header; every spelling of one address
    gives one key (brackets, port and zone dropped, an IPv4-mapped address
    counted as the IPv4 address), an IPv6 client is counted by its /64, and an
-   entry that is not an address answers `503`, before the limits. With the serve-under-paths switch on, the front's rewrite to the two
-   dashboards does not carry the visitor's address, so every staff and
-   missionary sign-in would share one address count: that is a condition of
-   switching on (the switch-on checklist in `docs/ops/environments.md`), and
-   carrying the visitor's address in the front's signed stamp is the first item
-   of N4's second pull request.
+   entry that is not an address answers `503`, before the limits. With the
+   serve-under-paths switch on, a request the front rewrote to a dashboard
+   carries the platform's address of the visitor in the front's signed stamp
+   (ADR 0017, decision 3), and the limits on that dashboard read it only from
+   there, never from `x-forwarded-for`, which is the front's own: a request
+   there with no stamped visitor has no address key and is answered as
+   unavailable. Only a request that reaches a dashboard directly at the
+   operations address keeps the platform's `x-forwarded-for`. The donor app
+   and off mode never read the stamp's header (N4 1b and its fix round).
 
 5. **A new password needs the current one, or a recovery session, used once.**
    The password route checks the current password with a separate, cookie-free
@@ -111,7 +114,11 @@ own password.
    the fresh session cannot be made, the person stays signed in on the recovery
    session and the failure is logged as `recovery_session_not_replaced`; no step
    signs the person out before their next session is in place. The provider's
-   own refusals answer in Core's words. An outcome that is unknown is never
+   own refusals answer in Core's words, each with the reason it has or a neutral
+   one: a check the provider refuses for anything but the password reads that
+   it could not be checked, a save refused for a missing session reads "Sign in
+   again", and a save counts as done only when the provider's answer names the
+   person (N4 1b). An outcome that is unknown is never
    called a failure, and a failure is never called unknown: once the request to
    save has gone to the provider (the route watches its own request leave), any
    answer but a parsed success or a parsed refusal is `502
