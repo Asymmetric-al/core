@@ -211,6 +211,52 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     ).toBe("unavailable");
   });
 
+  it("reads a provider that refuses Core's own key (401) as unavailable, never as an unknown address or a refused token (issue 2877 item 24)", async () => {
+    stubProvider(() => json(401, { message: "Invalid API key" }));
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+  });
+
+  it("parses each provider answer through its named schema, so an answer of the wrong shape is unavailable (issue 2877 item 24)", async () => {
+    stubProvider(() =>
+      json(200, { id: USER_ID, email: 42, hashed_token: TOKEN_HASH }),
+    );
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    stubProvider(() =>
+      json(200, {
+        access_token: "access-fixture",
+        refresh_token: "refresh-fixture",
+        user: { id: 7 },
+      }),
+    );
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(
+      new URL("../../../packages/api/src/auth/auth-links.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).toMatch(/const generatedLinkSchema = z\.object\(/);
+    expect(source).toMatch(/const verifiedSessionSchema = z\.object\(/);
+    expect(source).toContain("generatedLinkSchema.safeParse(");
+    expect(source).toContain("verifiedSessionSchema.safeParse(");
+  });
+
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
     const calls = stubProvider(() => json(200, {}));
     const forward = links.visitorForwardingFetch(VISITOR)!;
