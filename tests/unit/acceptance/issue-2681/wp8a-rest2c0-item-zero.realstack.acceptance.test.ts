@@ -7,6 +7,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   admitHosts,
+  attemptGift,
   configRead,
   feeFund,
   inTx,
@@ -239,6 +240,103 @@ describe.skipIf(!ADMIN_URL)(
           [{ fund: randomUUID() }],
         ])
           expect(await configRead(db, hosts.site, targets)).toEqual([]);
+      }));
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 part C item zero, item 54: a retry needs capacity only where its attempt is not yet held; each row has its own time; the purge's cutoff is fixed once (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    const address = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
+
+    async function world() {
+      const fx = await seedTwoTenants(db);
+      const hosts = await admitHosts(db, fx.A);
+      await feeFund(db, fx.A);
+      return { fx, hosts };
+    }
+
+    it("a guest attempt filled the address bucket; the same key signed in, with the person bucket empty, is admitted: the address bucket already holds it", () =>
+      inTx(db, async () => {
+        const { hosts } = await world();
+        const from = address();
+        const key = randomUUID();
+        expect(
+          (await attemptGift(db, { host: hosts.site, address: from, key }))
+            .admitted,
+        ).toBe(true);
+        for (let i = 0; i < 29; i += 1)
+          await attemptGift(db, { host: hosts.site, address: from });
+        expect(
+          (await attemptGift(db, { host: hosts.site, address: from })).admitted,
+        ).toBe(false);
+        expect(
+          await attemptGift(db, {
+            host: hosts.site,
+            address: from,
+            key,
+            user: randomUUID(),
+          }),
+        ).toEqual({ admitted: true, retry_after_seconds: null });
+        expect(
+          (
+            await attemptGift(db, {
+              host: hosts.site,
+              address: from,
+              user: randomUUID(),
+            })
+          ).admitted,
+        ).toBe(false);
+      }));
+
+    it("two attempts in one transaction a moment apart are stored at their own times, not the transaction's", () =>
+      inTx(db, async () => {
+        const { fx, hosts } = await world();
+        const from = address();
+        await attemptGift(db, { host: hosts.site, address: from });
+        await db.query("SELECT pg_sleep(0.05)");
+        await attemptGift(db, { host: hosts.site, address: from });
+        await role(db, null);
+        const times = (
+          await db.query(
+            `SELECT extract(epoch FROM created_at - now()) * 1000 AS after_start_ms
+               FROM private.intake_rate_attempts
+              WHERE tenant_id = $1
+              ORDER BY created_at`,
+            [fx.A.tenant],
+          )
+        ).rows.map((row: { after_start_ms: string }) =>
+          Number(row.after_start_ms),
+        );
+        expect(times).toHaveLength(2);
+        expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+        const fallback = (
+          await db.query(
+            `SELECT column_default FROM information_schema.columns
+              WHERE table_schema = 'private' AND table_name = 'intake_rate_attempts'
+                AND column_name = 'created_at'`,
+          )
+        ).rows[0].column_default as string;
+        expect(fallback).toMatch(/clock_timestamp\(\)/);
+      }));
+
+    it("the purge computes its cutoff once, before it reads a row", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        const body = (
+          await db.query(
+            "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
+          )
+        ).rows[0].body as string;
+        const where = body.slice(body.indexOf("WHERE"));
+        expect(where).not.toMatch(/clock_timestamp|now\(\)/);
+        expect(body).toMatch(
+          /:=\s*pg_catalog\.clock_timestamp\(\)\s*-\s*INTERVAL '10 minutes'/,
+        );
       }));
   },
 );
