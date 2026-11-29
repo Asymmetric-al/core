@@ -1238,7 +1238,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       `2026-11-27T10:${String(++clock).padStart(2, "0")}:00.000Z`;
     let saves = 0;
     const deferred: Array<{ status: string; release: () => void }> = [];
-    const deferStatuses: string[] = [];
+    const deferStatuses: Array<{ status: string; atRelease: boolean }> = [];
     const heldAnswers: Array<() => void> = [];
     let holdNextAnswer = false;
     let afterBareSave: (() => void) | null = null;
@@ -1336,13 +1336,17 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       }
       if (url.startsWith("/api/posts?")) {
         const params = new URLSearchParams(url.slice("/api/posts?".length));
-        const answer = jsonResponse(200, { posts: list(params) });
+        const answer = () => jsonResponse(200, { posts: list(params) });
         const status = params.get("status") ?? "published";
-        const at = deferStatuses.indexOf(status);
-        if (at === -1) return answer;
-        deferStatuses.splice(at, 1);
+        const at = deferStatuses.findIndex((entry) => entry.status === status);
+        if (at === -1) return answer();
+        const [entry] = deferStatuses.splice(at, 1);
+        const snapshot = entry?.atRelease ? null : answer();
         return new Promise<Response>((resolve) =>
-          deferred.push({ status, release: () => resolve(answer) }),
+          deferred.push({
+            status,
+            release: () => resolve(snapshot ?? answer()),
+          }),
         );
       }
       if (url.startsWith("/api/follower-requests"))
@@ -1354,7 +1358,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       stored,
       deferred,
       heldAnswers,
-      deferNextRead: (status: string) => deferStatuses.push(status),
+      deferNextRead: (status: string, atRelease = false) =>
+        deferStatuses.push({ status, atRelease }),
       holdNextAnswer: () => {
         holdNextAnswer = true;
       },
@@ -2393,6 +2398,62 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(toast.error).toHaveBeenCalledWith(REFRESH_REQUIRED);
       });
 
+      it("item 35: switching drafts invalidates a pending Reload update", async () => {
+        const { srv, view } = await changedHold();
+        const second = draftRow("post-2", "Second", R2);
+        srv.add(second);
+        srv.deferNextRead("draft");
+        let refresh!: Promise<void>;
+        act(() => {
+          refresh = view.result.current.refreshHeldUpdate();
+        });
+        await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        act(() => view.result.current.handleEditDraft(second as never));
+        await act(async () => {
+          srv.deferred[0]!.release();
+          await refresh;
+        });
+        expect(view.result.current.editingPostId).toBe("post-2");
+        expect(view.result.current.pendingEdit).toBeNull();
+        expect(view.result.current.saveHold).toBeNull();
+      });
+
+      it.each(["lost", "published"] as const)(
+        "item 36: a previously autosaved draft that is %s has no remaining saved stamp",
+        async (outcome) => {
+          const srv = server({ bare: [2] });
+          const view = await editingDraft();
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          act(() => view.result.current.setPostContent("<p>Saved once</p>"));
+          await act(async () => {
+            vi.advanceTimersByTime(31000);
+          });
+          vi.useRealTimers();
+          await waitFor(() =>
+            expect(view.result.current.lastSaved).not.toBeNull(),
+          );
+          if (outcome === "lost") {
+            srv.afterBareSave(() => srv.remove("draft-1"));
+            await act(() => view.result.current.handlePost("draft"));
+            expect(view.result.current.editingPostId).toBeNull();
+          } else {
+            srv.holdNextAnswer();
+            let saving!: Promise<void>;
+            act(() => {
+              saving = view.result.current.handlePost("published");
+            });
+            await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+            act(() => view.result.current.setPostContent("<p>New writing</p>"));
+            await act(async () => {
+              srv.heldAnswers[0]!();
+              await saving;
+            });
+            expect(view.result.current.postContent).toBe("<p>New writing</p>");
+          }
+          expect(view.result.current.lastSaved).toBeNull();
+        },
+      );
+
       it("fix round F1 (a): a slow Refresh read that finishes after the update was reopened at a newer revision does not put the older one back", async () => {
         const srv = server({ answerRevision: false });
         const view = await editingDraft();
@@ -2426,7 +2487,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const srv = server();
         const view = await editingDraft();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        srv.deferNextRead("draft");
+        srv.deferNextRead("draft", true);
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(async () => {
           vi.advanceTimersByTime(31_000);
@@ -2437,6 +2498,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         });
         vi.useRealTimers();
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
+        expect(srv.sent).toEqual([R1]);
         await act(async () => {
           srv.deferred[0]!.release();
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2554,6 +2616,94 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             await new Promise((resolve) => setTimeout(resolve, 60));
           });
         }
+
+        it("item 38: an obsolete initial follower refusal cannot replace the result of Retry", async () => {
+          server();
+          const base = fetchMock.getMockImplementation()!;
+          const first = Promise.withResolvers<Response>();
+          let calls = 0;
+          fetchMock.mockImplementation((input, init) => {
+            if (
+              String(input).startsWith("/api/follower-requests") &&
+              ++calls === 1
+            )
+              return first.promise;
+            return base(input, init);
+          });
+          const { view } = watched();
+          await waitFor(() => expect(calls).toBe(1));
+          await act(() => view.result.current.reloadRequests());
+          await act(async () =>
+            first.resolve(
+              jsonResponse(409, {
+                code: "WORKER_RECORD_NOT_SET_UP",
+                error: "No worker",
+              }),
+            ),
+          );
+          expect(view.result.current.requestsError).toBe(false);
+          expect(view.result.current.notSetUp).toBe(false);
+        });
+
+        it("item 38: a superseded recovery read cannot clear the setup notice", async () => {
+          const control = probeServer();
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("repaired");
+          const base = fetchMock.getMockImplementation()!;
+          const delayed = Promise.withResolvers<Response>();
+          let calls = 0;
+          fetchMock.mockImplementation((input, init) => {
+            if (String(input).startsWith("/api/follower-requests"))
+              return ++calls === 1
+                ? delayed.promise
+                : Promise.resolve(jsonResponse(500, { error: "unavailable" }));
+            return base(input, init);
+          });
+          await probe();
+          expect(calls).toBe(1);
+          await act(() => view.result.current.reloadRequests());
+          await act(async () =>
+            delayed.resolve(jsonResponse(200, { requests: [] })),
+          );
+          expect(view.result.current.notSetUp).toBe(true);
+          expect(view.result.current.requestsError).toBe(true);
+        });
+
+        it("item 39: recovery retries Published when its initial response failed during the probe", async () => {
+          const control = probeServer();
+          const base = fetchMock.getMockImplementation()!;
+          const published = Promise.withResolvers<Response>();
+          const follower = Promise.withResolvers<Response>();
+          let publishedCalls = 0;
+          let followerCalls = 0;
+          fetchMock.mockImplementation((input, init) => {
+            const url = String(input);
+            if (url.includes("status=published") && ++publishedCalls === 1)
+              return published.promise;
+            if (
+              url.startsWith("/api/follower-requests") &&
+              ++followerCalls === 2
+            )
+              return follower.promise;
+            return base(input, init);
+          });
+          const { view } = watched();
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
+          control.setMode("repaired");
+          await probe();
+          expect(followerCalls).toBe(2);
+          await act(async () =>
+            published.resolve(jsonResponse(500, { error: "unavailable" })),
+          );
+          expect(view.result.current.feedError).not.toBeNull();
+          await act(async () =>
+            follower.resolve(jsonResponse(200, { requests: [] })),
+          );
+          await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
+          expect(publishedCalls).toBe(2);
+          expect(view.result.current.feedError).toBeNull();
+        });
 
         it("R1: a published read that answers before the refused ones never lifts the notice, not even for a moment", async () => {
           probeServer();
