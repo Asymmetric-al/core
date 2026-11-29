@@ -923,6 +923,56 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(link.getAttribute("data-sentry-mask")).toBe("true");
     expect(link.getAttribute("autocomplete")).toBe("off");
   });
+  it("with CORE_SERVE_UNDER_PATHS on, the invitation is emailed from the organization: the dialog says so and shows no link or Copy (AL-2671 N4 2b)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      state.mc = {
+        capabilities: ["safety.restrict_publication", "people.manage_members"],
+      };
+      current = worker({ hasLogin: false });
+      postReply = (path) =>
+        path.endsWith("/invite")
+          ? {
+              status: 201,
+              body: {
+                invitation: {
+                  invitationId: "00000000-0000-4000-8000-00000000e0e1",
+                  email: "heron@example.org",
+                  expiresAt: "2026-12-05T09:00:00+00:00",
+                },
+                delivery: "mailed",
+              },
+            }
+          : { status: 200, body: { worker: current } };
+      show();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Invite to sign in: Worker Kestrel",
+        }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+        target: { value: "heron@example.org" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Reason"), {
+        target: { value: "Sign in to your record" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create invitation" }),
+      );
+      expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByRole("textbox")).toBeNull();
+      expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
+      expect(dialog.textContent).not.toContain("/invite/");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("W5 (fix round of 2869): an invite refused 403 shows the route's own sentence, which names the missing permission, not the Restrict publication line (red: every 403 reads as the Restrict publication line)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],
