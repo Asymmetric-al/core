@@ -318,16 +318,16 @@ function expectJobLevelTimeout(block: string, jobId: string, minutes: number) {
 
 function expectTimeoutWrappedInstall(script: string) {
   expect(script).toMatch(
-    /sudo timeout --kill-after=10s "\$\{APT_GET_INSTALL_TIMEOUT_SECONDS\}s" \\\n\s+apt-get install -y/,
+    /sudo timeout --kill-after=10s "\$\{attempt_timeout\}s" \\\n\s+apt-get install -y/,
   );
   expect(script).toMatch(
-    /if ! bounded_apt_install; then\n(?:.*\n)*?  bounded_apt_install\nfi/,
+    /if ! bounded_apt_install; then\n(?:.*\n)*?  bash scripts\/github\/prepare-apt\.sh\n(?:.*\n)*?  if ! bounded_apt_install; then/,
   );
 }
 
 function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
-    'APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-600}"',
+    'APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"',
   );
   const validationIndex = script.indexOf(POSITIVE_INSTALL_TIMEOUT_PATTERN);
   const retryIndex = script.indexOf("if ! bounded_apt_install; then");
@@ -364,17 +364,21 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     expect(prepare).toContain("APT_GET_TIMEOUT_SECONDS");
   });
 
-  it("wraps canvas and postgres client installs with a longer GNU timeout and retries once", () => {
+  it("wraps canvas and postgres client installs with a bounded GNU timeout and retries once after refreshing the index", () => {
     const canvas = readScript("scripts/github/install-canvas-deps.sh");
     const postgres = readScript("scripts/github/install-postgresql-client.sh");
 
     expectTimeoutWrappedInstall(canvas);
     expectTimeoutWrappedInstall(postgres);
     expect(canvas).toContain("APT_GET_INSTALL_TIMEOUT_SECONDS");
-    expect(canvas).toContain(":-600");
+    expect(canvas).toContain(":-240");
+    expect(canvas).toContain("APT_STEP_TIMEOUT_SECONDS");
+    expect(canvas).toContain(":-480");
     expect(canvas).toContain("retrying once");
     expect(postgres).toContain("APT_GET_INSTALL_TIMEOUT_SECONDS");
-    expect(postgres).toContain(":-600");
+    expect(postgres).toContain(":-240");
+    expect(postgres).toContain("APT_STEP_TIMEOUT_SECONDS");
+    expect(postgres).toContain(":-480");
     expect(postgres).toContain("retrying once");
   });
 
@@ -392,12 +396,47 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     expectPositiveInstallTimeoutValidatedBeforeRetry(postgres);
   });
 
-  it("caps lint and migrate jobs so hung apt cannot occupy a runner for 6 hours", () => {
+  it("caps lint, migrate and smoke jobs and keeps the apt step budget below the smallest pinned job cap", () => {
     const ci = readScript(".github/workflows/ci.yml");
     const integration = readScript(".github/workflows/ci-integration.yml");
 
     expectJobLevelTimeout(jobBlock(ci, "lint"), "lint", 25);
     expectJobLevelTimeout(jobBlock(integration, "migrate"), "migrate", 50);
+    expectJobLevelTimeout(jobBlock(integration, "smoke"), "smoke", 10);
+
+    for (const scriptName of [
+      "install-canvas-deps.sh",
+      "install-postgresql-client.sh",
+    ] as const) {
+      const text = readScript(`scripts/github/${scriptName}`);
+      const match =
+        /APT_STEP_TIMEOUT_SECONDS="\$\{APT_STEP_TIMEOUT_SECONDS:-(\d+)\}"/.exec(
+          text,
+        );
+      expect(match, scriptName).not.toBeNull();
+      expect(Number(match![1])).toBeLessThan(10 * 60);
+    }
+  });
+
+  it("never weakens apt package signature or TLS verification in any path", () => {
+    const forbidden = [
+      /--allow-unauthenticated/i,
+      /\btrusted\s*=\s*yes\b/i,
+      /AllowInsecureRepositories/i,
+      /AllowDowngradeToInsecureRepositories/i,
+      /--no-check-certificate/i,
+      /Acquire::https::Verify-Peer/i,
+      /Acquire::https::Verify-Host/i,
+    ];
+
+    for (const scriptName of aptScripts) {
+      const text = readScript(`scripts/github/${scriptName}`);
+      for (const pattern of forbidden) {
+        expect(text, `${scriptName} must not match ${pattern}`).not.toMatch(
+          pattern,
+        );
+      }
+    }
   });
 });
 
@@ -689,11 +728,11 @@ describeLinux.each(installCases)(
   "github apt install entrypoint %s",
   (script, packages) => {
     const installCalls = [
-      `timeout --kill-after=10s 600s apt-get install -y ${packages}`,
+      `timeout --kill-after=10s 240s apt-get install -y ${packages}`,
       `apt-get install -y ${packages}`,
     ];
 
-    it("installs the exact existing packages once with the 600-second bound", () => {
+    it("installs the exact existing packages once with the bounded default install timeout", () => {
       const result = aptFixture().run({ script });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
@@ -702,21 +741,62 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("recovers from an install timeout with exactly one bounded retry", () => {
+    it("recovers from an install timeout with a fresh index refresh before one bounded retry", () => {
       const result = aptFixture().run({ script, installStatuses: [124, 0] });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
         status: 0,
-        calls: [...updateCalls, ...installCalls, "sleep 5", ...installCalls],
+        calls: [
+          ...updateCalls,
+          ...installCalls,
+          "sleep 5",
+          ...updateCalls,
+          ...installCalls,
+        ],
       });
     });
 
-    it("propagates a second install failure without a third attempt", () => {
+    it("propagates a second install failure without a third attempt and names the install and source", () => {
       const result = aptFixture().run({ script, installStatuses: [124, 100] });
+
+      expect({
+        status: result.status,
+        calls: result.calls,
+        namesInstall: result.stderr.includes("apt-get install"),
+        namesSource: result.stderr.includes(
+          "https://archive.ubuntu.com/ubuntu",
+        ),
+      }).toEqual({
+        status: 100,
+        calls: [
+          ...updateCalls,
+          ...installCalls,
+          "sleep 5",
+          ...updateCalls,
+          ...installCalls,
+        ],
+        namesInstall: true,
+        namesSource: true,
+      });
+    });
+
+    it("does not retry package installation if the pre-retry index refresh fails", () => {
+      const result = aptFixture().run({
+        script,
+        updateStatuses: [0, 100, 100],
+        installStatuses: [100, 0],
+      });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
         status: 100,
-        calls: [...updateCalls, ...installCalls, "sleep 5", ...installCalls],
+        calls: [
+          ...updateCalls,
+          ...installCalls,
+          "sleep 5",
+          ...updateCalls,
+          "sleep 5",
+          ...updateCalls,
+        ],
       });
     });
 
@@ -732,18 +812,71 @@ describeLinux.each(installCases)(
     it("accepts a configured positive install timeout with the existing kill grace", () => {
       const result = aptFixture().run({
         script,
-        env: { APT_GET_INSTALL_TIMEOUT_SECONDS: "601" },
+        env: { APT_GET_INSTALL_TIMEOUT_SECONDS: "241" },
       });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
         status: 0,
         calls: [
           ...updateCalls,
-          `timeout --kill-after=10s 601s apt-get install -y ${packages}`,
+          `timeout --kill-after=10s 241s apt-get install -y ${packages}`,
           `apt-get install -y ${packages}`,
         ],
       });
     });
+
+    it("clamps per-attempt timeouts to APT_STEP_TIMEOUT_SECONDS minus kill grace", () => {
+      const result = aptFixture().run({
+        script,
+        env: { APT_STEP_TIMEOUT_SECONDS: "45" },
+      });
+      const timeoutMatches = result.calls
+        .map((call) => /^timeout --kill-after=10s (\d+)s /.exec(call))
+        .filter((match): match is RegExpExecArray => match !== null)
+        .map((match) => Number(match[1]));
+
+      expect(result.status).toBe(0);
+      expect(timeoutMatches).toHaveLength(2);
+      for (const seconds of timeoutMatches) {
+        expect(seconds).toBeGreaterThan(0);
+        expect(seconds).toBeLessThanOrEqual(35);
+      }
+    });
+
+    it("stops with exit 124 before invoking apt-get when step budget leaves no room for kill grace", () => {
+      const result = aptFixture().run({
+        script,
+        env: { APT_STEP_TIMEOUT_SECONDS: "10" },
+      });
+
+      expect({
+        status: result.status,
+        calls: result.calls,
+        mentionsBudget: result.stderr.includes("step time budget"),
+      }).toEqual({
+        status: 124,
+        calls: [],
+        mentionsBudget: true,
+      });
+    });
+
+    it.each(malformedTimeouts)(
+      "rejects malformed step timeout %j before invoking apt-get",
+      (value) => {
+        const result = aptFixture().run({
+          script,
+          env: { APT_STEP_TIMEOUT_SECONDS: value },
+        });
+
+        expect({
+          failed: result.status !== null && result.status !== 0,
+          diagnostic: result.stderr.includes(
+            "APT_STEP_TIMEOUT_SECONDS must be a positive integer",
+          ),
+          calls: result.calls,
+        }).toEqual({ failed: true, diagnostic: true, calls: [] });
+      },
+    );
 
     it.each(malformedTimeouts)(
       "rejects malformed install timeout %j before invoking installation",
@@ -896,5 +1029,36 @@ describeLinux(
       expect(output).not.toContain("top-secret-token");
       expect(output).not.toContain("ci-user:");
     });
+
+    it.each(installCases)(
+      "%s uses only the official HTTPS archive with no extra attempt or delay when healthy",
+      (script, packages) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+        const result = fixture.run({
+          script,
+          unreachableHosts: [],
+        });
+
+        expect({
+          status: result.status,
+          calls: result.calls,
+          updateUris: result.updateUris,
+          installUris: result.installUris,
+        }).toEqual({
+          status: 0,
+          calls: [
+            ...updateCalls,
+            `timeout --kill-after=10s 240s apt-get install -y ${packages}`,
+            `apt-get install -y ${packages}`,
+          ],
+          updateUris: [
+            "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+          ],
+          installUris: [
+            "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+          ],
+        });
+      },
+    );
   },
 );
