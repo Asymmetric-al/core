@@ -6,13 +6,6 @@ const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
 const createAuditLoggerMock = vi.fn();
-const loadStripeRawEventForReplayMock = vi.fn();
-const markStripeRawEventForReplayMock = vi.fn();
-const getRawPayloadEventMock = vi.fn();
-const claimStripeRawEventMock = vi.fn();
-const completeStripeRawEventMock = vi.fn();
-const recordStripeRawEventFailureMock = vi.fn();
-const handleStripeWebhookEventMock = vi.fn();
 const revalidateAdminContributionsCacheMock = vi.fn();
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -64,22 +57,6 @@ vi.mock("../../../../../../packages/api/src/stripe/client", () => ({
   createStripeClient: vi.fn(() => ({})),
 }));
 
-vi.mock("../../../../../../packages/api/src/stripe/event-store", () => ({
-  claimStripeRawEvent: claimStripeRawEventMock,
-  completeStripeRawEvent: completeStripeRawEventMock,
-  recordStripeRawEventFailure: recordStripeRawEventFailureMock,
-}));
-
-vi.mock("../../../../../../packages/api/src/stripe/replay", () => ({
-  getRawPayloadEvent: getRawPayloadEventMock,
-  loadStripeRawEventForReplay: loadStripeRawEventForReplayMock,
-  markStripeRawEventForReplay: markStripeRawEventForReplayMock,
-}));
-
-vi.mock("../../../../../../packages/api/src/stripe/webhooks", () => ({
-  handleStripeWebhookEvent: handleStripeWebhookEventMock,
-}));
-
 function createJsonRequest(body: unknown): NextRequest {
   return new Request(
     "https://admin.example.test/api/admin/contributions/replay",
@@ -113,55 +90,25 @@ describe("admin contributions replay route", () => {
       userId: "user_1",
     });
     createAuditLoggerMock.mockReturnValue({});
-    loadStripeRawEventForReplayMock.mockResolvedValue({
-      id: "raw_1",
-      stripeEventId: "evt_1",
-    });
-    markStripeRawEventForReplayMock.mockResolvedValue(undefined);
-    getRawPayloadEventMock.mockReturnValue({
-      id: "evt_1",
-      type: "payment_intent.succeeded",
-      data: { object: {} },
-    });
-    claimStripeRawEventMock.mockResolvedValue({
-      claimed: true,
-      lockId: "lock_1",
-    });
-    completeStripeRawEventMock.mockResolvedValue(undefined);
   });
 
-  it("does not revalidate contribution cache for handled no-op Stripe outcomes", async () => {
-    handleStripeWebhookEventMock.mockResolvedValue({
-      action: "payment_intent_not_matched",
-      handled: true,
-      mutated: false,
-      paymentIntentId: "pi_1",
-      reason: "No donation matched the Stripe payment intent.",
-    });
+  it("AL-2681 part C-2b: a stored Stripe event is no longer replayed here: 410 in the retirement words, with nothing read or written", async () => {
+    const from = vi.fn();
+    const rpc = vi.fn();
+    getAdminClientMock.mockReturnValue({ client: { from, rpc }, error: null });
     const POST = await loadPostRoute();
 
     const response = await POST(createJsonRequest({ stripeEventId: "evt_1" }));
+    const payload = (await response.json()) as { error?: string };
 
-    expect(response.status).toBe(200);
+    expect({ status: response.status, error: payload.error }).toEqual({
+      status: 410,
+      error:
+        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
+    });
+    expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
     expect(revalidateAdminContributionsCacheMock).not.toHaveBeenCalled();
-  });
-
-  it("revalidates contribution cache for Stripe outcomes that wrote rows", async () => {
-    handleStripeWebhookEventMock.mockResolvedValue({
-      action: "payment_intent_completed",
-      donationId: "donation_1",
-      handled: true,
-      mutated: true,
-      paymentIntentId: "pi_1",
-    });
-    const POST = await loadPostRoute();
-
-    const response = await POST(createJsonRequest({ stripeEventId: "evt_1" }));
-
-    expect(response.status).toBe(200);
-    expect(revalidateAdminContributionsCacheMock).toHaveBeenCalledWith(
-      "tenant_1",
-    );
   });
 
   it("AL-2681 part C-2a: a donation saga outbox row is no replay target: refused naming the targets there are, with nothing processed", async () => {
@@ -177,7 +124,7 @@ describe("admin contributions replay route", () => {
     expect({ status: response.status, error: payload.error }).toEqual({
       status: 400,
       error:
-        "Provide exactly one replay target: stripeEventId, stagedGiftId, or receiptSendId.",
+        "Provide exactly one replay target: stagedGiftId or receiptSendId.",
     });
     expect(revalidateAdminContributionsCacheMock).not.toHaveBeenCalled();
   });

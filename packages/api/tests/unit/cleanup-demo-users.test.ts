@@ -190,6 +190,10 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     accounts: string[];
     missionaries?: Record<string, string>;
     donors?: Record<string, string>;
+    links?: Record<string, { party_id: string; tenant_id: string }[]>;
+    partyDonors?: Record<string, string>;
+    profileTenants?: Record<string, string>;
+    lifetime?: Record<string, number>;
     named: {
       table: string;
       column: "missionary_id" | "donor_id";
@@ -197,6 +201,16 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     }[];
   }) {
     const deleteUser = vi.fn(async () => ({ error: null }));
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      if (fn !== "donor_portal_login_lifetime")
+        return { data: null, error: { message: `unexpected ${fn}` } };
+      const count =
+        spec.lifetime?.[`${args.p_tenant_id}/${args.p_login_id}`] ?? 0;
+      return {
+        data: [{ given_cents: count * 1000, gift_count: count }],
+        error: null,
+      };
+    });
     const from = vi.fn((table: string) => {
       const filters: Record<string, unknown> = {};
       const builder = {
@@ -210,6 +224,25 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
           return builder;
         },
         then: (resolve: (value: unknown) => void) => {
+          if (table === "account_links")
+            return resolve({
+              data: spec.links?.[filters.user_id as string] ?? [],
+              error: null,
+            });
+          if (table === "profiles") {
+            const tenant = spec.profileTenants?.[filters.id as string];
+            return resolve({
+              data: tenant ? [{ tenant_id: tenant }] : [],
+              error: null,
+            });
+          }
+          if (table === "donors" && filters.party_id) {
+            const data = (filters.party_id as string[])
+              .map((party) => spec.partyDonors?.[party])
+              .filter(Boolean)
+              .map((id) => ({ id }));
+            return resolve({ data, error: null });
+          }
           if (table === "missionaries" || table === "donors") {
             const byProfile =
               (table === "missionaries" ? spec.missionaries : spec.donors) ??
@@ -232,6 +265,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     getAdminClientMock.mockReturnValue({
       client: {
         from,
+        rpc,
         auth: {
           admin: {
             listUsers: vi.fn().mockResolvedValue({
@@ -250,7 +284,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
       },
       error: null,
     });
-    return { deleteUser };
+    return { deleteUser, rpc };
   }
 
   it("keeps an account whose donor row a pledge names, and never deletes it", async () => {
@@ -347,6 +381,78 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     });
     expect(body.retained).toBeUndefined();
     expect(deleteUser).toHaveBeenCalledWith(PLAIN);
+  });
+
+  it.each(["donations", "donation_saga_outbox"])(
+    "AL-2681 part C-2b: keeps an account whose giver is found only through its account link's Party, when %s names that giver",
+    async (table) => {
+      const PARTY = "99999999-9999-4999-8999-999999999991";
+      const LINKED_DONOR = "99999999-9999-4999-8999-999999999992";
+      const TENANT = "99999999-9999-4999-8999-999999999993";
+      const { deleteUser } = mockAccounts({
+        accounts: [PLAIN],
+        links: { [PLAIN]: [{ party_id: PARTY, tenant_id: TENANT }] },
+        partyDonors: { [PARTY]: LINKED_DONOR },
+        named: [{ table, column: "donor_id", id: LINKED_DONOR }],
+      });
+      const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        success: true,
+        deletedCount: 0,
+        retained: [{ id: PLAIN, reason: "giving history" }],
+      });
+      expect(deleteUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2681 part C-2b: keeps an account whose only gift is a completed donorless intake, read through the login lifetime", async () => {
+    const TENANT = "99999999-9999-4999-8999-999999999994";
+    const LINK_TENANT = "99999999-9999-4999-8999-999999999995";
+    const PARTY = "99999999-9999-4999-8999-999999999996";
+    const { deleteUser, rpc } = mockAccounts({
+      accounts: [PLAIN],
+      profileTenants: { [PLAIN]: TENANT },
+      links: { [PLAIN]: [{ party_id: PARTY, tenant_id: LINK_TENANT }] },
+      lifetime: { [`${LINK_TENANT}/${PLAIN}`]: 1 },
+      named: [],
+    });
+    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      deletedCount: 0,
+      retained: [{ id: PLAIN, reason: "giving history" }],
+    });
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("donor_portal_login_lifetime", {
+      p_tenant_id: LINK_TENANT,
+      p_donor_id: null,
+      p_login_id: PLAIN,
+    });
+  });
+
+  it("AL-2681 part C-2b: deletes an account whose links and lifetimes name no gift", async () => {
+    const TENANT = "99999999-9999-4999-8999-999999999997";
+    const PARTY = "99999999-9999-4999-8999-999999999998";
+    const { deleteUser, rpc } = mockAccounts({
+      accounts: [PLAIN],
+      profileTenants: { [PLAIN]: TENANT },
+      links: { [PLAIN]: [{ party_id: PARTY, tenant_id: TENANT }] },
+      named: [],
+    });
+    const res = await route.POST(req({ authorization: "Bearer s3cret" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ success: true, deletedIds: [PLAIN] });
+    expect(body.retained).toBeUndefined();
+    expect(deleteUser).toHaveBeenCalledWith(PLAIN);
+    expect(rpc.mock.calls).toEqual([
+      [
+        "donor_portal_login_lifetime",
+        { p_tenant_id: TENANT, p_donor_id: null, p_login_id: PLAIN },
+      ],
+    ]);
   });
 
   it("fails the run when an account without giving history could not be deleted", async () => {

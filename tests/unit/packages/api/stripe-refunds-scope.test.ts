@@ -1,0 +1,357 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  applyRefundedChargeToDonation,
+  reconcileStripeRefundLifecycle,
+} from "../../../../packages/api/src/stripe/refunds";
+
+const h = vi.hoisted(() => ({
+  markStagedGiftRefunded: vi.fn(),
+  converge: vi.fn(),
+  loadAttempt: vi.fn(),
+  resolveTenantStripe: vi.fn(),
+}));
+
+vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
+  markStagedGiftRefunded: h.markStagedGiftRefunded,
+}));
+
+vi.mock(
+  "../../../../packages/api/src/admin/contribution-operations/store",
+  () => ({
+    convergePendingContributionRefundWorkflow: h.converge,
+    loadContributionRefundAttemptByProviderReference: h.loadAttempt,
+  }),
+);
+
+vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
+  resolveTenantStripe: h.resolveTenantStripe,
+}));
+
+const TENANT_A = "00000000-0000-4000-8000-00000000000a";
+const TENANT_B = "00000000-0000-4000-8000-00000000000b";
+
+type Row = Record<string, unknown>;
+
+const gift = (over: Row): Row => ({
+  donor_id: null,
+  missionary_id: null,
+  fund_id: null,
+  amount: 5000,
+  currency: "usd",
+  status: "completed",
+  stripe_charge_id: null,
+  stripe_refund_ids: null,
+  intake_format: "legacy_header",
+  ...over,
+});
+
+const ROWS: Row[] = [
+  gift({
+    id: "don_a",
+    tenant_id: TENANT_A,
+    stripe_payment_intent_id: "pi_shared",
+  }),
+  gift({
+    id: "don_b",
+    tenant_id: TENANT_B,
+    stripe_payment_intent_id: "pi_shared",
+  }),
+  gift({
+    id: "don_b_only",
+    tenant_id: TENANT_B,
+    stripe_payment_intent_id: "pi_b_only",
+  }),
+  gift({
+    id: "don_line",
+    tenant_id: TENANT_A,
+    stripe_payment_intent_id: "pi_line",
+    intake_format: "line_based",
+  }),
+  gift({
+    id: "don_kept",
+    tenant_id: TENANT_A,
+    stripe_payment_intent_id: "pi_kept",
+    stripe_refund_ids: ["re_existing"],
+  }),
+];
+
+function donationsDb(rows: Row[] = ROWS) {
+  const reads: Row[] = [];
+  const updates: Array<{ values: Row; filters: Row }> = [];
+  const client = {
+    from(table: string) {
+      if (table !== "donations")
+        throw new Error(`The refund write must not touch ${table}`);
+      return {
+        select: () => {
+          const filters: Row = {};
+          const q = {
+            eq: (column: string, value: unknown) => {
+              filters[column] = value;
+              return q;
+            },
+            maybeSingle: async () => {
+              reads.push({ ...filters });
+              const hits = rows.filter((row) =>
+                Object.entries(filters).every(([c, v]) => row[c] === v),
+              );
+              if (hits.length > 1)
+                return {
+                  data: null,
+                  error: {
+                    code: "PGRST116",
+                    message: "JSON object requested, multiple rows returned",
+                  },
+                };
+              return { data: hits[0] ?? null, error: null };
+            },
+          };
+          return q;
+        },
+        update: (values: Row) => {
+          const filters: Row = {};
+          const q = {
+            eq: (column: string, value: unknown) => {
+              filters[column] = value;
+              return q;
+            },
+            then: (resolve: (value: unknown) => unknown) => {
+              updates.push({ values, filters });
+              return resolve({ error: null });
+            },
+          };
+          return q;
+        },
+      };
+    },
+  };
+  return { client: client as never, reads, updates };
+}
+
+const charge = (paymentIntent: string, over: Row = {}) =>
+  ({
+    id: "ch_1",
+    object: "charge",
+    payment_intent: paymentIntent,
+    amount_refunded: 5000,
+    refunds: {
+      object: "list",
+      has_more: false,
+      data: [{ id: "re_1", object: "refund" }],
+    },
+    ...over,
+  }) as never;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.markStagedGiftRefunded.mockResolvedValue({ id: "staged_1" });
+  h.converge.mockResolvedValue({ converged: true });
+});
+
+describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to the asking organization's own legacy gift", () => {
+  it("matches the asking organization's gift, never another organization's with the same payment, and scopes the write too", async () => {
+    const db = donationsDb();
+    const outcome = await applyRefundedChargeToDonation(
+      db.client,
+      charge("pi_shared"),
+      { tenantId: TENANT_B },
+    );
+    expect(outcome).toMatchObject({
+      action: "charge_refunded",
+      donationId: "don_b",
+      tenantId: TENANT_B,
+      mutated: true,
+    });
+    expect(db.reads).toEqual([
+      {
+        stripe_payment_intent_id: "pi_shared",
+        tenant_id: TENANT_B,
+        intake_format: "legacy_header",
+      },
+    ]);
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]!.filters).toEqual({
+      id: "don_b",
+      tenant_id: TENANT_B,
+    });
+    expect(h.markStagedGiftRefunded).toHaveBeenCalledWith(
+      expect.objectContaining({ donationId: "don_b", tenantId: TENANT_B }),
+    );
+  });
+
+  it("does not match another organization's gift even when it is the only one with that payment", async () => {
+    const db = donationsDb();
+    const outcome = await applyRefundedChargeToDonation(
+      db.client,
+      charge("pi_b_only"),
+      { tenantId: TENANT_A },
+    );
+    expect(outcome).toMatchObject({
+      action: "charge_refund_not_matched",
+      handled: true,
+    });
+    expect(db.updates).toEqual([]);
+    expect(h.markStagedGiftRefunded).not.toHaveBeenCalled();
+  });
+
+  it("never matches a line-based gift, which belongs to the new intake", async () => {
+    const db = donationsDb();
+    const outcome = await applyRefundedChargeToDonation(
+      db.client,
+      charge("pi_line"),
+      { tenantId: TENANT_A },
+    );
+    expect(outcome).toMatchObject({ action: "charge_refund_not_matched" });
+    expect(db.updates).toEqual([]);
+  });
+
+  it("converges a full refund absolutely: refund amount, status and the refund ids", async () => {
+    const db = donationsDb();
+    await applyRefundedChargeToDonation(db.client, charge("pi_shared"), {
+      tenantId: TENANT_A,
+    });
+    expect(db.updates[0]!.values).toMatchObject({
+      refund_amount: 5000,
+      refunded_at: expect.any(String),
+      status: "refunded",
+      stripe_charge_id: "ch_1",
+      stripe_refund_ids: ["re_1"],
+    });
+  });
+
+  it("unions the reported refund ids with the stored ones, and keeps the stored ones when the charge omits its list", async () => {
+    const union = donationsDb();
+    await applyRefundedChargeToDonation(
+      union.client,
+      charge("pi_kept", {
+        refunds: {
+          object: "list",
+          has_more: false,
+          data: [
+            { id: "re_existing", object: "refund" },
+            { id: "re_new", object: "refund" },
+          ],
+        },
+      }),
+      { tenantId: TENANT_A, knownRefundIds: ["re_known"] },
+    );
+    expect(union.updates[0]!.values.stripe_refund_ids).toEqual([
+      "re_existing",
+      "re_new",
+      "re_known",
+    ]);
+
+    const partial = donationsDb();
+    await applyRefundedChargeToDonation(
+      partial.client,
+      charge("pi_kept", { amount_refunded: 2000, refunds: undefined }),
+      { tenantId: TENANT_A },
+    );
+    expect(partial.updates[0]!.values).toMatchObject({
+      refund_amount: 2000,
+      status: "completed",
+      stripe_refund_ids: ["re_existing"],
+    });
+  });
+});
+
+describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers, not the retired webhook", () => {
+  const pending = {
+    id: "attempt-1",
+    tenantId: TENANT_B,
+    donationId: "don_b",
+    providerOutcome: {
+      provider: "stripe",
+      status: "pending",
+      referenceId: "re_1",
+    },
+  };
+
+  it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
+    h.loadAttempt.mockResolvedValue(pending);
+    const db = donationsDb();
+    const outcome = await reconcileStripeRefundLifecycle({
+      supabaseAdmin: db.client,
+      tenantId: TENANT_B,
+      refund: {
+        id: "re_1",
+        object: "refund",
+        status: "succeeded",
+        charge: charge("pi_shared"),
+      } as never,
+    });
+    expect(outcome).toMatchObject({
+      action: "refund_succeeded",
+      donationId: "don_b",
+      providerRefundId: "re_1",
+    });
+    expect(db.updates.map((u) => u.filters)).toEqual([
+      { id: "don_b", tenant_id: TENANT_B },
+    ]);
+    expect(h.converge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt: pending,
+        providerOutcome: {
+          provider: "stripe",
+          status: "succeeded",
+          referenceId: "re_1",
+        },
+      }),
+    );
+    expect(h.resolveTenantStripe).not.toHaveBeenCalled();
+  });
+
+  it("refuses to converge a succeeded refund whose payment names no gift of the organization", async () => {
+    h.loadAttempt.mockResolvedValue({ ...pending, tenantId: TENANT_A });
+    const db = donationsDb();
+    await expect(
+      reconcileStripeRefundLifecycle({
+        supabaseAdmin: db.client,
+        tenantId: TENANT_A,
+        refund: {
+          id: "re_1",
+          object: "refund",
+          status: "succeeded",
+          charge: charge("pi_b_only"),
+        } as never,
+      }),
+    ).rejects.toThrow("Stripe refund did not converge to a local donation.");
+    expect(db.updates).toEqual([]);
+    expect(h.converge).not.toHaveBeenCalled();
+  });
+
+  it("converges a failed provider refund through the pending correction lifecycle", async () => {
+    h.loadAttempt.mockResolvedValue(pending);
+    const outcome = await reconcileStripeRefundLifecycle({
+      supabaseAdmin: {} as never,
+      tenantId: TENANT_B,
+      refund: {
+        id: "re_1",
+        object: "refund",
+        status: "failed",
+        failure_reason: "lost_or_stolen_card",
+      } as never,
+    });
+    expect(h.loadAttempt).toHaveBeenCalledWith({
+      supabaseAdmin: {},
+      tenantId: TENANT_B,
+      providerReferenceId: "re_1",
+    });
+    expect(h.converge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerOutcome: expect.objectContaining({
+          provider: "stripe",
+          referenceId: "re_1",
+          status: "failed",
+          errorCode: "lost_or_stolen_card",
+        }),
+      }),
+    );
+    expect(outcome).toMatchObject({
+      action: "refund_failed",
+      donationId: "don_b",
+      providerRefundId: "re_1",
+    });
+  });
+});
