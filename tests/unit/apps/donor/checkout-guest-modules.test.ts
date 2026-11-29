@@ -105,24 +105,20 @@ function laggingTabs(lag: number) {
   };
 }
 
-function serialLocks(): GiftLocks {
-  const tails = new Map<string, Promise<unknown>>();
+function lockManager(): GiftLocks {
+  const held = new Set<string>();
   return {
-    request<T>(name: string, callback: () => Promise<T>): Promise<T> {
-      const run = (tails.get(name) ?? Promise.resolve()).then(
-        callback,
-        callback,
-      );
-      tails.set(
-        name,
-        run.catch(() => undefined),
-      );
-      return run;
+    async request(name, _options, callback) {
+      if (held.has(name)) return callback(null);
+      held.add(name);
+      try {
+        return await callback({ name });
+      } finally {
+        held.delete(name);
+      }
     },
   };
 }
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const inputs = (over: Partial<GiftKeyInputs> = {}): GiftKeyInputs => ({
   lines: [{ fundId: FUND, amountCents: 2500 }],
@@ -440,122 +436,238 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
 describe("AL-2681 part C item 52: a key is marked once a payment was handed out for it, and every tab reads the mark", () => {
   it("a key no payment was handed out for is unmarked; once marked, another tab's read of the store says so, and other gifts stay unmarked", async () => {
     const shared = memory();
-    const tabA = createGiftBook({ settleMs: 0 });
-    const tabB = createGiftBook({ settleMs: 0 });
-    let n = 0;
-    const next = () => `key-${(n += 1)}`;
-    const first = (await tabA.keyFor(inputs(), shared, { newKey: next })).key;
-    const other = (
-      await tabA.keyFor(
-        inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
-        shared,
-        { newKey: next },
-      )
-    ).key;
-    expect(tabA.mayHavePayment(shared, first)).toBe(false);
-    expect(await tabA.markHandedOut(shared, first)).toBe(true);
-    expect(await tabB.keyFor(inputs(), shared, { newKey: next })).toEqual({
-      key: first,
-      reused: true,
-    });
-    expect(tabB.mayHavePayment(shared, first)).toBe(true);
-    expect(tabB.mayHavePayment(shared, other)).toBe(false);
+    const locks = lockManager();
+    const tabA = createGiftBook({ locks, events: null, settleMs: 0 });
+    const tabB = createGiftBook({ locks, events: null, settleMs: 0 });
+    const first = await tabA.claim(inputs(), shared, { newKey: () => "k1" });
+    if (first.state !== "held") throw new Error(first.state);
+    const other = await tabA.claim(
+      inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
+      shared,
+      { newKey: () => "k2" },
+    );
+    if (other.state !== "held") throw new Error(other.state);
+    expect(tabB.mayHavePayment(shared, "k1")).toBe(false);
+    expect(await tabA.markHandedOut(shared, "k1")).toBe(true);
+    expect(tabB.mayHavePayment(shared, "k1")).toBe(true);
+    expect(tabB.mayHavePayment(shared, "k2")).toBe(false);
   });
 });
 
-describe("AL-2681 part C fix round F1: a gift's key and its mark cannot be lost, by a storage that refuses or by another tab", () => {
-  it("a storage that refuses every write: every Give of the gift in this page sends the key it minted first, and any refusal is worded as if a payment may exist", async () => {
+describe("AL-2681 part C fix round 2: a page confirms a payment only when it holds the gift's claim and has stored the gift's record", () => {
+  const book = (locks: GiftLocks | null, events: EventTarget | null = null) =>
+    createGiftBook({ locks, events, settleMs: 0 });
+
+  it("finding 1: two tabs, the same gift, storage full: neither can store the gift's record, so neither may ask for a payment", async () => {
     const shared = storeWith(() => true);
-    const tab = createGiftBook({ settleMs: 0 });
-    let n = 0;
-    const next = () => `key-${(n += 1)}`;
-    const first = await tab.keyFor(inputs(), shared, { newKey: next });
-    expect(first).toEqual({ key: "key-1", reused: false });
-    expect(await tab.keyFor(inputs(), shared, { newKey: next })).toEqual({
-      key: "key-1",
-      reused: true,
-    });
-    expect(tab.mayHavePayment(shared, "key-1")).toBe(true);
-    expect(await tab.markHandedOut(shared, "key-1")).toBe(true);
+    const locks = lockManager();
+    const claims = await Promise.all([
+      book(locks).claim(inputs(), shared, { newKey: () => "kA" }),
+      book(locks).claim(inputs(), shared, { newKey: () => "kB" }),
+    ]);
+    expect(claims.map((c) => c.state).sort()).not.toContain("held");
+    expect(claims.some((c) => c.state === "unstorable")).toBe(true);
     expect(shared.store.size).toBe(0);
   });
 
-  it("before it mints, a page asks the payment this tab remembered for the same gift", async () => {
-    const shared = storeWith(() => true);
+  it("S1: while one tab holds the gift's claim another cannot take it; once the first knows the outcome, the second takes it with the same key", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const tabA = book(locks);
+    const tabB = book(locks);
+    const a = await tabA.claim(inputs(), shared, { newKey: () => "kA" });
+    expect(a).toEqual({ state: "held", key: "kA", reused: false });
+    expect(await tabB.claim(inputs(), shared, { newKey: () => "kB" })).toEqual({
+      state: "busy",
+    });
+    expect(await tabA.markHandedOut(shared, "kA")).toBe(true);
+    await tabA.markKnown(shared, "kA");
+    expect(await tabB.claim(inputs(), shared, { newKey: () => "kB" })).toEqual({
+      state: "held",
+      key: "kA",
+      reused: true,
+    });
+  });
+
+  it("S1: a tab sent to the background keeps the claim; only pagehide (unload or the back/forward cache) lets it go", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const pageA = new EventTarget();
+    const tabA = book(locks, pageA);
+    const tabB = book(locks);
+    await tabA.claim(inputs(), shared, { newKey: () => "kA" });
+    await tabA.markHandedOut(shared, "kA");
+    pageA.dispatchEvent(new Event("visibilitychange"));
+    expect(await tabB.claim(inputs(), shared)).toEqual({ state: "busy" });
+    pageA.dispatchEvent(new Event("pagehide"));
+    expect(await tabB.claim(inputs(), shared)).toEqual({
+      state: "held",
+      key: "kA",
+      reused: true,
+    });
+  });
+
+  it("S1: a page restored from the back/forward cache takes the claim again and re-reads the shared record before anything else", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const pageA = new EventTarget();
+    const tabA = book(locks, pageA);
+    await tabA.claim(inputs(), shared, { newKey: () => "kA" });
+    pageA.dispatchEvent(new Event("pagehide"));
+    const name = [...shared.store.keys()][0]!;
+    shared.store.set(
+      name,
+      JSON.stringify({
+        key: "kOther",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: null,
+      }),
+    );
+    expect(await tabA.claim(inputs(), shared)).toEqual({
+      state: "held",
+      key: "kOther",
+      reused: true,
+    });
+  });
+
+  it("S1: without the Web Locks API no page may take a payment", async () => {
+    expect(await book(null).claim(inputs(), memory())).toEqual({
+      state: "unsupported",
+    });
+  });
+
+  it("S2: the mark's write refused, or the record holding another key, refuses the payment", async () => {
+    const refusing = storeWith((write) => write === 2);
+    const tab = book(lockManager());
+    await tab.claim(inputs(), refusing, { newKey: () => "k1" });
+    expect(await tab.markHandedOut(refusing, "k1")).toBe(false);
+
+    const shared = memory();
+    const other = book(lockManager());
+    await other.claim(inputs(), shared, { newKey: () => "k2" });
+    const name = [...shared.store.keys()][0]!;
+    shared.store.set(
+      name,
+      JSON.stringify({
+        key: "k9",
+        at: 1,
+        handedOut: false,
+        known: false,
+        target: null,
+      }),
+    );
+    expect(await other.markHandedOut(shared, "k2")).toBe(false);
+  });
+
+  it("thread 4732180778: a remembered payment whose key differs from the shared record is dropped with its secret, and no outcome flag is copied onto it", async () => {
+    const shared = memory();
+    const tabStore = memory();
+    const digest = await digestGiftInputs(inputs());
+    shared.store.set(
+      `asym.checkout.gift-key.v3:${digest}`,
+      JSON.stringify({
+        key: "k2",
+        at: 1,
+        handedOut: true,
+        known: true,
+        target: null,
+      }),
+    );
+    rememberPayment(tabStore, {
+      key: "k1",
+      digest,
+      clientSecret: "pi_1_secret_x",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: { kind: "fund", id: FUND },
+    });
+    const tab = book(lockManager());
+    expect(await tab.claim(inputs(), shared, { tab: tabStore })).toEqual({
+      state: "held",
+      key: "k2",
+      reused: true,
+    });
+    expect(rememberedPayment(tabStore)).toBeNull();
+  });
+
+  it("S2: the shared record gone while this tab holds the gift's payment: the record is written again from it, marked, before anything else", async () => {
+    const shared = memory();
     const tabStore = memory();
     rememberPayment(tabStore, {
-      key: "k-remembered",
+      key: "k1",
       digest: await digestGiftInputs(inputs()),
       clientSecret: "pi_1_secret_x",
       account: "acct_1",
       publishableKey: "pk_test_1",
       target: { kind: "fund", id: FUND },
     });
-    const reloaded = createGiftBook({ settleMs: 0 });
-    expect(
-      await reloaded.keyFor(inputs(), shared, {
-        tab: tabStore,
-        newKey: () => "k-new",
-      }),
-    ).toEqual({ key: "k-remembered", reused: true });
-    expect(reloaded.mayHavePayment(shared, "k-remembered")).toBe(true);
+    const tab = book(lockManager());
+    expect(await tab.claim(inputs(), shared, { tab: tabStore })).toEqual({
+      state: "held",
+      key: "k1",
+      reused: true,
+    });
+    expect(tab.mayHavePayment(shared, "k1")).toBe(true);
   });
 
-  it("the key's entry is stored but the mark's write is refused: the mark is reported lost, so the page takes no payment, and a payment is held possible", async () => {
-    const shared = storeWith((write) => write === 2);
-    const tab = createGiftBook({ settleMs: 0 });
-    const { key } = await tab.keyFor(inputs(), shared, { newKey: () => "k1" });
-    expect(shared.store.size).toBe(1);
-    expect(await tab.markHandedOut(shared, key)).toBe(false);
-    expect(tab.mayHavePayment(shared, key)).toBe(true);
+  it("finding 3: storage refusing writes and the tab holding the gift's payment: no claim, and the payment's secret is dropped", async () => {
+    const shared = storeWith(() => true);
+    const tabStore = memory();
+    rememberPayment(tabStore, {
+      key: "k1",
+      digest: await digestGiftInputs(inputs()),
+      clientSecret: "pi_1_secret_x",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: { kind: "fund", id: FUND },
+    });
+    const tab = book(lockManager());
+    expect(await tab.claim(inputs(), shared, { tab: tabStore })).toEqual({
+      state: "unstorable",
+      mayHavePayment: true,
+    });
+    expect(rememberedPayment(tabStore)).toBeNull();
   });
 
-  it("two tabs start one gift at one instant under a lock while storage lags less than the settle: they send one key", async () => {
-    const tabStore = laggingTabs(10);
-    const locks = serialLocks();
-    const viewA = tabStore();
-    const viewB = tabStore();
-    const tabA = createGiftBook({ locks, settleMs: 50 });
-    const tabB = createGiftBook({ locks, settleMs: 50 });
-    const [a, b] = await Promise.all([
-      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
-      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
-    ]);
-    expect(a.key).toBe(b.key);
+  it("thread 4732180800: what a tab says reads the shared record as it is now, never a copy it read earlier", async () => {
+    const shared = memory();
+    const locks = lockManager();
+    const tabA = book(locks);
+    const tabB = book(locks);
+    await tabB.claim(inputs(), shared, {
+      newKey: () => "k1",
+      target: "fund:F",
+    });
+    tabB.release("k1");
+    await tabA.claim(inputs(), shared, { target: "fund:F" });
+    expect(tabB.unknownPaymentFor(shared, "fund:F")).toBe(false);
+    await tabA.markHandedOut(shared, "k1");
+    expect(tabB.unknownPaymentFor(shared, "fund:F")).toBe(true);
+    await tabA.markKnown(shared, "k1");
+    expect(tabB.unknownPaymentFor(shared, "fund:F")).toBe(false);
   });
 
-  it("storage lagging longer than the settle can give the second tab its own key, but then the first tab's mark finds another key and takes no payment: at most one tab takes one", async () => {
+  it("thread 4732180794: a payment whose outcome is known does not warn, in the card form's check or anywhere else", async () => {
+    const shared = memory();
+    const tab = book(lockManager());
+    await tab.claim(inputs(), shared, { newKey: () => "k1" });
+    await tab.markHandedOut(shared, "k1");
+    expect(await tab.paymentMayExistFor(inputs(), shared)).toBe(true);
+    await tab.markKnown(shared, "k1");
+    expect(await tab.paymentMayExistFor(inputs(), shared)).toBe(false);
+    expect(tab.mayHavePayment(shared, "k1")).toBe(false);
+  });
+
+  it("two tabs claim one gift at one instant over a lagging store: one holds the claim, the other is told the gift is open elsewhere", async () => {
     const tabStore = laggingTabs(200);
-    const locks = serialLocks();
-    const viewA = tabStore();
-    const viewB = tabStore();
-    const tabA = createGiftBook({ locks, settleMs: 50 });
-    const tabB = createGiftBook({ locks, settleMs: 50 });
-    const [a, b] = await Promise.all([
-      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
-      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
+    const locks = lockManager();
+    const claims = await Promise.all([
+      book(locks).claim(inputs(), tabStore(), { newKey: () => "kA" }),
+      book(locks).claim(inputs(), tabStore(), { newKey: () => "kB" }),
     ]);
-    await wait(300);
-    const marked = [
-      await tabA.markHandedOut(viewA, a.key),
-      await tabB.markHandedOut(viewB, b.key),
-    ];
-    expect(a.key === b.key || marked.filter(Boolean).length === 1).toBe(true);
-    expect(marked.filter(Boolean).length).toBeGreaterThanOrEqual(1);
-    if (a.key !== b.key) expect(tabA.mayHavePayment(viewA, a.key)).toBe(true);
-  });
-
-  it("without the Web Locks API, a page writes its key, waits the settle, reads again and sends the key that then stands", async () => {
-    const tabStore = laggingTabs(10);
-    const viewA = tabStore();
-    const viewB = tabStore();
-    const tabA = createGiftBook({ locks: null, settleMs: 50 });
-    const tabB = createGiftBook({ locks: null, settleMs: 50 });
-    const [a, b] = await Promise.all([
-      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
-      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
-    ]);
-    expect(a.key).toBe(b.key);
+    expect(claims.map((c) => c.state).sort()).toEqual(["busy", "held"]);
   });
 });
 
@@ -742,15 +854,20 @@ describe("AL-2681 bounded addition R1: with this gift's key held and no payment 
     ).toBe(
       "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
     );
-    expect(
-      intakeRefusalWords(
-        { status: 429, error: "too_many_requests", bucket: "person" },
-        true,
-      ),
-    ).toBe(CHECKOUT_WORDS.personBucket);
-    expect(
-      intakeRefusalWords({ status: 400, error: "target_not_found" }, true),
-    ).toBe(CHECKOUT_WORDS.targetNotFound);
+  });
+
+  it("fix round 2, S4: once a payment may exist, the limit, the designation and the details refusals say we could not confirm", () => {
+    for (const refusal of [
+      { status: 429, error: "too_many_requests", bucket: "person" },
+      { status: 429, error: "too_many_requests", bucket: "address" },
+      { status: 400, error: "target_not_found" },
+      { status: 400, error: "contact_required" },
+      { status: 400, error: "invalid_request" },
+      { status: 400, error: "amount_out_of_range" },
+    ])
+      expect(intakeRefusalWords(refusal, true), refusal.error).toBe(
+        UNCONFIRMED_ONLY,
+      );
   });
 });
 
