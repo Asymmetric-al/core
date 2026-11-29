@@ -74,7 +74,13 @@ describe("reading a password recovery session", () => {
     ["no session", { data: null, error: null }],
     [
       "a token that fails verification",
-      { data: null, error: new Error("invalid JWT") },
+      {
+        data: null,
+        error: Object.assign(new Error("Invalid JWT signature"), {
+          name: "AuthInvalidJwtError",
+          status: 400,
+        }),
+      },
     ],
   ])("refuses %s", async (_label, result) => {
     auth.getClaims.mockResolvedValue(result);

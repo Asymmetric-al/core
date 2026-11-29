@@ -33,7 +33,7 @@ import { readPasswordRecovery } from "../../../packages/auth/auth-screen";
 
 const USER_ID = "0d7c5e3a-1b2f-4c6d-8e9a-0b1c2d3e4f5a";
 const EMAIL = "recover@example.test";
-const KID = "fixture-signing-key";
+let kid = "";
 const now = () => Math.floor(Date.now() / 1000);
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -41,7 +41,7 @@ const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
 
 function token(alg: "ES256" | "HS256") {
   const header = part(
-    alg === "ES256" ? { alg, typ: "JWT", kid: KID } : { alg, typ: "JWT" },
+    alg === "ES256" ? { alg, typ: "JWT", kid } : { alg, typ: "JWT" },
   );
   const payload = part({
     sub: USER_ID,
@@ -87,10 +87,11 @@ function provider(answer: (url: string) => Response | Promise<Response>) {
 }
 
 const jwks = (key: Record<string, unknown>) =>
-  Response.json({ keys: [{ kid: KID, alg: "ES256", use: "sig", ...key }] });
+  Response.json({ keys: [{ kid, alg: "ES256", use: "sig", ...key }] });
 
 beforeEach(() => {
   jar.clear();
+  kid = `fixture-signing-key-${Math.random().toString(36).slice(2)}`;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
