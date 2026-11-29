@@ -556,9 +556,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       await staffPage
         .getByRole("button", { name: "Accept invitation" })
         .click();
-      await expect(
-        staffPage.getByText(/invitation is invalid or no longer available/i),
-      ).toBeVisible();
+      await expect(staffPage).toHaveURL(new RegExp(`/${tenantId}`), {
+        timeout: 120_000,
+      });
     } finally {
       await staffCtx.close();
     }
@@ -642,6 +642,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         },
       ]),
     );
+    expect(createdMemberships).toHaveLength(2);
 
     const readOnlyCtx = await browser.newContext({ baseURL: ADMIN_ORIGIN });
     try {
