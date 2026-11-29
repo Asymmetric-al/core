@@ -127,10 +127,33 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
         destination: "/:prefix/:path*",
       },
     ],
+    [
+      "under an organization parameter of another name and shape (fix round R8)",
+      {
+        source: "/:org([0-9a-f-]{36})/old/:path*",
+        destination: "/:org/:path*",
+      },
+    ],
   ] as const)(
     "the guard catches a new subtree forward %s, which the return-address check does not see through (N4 1b, issue 2877 item 7)",
     (_shape, forward) => {
       expect(unseenSubtreeForwards([forward])).not.toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "a parameter that is not the organization's",
+      { source: "/old/:section/:path*", destination: "/:section/:path*" },
+    ],
+    [
+      "an organization parameter the destination names under another name",
+      { source: "/:org/old/:path*", destination: "/:team/:path*" },
+    ],
+  ] as const)(
+    "the guard fails on %s, which it cannot expand (fix round R8)",
+    (_shape, forward) => {
+      expect(() => unseenSubtreeForwards([forward])).toThrow(/cannot expand/);
     },
   );
 
