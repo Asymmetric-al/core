@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe("#2407a criterion 15 [A] editor component", () => {
-  it("#2407a criterion 15: with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20)", async () => {
+  it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20)", async () => {
     h.getSession.mockResolvedValue({
       data: { session: { access_token: TOKEN } },
       error: null,
@@ -56,7 +56,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
         headers: { "content-type": "application/json" },
       }),
     );
-    const { container, onChange } = mount({ imagePurpose: "feed" });
+    const { container, onChange } = mount({ imagePurpose: "care-thread" });
     const input = fileInput(container);
     expect(input, "upload button with imagePurpose").not.toBeNull();
     const file = new File([new Uint8Array([0x89, 0x50])], "photo.png", {
@@ -77,9 +77,52 @@ describe("#2407a criterion 15 [A] editor component", () => {
     );
     expect(init.body).toBeInstanceOf(FormData);
     const body = init.body as FormData;
-    expect(body.get("purpose")).toBe("feed");
+    expect(body.get("purpose")).toBe("care-thread");
     expect(body.get("file")).toBe(file);
     await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain(URL));
+    expect(h.from).not.toHaveBeenCalled();
+  });
+  it("WP7 2a: the feed purpose uploads through media custody (start, signed PUT, finalize) and inserts the custody address; it never posts to /api/upload/editor-image", async () => {
+    const ASSET = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+    const SIGNED =
+      "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp";
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith("/api/updates/media/start"))
+          return Response.json(
+            { assetId: ASSET, signedUrl: SIGNED },
+            { status: 201 },
+          );
+        if (url === SIGNED) return new Response(null, { status: 200 });
+        if (url.endsWith("/api/updates/media/finalize"))
+          return Response.json({ assetId: ASSET });
+        throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
+      });
+    const { container, onChange } = mount({ imagePurpose: "feed" });
+    const file = new File([new Uint8Array([0x89, 0x50])], "photo.png", {
+      type: "image/png",
+    });
+    fireEvent.change(fileInput(container)!, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(onChange.mock.calls.at(-1)?.[0]).toContain(`/api/media/${ASSET}`),
+    );
+    const urls = fetch.mock.calls.map(([input]) =>
+      String(input instanceof Request ? input.url : input),
+    );
+    expect(urls.some((url) => url.endsWith("/api/upload/editor-image"))).toBe(
+      false,
+    );
+    expect(
+      urls.filter((url) => url.endsWith("/api/updates/media/start")),
+    ).toHaveLength(1);
+    const put = fetch.mock.calls.find(([input]) => String(input) === SIGNED)!;
+    expect((put[1] as RequestInit).method).toBe("PUT");
+    expect((put[1] as RequestInit).body).toBe(file);
+    expect(
+      urls.filter((url) => url.endsWith("/api/updates/media/finalize")),
+    ).toHaveLength(1);
     expect(h.from).not.toHaveBeenCalled();
   });
   it("#2407a criterion 15: without imagePurpose (and without onImageClick) no upload button renders", () => {

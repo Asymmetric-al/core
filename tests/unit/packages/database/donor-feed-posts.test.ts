@@ -14,13 +14,16 @@ import {
   postTitle,
 } from "../../../../packages/database/hooks/donor-feed-posts";
 
+const PHOTO_A = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+const PHOTO_C = "1c0e9b63-4d2f-4e8b-8f32-6a7b8c9d0e1f";
+
 function makePost(overrides: Partial<DonorFeedPost> = {}): DonorFeedPost {
   return {
     id: "11111111-1111-1111-1111-111111111111",
     tenant_id: "tenant-1",
     missionary_id: "missionary-1",
     content: "<p>Clean water is flowing in the northern village.</p>",
-    media: [{ url: "https://cdn.example/a.jpg", type: "image" }],
+    media: [{ url: `/api/media/${PHOTO_A}`, type: "image" }],
     like_count: 12,
     prayer_count: 4,
     fires_count: 2,
@@ -166,15 +169,33 @@ describe("postImages", () => {
   it("returns only image media URLs", () => {
     const post = makePost({
       media: [
-        { url: "https://cdn.example/a.jpg", type: "image" },
+        { url: `/api/media/${PHOTO_A}`, type: "image" },
         { url: "https://cdn.example/b.mp4", type: "video" },
-        { url: "https://cdn.example/c.png", type: "image" },
+        { url: `/api/media/${PHOTO_C}?variant=w960`, type: "image" },
       ],
     });
     expect(postImages(post)).toEqual([
-      "https://cdn.example/a.jpg",
-      "https://cdn.example/c.png",
+      `/api/media/${PHOTO_A}`,
+      `/api/media/${PHOTO_C}?variant=w960`,
     ]);
+  });
+
+  it("WP7 2a: returns an update's custody photos only; an old web address is withheld", () => {
+    const post = makePost({
+      media: [
+        { url: "https://cdn.example/a.jpg", type: "image" },
+        { url: `/missionary/api/media/${PHOTO_A}`, type: "image" },
+        { url: `https://cdn.example/api/media/${PHOTO_C}`, type: "image" },
+      ],
+    });
+    expect(postImages(post)).toEqual([`/api/media/${PHOTO_A}`]);
+    expect(
+      mapToRecentUpdate(
+        makePost({
+          media: [{ url: "https://cdn.example/a.jpg", type: "image" }],
+        }),
+      ).image,
+    ).toBeUndefined();
   });
 
   it("returns an empty array when there is no media", () => {
@@ -190,7 +211,7 @@ describe("mapToRecentUpdate", () => {
       author: "Grace Miller",
       title: "Clean water is flowing in the northern village.",
       time: "3h ago",
-      image: "https://cdn.example/a.jpg",
+      image: `/api/media/${PHOTO_A}`,
       avatar: "GM",
       authorAvatar: "https://cdn.example/grace.jpg",
     });

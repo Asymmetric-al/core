@@ -289,7 +289,7 @@ describe("#2407a static contract [A]", () => {
     ])
       expect(doc).toMatch(heading);
     const rows = H.read(H.RUNTIME_MAP).split("\n");
-    for (const app of ["admin", "missionary"])
+    for (const app of ["admin"])
       expect(
         rows.filter((row) =>
           re(
