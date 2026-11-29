@@ -228,37 +228,39 @@ export function workspaceFixture() {
     const tenants = [id.TA, id.TB];
     const failures: string[] = [];
     try {
-      if (!connected) return;
-      await db.query("begin");
-      for (const table of [
-        "audit_logs",
-        "posts",
-        "donor_activities",
-        "follower_requests",
-        "missionary_tasks",
-        "donor_feed_preferences",
-        "donor_pledges",
-        "donations",
-        "giving_target_entity_locks",
-        "crm_command_logs",
-        "donors",
-        "account_links",
-        "missionaries",
-        "parties",
-        "legal_entities",
-      ])
+      if (connected) {
+        await db.query("begin");
+        for (const table of [
+          "audit_logs",
+          "posts",
+          "donor_activities",
+          "follower_requests",
+          "missionary_tasks",
+          "donor_feed_preferences",
+          "donor_pledges",
+          "donations",
+          "giving_target_entity_locks",
+          "crm_command_logs",
+          "donors",
+          "account_links",
+          "missionaries",
+          "parties",
+          "legal_entities",
+        ])
+          await db.query(
+            `delete from public.${table} where tenant_id = any($1::uuid[])`,
+            [tenants],
+          );
         await db.query(
-          `delete from public.${table} where tenant_id = any($1::uuid[])`,
+          "delete from authz.memberships where tenant_id = any($1::uuid[])",
           [tenants],
         );
-      await db.query(
-        "delete from authz.memberships where tenant_id = any($1::uuid[])",
-        [tenants],
-      );
-      await db.query("delete from public.tenants where id = any($1::uuid[])", [
-        tenants,
-      ]);
-      await db.query("commit");
+        await db.query(
+          "delete from public.tenants where id = any($1::uuid[])",
+          [tenants],
+        );
+        await db.query("commit");
+      }
     } catch (error) {
       await db.query("rollback").catch(() => undefined);
       failures.push(`rows: ${String(error)}`);
