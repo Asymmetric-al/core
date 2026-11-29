@@ -82,6 +82,11 @@ export function DonorTasks({
   React.useEffect(() => {
     if (notSetUp) onNotSetUp?.();
   }, [notSetUp, onNotSetUp]);
+  const wasPaused = React.useRef(paused);
+  React.useEffect(() => {
+    if (wasPaused.current && !paused && notSetUp) void refresh();
+    wasPaused.current = paused;
+  }, [notSetUp, paused, refresh]);
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false);
   const [editingTask, setEditingTask] = React.useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = React.useState<Task | null>(null);

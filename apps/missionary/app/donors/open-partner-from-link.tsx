@@ -43,6 +43,10 @@ export function OpenPartnerFromLink() {
   const handledLinkRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
+    if (notSetUp) requestedAtCountRef.current = null;
+  }, [notSetUp]);
+
+  React.useEffect(() => {
     if (!partnerId) {
       handledLinkRef.current = null;
       return;

@@ -2,6 +2,7 @@
 
 import { refreshPendingFollowRequestCount } from "@asym/database/hooks";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
+import { useAskAgainWhile } from "@asym/lib/hooks/use-ask-again-while";
 import { fetchJsonResult, fetchResult } from "@asym/lib/http/fetch-result";
 import { isPostContentEmpty } from "@asym/ui/components/shadcn/rich-text-editor";
 import { useRetainedDraft } from "@asym/ui/hooks";
@@ -427,10 +428,22 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const [notSetUp, setNotSetUp] = useState(false);
   const [notSetUpTakesFocus, setNotSetUpTakesFocus] = useState(false);
   const notSetUpRef = useRef(false);
+  const refusalRef = useRef(0);
   const markNotSetUp = useCallback((takesFocus: boolean) => {
     notSetUpRef.current = true;
+    refusalRef.current += 1;
     if (takesFocus) setNotSetUpTakesFocus(true);
     setNotSetUp(true);
+  }, []);
+  const askedAfterRefusal = useCallback(
+    () => (notSetUpRef.current ? refusalRef.current : null),
+    [],
+  );
+  const answeredAfterRefusal = useCallback((asked: number | null) => {
+    if (asked === null || asked !== refusalRef.current) return;
+    notSetUpRef.current = false;
+    setNotSetUpTakesFocus(false);
+    setNotSetUp(false);
   }, []);
   const refusedWrite = useCallback(() => markNotSetUp(true), [markNotSetUp]);
   const [pendingEdit, setPendingEdit] = useState<Post | null>(null);
@@ -635,12 +648,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const loadFollowerRequests = useCallback(async () => {
+    const asked = askedAfterRefusal();
     const result = await fetchJsonResult<{ requests?: FollowerRequest[] }>(
       "/api/follower-requests?status=pending",
     );
     if (result.ok) {
       setFollowerRequests(result.data.requests || []);
       setRequestsError(false);
+      answeredAfterRefusal(asked);
     } else {
       console.error(
         "Failed to fetch follower requests:",
@@ -649,13 +664,15 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       if (refusedAsNotSetUp(result.error)) markNotSetUp(true);
       setRequestsError(true);
     }
-  }, [markNotSetUp]);
+  }, [answeredAfterRefusal, askedAfterRefusal, markNotSetUp]);
 
   const reloadRequests = useCallback(async () => {
     setIsLoadingRequests(true);
     await loadFollowerRequests();
     setIsLoadingRequests(false);
   }, [loadFollowerRequests, setIsLoadingRequests]);
+
+  useAskAgainWhile(notSetUp, () => void loadFollowerRequests());
 
   useEffect(() => {
     let cancelled = false;
