@@ -124,6 +124,59 @@ export async function redeemProtectedLink(link: {
   return { status: "refused" };
 }
 
+export type Press =
+  | { status: "sealable"; kind: string; surface: string; sealed: Buffer }
+  | {
+      status: "redeemed";
+      kind: string;
+      surface: string;
+      landingSeconds: number;
+    }
+  | { status: "resumed"; kind: string; surface: string; landingSeconds: number }
+  | { status: "replayed" }
+  | { status: "refused" };
+
+export async function pressProtectedLink(link: {
+  selector: string;
+  surface: ProtectedSurface;
+  verifierDigest: Buffer;
+  nameGeneration: number;
+  existingLandingDigest: Buffer | null;
+  newLandingDigest: Buffer;
+  landingSealed: Buffer | null;
+}): Promise<Press> {
+  const answer = await answerOf("press_protected_link", {
+    p_selector: link.selector,
+    p_surface: link.surface,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_name_generation: link.nameGeneration,
+    p_existing_landing_digest: link.existingLandingDigest
+      ? bytea(link.existingLandingDigest)
+      : null,
+    p_new_landing_digest: bytea(link.newLandingDigest),
+    p_landing_sealed: link.landingSealed ? bytea(link.landingSealed) : null,
+  });
+  const kind = text(answer.kind);
+  const surface = text(answer.surface);
+  const landingSeconds =
+    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+      ? answer.landing_seconds
+      : null;
+  if (answer.status === "sealable") {
+    const sealed = base64Bytes(answer.sealed_credential);
+    if (!kind || !surface || !sealed)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "sealable", kind, surface, sealed };
+  }
+  if (answer.status === "redeemed" || answer.status === "resumed") {
+    if (!kind || !surface || landingSeconds === null)
+      throw new ProtectedLinksUnavailableError();
+    return { status: answer.status, kind, surface, landingSeconds };
+  }
+  if (answer.status === "replayed") return { status: "replayed" };
+  return { status: "refused" };
+}
+
 export interface LandingKey {
   selector: string;
   surface: ProtectedSurface;
@@ -176,6 +229,7 @@ export async function readProtectedLanding(
 
 export type LandingOpening =
   | { status: "sealed"; recipientUserId: string; sealed: Buffer }
+  | { status: "session"; recipientUserId: string; sealed: Buffer }
   | { status: "open"; recipientUserId: string }
   | { status: "refused" };
 
@@ -188,10 +242,10 @@ export async function openProtectedLanding(
     p_kind: kind,
   });
   const recipientUserId = text(answer.recipient_user_id);
-  if (answer.status === "sealed") {
+  if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
     if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
-    return { status: "sealed", recipientUserId, sealed };
+    return { status: answer.status, recipientUserId, sealed };
   }
   if (answer.status === "open") {
     if (!recipientUserId) throw new ProtectedLinksUnavailableError();
@@ -211,6 +265,21 @@ export async function confirmProtectedLanding(
     p_recipient_user_id: recipientUserId,
   });
   return answer.status === "opened";
+}
+
+export async function stashProtectedLandingSession(
+  key: LandingKey,
+  kind: string,
+  recipientUserId: string,
+  sealedSession: Buffer,
+): Promise<boolean> {
+  const answer = await answerOf("stash_protected_landing_session", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+    p_sealed_session: bytea(sealedSession),
+  });
+  return answer.status === "stashed";
 }
 
 export async function consumeProtectedLanding(
@@ -233,6 +302,22 @@ export async function admitRecoveryRecipient(
   return (
     (await callLinks("admit_recovery_recipient", {
       p_name_generation: nameGeneration,
+      p_email: email,
+    })) === true
+  );
+}
+
+export async function admitLinkRecipient(
+  nameGeneration: number,
+  surface: ProtectedSurface,
+  kind: string,
+  email: string,
+): Promise<boolean> {
+  return (
+    (await callLinks("admit_link_recipient", {
+      p_name_generation: nameGeneration,
+      p_surface: surface,
+      p_kind: kind,
       p_email: email,
     })) === true
   );
