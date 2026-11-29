@@ -692,6 +692,38 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await second.close();
   });
 
+  test("after Give at the bottom of the form the thank-you is on screen below the header and holds focus, and so is the one a reload shows", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await answerIntake(page, world.accounts.A1);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=36`),
+    );
+    await typeGuest(page, `in-view-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    const give = page.getByRole("button", { name: /^Give \$/ });
+    await give.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await give.click();
+    const thanks = page.getByRole("status").filter({ hasText: WORDS.received });
+    await expect(thanks).toBeInViewport();
+    await expect(thanks).toBeFocused();
+    const nav = await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .boundingBox();
+    const box = await thanks.boundingBox();
+    expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);
+    await expect(page.getByLabel("Amount (USD)")).toHaveCount(0);
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    );
+    await page.reload();
+    const held = page.getByRole("status").filter({ hasText: WORDS.received });
+    await expect(held).toBeInViewport();
+    await expect(held).toBeFocused();
+  });
+
   test("a gift's key held from a closed tab and no payment in this one: a 401 says we could not confirm and offers sign-in only", async ({
     page,
   }) => {
@@ -961,6 +993,11 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await expect(page.getByText(WORDS.received)).toBeVisible({
         timeout: 120_000,
       });
+      const thanks = page
+        .getByRole("status")
+        .filter({ hasText: WORDS.received });
+      await expect(thanks).toBeInViewport();
+      await expect(thanks).toBeFocused();
       await shot(page, `c01-${host.split(".")[0]}`);
     }
     await expectRecordedPaid(answers, world.accounts.A1, 2);

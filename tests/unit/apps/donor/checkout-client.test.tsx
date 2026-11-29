@@ -1552,3 +1552,49 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
     await waitFor(() => expect(held()).not.toContain(key));
   });
 });
+
+describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on screen, holds focus, and is announced once", () => {
+  async function withScroll(
+    run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
+  ) {
+    const original = Element.prototype.scrollIntoView;
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      await run(scrolled);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  }
+
+  it("the thank-you that replaces the form takes focus and is scrolled to the top of the view, and nothing of the form stays above it", async () => {
+    await withScroll(async (scrolled) => {
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      const status = (
+        await screen.findByText("Your gift was received.")
+      ).closest('[role="status"]');
+      expect(status).not.toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(status));
+      expect(scrolled).toHaveBeenCalledWith({ block: "start" });
+      expect(scrolled.mock.contexts.at(-1)).toBe(status);
+      expect(screen.queryByLabelText("Amount (USD)")).toBeNull();
+      expect(screen.queryByText(/Add the card fee/)).toBeNull();
+    });
+  });
+
+  it("the thank-you a reload shows does the same", async () => {
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText("Your gift was received.");
+    first.unmount();
+    await withScroll(async (scrolled) => {
+      render(<CheckoutPageClient {...props()} />);
+      const status = (
+        await screen.findByText("Your gift was received.")
+      ).closest('[role="status"]');
+      await waitFor(() => expect(document.activeElement).toBe(status));
+      expect(scrolled).toHaveBeenCalledWith({ block: "start" });
+    });
+  });
+});
