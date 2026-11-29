@@ -218,6 +218,16 @@ function storedGiftKeys(): string[] {
   return found;
 }
 
+async function aPaymentWasHandedOut() {
+  stripe.outcomes = ["lost"];
+  const first = render(<CheckoutPageClient {...props()} />);
+  await fillAndGive();
+  await screen.findByText(/We lost the connection/);
+  first.unmount();
+  window.sessionStorage.clear();
+  calls = [];
+}
+
 async function plantOtherGiftKey(): Promise<string> {
   return (
     await giftKeyFor(
@@ -974,8 +984,8 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     );
   });
 
-  it("a key this browser holds for the gift, with no payment in this tab, turns the unavailable sentence into the one that says we could not confirm", async () => {
-    await plantOtherGiftKey();
+  it("a key this browser was handed a payment for, with no payment in this tab, turns the unavailable sentence into the one that says we could not confirm", async () => {
+    await aPaymentWasHandedOut();
     configAnswer = { status: 503, body: { error: "giving_unavailable" } };
     render(<CheckoutPageClient {...props()} />);
     expect(
@@ -1122,7 +1132,7 @@ describe("AL-2681 closing round Q4: a held payment of this key is read before th
 });
 
 describe("AL-2681 closing round Q5: 'unavailable' says 'nothing was charged' only when the page knows", () => {
-  const liveKey = () => plantOtherGiftKey();
+  const liveKey = aPaymentWasHandedOut;
 
   it("the config read fails on the network while this browser holds a live key: we could not confirm", async () => {
     await liveKey();
@@ -1688,5 +1698,86 @@ describe("AL-2681 part C item 48: the donor sees who receives the gift before pa
       "Giving here is unavailable right now. Nothing was charged.",
     );
     expect(screen.queryByText(/^Your gift goes to/)).toBeNull();
+  });
+});
+
+describe("AL-2681 part C item 52: the cautious sentence only where a payment may exist", () => {
+  const NOT_STARTED =
+    "Your payment didn't start, and your card wasn't charged. Please try again.";
+  const notStarted = { status: 503, body: { error: "payment_not_started" } };
+
+  it("this tab's own Give did not start; Give again with the same details does not start either: it says so again, never 'could not confirm'", async () => {
+    donateAnswers = [notStarted, notStarted];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(donates()).toHaveLength(2));
+    expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(NOT_STARTED),
+    );
+    expect(screen.queryByText(UNCONFIRMED_ONLY)).toBeNull();
+  });
+
+  it("this tab's own Give did not start, and Give again has no challenge token: the security check sentence, never 'could not confirm'", async () => {
+    donateAnswers = [notStarted];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(NOT_STARTED);
+    turnstile.withhold = true;
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    fireEvent.click(giveButton());
+    expect(
+      await screen.findByText(
+        "We couldn't finish our quick security check. Your card wasn't charged. Please try again.",
+      ),
+    ).toBeTruthy();
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("a second tab holds the gift's key, but no payment was ever handed out for it: a refusal keeps its own sentence", async () => {
+    donateAnswers = [notStarted, notStarted];
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(NOT_STARTED);
+    first.unmount();
+    window.sessionStorage.clear();
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(donates()).toHaveLength(2));
+    expect(donates()[1]!.body.key).toBe(donates()[0]!.body.key);
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+  });
+
+  it("a 401 for a key no payment was handed out for: the usual sign-in sentence, with the guest way", async () => {
+    donateAnswers = [
+      notStarted,
+      { status: 401, body: { error: "sign_in_required" } },
+    ];
+    const signedIn = { isHome: true, signedInEmail: "dana@example.test" };
+    const first = render(<CheckoutPageClient {...props(signedIn)} />);
+    await giveIn(true);
+    await screen.findByText(NOT_STARTED);
+    first.unmount();
+    window.sessionStorage.clear();
+    render(<CheckoutPageClient {...props(signedIn)} />);
+    await giveIn(true);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account, or give as a guest.",
+    );
+    expect(within(alert).getByText("Give as a guest instead")).toBeTruthy();
+  });
+
+  it("the config read fails while this browser holds keys that no payment was handed out for: unavailable, nothing was charged", async () => {
+    await plantOtherGiftKey();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    expect(screen.queryByText(UNCONFIRMED)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import * as giftKeys from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 import {
   forgetGiftKey,
   giftKeyFor,
@@ -351,6 +352,42 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
       key: second,
       reused: true,
     });
+  });
+});
+
+describe("AL-2681 part C item 52: a key is marked once a payment was handed out for it, and every tab reads the mark", () => {
+  const marks = giftKeys as unknown as {
+    markPaymentHandedOut: (shared: unknown, key: string) => void;
+    paymentHandedOutFor: (shared: unknown, key: string) => boolean;
+    holdsAnyHandedOutKey: (shared: unknown) => boolean;
+  };
+
+  it("a key no payment was handed out for is unmarked; once marked, every tab's read of the store says so, and other gifts stay unmarked", async () => {
+    const shared = memory();
+    let n = 0;
+    const next = () => `key-${(n += 1)}`;
+    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const other = (
+      await giftKeyFor(
+        inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
+        shared,
+        1_000,
+        next,
+      )
+    ).key;
+    expect(marks.paymentHandedOutFor(shared, first)).toBe(false);
+    expect(marks.holdsAnyHandedOutKey(shared)).toBe(false);
+    marks.markPaymentHandedOut(shared, first);
+    const secondTab = { ...shared, getItem: shared.getItem };
+    expect(marks.paymentHandedOutFor(secondTab, first)).toBe(true);
+    expect(marks.paymentHandedOutFor(shared, other)).toBe(false);
+    expect(marks.holdsAnyHandedOutKey(shared)).toBe(true);
+    expect(await giftKeyFor(inputs(), shared, 2_000, next)).toEqual({
+      key: first,
+      reused: true,
+    });
+    forgetGiftKey(shared, first);
+    expect(marks.holdsAnyHandedOutKey(shared)).toBe(false);
   });
 });
 

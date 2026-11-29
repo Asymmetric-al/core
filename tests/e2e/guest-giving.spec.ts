@@ -326,7 +326,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts).toHaveLength(0);
   });
 
-  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, the key now held, says it could not confirm", async ({
+  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, no payment having been handed out for it, says again that it did not start (item 52)", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -346,7 +346,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
-    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(page.getByText(WORDS.unconfirmed)).toHaveCount(0);
     expect(posts[1]?.key).toBe(posts[0]?.key);
     expect(posts[0]).toMatchObject({
       paymentMethod: "card",
@@ -364,7 +365,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(after.requests - before.requests).toBe(1);
   });
 
-  test("two pages of one browser with the same gift send one key: one gift", async ({
+  test("two pages of one browser with the same gift send one key: one gift; no payment having been handed out for it, the second page's refusal keeps its own sentence (item 52)", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -384,7 +385,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.notStarted)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(second.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(second.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(second.getByText(WORDS.unconfirmed)).toHaveCount(0);
     expect(firstPosts).toHaveLength(1);
     expect(secondPosts).toHaveLength(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
