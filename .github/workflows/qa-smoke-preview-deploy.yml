@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Pull request number to deploy for QA smoke preview"
-        required: true
-        type: number
+        description: "Pull request number to deploy for QA smoke preview (leave blank when rehearsing a commit_sha)"
+        required: false
+        type: string
+      commit_sha:
+        description: "Full 40-character commit SHA in this repository for database-only rehearsal (no deploy job, no Vercel, no PR)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ env:
 jobs:
   deploy:
     name: label-gated-preview-smoke
+    if: github.event_name != 'workflow_dispatch' || inputs.commit_sha == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Per pull request, cancelling a superseded run. A pull request that carries
@@ -61,7 +66,13 @@ jobs:
           fi
 
           if [[ -z "${pr_number}" ]]; then
-            echo "::error::A PR number is required."
+            echo "::error::A PR number (or commit_sha for a database-only rehearsal) is required."
+            exit 1
+          fi
+
+          pr_re='^[0-9]+$'
+          if [[ ! "${pr_number}" =~ $pr_re ]]; then
+            echo "::error::pr_number must be a numeric pull request number."
             exit 1
           fi
 
@@ -656,7 +667,11 @@ jobs:
   preview-database:
     name: preview-database-smoke
     needs: deploy
-    if: needs.deploy.outputs.carries_migration == 'true'
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.commit_sha != '')
+        || (needs.deploy.result == 'success' && needs.deploy.outputs.carries_migration == 'true')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: release-preview
@@ -690,22 +705,72 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.deploy.outputs.head_sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Bind checked-out commit to approved PR branch
+      - name: Resolve rehearsal target
+        id: target
         env:
-          PR_HEAD_REF: ${{ needs.deploy.outputs.head_ref }}
-          PR_HEAD_SHA: ${{ needs.deploy.outputs.head_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha || '' }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number || '' }}
+          DEPLOY_HEAD_SHA: ${{ needs.deploy.outputs.head_sha || '' }}
+          DEPLOY_HEAD_REF: ${{ needs.deploy.outputs.head_ref || '' }}
+          DEPLOY_PR_NUMBER: ${{ needs.deploy.outputs.pr_number || '' }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          git check-ref-format --branch "${PR_HEAD_REF}" >/dev/null
-          test "$(git rev-parse HEAD)" = "${PR_HEAD_SHA}"
-          git switch --create "${PR_HEAD_REF}" "${PR_HEAD_SHA}"
+          sha_re='^[0-9a-f]{40}$'
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_COMMIT_SHA}" ]]; then
+            if [[ -n "${INPUT_PR_NUMBER}" ]]; then
+              echo "::error::Pass either commit_sha or pr_number, not both."
+              exit 1
+            fi
+            if [[ ! "${INPUT_COMMIT_SHA}" =~ $sha_re ]]; then
+              echo "::error::commit_sha must be a full 40-character lowercase hexadecimal commit SHA."
+              exit 1
+            fi
+            resolved_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${INPUT_COMMIT_SHA}" --jq '.sha')"
+            if [[ "${resolved_sha}" != "${INPUT_COMMIT_SHA}" ]]; then
+              echo "::error::Commit ${INPUT_COMMIT_SHA} was not found in ${GITHUB_REPOSITORY}."
+              exit 1
+            fi
+            {
+              echo "mode=commit"
+              echo "head_sha=${resolved_sha}"
+              echo "head_ref="
+              echo "pr_number="
+            } >>"${GITHUB_OUTPUT}"
+          else
+            if [[ ! "${DEPLOY_HEAD_SHA}" =~ $sha_re || -z "${DEPLOY_HEAD_REF}" || -z "${DEPLOY_PR_NUMBER}" ]]; then
+              echo "::error::Missing PR rehearsal target from deploy job."
+              exit 1
+            fi
+            {
+              echo "mode=pr"
+              echo "head_sha=${DEPLOY_HEAD_SHA}"
+              echo "head_ref=${DEPLOY_HEAD_REF}"
+              echo "pr_number=${DEPLOY_PR_NUMBER}"
+            } >>"${GITHUB_OUTPUT}"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.head_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify checked-out commit and bind PR branch
+        env:
+          REHEARSAL_MODE: ${{ steps.target.outputs.mode }}
+          PR_HEAD_REF: ${{ steps.target.outputs.head_ref }}
+          TARGET_HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${TARGET_HEAD_SHA}"
+          if [[ "${REHEARSAL_MODE}" == "pr" ]]; then
+            git check-ref-format --branch "${PR_HEAD_REF}" >/dev/null
+            git switch --create "${PR_HEAD_REF}" "${TARGET_HEAD_SHA}"
+          fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -792,12 +857,12 @@ jobs:
       # the job finishes green after record-heads as a database rehearsal.
       - name: Deploy previews on the preview database and check each reads it
         id: deploy_database
-        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
+        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         env:
           CORE_PREVIEW_CUSTOM_ENVIRONMENT: preview-database
-          CORE_PREVIEW_GIT_BRANCH: ${{ needs.deploy.outputs.head_ref }}
-          CORE_PREVIEW_GIT_SHA: ${{ needs.deploy.outputs.head_sha }}
-          RELEASE_SHA: ${{ needs.deploy.outputs.head_sha }}
+          CORE_PREVIEW_GIT_BRANCH: ${{ steps.target.outputs.head_ref }}
+          CORE_PREVIEW_GIT_SHA: ${{ steps.target.outputs.head_sha }}
+          RELEASE_SHA: ${{ steps.target.outputs.head_sha }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ADMIN_PROJECT_ID: ${{ secrets.VERCEL_ADMIN_PROJECT_ID }}
@@ -823,12 +888,12 @@ jobs:
           done
 
       - name: Install Playwright smoke dependencies
-        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
+        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         run: bunx playwright install --with-deps chromium
 
       - name: Run headless preview smoke QA on the preview database
         id: smoke_database
-        if: success() && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
+        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
         env:
           QA_ADMIN_BASE_URL: ${{ steps.deploy_database.outputs.admin }}
           QA_DONOR_BASE_URL: ${{ steps.deploy_database.outputs.donor }}
@@ -873,8 +938,10 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ needs.deploy.outputs.head_sha }}
-          PR_NUMBER: ${{ needs.deploy.outputs.pr_number }}
+          REHEARSAL_MODE: ${{ steps.target.outputs.mode || ((github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && 'commit' || 'pr') }}
+          TARGET_OUTCOME: ${{ steps.target.outcome }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha || inputs.commit_sha || needs.deploy.outputs.head_sha || '' }}
+          PR_NUMBER: ${{ steps.target.outputs.pr_number || needs.deploy.outputs.pr_number || '' }}
           PROJECT_REF: ${{ vars.RELEASE_SUPABASE_PROJECT_REF }}
           JOB_STATUS: ${{ job.status }}
           VERCEL_ENV_READY: ${{ vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY }}
@@ -909,10 +976,26 @@ jobs:
             done
             printf '%s' "${out}"
           }
+          rehearsal_mode="${REHEARSAL_MODE:-pr}"
           db_ok="true"
           failed_steps=()
           cancelled_steps=()
           not_run_steps=()
+          case "${TARGET_OUTCOME:-success}" in
+            success) ;;
+            failure)
+              db_ok="false"
+              failed_steps+=("target")
+              ;;
+            cancelled)
+              db_ok="false"
+              cancelled_steps+=("target")
+              ;;
+            *)
+              db_ok="false"
+              not_run_steps+=("target")
+              ;;
+          esac
           db_labels=(
             "replay/migrations"
             "replay/payload"
@@ -949,55 +1032,80 @@ jobs:
           failed_csv="$(join_csv ${failed_steps[@]+"${failed_steps[@]}"})"
           cancelled_csv="$(join_csv ${cancelled_steps[@]+"${cancelled_steps[@]}"})"
           not_run_csv="$(join_csv ${not_run_steps[@]+"${not_run_steps[@]}"})"
-          if [[ "${db_ok}" != "true" ]]; then
-            intro_line="This pull request carries a migration; its database rehearsal targeting the disposable preview Supabase project did not complete."
-            if [[ "${#cancelled_steps[@]}" -gt 0 || "${JOB_STATUS:-}" == "cancelled" ]]; then
-              overall_result="CANCELLED"
-              db_summary="CANCELLED (cancelled: ${cancelled_csv}; failed: ${failed_csv}; did not run: ${not_run_csv})"
-              if [[ "${vercel_enabled}" != "true" ]]; then
-                hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+          if [[ "${rehearsal_mode}" == "commit" ]]; then
+            heading="# Preview Database Commit Rehearsal"
+            hosted_summary="NOT APPLICABLE (commit-SHA dispatch runs database rehearsal only; no Vercel deployment or PR comment)"
+            if [[ "${db_ok}" != "true" ]]; then
+              intro_line="Commit database rehearsal targeting the disposable preview Supabase project did not complete."
+              if [[ "${#cancelled_steps[@]}" -gt 0 || "${JOB_STATUS:-}" == "cancelled" ]]; then
+                overall_result="CANCELLED"
+                db_summary="CANCELLED (cancelled: ${cancelled_csv}; failed: ${failed_csv}; did not run: ${not_run_csv})"
               else
-                hosted_summary="NOT RUN (run was cancelled before hosted preview)"
+                overall_result="FAIL"
+                db_summary="FAIL (failed: ${failed_csv}; did not run: ${not_run_csv})"
               fi
             else
-              overall_result="FAIL"
-              db_summary="FAIL (failed: ${failed_csv}; did not run: ${not_run_csv})"
-              if [[ "${vercel_enabled}" != "true" ]]; then
-                hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+              db_summary="PASS (rebuilt, catalog and fingerprint gates passed, expected heads recorded)"
+              if [[ "${JOB_STATUS:-}" == "cancelled" ]]; then
+                intro_line="Commit database rehearsal rebuilt the disposable preview Supabase project from this commit, then the run was cancelled."
+                overall_result="CANCELLED"
               else
-                hosted_summary="NOT RUN (skipped because the database rehearsal did not pass)"
+                intro_line="Commit database rehearsal rebuilt the disposable preview Supabase project from this commit."
+                overall_result="DATABASE REHEARSAL PASS"
               fi
             fi
           else
-            db_summary="PASS (rebuilt, catalog and fingerprint gates passed, expected heads recorded)"
-            if [[ "${JOB_STATUS:-}" == "cancelled" ]]; then
-              intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head, then the run was cancelled."
-              overall_result="CANCELLED"
-              if [[ "${vercel_enabled}" != "true" ]]; then
-                hosted_summary="NOT DEPLOYED (run was cancelled; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
-              else
-                hosted_summary="CANCELLED (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run})"
-              fi
-            else
-              intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head."
-              if [[ "${vercel_enabled}" != "true" ]]; then
-                overall_result="DATABASE REHEARSAL PASS"
-                hosted_summary="NOT DEPLOYED (PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment; Vercel preview-database environment is not wired yet)"
-              elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "PASS" ]]; then
-                overall_result="PASS"
-                hosted_summary="PASS (deployed to preview-database and smoke QA passed)"
-              elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "SKIPPED" ]]; then
-                overall_result="DATABASE REHEARSAL PASS"
-                hosted_summary="NOT DEPLOYED (no app surface changed in this pull request)"
+            heading="# Preview Database Smoke QA"
+            if [[ "${db_ok}" != "true" ]]; then
+              intro_line="This pull request carries a migration; its database rehearsal targeting the disposable preview Supabase project did not complete."
+              if [[ "${#cancelled_steps[@]}" -gt 0 || "${JOB_STATUS:-}" == "cancelled" ]]; then
+                overall_result="CANCELLED"
+                db_summary="CANCELLED (cancelled: ${cancelled_csv}; failed: ${failed_csv}; did not run: ${not_run_csv})"
+                if [[ "${vercel_enabled}" != "true" ]]; then
+                  hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+                else
+                  hosted_summary="NOT RUN (run was cancelled before hosted preview)"
+                fi
               else
                 overall_result="FAIL"
-                hosted_summary="FAIL (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run}, smoke-result=${SMOKE_RESULT:-NOT RUN})"
+                db_summary="FAIL (failed: ${failed_csv}; did not run: ${not_run_csv})"
+                if [[ "${vercel_enabled}" != "true" ]]; then
+                  hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+                else
+                  hosted_summary="NOT RUN (skipped because the database rehearsal did not pass)"
+                fi
+              fi
+            else
+              db_summary="PASS (rebuilt, catalog and fingerprint gates passed, expected heads recorded)"
+              if [[ "${JOB_STATUS:-}" == "cancelled" ]]; then
+                intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head, then the run was cancelled."
+                overall_result="CANCELLED"
+                if [[ "${vercel_enabled}" != "true" ]]; then
+                  hosted_summary="NOT DEPLOYED (run was cancelled; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+                else
+                  hosted_summary="CANCELLED (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run})"
+                fi
+              else
+                intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head."
+                if [[ "${vercel_enabled}" != "true" ]]; then
+                  overall_result="DATABASE REHEARSAL PASS"
+                  hosted_summary="NOT DEPLOYED (PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment; Vercel preview-database environment is not wired yet)"
+                elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "PASS" ]]; then
+                  overall_result="PASS"
+                  hosted_summary="PASS (deployed to preview-database and smoke QA passed)"
+                elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "SKIPPED" ]]; then
+                  overall_result="DATABASE REHEARSAL PASS"
+                  hosted_summary="NOT DEPLOYED (no app surface changed in this pull request)"
+                else
+                  overall_result="FAIL"
+                  hosted_summary="FAIL (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run}, smoke-result=${SMOKE_RESULT:-NOT RUN})"
+                fi
               fi
             fi
           fi
           body_file="${RUNNER_TEMP}/preview-database-smoke.md"
           cat >"${body_file}" <<BODY
-          # Preview Database Smoke QA
+          ${heading}
 
           ${intro_line}
 
@@ -1015,6 +1123,12 @@ jobs:
 
           <!-- preview-database-smoke -->
           BODY
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat "${body_file}" >>"${GITHUB_STEP_SUMMARY}"
+          fi
+          if [[ "${rehearsal_mode}" == "commit" || -z "${PR_NUMBER:-}" ]]; then
+            exit 0
+          fi
           existing="$(
             gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
               --jq '.[] | select(.body | contains("<!-- preview-database-smoke -->")) | .id' \
