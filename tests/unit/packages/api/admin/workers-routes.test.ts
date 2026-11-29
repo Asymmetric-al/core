@@ -40,7 +40,18 @@ const h = vi.hoisted(() => ({
   captureError: vi.fn(),
   auditLog: vi.fn(),
   capabilities: null as string[] | null,
+  inviteSender: vi.fn(),
+  inviteMail: vi.fn(),
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/auth/invitation-link",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    readInvitationSender: h.inviteSender,
+    mailInvitationLink: h.inviteMail,
+  }),
+);
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof AuthModule>();
@@ -1207,6 +1218,78 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       p_reason: "Sign in to your record",
     });
     expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(VERIFIER);
+  });
+
+  it("with the switch on, invite mails the worker's invitation from the organization and answers with no link; with no ready sender it creates nothing (AL-2671 N4 2b, invariants 5, 7 and 12)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      const SENDER = {
+        apiKey: "re_fixture",
+        fromEmail: "care@a.example.test",
+        fromName: "Give Hope",
+        replyTo: null,
+      };
+      h.auth.mockResolvedValue(makeAuth("admin"));
+      h.inviteSender.mockReset().mockResolvedValue(null);
+      h.inviteMail.mockReset().mockResolvedValue("sent");
+      const refusedRpc = stubSession({
+        worker_records: { data: [row()] },
+        invite_worker: { data: inviteAnswer() },
+      });
+      const refused = await POST_INVITE(
+        post(`/api/admin/workers/${WORKER}/invite`, {
+          email: "heron@example.org",
+          reason: "Sign in to your record",
+        }),
+        params(),
+      );
+      expect(refused.status).toBe(503);
+      expect(await read(refused)).toMatchObject({
+        code: "INVITATION_MAIL_UNAVAILABLE",
+      });
+      expect(refusedRpc).not.toHaveBeenCalledWith(
+        "invite_worker",
+        expect.anything(),
+      );
+
+      h.inviteSender.mockResolvedValue(SENDER);
+      stubSession({
+        worker_records: { data: [row()] },
+        invite_worker: { data: inviteAnswer() },
+      });
+      const response = await POST_INVITE(
+        post(`/api/admin/workers/${WORKER}/invite`, {
+          email: "heron@example.org",
+          reason: "Sign in to your record",
+        }),
+        params(),
+      );
+      expect(response.status).toBe(201);
+      const body = await read(response);
+      expect(body).toEqual({
+        invitation: {
+          invitationId: INVITATION,
+          email: "heron@example.org",
+          expiresAt: "2026-12-05T09:00:00+00:00",
+        },
+        delivery: "mailed",
+      });
+      expect(h.inviteMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: TENANT,
+          email: "heron@example.org",
+          role: "missionary",
+          invitation: {
+            selector: SELECTOR,
+            verifier: VERIFIER,
+            expiresAt: "2026-12-05T09:00:00+00:00",
+          },
+          sender: SENDER,
+        }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("invite calls no command for a worker that already has a login (409 HAS_LOGIN), an invalid address (400 INVALID_INPUT) or a blank reason (400 REASON_REQUIRED) (WP5 rest 2b, worker invitations; red: no invite route)", async () => {
