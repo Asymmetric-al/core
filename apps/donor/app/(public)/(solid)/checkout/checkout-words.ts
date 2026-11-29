@@ -15,6 +15,7 @@ export const CHECKOUT_WORDS = {
     "Your payment didn't start, and your card wasn't charged. Please try again.",
   challenge:
     "We couldn't finish our quick security check. Your card wasn't charged. Please try again.",
+  challengeUnloaded: "We couldn't load our quick security check.",
   signInRequired:
     "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account, or give as a guest.",
   signInRequiredNoGuest:
