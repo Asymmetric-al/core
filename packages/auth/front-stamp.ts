@@ -4,8 +4,12 @@ export const FRONT_STAMP_HEADER = "x-asym-front-stamp";
 export const FRONT_ORIGIN_HEADER = "x-asym-front-origin";
 export const FRONT_VISITOR_HEADER = "x-asym-front-visitor";
 
-const STAMP_VERSION = "v2";
+export const SIGNED_STAMP_VERSION = "v2";
 const VISITORLESS_STAMP_VERSION = "v1";
+export const VERIFIED_STAMP_VERSIONS: readonly string[] = Object.freeze([
+  VISITORLESS_STAMP_VERSION,
+  SIGNED_STAMP_VERSION,
+]);
 const MIN_STAMP_KEY_BYTES = 32;
 const MAX_AGE_SECONDS = 60;
 const MAX_CLOCK_SKEW_SECONDS = 5;
@@ -92,9 +96,9 @@ export async function signFrontStamp(
   const signature = await crypto.subtle.sign(
     "HMAC",
     await hmacKey(key),
-    stampPayload(STAMP_VERSION, canonical, prefix, issuedAt, visitor),
+    stampPayload(SIGNED_STAMP_VERSION, canonical, prefix, issuedAt, visitor),
   );
-  return `${STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
+  return `${SIGNED_STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
 }
 
 export async function verifyFrontStamp(
@@ -111,11 +115,8 @@ export async function verifyFrontStamp(
   const parts = stamp.split(".");
   const version = parts[0] ?? "";
   if (parts.length !== 3) return false;
-  if (version === VISITORLESS_STAMP_VERSION) {
-    if (visitor) return false;
-  } else if (version !== STAMP_VERSION) {
-    return false;
-  }
+  if (!VERIFIED_STAMP_VERSIONS.includes(version)) return false;
+  if (version === VISITORLESS_STAMP_VERSION && visitor) return false;
   const [, issued = "", signature = ""] = parts;
   if (!/^\d{1,12}$/.test(issued)) return false;
   const issuedAt = Number(issued);
