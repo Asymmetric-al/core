@@ -1,12 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import * as giftKeys from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 import {
+  createGiftBook,
+  digestGiftInputs,
   forgetGiftKey,
+  forgetPageGifts,
   giftKeyFor,
   rememberedPayment,
   rememberPayment,
   type GiftKeyInputs,
+  type GiftLocks,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 import {
   checkoutPath,
@@ -41,6 +44,85 @@ function memory() {
 }
 
 const HOUR = 60 * 60 * 1000;
+
+beforeEach(() => forgetPageGifts?.());
+
+function storeWith(refuse: (write: number) => boolean) {
+  const base = memory();
+  let writes = 0;
+  return {
+    store: base.store,
+    getItem: base.getItem,
+    removeItem: base.removeItem,
+    key: base.key,
+    setItem: (k: string, v: string) => {
+      writes += 1;
+      if (refuse(writes))
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      base.setItem(k, v);
+    },
+    get length() {
+      return base.store.size;
+    },
+  };
+}
+
+function laggingTabs(lag: number) {
+  const truth = new Map<string, string>();
+  const caches: Array<Map<string, string>> = [];
+  const deliver = (from: Map<string, string>, k: string) => {
+    for (const other of caches)
+      if (other !== from)
+        setTimeout(() => {
+          const now = truth.get(k);
+          if (now === undefined) other.delete(k);
+          else other.set(k, now);
+        }, lag);
+  };
+  return () => {
+    const cache = new Map(truth);
+    caches.push(cache);
+    return {
+      getItem: (k: string) => cache.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        cache.set(k, v);
+        truth.set(k, v);
+        deliver(cache, k);
+      },
+      removeItem: (k: string) => {
+        cache.delete(k);
+        truth.delete(k);
+        deliver(cache, k);
+      },
+      key: (i: number) => [...cache.keys()][i] ?? null,
+      get length() {
+        return cache.size;
+      },
+    };
+  };
+}
+
+function serialLocks(): GiftLocks {
+  const tails = new Map<string, Promise<unknown>>();
+  return {
+    request<T>(name: string, callback: () => Promise<T>): Promise<T> {
+      const run = (tails.get(name) ?? Promise.resolve()).then(
+        callback,
+        callback,
+      );
+      tails.set(
+        name,
+        run.catch(() => undefined),
+      );
+      return run;
+    },
+  };
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const inputs = (over: Partial<GiftKeyInputs> = {}): GiftKeyInputs => ({
   lines: [{ fundId: FUND, amountCents: 2500 }],
@@ -356,38 +438,124 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
 });
 
 describe("AL-2681 part C item 52: a key is marked once a payment was handed out for it, and every tab reads the mark", () => {
-  const marks = giftKeys as unknown as {
-    markPaymentHandedOut: (shared: unknown, key: string) => void;
-    paymentHandedOutFor: (shared: unknown, key: string) => boolean;
-    holdsAnyHandedOutKey: (shared: unknown) => boolean;
-  };
-
-  it("a key no payment was handed out for is unmarked; once marked, every tab's read of the store says so, and other gifts stay unmarked", async () => {
+  it("a key no payment was handed out for is unmarked; once marked, another tab's read of the store says so, and other gifts stay unmarked", async () => {
     const shared = memory();
+    const tabA = createGiftBook({ settleMs: 0 });
+    const tabB = createGiftBook({ settleMs: 0 });
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const first = (await tabA.keyFor(inputs(), shared, { newKey: next })).key;
     const other = (
-      await giftKeyFor(
+      await tabA.keyFor(
         inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
         shared,
-        1_000,
-        next,
+        { newKey: next },
       )
     ).key;
-    expect(marks.paymentHandedOutFor(shared, first)).toBe(false);
-    expect(marks.holdsAnyHandedOutKey(shared)).toBe(false);
-    marks.markPaymentHandedOut(shared, first);
-    const secondTab = { ...shared, getItem: shared.getItem };
-    expect(marks.paymentHandedOutFor(secondTab, first)).toBe(true);
-    expect(marks.paymentHandedOutFor(shared, other)).toBe(false);
-    expect(marks.holdsAnyHandedOutKey(shared)).toBe(true);
-    expect(await giftKeyFor(inputs(), shared, 2_000, next)).toEqual({
+    expect(tabA.mayHavePayment(shared, first)).toBe(false);
+    expect(await tabA.markHandedOut(shared, first)).toBe(true);
+    expect(await tabB.keyFor(inputs(), shared, { newKey: next })).toEqual({
       key: first,
       reused: true,
     });
-    forgetGiftKey(shared, first);
-    expect(marks.holdsAnyHandedOutKey(shared)).toBe(false);
+    expect(tabB.mayHavePayment(shared, first)).toBe(true);
+    expect(tabB.mayHavePayment(shared, other)).toBe(false);
+  });
+});
+
+describe("AL-2681 part C fix round F1: a gift's key and its mark cannot be lost, by a storage that refuses or by another tab", () => {
+  it("a storage that refuses every write: every Give of the gift in this page sends the key it minted first, and any refusal is worded as if a payment may exist", async () => {
+    const shared = storeWith(() => true);
+    const tab = createGiftBook({ settleMs: 0 });
+    let n = 0;
+    const next = () => `key-${(n += 1)}`;
+    const first = await tab.keyFor(inputs(), shared, { newKey: next });
+    expect(first).toEqual({ key: "key-1", reused: false });
+    expect(await tab.keyFor(inputs(), shared, { newKey: next })).toEqual({
+      key: "key-1",
+      reused: true,
+    });
+    expect(tab.mayHavePayment(shared, "key-1")).toBe(true);
+    expect(await tab.markHandedOut(shared, "key-1")).toBe(true);
+    expect(shared.store.size).toBe(0);
+  });
+
+  it("before it mints, a page asks the payment this tab remembered for the same gift", async () => {
+    const shared = storeWith(() => true);
+    const tabStore = memory();
+    rememberPayment(tabStore, {
+      key: "k-remembered",
+      digest: await digestGiftInputs(inputs()),
+      clientSecret: "pi_1_secret_x",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: { kind: "fund", id: FUND },
+    });
+    const reloaded = createGiftBook({ settleMs: 0 });
+    expect(
+      await reloaded.keyFor(inputs(), shared, {
+        tab: tabStore,
+        newKey: () => "k-new",
+      }),
+    ).toEqual({ key: "k-remembered", reused: true });
+    expect(reloaded.mayHavePayment(shared, "k-remembered")).toBe(true);
+  });
+
+  it("the key's entry is stored but the mark's write is refused: the mark is reported lost, so the page takes no payment, and a payment is held possible", async () => {
+    const shared = storeWith((write) => write === 2);
+    const tab = createGiftBook({ settleMs: 0 });
+    const { key } = await tab.keyFor(inputs(), shared, { newKey: () => "k1" });
+    expect(shared.store.size).toBe(1);
+    expect(await tab.markHandedOut(shared, key)).toBe(false);
+    expect(tab.mayHavePayment(shared, key)).toBe(true);
+  });
+
+  it("two tabs start one gift at one instant under a lock while storage lags less than the settle: they send one key", async () => {
+    const tabStore = laggingTabs(10);
+    const locks = serialLocks();
+    const viewA = tabStore();
+    const viewB = tabStore();
+    const tabA = createGiftBook({ locks, settleMs: 50 });
+    const tabB = createGiftBook({ locks, settleMs: 50 });
+    const [a, b] = await Promise.all([
+      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
+      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
+    ]);
+    expect(a.key).toBe(b.key);
+  });
+
+  it("storage lagging longer than the settle can give the second tab its own key, but then the first tab's mark finds another key and takes no payment: at most one tab takes one", async () => {
+    const tabStore = laggingTabs(200);
+    const locks = serialLocks();
+    const viewA = tabStore();
+    const viewB = tabStore();
+    const tabA = createGiftBook({ locks, settleMs: 50 });
+    const tabB = createGiftBook({ locks, settleMs: 50 });
+    const [a, b] = await Promise.all([
+      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
+      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
+    ]);
+    await wait(300);
+    const marked = [
+      await tabA.markHandedOut(viewA, a.key),
+      await tabB.markHandedOut(viewB, b.key),
+    ];
+    expect(a.key === b.key || marked.filter(Boolean).length === 1).toBe(true);
+    expect(marked.filter(Boolean).length).toBeGreaterThanOrEqual(1);
+    if (a.key !== b.key) expect(tabA.mayHavePayment(viewA, a.key)).toBe(true);
+  });
+
+  it("without the Web Locks API, a page writes its key, waits the settle, reads again and sends the key that then stands", async () => {
+    const tabStore = laggingTabs(10);
+    const viewA = tabStore();
+    const viewB = tabStore();
+    const tabA = createGiftBook({ locks: null, settleMs: 50 });
+    const tabB = createGiftBook({ locks: null, settleMs: 50 });
+    const [a, b] = await Promise.all([
+      tabA.keyFor(inputs(), viewA, { newKey: () => "kA" }),
+      tabB.keyFor(inputs(), viewB, { newKey: () => "kB" }),
+    ]);
+    expect(a.key).toBe(b.key);
   });
 });
 

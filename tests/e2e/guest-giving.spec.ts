@@ -326,6 +326,37 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts).toHaveLength(0);
   });
 
+  test("F1: with localStorage disabled in the browser, Give, the confirmation's answer lost, Give again in the same tab: one intent requested, and the page goes on with that payment", async ({
+    page,
+  }) => {
+    await page.context().addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get() {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        },
+      });
+    });
+    await answerIntake(page, world.accounts.A1);
+    await planStripe(page, { confirms: [LOST] });
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=27`),
+    );
+    await countResets(page);
+    await typeGuest(page, `blocked-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.lostConnection)).toBeVisible();
+    await page.waitForFunction(
+      () => ((window as Challenged).__resets ?? 0) >= 1,
+    );
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    expect(posts).toHaveLength(1);
+  });
+
   test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, no payment having been handed out for it, says again that it did not start (item 52)", async ({
     page,
   }) => {
