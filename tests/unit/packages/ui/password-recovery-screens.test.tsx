@@ -225,6 +225,21 @@ describe("asking for a reset link on the organization's name, with the switch on
     ).toBeTruthy();
   });
 
+  it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
+    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain(
+      "If an account uses ada@example.com, we’ve sent it a link",
+    );
+    expect(status.textContent).toContain(
+      "It works once, in whichever browser you open it in.",
+    );
+    expect(status.textContent).not.toContain("in this browser");
+  });
+
   it("says so when the organization cannot send email, in the route's words", async () => {
     const error =
       "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.";
