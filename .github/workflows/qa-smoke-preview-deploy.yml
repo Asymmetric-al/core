@@ -876,6 +876,7 @@ jobs:
           HEAD_SHA: ${{ needs.deploy.outputs.head_sha }}
           PR_NUMBER: ${{ needs.deploy.outputs.pr_number }}
           PROJECT_REF: ${{ vars.RELEASE_SUPABASE_PROJECT_REF }}
+          JOB_STATUS: ${{ job.status }}
           VERCEL_ENV_READY: ${{ vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY }}
           REPLAY_MIGRATIONS_OUTCOME: ${{ steps.replay_migrations.outcome }}
           REPLAY_PAYLOAD_OUTCOME: ${{ steps.replay_payload.outcome }}
@@ -892,52 +893,113 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          join_csv() {
+            if [[ "$#" -eq 0 ]]; then
+              printf 'none'
+              return
+            fi
+            local out=""
+            local item
+            for item in "$@"; do
+              if [[ -n "${out}" ]]; then
+                out="${out}, ${item}"
+              else
+                out="${item}"
+              fi
+            done
+            printf '%s' "${out}"
+          }
           db_ok="true"
-          for outcome in \
-            "${REPLAY_MIGRATIONS_OUTCOME:-}" \
-            "${REPLAY_PAYLOAD_OUTCOME:-}" \
-            "${FINGERPRINT_REPLAY_OUTCOME:-}" \
-            "${REBUILD_OUTCOME:-}" \
-            "${GATES_OUTCOME:-}" \
-            "${RECORD_HEADS_OUTCOME:-}"; do
+          failed_steps=()
+          cancelled_steps=()
+          not_run_steps=()
+          db_labels=(
+            "replay/migrations"
+            "replay/payload"
+            "fingerprint"
+            "rebuild"
+            "gates"
+            "record-heads"
+          )
+          db_outcomes=(
+            "${REPLAY_MIGRATIONS_OUTCOME:-}"
+            "${REPLAY_PAYLOAD_OUTCOME:-}"
+            "${FINGERPRINT_REPLAY_OUTCOME:-}"
+            "${REBUILD_OUTCOME:-}"
+            "${GATES_OUTCOME:-}"
+            "${RECORD_HEADS_OUTCOME:-}"
+          )
+          for idx in "${!db_labels[@]}"; do
+            label="${db_labels[$idx]}"
+            outcome="${db_outcomes[$idx]}"
             if [[ "${outcome}" != "success" ]]; then
               db_ok="false"
             fi
+            case "${outcome}" in
+              success) ;;
+              failure) failed_steps+=("${label}") ;;
+              cancelled) cancelled_steps+=("${label}") ;;
+              *) not_run_steps+=("${label}") ;;
+            esac
           done
           vercel_enabled="false"
           if [[ "${VERCEL_ENV_READY,,}" == "true" ]]; then
             vercel_enabled="true"
           fi
+          failed_csv="$(join_csv ${failed_steps[@]+"${failed_steps[@]}"})"
+          cancelled_csv="$(join_csv ${cancelled_steps[@]+"${cancelled_steps[@]}"})"
+          not_run_csv="$(join_csv ${not_run_steps[@]+"${not_run_steps[@]}"})"
           if [[ "${db_ok}" != "true" ]]; then
-            overall_result="FAIL"
-            db_summary="FAIL (replay/migrations=${REPLAY_MIGRATIONS_OUTCOME:-not run}, replay/payload=${REPLAY_PAYLOAD_OUTCOME:-not run}, fingerprint=${FINGERPRINT_REPLAY_OUTCOME:-not run}, rebuild=${REBUILD_OUTCOME:-not run}, gates=${GATES_OUTCOME:-not run}, record-heads=${RECORD_HEADS_OUTCOME:-not run})"
-            if [[ "${vercel_enabled}" != "true" ]]; then
-              hosted_summary="NOT DEPLOYED (skipped; repository variable PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true)"
+            intro_line="This pull request carries a migration; its database rehearsal targeting the disposable preview Supabase project did not complete."
+            if [[ "${#cancelled_steps[@]}" -gt 0 || "${JOB_STATUS:-}" == "cancelled" ]]; then
+              overall_result="CANCELLED"
+              db_summary="CANCELLED (cancelled: ${cancelled_csv}; failed: ${failed_csv}; did not run: ${not_run_csv})"
+              if [[ "${vercel_enabled}" != "true" ]]; then
+                hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+              else
+                hosted_summary="NOT RUN (run was cancelled before hosted preview)"
+              fi
             else
-              hosted_summary="NOT RUN (skipped because the database rehearsal did not pass)"
+              overall_result="FAIL"
+              db_summary="FAIL (failed: ${failed_csv}; did not run: ${not_run_csv})"
+              if [[ "${vercel_enabled}" != "true" ]]; then
+                hosted_summary="NOT DEPLOYED (skipped; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+              else
+                hosted_summary="NOT RUN (skipped because the database rehearsal did not pass)"
+              fi
             fi
           else
             db_summary="PASS (rebuilt, catalog and fingerprint gates passed, expected heads recorded)"
-            if [[ "${vercel_enabled}" != "true" ]]; then
-              overall_result="DATABASE REHEARSAL PASS"
-              hosted_summary="NOT DEPLOYED (repository variable PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true; Vercel preview-database environment is not wired yet)"
-            elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "PASS" ]]; then
-              overall_result="PASS"
-              hosted_summary="PASS (deployed to preview-database and smoke QA passed)"
-            elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "SKIPPED" ]]; then
-              overall_result="DATABASE REHEARSAL PASS"
-              hosted_summary="NOT DEPLOYED (no app surface changed in this pull request)"
+            if [[ "${JOB_STATUS:-}" == "cancelled" ]]; then
+              intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head, then the run was cancelled."
+              overall_result="CANCELLED"
+              if [[ "${vercel_enabled}" != "true" ]]; then
+                hosted_summary="NOT DEPLOYED (run was cancelled; PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment)"
+              else
+                hosted_summary="CANCELLED (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run})"
+              fi
             else
-              overall_result="FAIL"
-              hosted_summary="FAIL (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run}, smoke-result=${SMOKE_RESULT:-NOT RUN})"
+              intro_line="This pull request carries a migration; its database rehearsal rebuilt the disposable preview Supabase project from this head."
+              if [[ "${vercel_enabled}" != "true" ]]; then
+                overall_result="DATABASE REHEARSAL PASS"
+                hosted_summary="NOT DEPLOYED (PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is not set to true in the repository or release-preview environment; Vercel preview-database environment is not wired yet)"
+              elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "PASS" ]]; then
+                overall_result="PASS"
+                hosted_summary="PASS (deployed to preview-database and smoke QA passed)"
+              elif [[ "${DEPLOY_OUTCOME:-}" == "success" && "${SMOKE_OUTCOME:-}" == "success" && "${SMOKE_RESULT:-}" == "SKIPPED" ]]; then
+                overall_result="DATABASE REHEARSAL PASS"
+                hosted_summary="NOT DEPLOYED (no app surface changed in this pull request)"
+              else
+                overall_result="FAIL"
+                hosted_summary="FAIL (deploy=${DEPLOY_OUTCOME:-not run}, smoke=${SMOKE_OUTCOME:-not run}, smoke-result=${SMOKE_RESULT:-NOT RUN})"
+              fi
             fi
           fi
           body_file="${RUNNER_TEMP}/preview-database-smoke.md"
           cat >"${body_file}" <<BODY
           # Preview Database Smoke QA
 
-          This pull request carries a migration, so its database rehearsal ran on the
-          disposable preview Supabase project, rebuilt from this head.
+          ${intro_line}
 
           Result: ${overall_result}
           Database rehearsal: ${db_summary}
