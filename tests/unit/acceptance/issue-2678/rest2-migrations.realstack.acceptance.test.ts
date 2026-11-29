@@ -47,6 +47,7 @@ const FUNCTIONS = [
   "public.missionary_workspace_follower_requests(uuid,uuid)",
   "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)",
   "tenant_guard.own_ministry(tenant_guard.command_context)",
+  "public.donors_fill_party_after_insert_temp()",
 ];
 
 describe.skipIf(!ADMIN_URL)(
@@ -122,6 +123,13 @@ describe.skipIf(!ADMIN_URL)(
                   (select array_agg(conname::text order by conname) from pg_constraint where conrelid = 'public.membership_invitations'::regclass) as constraints,
                   (select array_agg(indexname::text order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'membership_invitations') as indexes,
                   (select count(*)::int from public.field_policies where record_type = 'membership_invitations') as policies`,
+        )
+      ).rows,
+      donorsParty: (
+        await db.query(
+          `select (select attnotnull from pg_attribute where attrelid = 'public.donors'::regclass and attname = 'party_id') as not_null,
+                  (select coalesce(array_agg(tgname || ':' || tgtype::text || ':' || tgenabled || ':' || pg_get_triggerdef(oid) order by tgname), '{}')
+                     from pg_trigger where tgrelid = 'public.donors'::regclass and not tgisinternal) as triggers`,
         )
       ).rows,
     });
@@ -313,6 +321,72 @@ describe.skipIf(!ADMIN_URL)(
 
     it("20261127120200 (part C, issue 2835 item 10): the check, the file, the Down (the confirm's text and comment restored) and the file again", async () => {
       await upAndDown("_wp5_rest2c_confirm_not_found");
+    }, 300_000);
+
+    it("20261129010000 (r5b, donors.party_id NOT NULL): refuses with 23502 and changes nothing while any donor has no Party; once clean, the check, the file, a second-run refusal, the Down (nullable party_id and the fill trigger and function restored) and the file again", async () => {
+      const file = migration("_wp5_r5b_donor_party_required");
+      catchUp(file.slice(MIG.length + 1, MIG.length + 15));
+
+      const tenant = randomUUID();
+      const nullInTenant = randomUUID();
+      const nullNoTenant = randomUUID();
+      await db.query(
+        "insert into public.tenants (id, name, slug) values ($1::uuid, 'r5b gate', 'r5b-gate-' || $1::text)",
+        [tenant],
+      );
+      await db.query(
+        "alter table public.donors disable trigger donors_fill_party_after_insert_temp",
+      );
+      await db.query(
+        "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, null, 'Planted A', $3)",
+        [nullInTenant, tenant, `r5b-cycle-a-${nullInTenant}@example.test`],
+      );
+      await db.query(
+        "alter table public.donors enable trigger donors_fill_party_after_insert_temp",
+      );
+      await db.query(
+        "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, null, null, 'Planted B', $2)",
+        [nullNoTenant, `r5b-cycle-b-${nullNoTenant}@example.test`],
+      );
+
+      const beforeRefusal = await snapshot();
+      const rowsBefore = (
+        await db.query(
+          "select id, tenant_id, party_id, name from public.donors where id = any($1::uuid[]) order by id",
+          [[nullInTenant, nullNoTenant]],
+        )
+      ).rows;
+      const refused = psql(file);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain(
+        "2 donors have no Party; nothing was changed",
+      );
+      expect(await snapshot(), "after refused migration").toEqual(
+        beforeRefusal,
+      );
+      expect(await committed(file), "after refused migration").toBe(false);
+      expect(
+        (
+          await db.query(
+            "select id, tenant_id, party_id, name from public.donors where id = any($1::uuid[]) order by id",
+            [[nullInTenant, nullNoTenant]],
+          )
+        ).rows,
+      ).toEqual(rowsBefore);
+
+      await db.query("delete from public.donors where id = any($1::uuid[])", [
+        [nullInTenant, nullNoTenant],
+      ]);
+      await db.query("delete from public.tenants where id = $1", [tenant]);
+
+      await upAndDown("_wp5_r5b_donor_party_required", {
+        afterUp: async () => {
+          const again = psql(file);
+          expect(again.status).not.toBe(0);
+          expect(again.stderr).toMatch(/does not exist/);
+          expect(await committed(file), "after second run").toBe(true);
+        },
+      });
     }, 300_000);
   },
 );
