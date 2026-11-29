@@ -41,14 +41,18 @@ const bodySchema = z.object({
   sourceSiteId: z.string().max(100).nullish(),
 });
 
-const rowsSchema = z
-  .array(
-    z.object({
-      connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
-      way_back_host: z.string().min(1).max(300).nullable(),
-    }),
-  )
-  .length(1);
+const rowsSchema = z.tuple([
+  z.object({
+    connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+    way_back_host: z.string().min(1).max(300).nullable(),
+    recipient_name: z.string().nullish(),
+  }),
+]);
+
+const NAME_MAX = 300;
+
+const shownName = (name: string | null | undefined) =>
+  name && name.length <= NAME_MAX ? name : null;
 
 const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });
@@ -103,10 +107,12 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     const rows = rowsSchema.safeParse(answer.data);
     if (!rows.success) return unavailable();
 
+    const [row] = rows.data;
     return Response.json({
       publishableKey,
-      connectedAccountId: rows.data[0]!.connected_account_id,
-      wayBackHost: rows.data[0]!.way_back_host,
+      connectedAccountId: row.connected_account_id,
+      wayBackHost: row.way_back_host,
+      recipientName: shownName(row.recipient_name),
     });
   };
 }

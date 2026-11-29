@@ -764,3 +764,21 @@ invitation's locked read, an invitation no longer issued asks the reader before
 it refuses); a worker invitation's READ COMMITTED check comes
 before the organization's lock; and a login already holding the membership a
 worker invitation grants keeps it when tied to the worker.
+
+## Functions changed by AL-2681 (WP8a part 2 rest, part C, item zero)
+
+| Function                                                 | Security | EXECUTE grantees (exact)                    |
+| -------------------------------------------------------- | -------- | ------------------------------------------- |
+| `public.checkout_giving_config(text, jsonb, text, uuid)` | DEFINER  | `postgres` (owner), `anon`, `authenticated` |
+
+`20261129040000_wp8a2_rest2c0_item_zero.sql` replaces
+`public.checkout_giving_config` with the same arguments, owner, security and
+grantees; it also answers `recipient_name` for exactly one asked target it
+admits: a worker's name, or that of the worker a fund is tied to, by
+`private.worker_published_name` (an invoker function with no grant: WP5's
+public name, and nothing for a Party marked `do_not_publish`), and nothing for
+a fund not tied to a worker. A refusal is unchanged. The allowlist still lists
+three functions. It also replaces `public.take_intake_attempt` (a bucket that
+already holds the attempt is not asked for capacity; rows are stored at the
+clock's time) and `public.purge_intake_attempts` (its cutoff computed once),
+each with its owner, security and grantees unchanged.

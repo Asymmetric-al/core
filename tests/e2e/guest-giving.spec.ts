@@ -17,6 +17,7 @@ import {
   createGivingWorld,
   givingCounts,
   givingReadback,
+  JOURNEY_WORKER_ALIAS,
   journeyAccounts,
   origin,
   paymentIntentsOn,
@@ -54,6 +55,12 @@ const WORDS = {
     "Giving here is unavailable right now. Nothing was charged.",
   declined:
     "Your card was declined, and you haven't been charged. Check the card details or try another card.",
+  toFund: "Your gift goes to a fund of this ministry.",
+  notStored:
+    "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
+  openElsewhere:
+    "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
+  toMissionary: "Your gift goes to a missionary of this ministry.",
 };
 
 async function waitForChallenge(page: Page) {
@@ -292,7 +299,104 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toEqual([]);
   });
 
-  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, the key now held, says it could not confirm", async ({
+  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, and the general line for a fund and for a worker who must not be published", async ({
+    page,
+  }) => {
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `missionary_id=${world.workers.named}&amount=25`,
+      ),
+    );
+    await expect(
+      page.getByText(`Your gift goes to ${JOURNEY_WORKER_ALIAS}.`),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
+    await expect(page.getByText("Journey legal name")).toHaveCount(0);
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `missionary_id=${world.workers.unpublished}&amount=25`,
+      ),
+    );
+    await expect(page.getByText(WORDS.toMissionary)).toBeVisible();
+    await expect(page.getByText("Field Team Hidden")).toHaveCount(0);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    await expect(page.getByText(WORDS.toFund)).toBeVisible();
+    await expect(page.getByText("Entity A1 fund")).toHaveCount(0);
+    expect(posts).toHaveLength(0);
+  });
+
+  test("fix round 2, S2: with localStorage refusing every write the page makes (a full store), Give sends no request and takes no payment, and the page says so", async ({
+    page,
+  }) => {
+    await page.context().addInitScript(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (this === window.localStorage && key.startsWith("asym.checkout."))
+          throw new DOMException(
+            "The quota has been exceeded.",
+            "QuotaExceededError",
+          );
+        return setItem.call(this, key, value);
+      };
+    });
+    await answerIntake(page, world.accounts.A1);
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=27`),
+    );
+    await typeGuest(page, `blocked-${Date.now()}@example.test`);
+    await waitForChallenge(page);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.notStored)).toBeVisible();
+    expect(posts).toHaveLength(0);
+    expect((await stubLog(page)).confirms).toHaveLength(0);
+  });
+
+  test("fix round 2, S1: two tabs of one browser give the same gift; while the first holds the gift's claim the second sends nothing and says the gift is open there; once the first is received, the second's Give reads already received", async ({
+    page,
+  }) => {
+    await answerIntake(page, world.accounts.A1);
+    await planStripe(page, { confirms: [LOST] }, true);
+    const second = await page.context().newPage();
+    const url = checkoutUrl(
+      world.hosts.siteA,
+      `fund_id=${world.funds.A1}&amount=31`,
+    );
+    const email = `claim-${Date.now()}@example.test`;
+    const firstPosts = donatePosts(page);
+    const secondPosts = donatePosts(second);
+    for (const tab of [page, second]) {
+      await tab.goto(url);
+      await typeGuest(tab, email);
+      await waitForChallenge(tab);
+    }
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.lostConnection)).toBeVisible();
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.openElsewhere)).toBeVisible();
+    expect(firstPosts).toHaveLength(1);
+    expect(secondPosts).toHaveLength(0);
+    await page.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(page.getByText(WORDS.received)).toBeVisible();
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.alreadyReceived)).toBeVisible();
+    expect(firstPosts).toHaveLength(1);
+    expect(secondPosts).toHaveLength(1);
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    await second.close();
+  });
+
+  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, no payment having been handed out for it, says again that it did not start (item 52)", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -312,7 +416,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
-    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(page.getByText(WORDS.unconfirmed)).toHaveCount(0);
     expect(posts[1]?.key).toBe(posts[0]?.key);
     expect(posts[0]).toMatchObject({
       paymentMethod: "card",
@@ -330,7 +435,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(after.requests - before.requests).toBe(1);
   });
 
-  test("two pages of one browser with the same gift send one key: one gift", async ({
+  test("two pages of one browser with the same gift send one key: one gift; no payment having been handed out for it, the second page's refusal keeps its own sentence (item 52)", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -350,7 +455,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.notStarted)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(second.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(second.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(second.getByText(WORDS.unconfirmed)).toHaveCount(0);
     expect(firstPosts).toHaveLength(1);
     expect(secondPosts).toHaveLength(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
@@ -1047,7 +1153,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     ]);
   });
 
-  test("C17 a second tab's Give while the first gift's outcome is unknown makes no second payment, and a Give after it was received charges nothing @level2", async ({
+  test("C17 two tabs of one browser give one gift: while the first holds the gift's claim the second sends nothing and says the gift is open there; after the first is received, the second's Give charges nothing and reads already received @level2", async ({
     page,
   }) => {
     const since = Math.floor(Date.now() / 1000) - 5;
@@ -1076,70 +1182,50 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await firstSent;
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect.poll(() => secondPosts.length, { timeout: 120_000 }).toBe(1);
-    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
-    const trueHere = [
-      WORDS.received,
-      WORDS.alreadyReceived,
-      WORDS.notStarted,
-      WORDS.unconfirmed,
-      WORDS.lostConnection,
+    await expect(second.getByText(WORDS.openElsewhere)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(secondPosts).toHaveLength(0);
+    await expect(page.getByText(WORDS.received)).toBeVisible({
+      timeout: 120_000,
+    });
+    const shown: Array<[Page, string]> = [
+      [page, WORDS.received],
+      [second, WORDS.openElsewhere],
     ];
-    const sentenceOf = async (tab: Page) => {
-      for (const words of trueHere)
-        if (
-          await tab
-            .getByText(words)
-            .isVisible()
-            .catch(() => false)
-        )
-          return words;
-      return null;
-    };
-    await expect
-      .poll(
-        async () =>
-          (await Promise.all([page, second].map(sentenceOf))).every(Boolean),
-        { timeout: 120_000 },
-      )
-      .toBe(true);
-    const shownNow = await Promise.all([page, second].map(sentenceOf));
     const inView = await Promise.all(
-      [page, second].map((tab, i) =>
-        tab.getByText(shownNow[i]!).evaluate((el) => {
+      shown.map(([tab, words]) =>
+        tab.getByText(words).evaluate((el) => {
           const r = el.getBoundingClientRect();
           return r.top >= 0 && r.bottom <= window.innerHeight;
         }),
       ),
     );
+    await shot(page, "c17-first-tab");
+    await shot(second, "c17-second-tab-open-elsewhere");
+    await expectRecordedPaid(answers, world.accounts.A1, 1);
+    await waitForChallenge(second);
+    await second.getByRole("button", { name: /^Give \$/ }).click();
+    await expect(second.getByText(WORDS.alreadyReceived)).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(secondPosts).toHaveLength(1);
+    expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
+    await shot(second, "c17-second-tab-after-received");
     if (EVIDENCE)
       writeFileSync(
         path.join(EVIDENCE, "c17-observed.json"),
-        JSON.stringify({ shownNow, inView }, null, 2),
+        JSON.stringify(
+          {
+            firstTab: WORDS.received,
+            secondTabWhileClaimed: WORDS.openElsewhere,
+            secondTabAfter: WORDS.alreadyReceived,
+            inView,
+          },
+          null,
+          2,
+        ),
       );
-    await shot(page, "c17-first-tab");
-    await shot(second, "c17-second-tab");
-    expect(
-      shownNow.filter((words) => words === WORDS.received).length,
-    ).toBeGreaterThanOrEqual(1);
-    await expectRecordedPaid(
-      [...answers, ...secondAnswers],
-      world.accounts.A1,
-      1,
-    );
-    for (const [i, tab] of [page, second].entries()) {
-      if (shownNow[i] !== WORDS.notStarted && shownNow[i] !== WORDS.unconfirmed)
-        continue;
-      const posts = i === 0 ? firstPosts : secondPosts;
-      await waitForChallenge(tab);
-      await tab.getByRole("button", { name: /^Give \$/ }).click();
-      await expect(tab.getByText(WORDS.alreadyReceived)).toBeVisible({
-        timeout: 120_000,
-      });
-      expect(posts.length).toBe(2);
-      expect(posts[1]?.key).toBe(firstPosts[0]?.key);
-      await shot(tab, `c17-tried-again-${i}`);
-    }
     const third = await page.context().newPage();
     const thirdPosts = donatePosts(third);
     const thirdAnswers = intakeAnswers(third);

@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useEffect, useRef, useState } from "react";
+
+import { CHECKOUT_WORDS } from "./checkout-words";
 
 type TurnstileApi = {
   render: (
@@ -30,12 +34,16 @@ function loadOnce(): Promise<TurnstileApi | null> {
     const script = document.createElement("script");
     script.src = SCRIPT_SRC;
     script.async = true;
-    script.onload = () => resolve(window.turnstile ?? null);
-    script.onerror = () => {
+    const failed = () => {
       script.remove();
       loading = null;
       resolve(null);
     };
+    script.onload = () => {
+      if (window.turnstile) resolve(window.turnstile);
+      else failed();
+    };
+    script.onerror = failed;
     document.head.appendChild(script);
   });
   return loading;
@@ -64,12 +72,19 @@ export function CheckoutTurnstile({
   const container = useRef<HTMLDivElement>(null);
   const widget = useRef<string | undefined>(undefined);
   const api = useRef<TurnstileApi | null>(null);
+  const [loadRound, setLoadRound] = useState(0);
+  const [unloaded, setUnloaded] = useState(false);
 
   useEffect(() => {
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     void loadTurnstile(() => active).then((turnstile) => {
-      if (!active || !turnstile || !container.current) return;
+      if (!active) return;
+      if (!turnstile) {
+        setUnloaded(true);
+        return;
+      }
+      if (!container.current) return;
       api.current = turnstile;
       widget.current = turnstile.render(container.current, {
         sitekey: siteKey,
@@ -92,7 +107,7 @@ export function CheckoutTurnstile({
       clearTimeout(retry);
       if (widget.current) api.current?.remove(widget.current);
     };
-  }, [siteKey, onToken]);
+  }, [siteKey, onToken, loadRound]);
 
   useEffect(() => {
     if (resetSignal === 0 || !api.current) return;
@@ -100,5 +115,32 @@ export function CheckoutTurnstile({
     api.current.reset(widget.current);
   }, [resetSignal, onToken]);
 
-  return <div ref={container} className="min-h-0" />;
+  return (
+    <div className="flex flex-col items-start">
+      <div ref={container} className="min-h-0" />
+      <div role="status" className="w-full">
+        {unloaded ? (
+          <Alert role="none">
+            <AlertDescription>
+              {CHECKOUT_WORDS.challengeUnloaded}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+      {unloaded ? (
+        <div className="pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setUnloaded(false);
+              setLoadRound((n) => n + 1);
+            }}
+          >
+            Try the security check again
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
