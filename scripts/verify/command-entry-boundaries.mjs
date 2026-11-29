@@ -52,17 +52,33 @@ const submitMinistryUpdate =
 const withdrawOwnMinistryUpdate =
   "tenant_guard.withdraw_own_ministry_update(p_tenant_id uuid, p_post_id uuid)";
 const submitMinistryUpdateReason =
-  "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state";
+  "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state; since AL-2680 WP7 PR 2a it refuses (22023) an update naming an image that is not a ready upload the caller started for their own ministry, and under the automatic policy writes the media uses of the update it approved";
 const withdrawOwnMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary withdraws their own update with no reason. Same opening and checks as submit_ministry_update; it locks and changes only a submitted or approved post of the caller's own ministry that the caller authored (22023 for any other state) and writes one audit row";
+const startOwnMediaUpload =
+  "tenant_guard.start_own_media_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)";
+const admitOwnMediaFinalize =
+  "tenant_guard.admit_own_media_finalize(p_tenant_id uuid, p_asset_id uuid)";
+const startOwnMediaUploadReason =
+  "AL-2680 WP7 PR 2a invariant 8 (Q2): a missionary starts an upload of an image for their own updates. Same opening and checks as submit_ministry_update (begin_human_command(<tenant>, NULL), lock_live_assignment, own_ministry); it refuses (22023) a size outside 1 to 15728640 bytes or a type other than JPEG, PNG or WebP, inserts one uploading media_assets row whose created_by is the caller and one ministry_media_uploads row naming the caller's own ministry, and takes no owner, assignment, Party or profile argument";
+const admitOwnMediaFinalizeReason =
+  "AL-2680 WP7 PR 2a invariant 8 (Q2): the admission of a missionary's finalize, before the storage module writes anything. Same opening and checks as submit_ministry_update; it locks FOR SHARE the asset only when it is an uploading or ready upload the caller started for their own ministry and refuses (42501) otherwise; it writes nothing and takes no owner, assignment, Party or profile argument";
 export const reviewedOwnMinistry = Object.freeze({
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
-    digest: "47a0e304d8e702e622b073c514b593cad7a41b2a88251250d412be517a1d23b8",
+    digest: "1942600496e65ac6cf2c0ecce205aac23345d79ea87c7d9ca38f65ee4c3b5002",
   }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
     digest: "9d208e64528a4a7bc3e794e9cee10cb488b903ffa6158c77f3eeb225653dd6d4",
+  }),
+  [startOwnMediaUpload]: Object.freeze({
+    reason: startOwnMediaUploadReason,
+    digest: "d020d5cb1ef847b46e9bd756c0237f66d8fa77356e80556228df843a10435f2d",
+  }),
+  [admitOwnMediaFinalize]: Object.freeze({
+    reason: admitOwnMediaFinalizeReason,
+    digest: "4dd5ea5125b865012ddcd64d98313712d44090ac74dd997d47046179b5a166cf",
   }),
 });
 export const ownMinistryEntries = Object.freeze([
@@ -73,6 +89,14 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: withdrawOwnMinistryUpdate,
     reason: withdrawOwnMinistryUpdateReason,
+  }),
+  Object.freeze({
+    function: startOwnMediaUpload,
+    reason: startOwnMediaUploadReason,
+  }),
+  Object.freeze({
+    function: admitOwnMediaFinalize,
+    reason: admitOwnMediaFinalizeReason,
   }),
 ]);
 
