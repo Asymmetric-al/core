@@ -148,8 +148,11 @@ export function ForgotPasswordScreen({
           {sentTo ? (
             <AuthMessage tone="success">
               If an account uses {sentTo}, we’ve sent it a link to reset the
-              password. Open the link in this browser. It works once. If nothing
-              arrives, ask for a new link in a few minutes.
+              password.{" "}
+              {isServeUnderPathsEnabled()
+                ? "It works once, in whichever browser you open it in."
+                : "Open the link in this browser. It works once."}{" "}
+              If nothing arrives, ask for a new link in a few minutes.
             </AuthMessage>
           ) : null}
 
