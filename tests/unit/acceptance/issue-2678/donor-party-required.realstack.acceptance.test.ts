@@ -309,5 +309,141 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await readState()).toEqual(before);
       }));
+
+    it("3. after r5b, every live donor writer succeeds without the fill trigger and no pg_proc function inserts into donors without party_id", () =>
+      tx(db, async () => {
+        const col = await db.query(
+          "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
+        );
+        expect(col.rows).toEqual([{ is_nullable: "NO" }]);
+        const fill = await db.query(
+          "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+        );
+        expect(fill.rows[0].oid).toBeNull();
+
+        const writers = await db.query(
+          `select n.nspname || '.' || p.proname as fn, p.prosrc
+             from pg_proc p
+             join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname not in ('pg_catalog', 'information_schema')
+              and p.prokind in ('f', 'p')
+              and p.prosrc ~* 'insert[[:space:]]+into[[:space:]]+(public\\.)?donors[[:space:]]*\\('
+            order by 1`,
+        );
+        const omitting = writers.rows.filter((row) => {
+          const matches = [
+            ...String(row.prosrc).matchAll(
+              /insert\s+into\s+(?:public\.)?donors\s*\(([^)]*)\)/gi,
+            ),
+          ];
+          return (
+            matches.length === 0 ||
+            matches.some((m) => !/\bparty_id\b/i.test(m[1] ?? ""))
+          );
+        });
+        expect(omitting.map((r) => r.fn)).toEqual([]);
+        expect(writers.rows.map((r) => r.fn)).toEqual([
+          "private.insert_giver_donor",
+          "public.atomic_create_donation_with_audit",
+          "public.begin_donation_saga",
+          "tenant_guard.add_partner",
+          "tenant_guard.money_apply_payment_event",
+        ]);
+
+        await db.query(fixtureSql(id));
+        const verifyDonor = async (donorId: string, expectedParty?: string) => {
+          const r = await db.query(
+            `select d.tenant_id, d.party_id, p.tenant_id as party_tenant
+               from public.donors d
+               join public.parties p on p.id = d.party_id
+              where d.id = $1`,
+            [donorId],
+          );
+          expect(r.rows).toHaveLength(1);
+          expect(r.rows[0].tenant_id).toBe(id.TA);
+          expect(r.rows[0].party_tenant).toBe(id.TA);
+          expect(typeof r.rows[0].party_id).toBe("string");
+          if (expectedParty) expect(r.rows[0].party_id).toBe(expectedParty);
+        };
+
+        const freshSaga = randomUUID();
+        await db.query(
+          "insert into auth.users (id, email) values ($1::uuid, 'r5b-saga-' || $1::text || '@example.test')",
+          [freshSaga],
+        );
+        const sagaSignedIn = await db.query(
+          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) as r",
+          [id.TA, freshSaga, randomUUID()],
+        );
+        await verifyDonor(sagaSignedIn.rows[0].r.donor_id as string);
+
+        const sagaLinked = await db.query(
+          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 600, p_idempotency_key => $3) as r",
+          [id.TA, id.UM2, randomUUID()],
+        );
+        await verifyDonor(sagaLinked.rows[0].r.donor_id as string, id.pM2);
+
+        const sagaGuest = await db.query(
+          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => null, p_actor_user_id => $2, p_amount => 700, p_idempotency_key => $3) as r",
+          [id.TA, id.US, randomUUID()],
+        );
+        await verifyDonor(sagaGuest.rows[0].r.donor_id as string);
+
+        const freshAtomic = randomUUID();
+        await db.query(
+          "insert into auth.users (id, email) values ($1::uuid, 'r5b-atomic-' || $1::text || '@example.test')",
+          [freshAtomic],
+        );
+        const atomicSignedIn = await db.query(
+          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300) as r",
+          [id.TA, freshAtomic],
+        );
+        await verifyDonor(atomicSignedIn.rows[0].r.donor_id as string);
+
+        const atomicGuest = await db.query(
+          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => null, p_actor_user_id => $2, p_missionary_id => null, p_amount => 400) as r",
+          [id.TA, id.US],
+        );
+        await verifyDonor(atomicGuest.rows[0].r.donor_id as string);
+
+        const partner = await queryAs(
+          "authenticated",
+          caller(id, "UM", "mM", "TA"),
+          `select public.add_partner('${id.TA}', '${randomUUID()}', 'R5B Partner', '+1 555 0199', 'individual', 'monthly', 'Here', '${randomUUID()}') as r`,
+        );
+        expect(partner.code, partner.message).toBeNull();
+        const partnerResult = partner.rows[0]?.r as {
+          donorId: string;
+          partyId: string;
+        };
+        await verifyDonor(partnerResult.donorId, partnerResult.partyId);
+
+        await db.query("savepoint giver_donor");
+        let giverId = "";
+        let giverParty = "";
+        try {
+          await db.query(
+            "select set_config('app.current_tenant_id', $1, true)",
+            [id.TA],
+          );
+          await db.query("set local role tenant_guard");
+          giverParty = (
+            await db.query(
+              "select public.donor_party_for_insert($1, null, 'R5B Giver', $2) as id",
+              [id.TA, `r5b-giver-${randomUUID()}@example.test`],
+            )
+          ).rows[0].id as string;
+          giverId = (
+            await db.query(
+              "select private.insert_giver_donor($1, $2, 'R5B Giver', $3, null) as id",
+              [id.TA, giverParty, `r5b-giver-${randomUUID()}@example.test`],
+            )
+          ).rows[0].id as string;
+          await db.query("reset role");
+        } finally {
+          await db.query("release savepoint giver_donor");
+        }
+        await verifyDonor(giverId, giverParty);
+      }));
   },
 );
