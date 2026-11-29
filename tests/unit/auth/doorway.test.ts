@@ -251,6 +251,16 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     ["with Sec-Fetch-Site: same-site", {}, { "sec-fetch-site": "same-site" }],
     ["as JSON", {}, { "content-type": "application/json" }],
     ["with no Origin", {}, { origin: "" }],
+    [
+      "with Origin: null from another site",
+      {},
+      { origin: "null", "sec-fetch-site": "cross-site" },
+    ],
+    [
+      "with Origin: null and no Fetch Metadata",
+      {},
+      { origin: "null", "sec-fetch-site": "" },
+    ],
   ] as const)(
     "refuses a press %s and reads nothing",
     async (_label, fields, headers) => {
@@ -267,6 +277,20 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       expect(store.redeem).not.toHaveBeenCalled();
     },
   );
+
+  it("accepts the press a browser sends from the doorway's own page, which under no-referrer carries Origin: null with Sec-Fetch-Site: same-origin", async () => {
+    const { selector, verifier } = newLinkSecrets();
+    const { csrf } = await opened(selector);
+    store.redeem.mockResolvedValue({ status: "refused" });
+    const response = await press(
+      selector,
+      { csrf, step: "redeem", verifier },
+      { asym_doorway_csrf: csrf },
+      { origin: "null", "sec-fetch-site": "same-origin" },
+    );
+    expect(response.status).toBe(410);
+    expect(store.redeem).toHaveBeenCalledOnce();
+  });
 
   it("sends a missing, malformed or modified verifier only to the same generic recovery page, and reads nothing", async () => {
     const { selector } = newLinkSecrets();
