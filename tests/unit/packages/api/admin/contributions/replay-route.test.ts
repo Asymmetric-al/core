@@ -53,10 +53,6 @@ vi.mock("../../../../../../packages/api/src/shared/cache-tags", () => ({
   revalidateAdminContributionsCache: revalidateAdminContributionsCacheMock,
 }));
 
-vi.mock("../../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: vi.fn(() => ({})),
-}));
-
 function createJsonRequest(body: unknown): NextRequest {
   return new Request(
     "https://admin.example.test/api/admin/contributions/replay",

@@ -63,26 +63,14 @@ export function isContributionOperationActionType(
   );
 }
 
-/** Provider payment proof drives replay availability (ADR-CD-015). */
-export function stripeReplayAvailability(
-  paymentIntentId: string | null,
-  chargeId: string | null,
-): ContributionActionAvailability {
-  if (!paymentIntentId && !chargeId) {
-    return {
-      actionType: "stripe_replay",
-      available: false,
-      blockedReason: "This gift has no provider payment events to replay.",
-      nextStep:
-        "Webhook replay applies to gifts processed through the payment provider.",
-      riskLevel: "high",
-    };
-  }
+export const STRIPE_REPLAY_RETIRED_REASON =
+  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
+export function stripeReplayAvailability(): ContributionActionAvailability {
   return {
     actionType: "stripe_replay",
-    available: true,
-    blockedReason: null,
+    available: false,
+    blockedReason: STRIPE_REPLAY_RETIRED_REASON,
     nextStep: null,
     riskLevel: "high",
   };

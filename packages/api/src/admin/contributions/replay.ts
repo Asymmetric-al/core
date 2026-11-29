@@ -2,103 +2,35 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { rejectRetiredCrmPostingRetry } from "../../giving/staged-gifts";
-import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
-import {
-  claimStripeRawEvent,
-  completeStripeRawEvent,
-  recordStripeRawEventFailure,
-} from "../../stripe/event-store";
-import {
-  getRawPayloadEvent,
-  loadStripeRawEventForReplay,
-  markStripeRawEventForReplay,
-} from "../../stripe/replay";
-import { handleStripeWebhookEvent } from "../../stripe/webhooks";
+import { STRIPE_REPLAY_RETIRED_REASON } from "../contribution-operations/viewer-action-availability";
 
 const replaySchema = z
   .object({
-    stripeEventId: z.string().min(1).optional(),
     stagedGiftId: z.string().uuid().optional(),
     receiptSendId: z.string().uuid().optional(),
   })
   .refine(
     (value) =>
-      [value.stripeEventId, value.stagedGiftId, value.receiptSendId].filter(
-        Boolean,
-      ).length === 1,
+      [value.stagedGiftId, value.receiptSendId].filter(Boolean).length === 1,
     {
       message:
-        "Provide exactly one replay target: stripeEventId, stagedGiftId, or receiptSendId.",
+        "Provide exactly one replay target: stagedGiftId or receiptSendId.",
     },
   );
 
 export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin }) => {
     try {
-      const body = replaySchema.parse(await ensureJsonBody(request));
-
-      if (body.stripeEventId) {
-        const rawEvent = await loadStripeRawEventForReplay({
-          supabaseAdmin,
-          stripeEventId: body.stripeEventId,
-          tenantId: auth.tenantId,
-        });
-        await markStripeRawEventForReplay({
-          supabaseAdmin,
-          rawEventId: rawEvent.id,
-        });
-        const claim = await claimStripeRawEvent({
-          supabaseAdmin,
-          rawEventId: rawEvent.id,
-        });
-        if (!claim.claimed) {
-          throw new ApiHttpError(409, "Stripe raw event is not replayable.");
-        }
-
-        const event = getRawPayloadEvent(rawEvent);
-        let outcome;
-        try {
-          outcome = await handleStripeWebhookEvent(supabaseAdmin, event, {
-            rawEventId: rawEvent.id,
-            stripeEventId: rawEvent.stripeEventId,
-          });
-          await completeStripeRawEvent({
-            supabaseAdmin,
-            rawEventId: rawEvent.id,
-            lockId: claim.lockId,
-            status: outcome.handled ? "processed" : "ignored",
-            outcome: {
-              action: outcome.action,
-              donationId: outcome.donationId,
-              handled: outcome.handled,
-              paymentIntentId: outcome.paymentIntentId,
-              reason: outcome.reason,
-              stagedGiftId: outcome.stagedGiftId,
-            },
-            stagedGiftId: outcome.stagedGiftId ?? null,
-          });
-        } catch (error) {
-          await recordStripeRawEventFailure({
-            supabaseAdmin,
-            rawEventId: rawEvent.id,
-            lockId: claim.lockId,
-            error,
-          });
-          throw error;
-        }
-
-        if (outcome.mutated) {
-          revalidateAdminContributionsCache(auth.tenantId);
-        }
-
-        return NextResponse.json({ replayed: outcome, requestId });
-      }
+      const raw = await ensureJsonBody(request);
+      if (typeof raw === "object" && raw !== null && "stripeEventId" in raw)
+        throw new ApiHttpError(410, STRIPE_REPLAY_RETIRED_REASON);
+      const body = replaySchema.parse(raw);
 
       if (body.stagedGiftId) {
         rejectRetiredCrmPostingRetry();

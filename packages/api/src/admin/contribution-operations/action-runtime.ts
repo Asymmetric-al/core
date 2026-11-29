@@ -151,13 +151,6 @@ function normalizeActionPayload(
     );
   }
 
-  if (commandActionType(input) === "stripe_replay") {
-    normalizedPayload = normalizeStringPayloadField(
-      normalizedPayload,
-      "stripeEventId",
-    );
-  }
-
   return normalizedPayload;
 }
 
@@ -740,7 +733,7 @@ export async function createPendingCorrectionRequest<TContribution>(
 ): Promise<ContributionActionResult<TContribution>> {
   assertCanRequestCorrection(input);
 
-  const payload = await resolvePendingCorrectionPayload(input);
+  const payload = commandPayload(input);
   const requestInput: ExecuteContributionActionInput<TContribution> = {
     ...input,
     command: withCommandPayload(input.command, payload),
@@ -778,43 +771,6 @@ export async function createPendingCorrectionRequest<TContribution>(
     approvalStatus: "pending_approval",
     taskIds: [],
   };
-}
-
-async function resolvePendingCorrectionPayload(
-  input: ExecuteContributionActionInput,
-): Promise<Record<string, unknown>> {
-  const payload = commandPayload(input);
-  if (commandActionType(input) !== "stripe_replay") {
-    return payload;
-  }
-
-  const payloadEventId =
-    typeof payload.stripeEventId === "string" &&
-    payload.stripeEventId.trim().length > 0
-      ? payload.stripeEventId.trim()
-      : null;
-  if (payloadEventId) {
-    return { ...payload, stripeEventId: payloadEventId };
-  }
-
-  const resolveReplayStripeEventId = requireDependency(
-    input.dependencies,
-    "resolveReplayStripeEventId",
-  );
-  const stripeEventId = await resolveReplayStripeEventId({
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
-    payload,
-  });
-
-  if (!stripeEventId) {
-    throw new ApiHttpError(
-      404,
-      "No stored provider event to replay for this gift.",
-    );
-  }
-
-  return { ...payload, stripeEventId };
 }
 
 export function providerIdempotencyKey(

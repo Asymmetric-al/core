@@ -13,7 +13,6 @@ import { expect as vexpect } from "vitest";
 
 export const HUB = "tests/e2e/support-hub.smoke.spec.ts";
 export const PERF = "tests/e2e/performance.spec.ts";
-export const STRIPE = "tests/unit/packages/api/stripe-event-store.test.ts";
 export const read = (rel: string) =>
   readFileSync(path.join(process.cwd(), rel), "utf8");
 export const sha256 = (s: string) =>

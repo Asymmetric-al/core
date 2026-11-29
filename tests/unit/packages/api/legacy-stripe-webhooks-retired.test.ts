@@ -84,18 +84,13 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
     }
   });
 
-  it("Replay Stripe event is never available, and says why in the same words whatever the gift holds", () => {
-    for (const [paymentIntentId, chargeId] of [
-      ["pi_1", "ch_1"],
-      ["pi_1", null],
-      [null, null],
-    ] as const)
-      expect(stripeReplayAvailability(paymentIntentId, chargeId)).toEqual({
-        actionType: "stripe_replay",
-        available: false,
-        blockedReason: RETIRED_REPLAY,
-        nextStep: null,
-        riskLevel: "high",
-      });
+  it("Replay Stripe event is never available, and says why in the same words", () => {
+    expect(stripeReplayAvailability()).toEqual({
+      actionType: "stripe_replay",
+      available: false,
+      blockedReason: RETIRED_REPLAY,
+      nextStep: null,
+      riskLevel: "high",
+    });
   });
 });

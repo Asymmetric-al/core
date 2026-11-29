@@ -220,18 +220,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     idempotentReplay?: boolean;
     receiptOutcome?: ReceiptDeliveryOutcome | null;
   }>;
-  replayStripeEvent?: (input: {
-    tenantId: string;
-    contributionId: string;
-    payload: Record<string, unknown>;
-    expectedRevision?: string | null;
-    idempotencyKey: string;
-  }) => Promise<ContributionProviderOutcome>;
-  resolveReplayStripeEventId?: (input: {
-    tenantId: string;
-    contributionId: string;
-    payload: Record<string, unknown>;
-  }) => Promise<string | null>;
   sendCorrectionNotification?: (input: {
     tenantId: string;
     actionType: ContributionActionType;

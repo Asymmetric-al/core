@@ -1,12 +1,18 @@
 import { serverEnv } from "@asym/env";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../../../packages/api/src/stripe/webhooks", () => ({
-  reconcileStripeRefundByProviderId: vi.fn().mockResolvedValue({
-    action: "refund_pending",
-    handled: true,
+vi.mock(
+  "../../../../../packages/api/src/stripe/refunds",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/stripe/refunds")
+    >()),
+    reconcileStripeRefundByProviderId: vi.fn().mockResolvedValue({
+      action: "refund_pending",
+      handled: true,
+    }),
   }),
-}));
+);
 
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { refundContributionThroughStripe } from "../../../../../packages/api/src/admin/contribution-operations/refunds";
@@ -14,7 +20,7 @@ import {
   convergePendingContributionRefundWorkflow,
   loadContributionRefundAttemptByProviderReference,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
-import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/webhooks";
+import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/refunds";
 import {
   correctionStatusForProviderOutcome,
   isFailedProviderOutcomeStatus,
@@ -57,6 +63,7 @@ function donationRow(overrides: Row = {}): Row {
     status: "completed",
     stripe_payment_intent_id: "pi_1",
     stripe_charge_id: "ch_1",
+    intake_format: "legacy_header",
     refund_amount: 0,
     refunded_at: null,
     pledge_id: null,

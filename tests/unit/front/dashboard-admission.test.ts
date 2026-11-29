@@ -540,7 +540,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
       ["GET", "/api/health/migrations"],
       ["GET", "/api/health/migrations/"],
       ["GET", "/%61pi/health/migrations"],
-      ["POST", "/api/webhooks/stripe"],
+      ["POST", "/api/webhooks/stripe-payment-events"],
       ["POST", "/api/webhooks/stripe-connect"],
       ["POST", "/api/email/webhooks/resend"],
       ["POST", "/api/inngest"],
@@ -588,6 +588,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
       ["GET", "/api/cms/public/%2e%2e/donors"],
       ["GET", "/api/cms/public/a%5cb"],
       ["POST", "/api/webhooks/stripe-x"],
+      ["POST", "/api/webhooks/stripe"],
       ["GET", "/api/health/migrationsx"],
       ["POST", "/eve/v1/githubx"],
       ["GET", "/%E0%A4%A"],
@@ -633,10 +634,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
 
-    for (const [method, path] of [
-      ["GET", "/api/health/migrations"],
-      ["POST", "/api/webhooks/stripe"],
-    ] as const) {
+    for (const [method, path] of [["GET", "/api/health/migrations"]] as const) {
       const res = await missionaryModule.proxy(
         missionaryRequest(path, {
           method,
@@ -660,6 +658,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
 
     for (const [method, path] of [
       ["POST", "/api/inngest"],
+      ["POST", "/api/webhooks/stripe"],
       ["POST", "/api/webhooks/stripe-connect"],
       ["POST", "/api/email/webhooks/resend"],
       ["POST", "/eve/v1/github"],

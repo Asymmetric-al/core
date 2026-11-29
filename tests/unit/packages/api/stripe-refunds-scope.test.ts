@@ -147,6 +147,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.markStagedGiftRefunded.mockResolvedValue({ id: "staged_1" });
   h.converge.mockResolvedValue({ converged: true });
+  h.resolveTenantStripe.mockResolvedValue({
+    ok: true,
+    stripe: { refunds: { retrieve: vi.fn() }, charges: { retrieve: vi.fn() } },
+  });
 });
 
 describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to the asking organization's own legacy gift", () => {
@@ -299,7 +303,10 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         },
       }),
     );
-    expect(h.resolveTenantStripe).not.toHaveBeenCalled();
+    expect(h.resolveTenantStripe).toHaveBeenCalledWith({
+      supabaseAdmin: db.client,
+      tenantId: TENANT_B,
+    });
   });
 
   it("refuses to converge a succeeded refund whose payment names no gift of the organization", async () => {

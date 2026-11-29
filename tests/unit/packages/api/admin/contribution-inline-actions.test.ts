@@ -254,7 +254,7 @@ describe("admin/contribution-operations/inline-actions", () => {
     }
   });
 
-  it("allows provider replay when only a charge id is available", () => {
+  it("shows provider replay as retired, in the retirement words, even for a gift with a charge id (AL-2681 part C-2b)", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
       providerPaymentIntentId: null,
@@ -268,8 +268,9 @@ describe("admin/contribution-operations/inline-actions", () => {
 
     expect(inlineReplay).toMatchObject({
       actionType: "stripe_replay",
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason:
+        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
     });
   });
 
@@ -295,8 +296,9 @@ describe("admin/contribution-operations/inline-actions", () => {
     expect(replayEntries).toEqual([
       expect.objectContaining({
         actionType: "stripe_replay",
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason:
+          "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
       }),
     ]);
   });

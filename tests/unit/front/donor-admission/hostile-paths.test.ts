@@ -121,8 +121,8 @@ describe("on: hostile paths", () => {
     "/a/./login",
     "/a/%2e%2e/login",
     "/a/%2e/login",
-    "/api/webhooks/stripe/../profile",
-    "/api/webhooks/stripe/%2e%2e/profile",
+    "/api/health/../profile",
+    "/api/health/%2e%2e/profile",
   ];
 
   it("normalizes and classifies donor paths directly", () => {
@@ -253,7 +253,7 @@ describe("on: hostile paths", () => {
       for (const encoded of [
         "/api/health%2F",
         "/api/health%2f",
-        "/api/webhooks/stripe%2F",
+        "/api/health/migrations%2F",
         "/api/playwright-ready%2F",
       ]) {
         state.lookups = [];

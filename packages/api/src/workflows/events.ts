@@ -7,18 +7,8 @@ import { z } from "zod";
  */
 export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
-export const STRIPE_EVENT_PROCESS_EVENT =
-  "giving/stripe-event.process.requested";
-
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
-
-/**
- * System actor recorded when a workflow run (not a staff user) performs a
- * product action. audit_logs.user_id has no FK, and the donation saga RPCs
- * accept any UUID, so the nil UUID identifies "the workflow executor".
- */
-export const WORKFLOW_SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Context keys that look like sensitive or broad product content. The

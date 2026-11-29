@@ -1,10 +1,7 @@
 import { ensureCorrectionApprovalWorkflow } from "./approval-notifications";
 import { createContributionCorrectionRequestInSupabase } from "./correction-requests";
 import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
-import {
-  applyContributionCorrection,
-  replayStripeEventThroughContributionOperations,
-} from "./operations";
+import { applyContributionCorrection } from "./operations";
 import { refundContributionThroughStripe } from "./refunds";
 import {
   appendContributionOperationAuditEvent,
@@ -13,9 +10,7 @@ import {
   loadContributionDetailFromSupabase,
 } from "./store";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
-import { ApiHttpError } from "../../shared/http-errors";
-import { resolveLatestStripeEventIdForDonation } from "../../stripe/replay";
-import { reconcileStripeRefundByProviderId } from "../../stripe/webhooks";
+import { reconcileStripeRefundByProviderId } from "../../stripe/refunds";
 
 import type { ContributionActionDependencies } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -47,25 +42,6 @@ export function createContributionActionDependencies(
         // aged-pending sweep will retry this same linked attempt.
       }
     },
-    resolveReplayStripeEventId: async ({
-      payload,
-      tenantId,
-      contributionId,
-    }) => {
-      const payloadEventId =
-        typeof payload.stripeEventId === "string" &&
-        payload.stripeEventId.trim().length > 0
-          ? payload.stripeEventId.trim()
-          : null;
-      return (
-        payloadEventId ??
-        (await resolveLatestStripeEventIdForDonation({
-          supabaseAdmin,
-          tenantId,
-          donationId: contributionId,
-        }))
-      );
-    },
     createCorrectionRequest: async (request) => {
       const requestId = await createContributionCorrectionRequestInSupabase({
         supabaseAdmin,
@@ -77,40 +53,6 @@ export function createContributionActionDependencies(
         requestId,
       });
       return requestId;
-    },
-    replayStripeEvent: async ({ payload, tenantId, contributionId }) => {
-      const payloadEventId =
-        typeof payload.stripeEventId === "string" &&
-        payload.stripeEventId.trim().length > 0
-          ? payload.stripeEventId.trim()
-          : null;
-      const stripeEventId =
-        payloadEventId ??
-        (await resolveLatestStripeEventIdForDonation({
-          supabaseAdmin,
-          tenantId,
-          donationId: contributionId,
-        }));
-
-      if (!stripeEventId) {
-        throw new ApiHttpError(
-          404,
-          "No stored provider event to replay for this gift.",
-        );
-      }
-
-      const rawEvent = await replayStripeEventThroughContributionOperations({
-        contributionId,
-        supabaseAdmin,
-        tenantId,
-        stripeEventId,
-      });
-
-      return {
-        provider: "stripe" as const,
-        status: "queued_for_replay",
-        referenceId: rawEvent.stripeEventId,
-      };
     },
     appendAuditEvent: (event) =>
       appendContributionOperationAuditEvent({ supabaseAdmin, event }),

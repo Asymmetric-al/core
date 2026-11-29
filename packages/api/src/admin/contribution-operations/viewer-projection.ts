@@ -205,14 +205,7 @@ function viewerScopedActionAvailability(input: {
     approvalPolicy,
     viewerCapabilities,
   });
-  const replayEntries = canUseReplay
-    ? [
-        stripeReplayAvailability(
-          detail.payment.stripe.paymentIntentId,
-          detail.payment.stripe.chargeId,
-        ),
-      ]
-    : [];
+  const replayEntries = canUseReplay ? [stripeReplayAvailability()] : [];
 
   return [...baseEntries, ...correctionEntries, ...replayEntries];
 }
