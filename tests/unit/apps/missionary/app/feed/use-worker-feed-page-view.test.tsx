@@ -900,11 +900,17 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     status: "published",
     review_state: "approved",
   };
+  const ALREADY_WITHDRAWN = () =>
+    jsonResponse(409, {
+      error: "Only a submitted or approved update can be withdrawn",
+    });
   function feed(withdraw: () => Response) {
     const stored = { ...published };
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/posts/post-1/withdraw") {
+        if (!["submitted", "approved"].includes(stored.review_state))
+          return ALREADY_WITHDRAWN();
         const answer = await withdraw();
         if (answer.ok) stored.review_state = "withdrawn";
         return answer;
@@ -968,6 +974,8 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
       if (url === "/api/posts" && init?.method === "POST")
         return jsonResponse(201, { post: { ...stored } });
       if (url === "/api/posts/post-1/withdraw") {
+        if (!["submitted", "approved"].includes(stored.review_state))
+          return ALREADY_WITHDRAWN();
         stored.review_state = "withdrawn";
         return jsonResponse(200, { success: true });
       }
@@ -1244,9 +1252,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       }
       const withdrawn = /^\/api\/posts\/([^/?]+)\/withdraw$/.exec(url);
       if (withdrawn) {
-        Object.assign(stored.get(withdrawn[1]!)!, {
-          review_state: "withdrawn",
-        });
+        const row = stored.get(withdrawn[1]!)!;
+        if (!["submitted", "approved"].includes(row.review_state ?? ""))
+          return jsonResponse(409, {
+            error: "Only a submitted or approved update can be withdrawn",
+          });
+        Object.assign(row, { review_state: "withdrawn" });
         return jsonResponse(200, { success: true });
       }
       if (url.startsWith("/api/posts?")) {

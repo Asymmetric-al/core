@@ -112,19 +112,33 @@ export function useModerationFeed() {
   return { posts, review, comments, policies };
 }
 
-const UNCONFIRMED =
-  "Couldn’t confirm whether that went through. The list has been refreshed: check the update before you try again.";
+export function authorName(author: ModerationAuthor | null) {
+  return (
+    author?.full_name?.trim() ||
+    [author?.first_name, author?.last_name].filter(Boolean).join(" ").trim() ||
+    "Unknown person"
+  );
+}
 
-export const ModerationNotice = createContext<(notice: string) => void>(
-  () => undefined,
-);
+export const ModerationNotice = createContext<{
+  announce: (key: string, notice: string) => void;
+  settle: (key: string) => void;
+  begin: (key: string) => () => boolean;
+}>({
+  announce: () => undefined,
+  settle: () => undefined,
+  begin: () => () => true,
+});
 
-type Sent = { status: number | null; error: string | null };
+type Sent = { status: number | null; error: string | null; unknown: boolean };
+
+const UNWRITTEN = new Set([502, 503, 504]);
 
 async function sendJson(
   url: string,
   method: "POST" | "PUT",
   body: unknown,
+  refused: string,
 ): Promise<Sent> {
   const response = await ownApiFetch(url, {
     method,
@@ -132,14 +146,20 @@ async function sendJson(
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
-  if (response?.ok) return { status: response.status, error: null };
-  const answer = (await response?.json().catch(() => null)) as {
+  if (!response) return { status: null, error: null, unknown: true };
+  if (response.ok)
+    return { status: response.status, error: null, unknown: false };
+  const answer = (await response.json().catch(() => null)) as {
     error?: unknown;
+    code?: unknown;
   } | null;
-  return {
-    status: response?.status ?? null,
-    error: typeof answer?.error === "string" ? answer.error : UNCONFIRMED,
-  };
+  if (answer?.code === "UNCONFIRMED" || UNWRITTEN.has(response.status))
+    return { status: response.status, error: null, unknown: true };
+  if (typeof answer?.error === "string")
+    return { status: response.status, error: answer.error, unknown: false };
+  return response.status < 500
+    ? { status: response.status, error: refused, unknown: false }
+    : { status: response.status, error: null, unknown: true };
 }
 
 type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
@@ -148,7 +168,7 @@ type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
 
 export function useModerationActions() {
   const queryClient = useQueryClient();
-  const tell = useContext(ModerationNotice);
+  const notices = useContext(ModerationNotice);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["moderation"] });
   const newestListed = (id: string) => {
@@ -169,7 +189,9 @@ export function useModerationActions() {
     post: ReviewTarget,
     decision: "approve" | "reject" | "withdraw",
     reason?: string,
-  ) => {
+  ): Promise<Sent> => {
+    const key = `post:${post.id}`;
+    const latest = notices.begin(key);
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
       "POST",
@@ -180,11 +202,19 @@ export function useModerationActions() {
             version: post.content_version,
             ...(reason === undefined ? {} : { reason }),
           },
+      "Nothing was changed. Reload the update and try again.",
     );
-    if (sent.error === UNCONFIRMED)
-      tell(
-        `Couldn’t confirm whether your decision on “${post.name}” went through. The list has been refreshed: check the update before you try again.`,
+    if (!latest()) {
+      await refresh();
+      return { status: null, error: null, unknown: false };
+    }
+    if (sent.unknown)
+      notices.announce(
+        key,
+        `Couldn’t confirm whether your decision on “${post.name}” went through. Check the update before you try again.`,
       );
+    else if (sent.status !== null && (sent.status < 300 || sent.status === 409))
+      notices.settle(key);
     await refresh();
     return sent;
   };
@@ -205,19 +235,35 @@ export function useModerationActions() {
             : null,
       };
     },
-    setPolicy: async (policy: {
-      ministryAssignmentId: string;
-      path: "update";
-      mode: PublicationMode;
-      reason: string;
-    }) => {
-      const { error } = await sendJson(
+    setPolicy: async (
+      policy: {
+        ministryAssignmentId: string;
+        path: "update";
+        mode: PublicationMode;
+        reason: string;
+      },
+      author: string,
+    ) => {
+      const key = `policy:${policy.ministryAssignmentId}`;
+      const latest = notices.begin(key);
+      const sent = await sendJson(
         "/api/admin/publication-policies",
         "PUT",
         policy,
+        "Nothing was changed. Reload the policy and try again.",
       );
+      if (!latest()) {
+        await refresh();
+        return null;
+      }
+      if (sent.unknown)
+        notices.announce(
+          key,
+          `Couldn’t confirm whether your change to ${author}’s publication policy went through. Check the policy before you try again.`,
+        );
+      else if (sent.status !== null && sent.status < 300) notices.settle(key);
       await refresh();
-      return error;
+      return sent.error;
     },
   };
 }

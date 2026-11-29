@@ -134,28 +134,32 @@ describe.skipIf(!ADMIN_URL)(
         await second.connect();
         await run(f, submitted.rows[0].id as string, [first, second, admin]);
       } finally {
-        await first.end().catch(() => undefined);
-        await second.end().catch(() => undefined);
-        await admin.query("rollback").catch(() => undefined);
-        for (const sql of [
-          "delete from public.audit_logs where tenant_id = $1",
-          "delete from public.posts where tenant_id = $1",
-          "delete from public.publication_policies where tenant_id = $1",
-          "delete from public.account_links where tenant_id = $1",
-          "delete from private.party_restricted where tenant_id = $1",
-          "delete from public.missionaries where tenant_id = $1",
-          "delete from public.parties where tenant_id = $1",
-          "delete from authz.memberships where tenant_id = $1",
-          "delete from public.legal_entities where tenant_id = $1",
-        ])
-          await admin.query(sql, [f.tenant]);
-        await admin.query("delete from auth.users where id = any($1::uuid[])", [
-          users,
-        ]);
-        await admin.query("delete from public.tenants where id = $1", [
-          f.tenant,
-        ]);
-        await admin.end();
+        try {
+          await first.end().catch(() => undefined);
+          await second.end().catch(() => undefined);
+          await admin.query("rollback").catch(() => undefined);
+          for (const sql of [
+            "delete from public.audit_logs where tenant_id = $1",
+            "delete from public.posts where tenant_id = $1",
+            "delete from public.publication_policies where tenant_id = $1",
+            "delete from public.account_links where tenant_id = $1",
+            "delete from private.party_restricted where tenant_id = $1",
+            "delete from public.missionaries where tenant_id = $1",
+            "delete from public.parties where tenant_id = $1",
+            "delete from authz.memberships where tenant_id = $1",
+            "delete from public.legal_entities where tenant_id = $1",
+          ])
+            await admin.query(sql, [f.tenant]);
+          await admin.query(
+            "delete from auth.users where id = any($1::uuid[])",
+            [users],
+          );
+          await admin.query("delete from public.tenants where id = $1", [
+            f.tenant,
+          ]);
+        } finally {
+          await admin.end();
+        }
       }
     }
 
@@ -314,6 +318,7 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "withdrawn",
           worker_withheld: false,
         });
+        expect(await readers(f, observer, post)).toEqual([false, false]);
       }));
 
     it("an approval waiting on a restriction of the worker ends refused, and the update stays submitted and withheld", () =>
@@ -354,6 +359,7 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           worker_withheld: true,
         });
+        expect(await readers(f, observer, post)).toEqual([false, false]);
       }));
 
     it("a reviewer assignment revoked while the approval waits on its lock is refused (42501), and the update stays submitted", () =>
