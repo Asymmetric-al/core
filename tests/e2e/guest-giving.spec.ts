@@ -17,6 +17,7 @@ import {
   createGivingWorld,
   givingCounts,
   givingReadback,
+  JOURNEY_WORKER_ALIAS,
   journeyAccounts,
   origin,
   paymentIntentsOn,
@@ -54,6 +55,8 @@ const WORDS = {
     "Giving here is unavailable right now. Nothing was charged.",
   declined:
     "Your card was declined, and you haven't been charged. Check the card details or try another card.",
+  toFund: "Your gift goes to a fund of this ministry.",
+  toMissionary: "Your gift goes to a missionary of this ministry.",
 };
 
 async function waitForChallenge(page: Page) {
@@ -290,6 +293,37 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         (v) => v.impact === "critical" || v.impact === "serious",
       ),
     ).toEqual([]);
+  });
+
+  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, and the general line for a fund and for a worker who must not be published", async ({
+    page,
+  }) => {
+    const posts = donatePosts(page);
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `missionary_id=${world.workers.named}&amount=25`,
+      ),
+    );
+    await expect(
+      page.getByText(`Your gift goes to ${JOURNEY_WORKER_ALIAS}.`),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
+    await expect(page.getByText("Journey legal name")).toHaveCount(0);
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `missionary_id=${world.workers.unpublished}&amount=25`,
+      ),
+    );
+    await expect(page.getByText(WORDS.toMissionary)).toBeVisible();
+    await expect(page.getByText("Field Team Hidden")).toHaveCount(0);
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    await expect(page.getByText(WORDS.toFund)).toBeVisible();
+    await expect(page.getByText("Entity A1 fund")).toHaveCount(0);
+    expect(posts).toHaveLength(0);
   });
 
   test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, the key now held, says it could not confirm", async ({

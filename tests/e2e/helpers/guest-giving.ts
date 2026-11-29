@@ -29,8 +29,11 @@ export type GivingWorld = {
   hosts: { siteA: string; homeA: string; siteB: string };
   sites: { siteA: string; homeA: string; siteB: string };
   funds: { A1: string; A2: string; B1: string };
+  workers: { named: string; unpublished: string };
   accounts: GivingAccounts;
 };
+
+export const JOURNEY_WORKER_ALIAS = "Field Team North";
 
 const PROOFS =
   "control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at";
@@ -93,6 +96,29 @@ async function entityWithAccount(
   return { entity, fund };
 }
 
+async function workerOf(
+  db: pg.Client,
+  tenant: string,
+  entity: string,
+  alias: string,
+  doNotPublish: boolean,
+): Promise<string> {
+  const party = randomUUID();
+  await db.query(
+    `INSERT INTO public.parties
+       (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     VALUES ($1, $2, 'Journey legal name', $3, 'standard', 'manual', $4)`,
+    [party, tenant, alias, doNotPublish],
+  );
+  return (
+    await db.query(
+      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [tenant, entity, party],
+    )
+  ).rows[0].id as string;
+}
+
 async function siteWithName(
   db: pg.Client,
   tenant: string,
@@ -143,6 +169,22 @@ export async function createGivingWorld(
     const a1 = await entityWithAccount(db, tenants.A, "Entity A1", accounts.A1);
     const a2 = await entityWithAccount(db, tenants.A, "Entity A2", accounts.A2);
     const b1 = await entityWithAccount(db, tenants.B, "Entity B1", accounts.B1);
+    const workers = {
+      named: await workerOf(
+        db,
+        tenants.A,
+        a1.entity,
+        JOURNEY_WORKER_ALIAS,
+        false,
+      ),
+      unpublished: await workerOf(
+        db,
+        tenants.A,
+        a1.entity,
+        "Field Team Hidden",
+        true,
+      ),
+    };
     const homeA = await siteWithName(
       db,
       tenants.A,
@@ -178,6 +220,7 @@ export async function createGivingWorld(
       hosts,
       sites: { siteA, homeA, siteB },
       funds: { A1: a1.fund, A2: a2.fund, B1: b1.fund },
+      workers,
       accounts,
     };
   } catch (error) {

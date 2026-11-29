@@ -1,0 +1,240 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  admitHosts,
+  configRead,
+  feeFund,
+  inTx,
+  role,
+  seedTwoTenants,
+  type Side,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+type WorkerFacts = {
+  display: string;
+  alias: string | null;
+  level: "standard" | "sensitive" | "restricted" | "high_risk";
+  doNotPublish?: boolean;
+};
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 part C item zero, item 48: the config read names the recipient it admitted, by the rule that decides a worker's public name, and reveals nothing more (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function world() {
+      const fx = await seedTwoTenants(db);
+      const hosts = await admitHosts(db, fx.A);
+      const hostsB = await admitHosts(db, fx.B);
+      await feeFund(db, fx.A);
+      await feeFund(db, fx.B);
+      return { fx, hosts, hostsB };
+    }
+
+    async function workerWith(side: Side, facts: WorkerFacts) {
+      await role(db, null);
+      const party = randomUUID();
+      await db.query(
+        `INSERT INTO public.parties
+           (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         VALUES ($1, $2, $3, $4, $5, 'manual', $6)`,
+        [
+          party,
+          side.tenant,
+          facts.display,
+          facts.alias,
+          facts.level,
+          facts.doNotPublish ?? false,
+        ],
+      );
+      return (
+        await db.query(
+          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [side.tenant, side.entity, party],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function fundOf(side: Side, name: string, worker: string | null) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [side.tenant, side.entity, name, worker],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function publishedName(side: Side, worker: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
+          [side.tenant, worker],
+        )
+      ).rows[0].name as string | null;
+    }
+
+    const nameFor = async (
+      host: string,
+      targets: Array<{ fund?: string; missionary?: string }>,
+    ) => {
+      const rows = await configRead(db, host, targets);
+      expect(rows).toHaveLength(1);
+      return rows[0]!.recipient_name as string | null;
+    };
+
+    it("answers exactly the account, the way back and the recipient's name, and nothing else", () =>
+      inTx(db, async () => {
+        const { fx, hosts } = await world();
+        const rows = await configRead(db, hosts.site, [{ fund: fx.A.fund }]);
+        expect(rows).toHaveLength(1);
+        expect(Object.keys(rows[0]!).sort()).toEqual([
+          "connected_account_id",
+          "recipient_name",
+          "way_back_host",
+        ]);
+      }));
+
+    it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker the alias or nothing; for a worker who must not be published, nothing", () =>
+      inTx(db, async () => {
+        const { fx, hosts } = await world();
+        const cases: Array<[WorkerFacts, string | null]> = [
+          [
+            {
+              display: "Legal Name One",
+              alias: "Field Team North",
+              level: "standard",
+            },
+            "Field Team North",
+          ],
+          [
+            { display: "Ruth  Example", alias: null, level: "standard" },
+            "Ruth Example",
+          ],
+          [
+            { display: "Legal Name Two", alias: null, level: "sensitive" },
+            "Legal Name Two",
+          ],
+          [
+            { display: "Legal Name Three", alias: null, level: "restricted" },
+            null,
+          ],
+          [
+            {
+              display: "Legal Name Four",
+              alias: "Partner East",
+              level: "high_risk",
+            },
+            "Partner East",
+          ],
+          [
+            {
+              display: "Legal Name Five",
+              alias: "Field Team South",
+              level: "standard",
+              doNotPublish: true,
+            },
+            null,
+          ],
+          [
+            {
+              display: "Legal Name Six",
+              alias: null,
+              level: "sensitive",
+              doNotPublish: true,
+            },
+            null,
+          ],
+        ];
+        for (const [facts, expected] of cases) {
+          const worker = await workerWith(fx.A, facts);
+          const shown = await nameFor(hosts.site, [{ missionary: worker }]);
+          expect(shown, facts.display).toBe(expected);
+          expect(shown, facts.display).toBe(await publishedName(fx.A, worker));
+        }
+      }));
+
+    it("a fund not tied to a worker shows no name, since the public site lists no fund to an anonymous visitor; a fund tied to a worker shows that worker's published name, never its own", () =>
+      inTx(db, async () => {
+        const { fx, hosts } = await world();
+        expect(await nameFor(hosts.site, [{ fund: fx.A.fund }])).toBeNull();
+        expect(
+          await nameFor(hosts.site, [
+            { fund: await fundOf(fx.A, "Clinic Expansion", null) },
+          ]),
+        ).toBeNull();
+        const shown = await workerWith(fx.A, {
+          display: "Legal Name Seven",
+          alias: "Field Team West",
+          level: "standard",
+        });
+        expect(
+          await nameFor(hosts.site, [
+            { fund: await fundOf(fx.A, "Legal Name Seven Support", shown) },
+          ]),
+        ).toBe("Field Team West");
+        const hidden = await workerWith(fx.A, {
+          display: "Legal Name Eight",
+          alias: "Field Team Hidden",
+          level: "standard",
+          doNotPublish: true,
+        });
+        expect(
+          await nameFor(hosts.site, [
+            { fund: await fundOf(fx.A, "Legal Name Eight Support", hidden) },
+          ]),
+        ).toBeNull();
+      }));
+
+    it("two targets name no one", () =>
+      inTx(db, async () => {
+        const { fx, hosts } = await world();
+        const worker = await workerWith(fx.A, {
+          display: "Legal Name Nine",
+          alias: "Field Team Nine",
+          level: "standard",
+        });
+        expect(
+          await nameFor(hosts.site, [
+            { missionary: worker },
+            { fund: fx.A.fund },
+          ]),
+        ).toBeNull();
+      }));
+
+    it("another organization's worker or fund is refused exactly as an id that exists nowhere: no row, so no name and no account", () =>
+      inTx(db, async () => {
+        const { fx, hosts, hostsB } = await world();
+        const theirs = await workerWith(fx.B, {
+          display: "Legal Name Ten",
+          alias: "Field Team Ten",
+          level: "standard",
+        });
+        expect(await nameFor(hostsB.site, [{ missionary: theirs }])).toBe(
+          "Field Team Ten",
+        );
+        for (const targets of [
+          [{ missionary: theirs }],
+          [{ missionary: randomUUID() }],
+          [{ fund: fx.B.fund }],
+          [{ fund: randomUUID() }],
+        ])
+          expect(await configRead(db, hosts.site, targets)).toEqual([]);
+      }));
+  },
+);

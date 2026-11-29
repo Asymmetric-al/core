@@ -1598,3 +1598,74 @@ describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on 
     });
   });
 });
+
+describe("AL-2681 part C item 48: the donor sees who receives the gift before paying", () => {
+  const WORKER = "44444444-4444-4444-8444-444444444444";
+  const workerLink = {
+    target: { kind: "missionary" as const, id: WORKER },
+    amountCents: 2500,
+    monthly: false,
+    coverFees: false,
+    sourceSiteId: null,
+  };
+  const answer = (recipientName: unknown) => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        recipientName,
+      },
+    };
+  };
+
+  it("the name the server admitted is shown above the amount and the Give button, before anything is asked of the intake", async () => {
+    answer("Field Team North");
+    render(<CheckoutPageClient {...props({ link: workerLink })} />);
+    const line = await screen.findByText("Your gift goes to Field Team North.");
+    await screen.findByTestId("payment-element");
+    expect(
+      line.compareDocumentPosition(screen.getByLabelText("Amount (USD)")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      line.compareDocumentPosition(giveButton()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(donates()).toEqual([]);
+  });
+
+  it("with no name to show, a worker's link says a missionary and a fund's link says a fund, and names no one", async () => {
+    answer(null);
+    const first = render(
+      <CheckoutPageClient {...props({ link: workerLink })} />,
+    );
+    expect(
+      await screen.findByText(
+        "Your gift goes to a missionary of this ministry.",
+      ),
+    ).toBeTruthy();
+    first.unmount();
+    render(<CheckoutPageClient {...props()} />);
+    expect(
+      await screen.findByText("Your gift goes to a fund of this ministry."),
+    ).toBeTruthy();
+  });
+
+  it("an answer without a name says the general line", async () => {
+    render(<CheckoutPageClient {...props()} />);
+    expect(
+      await screen.findByText("Your gift goes to a fund of this ministry."),
+    ).toBeTruthy();
+  });
+
+  it("while the config read is pending or refused, no recipient is named", async () => {
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(<CheckoutPageClient {...props({ link: workerLink })} />);
+    await screen.findByText(
+      "Giving here is unavailable right now. Nothing was charged.",
+    );
+    expect(screen.queryByText(/^Your gift goes to/)).toBeNull();
+  });
+});
