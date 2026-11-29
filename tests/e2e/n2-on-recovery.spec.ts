@@ -33,8 +33,25 @@ interface SentMail {
   };
 }
 
+function sentBody(raw: string): SentMail["body"] | null {
+  let body: Partial<Record<keyof SentMail["body"], unknown>>;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const texts = [body?.from, body?.subject, body?.text, body?.html];
+  return texts.every((value) => typeof value === "string") &&
+    Array.isArray(body.to) &&
+    body.to.length > 0 &&
+    body.to.every((to) => typeof to === "string")
+    ? (body as SentMail["body"])
+    : null;
+}
+
 async function mailStub(address: string) {
   const sent: SentMail[] = [];
+  const refused: string[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -43,11 +60,19 @@ async function mailStub(address: string) {
         response.writeHead(404).end();
         return;
       }
+      const body = sentBody(Buffer.concat(chunks).toString("utf8"));
+      if (!body) {
+        refused.push(String(request.headers["content-type"] ?? ""));
+        response
+          .writeHead(400, { "content-type": "application/json" })
+          .end(JSON.stringify({ message: "invalid email request" }));
+        return;
+      }
       sent.push({
         authorization: request.headers.authorization,
         idempotencyKey: request.headers["idempotency-key"] as
           string | undefined,
-        body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+        body,
       });
       response
         .writeHead(200, { "content-type": "application/json" })
@@ -61,8 +86,28 @@ async function mailStub(address: string) {
   });
   return {
     sent,
+    refused,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+}
+
+function sessionEmail(cookies: { name: string; value: string }[]) {
+  const value = cookies
+    .filter((cookie) => /^sb-[^.]+-auth-token(\.\d+)?$/.test(cookie.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))
+    .map((cookie) => cookie.value)
+    .join("");
+  if (!value.startsWith("base64-")) return null;
+  const session = JSON.parse(
+    Buffer.from(value.slice(7), "base64url").toString("utf8"),
+  ) as { access_token?: string };
+  const claims = session.access_token?.split(".")[1];
+  if (!claims) return null;
+  return (
+    JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
+      email?: string;
+    }
+  ).email;
 }
 
 function sealSenderKey(plain: string, runKey: string): string {
@@ -165,7 +210,7 @@ async function signInWith(
 }
 
 let stub: Awaited<ReturnType<typeof mailStub>>;
-let savedSender = "";
+let savedSender: string | null | undefined;
 const senderKey = `re_n2on_${randomBytes(12).toString("hex")}`;
 
 test.beforeAll(async () => {
@@ -176,9 +221,10 @@ test.beforeAll(async () => {
   );
   expect(runKey, "the runner gives the run's sender key").not.toBe("");
   stub = await mailStub(mailUrl);
-  savedSender = sql(
+  const snapshot = sql(
     `SELECT coalesce((SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE tenant_id = '${TA}'), '')`,
   );
+  savedSender = snapshot === "" ? null : snapshot;
   const sealed = sealSenderKey(senderKey, runKey);
   sql(
     savedSender
@@ -189,6 +235,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await stub?.close();
+  if (savedSender === undefined) return;
   sql(
     savedSender
       ? `UPDATE public.tenant_email_settings AS s SET is_connected = saved.is_connected, domain_authenticated = saved.domain_authenticated, default_from_email = saved.default_from_email, default_from_name = saved.default_from_name, reply_to_email = saved.reply_to_email, resend_api_key_encrypted = saved.resend_api_key_encrypted FROM json_populate_record(NULL::public.tenant_email_settings, ${quote(savedSender)}::json) AS saved WHERE s.tenant_id = '${TA}'`
@@ -223,6 +270,7 @@ async function recoverOnName(
   const mine = () =>
     stub.sent.filter((mail) => mail.body.to[0] === person.email);
   await expect.poll(() => mine().length, { timeout: 60_000 }).toBe(1);
+  expect(stub.refused, "every mail request was well formed").toEqual([]);
   const [mail] = mine();
   expect(mail!.authorization).toBe(`Bearer ${senderKey}`);
   expect(mail!.body.to).toEqual([person.email]);
@@ -320,17 +368,20 @@ async function recoverOnName(
     ),
   ).toBe(undefined);
   expect(
-    (await pressing.cookies()).some(
-      (cookie) =>
-        cookie.name.startsWith("sb-") && cookie.name.includes("auth-token"),
-    ),
-    "the person is signed in",
-  ).toBe(true);
+    sessionEmail(await pressing.cookies()),
+    "the browser that pressed holds a session for the person",
+  ).toBe(person.email);
   const stored = await press.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
   );
   expect(stored).not.toContain(verifier!);
   expect(stored).not.toContain(password);
+  await press.goto(person.home);
+  expect(
+    new URL(press.url()).pathname,
+    "the person's home admits the session without asking to sign in",
+  ).not.toMatch(/\/login$/);
+  expect(sessionEmail(await pressing.cookies())).toBe(person.email);
 
   const replay = await (await fresh()).newPage();
   await replay.goto(link);
