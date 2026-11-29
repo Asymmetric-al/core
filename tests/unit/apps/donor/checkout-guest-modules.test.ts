@@ -45,7 +45,7 @@ function memory() {
 
 const HOUR = 60 * 60 * 1000;
 
-beforeEach(() => forgetPageGifts?.());
+beforeEach(() => forgetPageGifts());
 
 function storeWith(refuse: (write: number) => boolean) {
   const base = memory();

@@ -20,12 +20,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  digestGiftInputs,
   forgetGiftKey,
   forgetPayment,
-  giftKeyFor,
-  holdsAnyHandedOutKey,
-  markPaymentHandedOut,
-  paymentHandedOutFor,
+  pageGifts,
   rememberedPayment,
   rememberPayment,
   safeStorage,
@@ -337,7 +335,9 @@ function GiveForm(props: {
       }
       const tab = safeStorage("session");
       const shared = safeStorage("local");
-      const { key, reused } = await giftKeyFor(giftInputs(), shared);
+      const { key, reused } = await pageGifts.keyFor(giftInputs(), shared, {
+        tab,
+      });
       const held = rememberedPayment(tab);
       if (held?.key === key) {
         const current = await readHeld(held).catch(() => null);
@@ -354,6 +354,10 @@ function GiveForm(props: {
           return;
         }
         if (OPEN_STATES.has(current.status)) {
+          if (!(await pageGifts.markHandedOut(shared, key))) {
+            setOutcome(say(CHECKOUT_WORDS.notSaved));
+            return;
+          }
           await confirmWith(held.clientSecret, key);
           return;
         }
@@ -363,7 +367,7 @@ function GiveForm(props: {
       if (!token) {
         setOutcome(
           say(
-            paymentHandedOutFor(shared, key)
+            pageGifts.mayHavePayment(shared, key)
               ? CHECKOUT_WORDS.unconfirmed
               : CHECKOUT_WORDS.challenge,
           ),
@@ -398,7 +402,7 @@ function GiveForm(props: {
           return;
         }
         const completed = refusal.error === "gift_already_completed";
-        const mayHavePayment = paymentHandedOutFor(shared, key);
+        const mayHavePayment = pageGifts.mayHavePayment(shared, key);
         if (refusal.error === "gift_closed") forgetGiftKey(shared, key);
         setOutcome({
           key,
@@ -421,18 +425,23 @@ function GiveForm(props: {
         setOutcome(LOST);
         return;
       }
-      markPaymentHandedOut(shared, key);
+      const kept = await pageGifts.markHandedOut(shared, key);
       const account =
         typeof answer.connectedAccountId === "string"
           ? answer.connectedAccountId
           : props.config.account;
       rememberPayment(tab, {
         key,
+        digest: await digestGiftInputs(giftInputs()),
         clientSecret,
         account,
         publishableKey: props.config.publishableKey,
         target: props.client.link.target,
       });
+      if (!kept) {
+        setOutcome(say(CHECKOUT_WORDS.notSaved));
+        return;
+      }
       if (account !== props.config.account) {
         if (!reused) {
           setOutcome(say(CHECKOUT_WORDS.accountChanged));
@@ -663,7 +672,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           typeof publishableKey !== "string" ||
           typeof account !== "string"
         ) {
-          setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
+          setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
           setConfig({ state: "unavailable" });
           return;
         }
@@ -682,7 +691,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       })
       .catch(() => {
         if (!active) return;
-        setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
+        setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
         setConfig({ state: "unavailable" });
       });
     return () => {
@@ -705,7 +714,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     let active = true;
     void stripePromise?.then((stripe) => {
       if (!active || stripe) return;
-      setPaymentMayExist(holdsAnyHandedOutKey(safeStorage("local")));
+      setPaymentMayExist(pageGifts.anyHandedOut(safeStorage("local")));
       setStripeFailed(true);
     });
     return () => {

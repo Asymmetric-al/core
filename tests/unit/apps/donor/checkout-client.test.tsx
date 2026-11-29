@@ -195,11 +195,11 @@ vi.mock(
 
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
-const giftKeyModule =
-  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
-const { GIFT_PAYMENT_STORAGE, giftKeyFor } = giftKeyModule;
-const newPage = () =>
-  (giftKeyModule as { forgetPageGifts?: () => void }).forgetPageGifts?.();
+const {
+  GIFT_PAYMENT_STORAGE,
+  forgetPageGifts: newPage,
+  giftKeyFor,
+} = await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
 const checkoutTargets =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets");
 

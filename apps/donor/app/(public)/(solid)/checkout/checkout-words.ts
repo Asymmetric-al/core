@@ -35,6 +35,8 @@ export const CHECKOUT_WORDS = {
   giftClosed:
     "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.",
   received: "Your gift was received.",
+  notSaved:
+    "We couldn't save this gift in your browser, so we didn't take the payment. Allow this site to store data, then try again.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
   targetNotFound:
