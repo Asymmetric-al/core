@@ -9,16 +9,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  boundLedger,
   holdsSavedWords,
   answeredWithRow,
   normalizeVisibility,
   placeSavedPost,
   typedPost,
 } from "./feed-model";
-import { isHeldSave, writeExistingPost } from "./post-write-queue";
+import {
+  boundRevision,
+  isHeldSave,
+  writeExistingPost,
+  type SavedAnswer,
+} from "./post-write-queue";
 
 import type {
   FollowerRequest,
+  Hold,
+  Ledger,
   Post,
   PostStatus,
   SavedWords,
@@ -112,14 +120,24 @@ const CHANGED_NOTICE =
 const REFRESH_FAILED = "Couldn’t refresh this update. Try again.";
 const GONE_NOTICE =
   "That update isn’t on your page anymore. What you wrote is still here; saving it makes a new update.";
+const UNCONFIRMED_NOTICE =
+  "Couldn’t reach the server, so this save may not have gone through. What you wrote is still here.";
+const SAVE_FAILED = "Couldn’t save your update. Try again.";
 
-type Hold = { words: SavedWords; changed: boolean };
+function isConflict(error: FetchFailure) {
+  return (
+    error.kind === "http" &&
+    error.status === 409 &&
+    !isWorkerRecordNotSetUpError(error)
+  );
+}
 
-type Ledger = {
-  holds: Readonly<Record<string, Hold>>;
-  revisions: Readonly<Record<string, string | null>>;
-  gone: readonly string[];
-};
+function isUnconfirmed(error: FetchFailure) {
+  return (
+    error.kind === "parse" ||
+    (error.kind === "network" && !isHeldSave(error) && error.cause !== null)
+  );
+}
 
 const emptyLedger: Ledger = { holds: {}, revisions: {}, gone: [] };
 
@@ -382,8 +400,26 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const publishedRequestSequenceRef = useRef(0);
+  const draftReadRef = useRef(0);
+  const draftMovesRef = useRef<
+    Array<{ row: Post; belongs: boolean; read: number }>
+  >([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [drafts, setDrafts] = useState<Post[]>([]);
+  const placeDraft = useCallback((row: Post, belongs: boolean) => {
+    draftMovesRef.current.push({ row, belongs, read: draftReadRef.current });
+    setDrafts((prev) => placeSavedPost(prev, row, belongs));
+  }, []);
+  const receiveDrafts = useCallback((rows: Post[], read: number) => {
+    const moves = draftMovesRef.current;
+    draftMovesRef.current = moves.filter((move) => move.read > read);
+    return moves
+      .filter((move) => move.read >= read)
+      .reduce(
+        (list, move) => placeSavedPost(list, move.row, move.belongs),
+        rows,
+      );
+  }, []);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [draftsError, setDraftsError] = useState(false);
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
@@ -422,15 +458,19 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const loadPosts = useCallback(
     async (status: PostStatus) => {
       const requestSequence =
-        status === "published" ? ++publishedRequestSequenceRef.current : null;
+        status === "published"
+          ? ++publishedRequestSequenceRef.current
+          : ++draftReadRef.current;
       if (status === "published") setFeedError(null);
       const result = await fetchJsonResult<{ posts?: Post[] }>(
         `/api/posts?status=${status}`,
       );
       if (!isCurrent()) return;
       if (
-        requestSequence !== null &&
-        requestSequence !== publishedRequestSequenceRef.current
+        requestSequence !==
+        (status === "published"
+          ? publishedRequestSequenceRef.current
+          : draftReadRef.current)
       )
         return;
       if (result.ok) {
@@ -438,7 +478,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           setPosts(result.data.posts || []);
           setFeedError(null);
         } else {
-          setDrafts(result.data.posts || []);
+          setDrafts(receiveDrafts(result.data.posts || [], requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -463,7 +503,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         setIsLoadingDrafts(false);
       }
     },
-    [isCurrent, markNotSetUp, revokeRead, setIsLoading],
+    [isCurrent, markNotSetUp, receiveDrafts, revokeRead, setIsLoading],
   );
 
   const reloadPosts = useCallback(async () => {
@@ -509,13 +549,13 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     (postId: string, fresh: boolean) => {
       forget(postId);
       if (fresh) setPosts((prev) => prev.filter((item) => item.id !== postId));
-      setDrafts((prev) => prev.filter((item) => item.id !== postId));
+      placeDraft({ id: postId } as Post, false);
       const current = readDraft();
       if (current?.editingPostId !== postId) return;
       retainDraft({ ...current, editingPostId: null }, { dirty: true });
       toast.info(GONE_NOTICE);
     },
-    [forget, readDraft, retainDraft],
+    [forget, placeDraft, readDraft, retainDraft],
   );
 
   const confirmSaved = useCallback(
@@ -523,6 +563,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       postId: string,
       saved: SavedWords,
       refresh = false,
+      bound?: string,
     ): Promise<string | null | undefined> => {
       const sequence = publishedRequestSequenceRef.current;
       const fresh = () => sequence === publishedRequestSequenceRef.current;
@@ -531,7 +572,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       const earlier = holdOf(postId);
       if (!stored.ok && refusedAsNotSetUp(stored.error)) {
         refusedWrite();
-        setHold(postId, earlier ?? { words: saved, changed: false });
+        if (!bound)
+          setHold(postId, earlier ?? { words: saved, changed: false });
         return undefined;
       }
       if (!stored.ok && refresh && earlier) {
@@ -545,12 +587,21 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
             prev.find((item) => item.id === postId),
             postId,
             saved,
+            bound,
           );
         if (fresh())
           setPosts((prev) => placeSavedPost(prev, standIn(prev), published));
-        setDrafts((prev) => placeSavedPost(prev, standIn(prev), !published));
-        setHold(postId, { words: saved, changed: false });
-        return undefined;
+        setDrafts((prev) => {
+          const row = standIn(prev);
+          draftMovesRef.current.push({
+            row,
+            belongs: !published,
+            read: draftReadRef.current,
+          });
+          return placeSavedPost(prev, row, !published);
+        });
+        if (!bound) setHold(postId, { words: saved, changed: false });
+        return bound;
       }
       const row = stored.row;
       if (!row) {
@@ -559,8 +610,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
       const published = row.status === "published";
       if (fresh()) setPosts((prev) => placeSavedPost(prev, row, published));
-      setDrafts((prev) => placeSavedPost(prev, row, !published));
-      if (holdsSavedWords(row, saved)) {
+      placeDraft(row, !published);
+      if (bound ? row.updated_at === bound : holdsSavedWords(row, saved)) {
+        if (bound) return bound;
         const revision = row.updated_at ?? null;
         confirmRevision(postId, revision);
         return revision;
@@ -576,6 +628,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       isCurrent,
       lose,
       markComposerUnsaved,
+      placeDraft,
       refusedWrite,
       setHold,
     ],
@@ -609,15 +662,19 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
     const loadInitialPosts = async (status: PostStatus) => {
       const requestSequence =
-        status === "published" ? ++publishedRequestSequenceRef.current : null;
+        status === "published"
+          ? ++publishedRequestSequenceRef.current
+          : ++draftReadRef.current;
       const result = await fetchJsonResult<{ posts?: Post[] }>(
         `/api/posts?status=${status}`,
       );
       if (
         cancelled ||
         !isCurrent() ||
-        (requestSequence !== null &&
-          requestSequence !== publishedRequestSequenceRef.current)
+        requestSequence !==
+          (status === "published"
+            ? publishedRequestSequenceRef.current
+            : draftReadRef.current)
       )
         return;
       if (result.ok) {
@@ -625,7 +682,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           setPosts(result.data.posts || []);
           setFeedError(null);
         } else {
-          setDrafts(result.data.posts || []);
+          setDrafts(receiveDrafts(result.data.posts || [], requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -680,15 +737,36 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     return () => {
       cancelled = true;
       publishedRequestSequenceRef.current += 1;
+      draftReadRef.current += 1;
     };
-  }, [isCurrent, markNotSetUp, revokeRead, setIsLoading, setIsLoadingRequests]);
+  }, [
+    isCurrent,
+    markNotSetUp,
+    receiveDrafts,
+    revokeRead,
+    setIsLoading,
+    setIsLoadingRequests,
+  ]);
 
   const resetComposer = useCallback(() => {
     discardDraft();
+    changeLedger((ledger) => boundLedger(ledger, null));
     const next = { ...uiStateRef.current, ...emptyComposer };
     uiStateRef.current = next;
     setUiState(next);
-  }, [discardDraft]);
+  }, [changeLedger, discardDraft]);
+
+  const holdWords = useCallback(
+    (postId: string, words: SavedWords, changed: boolean) => {
+      if (isGone(postId)) return;
+      setHold(postId, holdOf(postId) ?? { words, changed });
+      if (changed) {
+        setHold(postId, { words, changed: true });
+        markComposerUnsaved(postId);
+      }
+    },
+    [holdOf, isGone, markComposerUnsaved, setHold],
+  );
 
   const prepareSave = useCallback(
     (automatic = false) => {
@@ -729,11 +807,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
             editingId,
             updates,
             revisionOf(editingId),
-            save.canDispatch,
-            confirmSaved,
+            () => save.canDispatch() && !notSetUpRef.current,
             () => holdOf(editingId) !== undefined,
           )
-        : await fetchJsonResult<{ post: Post }>("/api/posts", {
+        : await fetchJsonResult<SavedAnswer>("/api/posts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(updates),
@@ -747,17 +824,19 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
       if (result.ok) {
         const post = result.data.post;
-        const confirmed = answeredWithRow(post);
-        if (!confirmed && !snapshot.editingPostId)
-          await confirmSaved(post.id, updates);
+        const bound = boundRevision(result.data);
+        const confirmed =
+          bound !== null && answeredWithRow(post) && post.updated_at === bound;
+        if (bound) confirmRevision(post.id, bound);
+        if (!confirmed)
+          await confirmSaved(post.id, updates, false, bound ?? undefined);
         if (isGone(post.id)) {
           finishSave(save, false);
           manualSaving.current = false;
           setIsSaving(false);
           return;
         }
-        if (confirmed) confirmRevision(post.id, post.updated_at ?? null);
-        const hold = confirmed ? undefined : holdOf(post.id);
+        const hold = holdOf(post.id);
         const held = hold !== undefined;
         const matched = finishSave(
           save,
@@ -769,9 +848,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         const wasPublished = posts.some((item) => item.id === post.id);
         const published = (post.status ?? status) === "published";
         if (confirmed) {
-          // The post joins the list for its saved status, whichever tab is open.
           setPosts((prev) => placeSavedPost(prev, post, published));
-          setDrafts((prev) => placeSavedPost(prev, post, !published));
+          placeDraft(post, !published);
         }
 
         if (held || notSetUpRef.current) {
@@ -785,46 +863,47 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         } else if (published) {
           toast.success(wasPublished ? "Changes saved" : "Update published");
         } else {
-          setLastSaved(new Date());
+          setLastSaved(matched ? new Date() : null);
           toast.success("Draft saved");
         }
 
         if (matched && !held) resetComposer();
       } else {
         finishSave(save, false);
+        const heldId = snapshot.editingPostId;
+        const words: SavedWords = {
+          title: snapshot.postTitle,
+          content: snapshot.postContent,
+          post_type: snapshot.postType,
+          visibility: snapshot.postPrivacy,
+          status,
+          media: snapshot.selectedMedia,
+        };
         if (result.error.kind === "http" && result.error.status === 401)
           revokeRead();
         if (refusedAsNotSetUp(result.error)) {
           refusedWrite();
         } else if (isHeldSave(result.error)) {
-          const heldId = snapshot.editingPostId;
           if (heldId && !isGone(heldId)) {
             const hold = holdOf(heldId);
-            if (!hold)
-              setHold(heldId, {
-                words: {
-                  title: snapshot.postTitle,
-                  content: snapshot.postContent,
-                  post_type: snapshot.postType,
-                  visibility: snapshot.postPrivacy,
-                  status,
-                  media: snapshot.selectedMedia,
-                },
-                changed: false,
-              });
+            holdWords(heldId, words, false);
             toast.error(hold?.changed ? CHANGED_NOTICE : HOLD_NOTICE);
           }
+        } else if (isConflict(result.error) && heldId) {
+          holdWords(heldId, words, true);
+          toast.error(CHANGED_NOTICE);
         } else if (
           result.error.kind === "http" &&
           result.error.status === 403
         ) {
           revokeWrite();
-          // Matches the composer's read-only notice: retrying cannot help.
           toast.error(
             "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
           );
-        } else {
-          toast.error("Couldn’t save your update. Try again.");
+        } else if (isUnconfirmed(result.error)) {
+          toast.error(UNCONFIRMED_NOTICE);
+        } else if (result.error.kind !== "network" || result.error.cause) {
+          toast.error(SAVE_FAILED);
         }
       }
       manualSaving.current = false;
@@ -837,8 +916,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       editingPostId,
       finishSave,
       holdOf,
+      holdWords,
       isGone,
       markComposerUnsaved,
+      placeDraft,
       prepareSave,
       readDraft,
       refusedWrite,
@@ -848,7 +929,6 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       revokeWrite,
       postContent,
       posts,
-      setHold,
       setIsSaving,
       setLastSaved,
     ],
@@ -866,26 +946,26 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       !editingPostId ||
       manualSaving.current ||
       !canAutosave ||
+      notSetUpRef.current ||
       holdOf(editingPostId) !== undefined
     )
       return;
     const save = prepareSave(true);
     if (!save) return;
     const snapshot = save.value;
+    const words: SavedWords = {
+      title: snapshot.postTitle,
+      content: snapshot.postContent,
+      post_type: snapshot.postType,
+      visibility: snapshot.postPrivacy,
+      status: "draft",
+      media: snapshot.selectedMedia,
+    };
     const result = await writeExistingPost(
       editingPostId,
-      {
-        title: snapshot.postTitle,
-        content: snapshot.postContent,
-        post_type: snapshot.postType,
-        visibility: snapshot.postPrivacy,
-        status: "draft",
-        autosave: true,
-        media: snapshot.selectedMedia,
-      },
+      { ...words, autosave: true },
       revisionOf(editingPostId),
-      save.canDispatch,
-      confirmSaved,
+      () => save.canDispatch() && !notSetUpRef.current,
       () => holdOf(editingPostId) !== undefined,
     );
     if (!save.isCurrent() || !result.ok) {
@@ -894,6 +974,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         if (result.error.status === 401) revokeRead();
         if (result.error.status === 403) revokeWrite();
         if (refusedAsNotSetUp(result.error)) refusedWrite();
+        else if (isConflict(result.error))
+          holdWords(editingPostId, words, true);
       }
       return;
     }
@@ -902,21 +984,27 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       finishSave(save, false);
       return;
     }
-    const confirmed = answeredWithRow(post);
-    if (confirmed) confirmRevision(post.id, post.updated_at ?? null);
-    const hold = confirmed ? undefined : holdOf(post.id);
-    finishSave(save, true, undefined, { retain: true });
+    const bound = boundRevision(result.data);
+    const confirmed =
+      bound !== null && answeredWithRow(post) && post.updated_at === bound;
+    if (bound) confirmRevision(post.id, bound);
+    if (!confirmed)
+      await confirmSaved(post.id, words, false, bound ?? undefined);
+    const hold = holdOf(post.id);
+    const matched = finishSave(save, true, undefined, { retain: true });
     if (hold?.changed) markComposerUnsaved(post.id);
-    if (confirmed) setDrafts((prev) => placeSavedPost(prev, post, true));
-    setLastSaved(hold || notSetUpRef.current ? null : new Date());
+    if (confirmed) placeDraft(post, true);
+    setLastSaved(hold || notSetUpRef.current || !matched ? null : new Date());
   }, [
     canAutosave,
     confirmRevision,
     confirmSaved,
     finishSave,
     holdOf,
+    holdWords,
     isGone,
     markComposerUnsaved,
+    placeDraft,
     prepareSave,
     refusedWrite,
     revisionOf,
@@ -930,6 +1018,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     if (
       isPostContentEmpty(postContent) ||
       isSaving ||
+      notSetUp ||
       !isEditingDraft ||
       !canAutosave
     )
@@ -945,6 +1034,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     canAutosave,
     isEditingDraft,
     isSaving,
+    notSetUp,
     postContent,
     postTitle,
     postType,
@@ -955,6 +1045,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const handleEditDraft = (draft: Post) => {
     if (!canWrite || !isCurrent()) return;
     discardDraft();
+    changeLedger((ledger) => boundLedger(ledger, draft.id));
     if (draft.updated_at !== undefined || holdOf(draft.id) === undefined)
       confirmRevision(draft.id, draft.updated_at ?? null);
     const composer = {
@@ -965,7 +1056,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       selectedMedia: draft.media ?? [],
       editingPostId: draft.id,
     };
-    const next = { ...uiStateRef.current, ...composer };
+    const next = { ...uiStateRef.current, ...composer, lastSaved: null };
     uiStateRef.current = next;
     setUiState(next);
     retainDraft(composer, { dirty: false });
@@ -1010,7 +1101,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     const published = row.status === "published";
     if (sequence === publishedRequestSequenceRef.current)
       setPosts((prev) => placeSavedPost(prev, row, published));
-    setDrafts((prev) => placeSavedPost(prev, row, !published));
+    placeDraft(row, !published);
     requestEditPost(row);
   };
   const confirmEditPost = () => {
@@ -1056,7 +1147,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     setPendingDeleteId(null);
     forget(postId);
     setPosts((prev) => prev.filter((p) => p.id !== postId));
-    setDrafts((prev) => prev.filter((p) => p.id !== postId));
+    placeDraft({ id: postId } as Post, false);
     if (editingPostId === postId) cancelEditing();
     toast.success("Update deleted");
   };
