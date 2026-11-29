@@ -15,6 +15,7 @@ import {
   sendAuthMail,
   type AuthSender,
 } from "./auth-mail";
+import { surfaceOfBase } from "./doorway-page";
 import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
 import {
   noStoreJson,
@@ -25,8 +26,11 @@ import {
 } from "./sign-in-answers";
 import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
+  admitRecoveryRecipient,
   issueProtectedLink,
+  releaseLinkIssuanceLease,
   takeLinkIssuance,
+  takeLinkIssuanceLease,
   type ProtectedSurface,
 } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
@@ -51,12 +55,6 @@ const UNAVAILABLE = {
   code: "RECOVERY_UNAVAILABLE",
   error: "We can’t send a reset link right now. Try again in a few minutes.",
 } as const;
-
-function surfaceOf(base: string): ProtectedSurface {
-  if (base === "/admin") return "staff";
-  if (base === "/missionary") return "missionary";
-  return "donor_account";
-}
 
 export function linkOrigin(host: string): string {
   if (host === "localhost" || host.endsWith(".localhost")) {
@@ -83,6 +81,22 @@ export async function issueRecoveryLink(issue: RecoveryIssue): Promise<string> {
     return "limited";
   if (await hasHardSuppression(issue.tenantId, issue.email))
     return "suppressed";
+  if (!(await admitRecoveryRecipient(issue.nameGeneration, issue.email)))
+    return "not-admitted";
+  const lease = await takeLinkIssuanceLease(issue.email);
+  if (!lease) return "leased";
+  try {
+    return await issueAndSend(issue);
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(issue.email, lease);
+    } catch {
+      console.error("[auth] recovery_lease_not_released");
+    }
+  }
+}
+
+async function issueAndSend(issue: RecoveryIssue): Promise<string> {
   const token = await generateProviderToken(
     "recovery",
     issue.email,
@@ -99,7 +113,13 @@ export async function issueRecoveryLink(issue: RecoveryIssue): Promise<string> {
     recipientEmail: token.email,
     selector,
     verifierDigest: verifierDigest(selector, verifier),
-    sealedCredential: sealWithVerifier(token.tokenHash, selector, verifier),
+    sealedCredential: sealWithVerifier(token.tokenHash, verifier, {
+      tenantId: issue.tenantId,
+      nameGeneration: issue.nameGeneration,
+      surface: issue.surface,
+      kind: "recovery",
+      selector,
+    }),
     lifetimeSeconds: RECOVERY_LINK_SECONDS,
   });
   if (!issued) return "not-issued";
@@ -154,6 +174,8 @@ export async function POST(request: Request) {
   const generation = readNameGeneration(request.headers);
   if (name.kind !== "valid" || generation.kind !== "valid")
     return noStoreJson(UNAVAILABLE, 503);
+  const address = signInClientAddress(request);
+  if (!address) return noStoreJson(UNAVAILABLE, 503);
 
   let sender: AuthSender | null;
   try {
@@ -168,9 +190,9 @@ export async function POST(request: Request) {
     email,
     tenantId: name.tenantId,
     nameGeneration: generation.generation,
-    surface: surfaceOf(base),
+    surface: surfaceOfBase(base),
     basePath: base,
-    address: signInClientAddress(request),
+    address,
     visitor: visitorAddress(request),
     sender,
   };
