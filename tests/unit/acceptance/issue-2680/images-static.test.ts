@@ -10,10 +10,10 @@ const runtimeRows = (app: string, path: string) =>
       new RegExp(`^\\|\\s*${app}\\s*\\|\\s*\`${path}\`\\s*\\|`).test(row),
     );
 
-describe("WP7 2a: the missionary's public-bucket upload routes are retired and its update images go through custody", () => {
-  it("the missionary app mounts neither public-bucket upload route; the donor's photo route and Mission Control's care route stay", () => {
+describe("WP7 2a: the missionary's editor uploads move to custody and its update images go through custody", () => {
+  it("the missionary app retains its profile photo route; the donor's photo route and Mission Control's care route stay", () => {
     expect(existsSync("apps/missionary/app/api/upload/image/route.ts")).toBe(
-      false,
+      true,
     );
     expect(
       existsSync("apps/missionary/app/api/upload/editor-image/route.ts"),
@@ -47,8 +47,8 @@ describe("WP7 2a: the missionary's public-bucket upload routes are retired and i
     ).toBe("./src/media/own-upload.ts");
   });
 
-  it("the runtime map names the new routes and neither retired one", () => {
-    expect(runtimeRows("missionary", "/api/upload/image")).toHaveLength(0);
+  it("the runtime map names the new routes and the retained profile route", () => {
+    expect(runtimeRows("missionary", "/api/upload/image")).toHaveLength(1);
     expect(runtimeRows("missionary", "/api/upload/editor-image")).toHaveLength(
       0,
     );

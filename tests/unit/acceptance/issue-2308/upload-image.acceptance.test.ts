@@ -232,11 +232,13 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   ])("C8: matching %s bytes store with extension %s", async (type, ext) => {
     await stored(request({ file: image(type) }), "avatars", ext);
   });
-  it.each(["donor"])(
+  it.each(["missionary", "donor"])(
     "accepts a 4 MB multipart file at the %s mount and refuses one byte more",
-    async () => {
+    async (app) => {
       const { POST } =
-        await import("../../../../apps/donor/app/api/upload/image/route");
+        app === "missionary"
+          ? await import("../../../../apps/missionary/app/api/upload/image/route")
+          : await import("../../../../apps/donor/app/api/upload/image/route");
       const atLimit = request({ file: image("image/webp", 4_000_000) });
       expect((await atLimit.clone().arrayBuffer()).byteLength).toBeLessThan(
         4_500_000,
