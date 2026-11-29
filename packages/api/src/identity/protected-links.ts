@@ -338,6 +338,20 @@ export async function takeLinkIssuanceLease(
   return token;
 }
 
+export async function extendLinkIssuanceLease(
+  account: string,
+  token: string,
+  seconds: number,
+): Promise<boolean> {
+  return (
+    (await callLinks("extend_link_issuance_lease", {
+      p_account: account,
+      p_token: token,
+      p_seconds: seconds,
+    })) === true
+  );
+}
+
 export async function releaseLinkIssuanceLease(
   account: string,
   token: string,

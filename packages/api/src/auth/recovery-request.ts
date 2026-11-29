@@ -27,6 +27,7 @@ import {
 import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
   admitRecoveryRecipient,
+  extendLinkIssuanceLease,
   issueProtectedLink,
   releaseLinkIssuanceLease,
   takeLinkIssuance,
@@ -36,6 +37,7 @@ import {
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 export const RECOVERY_LINK_SECONDS = 30 * 60;
+const SEND_LEASE_SECONDS = 300;
 
 export const RECOVERY_SENT = {
   ok: true,
@@ -86,7 +88,9 @@ export async function issueRecoveryLink(issue: RecoveryIssue): Promise<string> {
   const lease = await takeLinkIssuanceLease(issue.email);
   if (!lease) return "leased";
   try {
-    return await issueAndSend(issue);
+    return await issueAndSend(issue, () =>
+      extendLinkIssuanceLease(issue.email, lease, SEND_LEASE_SECONDS),
+    );
   } finally {
     try {
       await releaseLinkIssuanceLease(issue.email, lease);
@@ -96,7 +100,10 @@ export async function issueRecoveryLink(issue: RecoveryIssue): Promise<string> {
   }
 }
 
-async function issueAndSend(issue: RecoveryIssue): Promise<string> {
+async function issueAndSend(
+  issue: RecoveryIssue,
+  holdForSend: () => Promise<boolean>,
+): Promise<string> {
   const token = await generateProviderToken(
     "recovery",
     issue.email,
@@ -124,6 +131,7 @@ async function issueAndSend(issue: RecoveryIssue): Promise<string> {
   });
   if (!issued) return "not-issued";
   const url = `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${selector}#v1.${verifier}`;
+  if (!(await holdForSend())) return "lease-lost";
   const sent = await sendAuthMail(
     issue.sender,
     token.email,

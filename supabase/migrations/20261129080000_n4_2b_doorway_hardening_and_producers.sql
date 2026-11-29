@@ -27,7 +27,9 @@
 -- public.admit_link_recipient answers, before any provider call, whether a
 -- link of a kind may go to an address on a name and surface: recovery to an
 -- eligible member, registration on the donor account surface to an address
--- with no confirmed login. Issuance checks again: a registration link only for
+-- with no confirmed login. public.extend_link_issuance_lease stretches a held
+-- issuance lease to at most five minutes, so a send that retries still ends
+-- inside it (issue 2877 item 23). Issuance checks again: a registration link only for
 -- a login still awaiting confirmation, an invitation link only on the staff or
 -- missionary surface, and every recipient login only for its own address.
 --
@@ -50,7 +52,8 @@
 -- version, 20261129080000.
 --
 -- Down (only after the build that calls them is rolled back; in one
--- transaction): DROP FUNCTION public.stash_protected_landing_session(text,
+-- transaction): DROP FUNCTION public.extend_link_issuance_lease(text, uuid,
+-- integer), public.stash_protected_landing_session(text,
 -- text, bytea, bigint, text, uuid, bytea),
 -- tenant_guard.stash_protected_landing_session(uuid, text, text, bytea,
 -- bigint, text, uuid, bytea), public.press_protected_link(text, text, bytea,
@@ -196,6 +199,31 @@ BEGIN
   RETURN v_epoch;
 END;
 $$;
+
+CREATE FUNCTION public.extend_link_issuance_lease(p_account TEXT, p_token UUID, p_seconds INTEGER)
+RETURNS BOOLEAN
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  WITH extended AS (
+    UPDATE private.link_issuance_leases AS l
+       SET expires_at = pg_catalog.now() + pg_catalog.make_interval(secs => p_seconds)
+     WHERE l.account_digest = pg_catalog.encode(
+             pg_catalog.sha256(pg_catalog.convert_to(public.normalize_email(p_account), 'UTF8')), 'hex')
+       AND l.token = p_token
+       AND l.expires_at > pg_catalog.now()
+       AND p_seconds BETWEEN 1 AND 300
+    RETURNING 1
+  )
+  SELECT EXISTS (SELECT 1 FROM extended);
+$$;
+
+ALTER FUNCTION public.extend_link_issuance_lease(TEXT, UUID, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.extend_link_issuance_lease(TEXT, UUID, INTEGER)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.extend_link_issuance_lease(TEXT, UUID, INTEGER) TO service_role;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
