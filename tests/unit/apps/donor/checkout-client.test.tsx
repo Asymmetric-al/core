@@ -1957,3 +1957,59 @@ describe("AL-2681 part C fix round F1: a storage that refuses never makes a seco
     }
   });
 });
+
+describe("AL-2681 part C fix round F3: the mark ends when the gift's outcome is known, and 'could not confirm' on a failed read is about this page's designation", () => {
+  const otherFund = {
+    target: { kind: "fund" as const, id: OTHER_FUND },
+    amountCents: 2500,
+    monthly: false,
+    coverFees: false,
+    sourceSiteId: null,
+  };
+
+  it("a payment handed out for one designation, its outcome unknown: another designation's failed config read says unavailable, nothing was charged", async () => {
+    await aPaymentWasHandedOut();
+    newPage();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props({ link: otherFund })} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    expect(screen.queryByText(UNCONFIRMED)).toBeNull();
+  });
+
+  it("the same designation's failed config read, its payment's outcome still unknown, says we could not confirm", async () => {
+    await aPaymentWasHandedOut();
+    newPage();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+  });
+
+  it("a gift received and its tab closed without Give again: a later failed config read for the same designation says unavailable, nothing was charged", async () => {
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText("Your gift was received.");
+    first.unmount();
+    window.sessionStorage.clear();
+    newPage();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    expect(screen.queryByText(UNCONFIRMED)).toBeNull();
+  });
+
+  it("a payment handed out, then Core says the gift is already complete: a later failed config read for that designation says unavailable", async () => {
+    await aPaymentWasHandedOut();
+    completeNextKey = true;
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(
+      "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
+    );
+    first.unmount();
+    window.sessionStorage.clear();
+    newPage();
+    configAnswer = { status: 0, body: null };
+    render(<CheckoutPageClient {...props()} />);
+    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+  });
+});
