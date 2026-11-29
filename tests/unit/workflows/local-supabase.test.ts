@@ -8,9 +8,24 @@
 // wp16-hosted-proofs.md). This job runs only when a listed path changes, and
 // it compares with the image the pinned CLI starts, not with hosted; a change
 // of the defaults on hosted is caught by the release's gates.
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import {
+  allSteps,
+  loadWorkflowDocument,
+  workflowJobs,
+} from "../helpers/workflow-yaml";
 
 const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf8");
 const steps = workflow.split("\n      - ");
@@ -751,4 +766,154 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${path}\n`);
     }
   });
+});
+
+describe("Local Supabase Stack workflow: bounded cleanup retry on transient stack start failure (#2851)", () => {
+  const workflowPath = ".github/workflows/local-supabase.yml";
+  const doc = loadWorkflowDocument(workflowPath);
+  const localJob = workflowJobs(doc, workflowPath)["local-supabase"]!;
+  const startStep = allSteps(localJob).find(
+    (s) => s.name === "Start the local Supabase stack",
+  );
+  const startCommand =
+    "bun run supabase -- start -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor";
+
+  function runStartScript(
+    startOutcomes: number[],
+    stopOutcomes: number[] = [],
+  ) {
+    expect(startStep?.run).toBeTruthy();
+    const dir = mkdtempSync(path.join(os.tmpdir(), "local-supabase-retry-"));
+    const logFile = path.join(dir, "calls.log");
+    const startCountFile = path.join(dir, "start-count");
+    const stopCountFile = path.join(dir, "stop-count");
+    const bunBin = path.join(dir, "bun");
+    const sleepBin = path.join(dir, "sleep");
+    writeFileSync(logFile, "");
+    writeFileSync(startCountFile, "0");
+    writeFileSync(stopCountFile, "0");
+    writeFileSync(
+      bunBin,
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        `printf 'bun %s\\n' "$*" >> "${logFile}"`,
+        'if [[ "${1:-}" == "run" && "${2:-}" == "supabase" && "${3:-}" == "--" && "${4:-}" == "start" ]]; then',
+        `  idx="$(cat "${startCountFile}")"`,
+        `  echo "$((idx + 1))" > "${startCountFile}"`,
+        '  read -r -a codes <<< "${START_OUTCOMES}"',
+        '  exit "${codes[$idx]:-1}"',
+        "fi",
+        'if [[ "${1:-}" == "run" && "${2:-}" == "supabase" && "${3:-}" == "--" && "${4:-}" == "stop" ]]; then',
+        `  idx="$(cat "${stopCountFile}")"`,
+        `  echo "$((idx + 1))" > "${stopCountFile}"`,
+        '  read -r -a codes <<< "${STOP_OUTCOMES:-0}"',
+        '  exit "${codes[$idx]:-0}"',
+        "fi",
+        "exit 99",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      sleepBin,
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        `printf 'sleep %s\\n' "$*" >> "${logFile}"`,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(bunBin, 0o755);
+    chmodSync(sleepBin, 0o755);
+    try {
+      const result = spawnSync("bash", ["-c", String(startStep!.run)], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ""}`,
+          START_OUTCOMES: startOutcomes.join(" "),
+          STOP_OUTCOMES: stopOutcomes.join(" "),
+        },
+      });
+      const calls = readFileSync(logFile, "utf8")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      return {
+        status: result.status,
+        stderr: result.stderr,
+        calls,
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("keeps the stack start step unconditional and blocking, and watches scripts/release/lib/release-environment.mjs", () => {
+    expect(startStep).toBeDefined();
+    expect(startStep?.id).toBe("stack");
+    expect(startStep?.shell).toBe("bash");
+    expect(startStep?.if).toBeUndefined();
+    expect(startStep?.["continue-on-error"]).toBeUndefined();
+    expect(localJob["continue-on-error"]).toBeUndefined();
+    expect(workflow).toContain(
+      "      - scripts/release/lib/release-environment.mjs\n",
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "starts once without cleanup or delay when attempt 1 succeeds",
+    () => {
+      const res = runStartScript([0]);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.calls).toEqual([startCommand]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "cleans up with stop --no-backup, waits, and retries after a transient failure",
+    () => {
+      const res = runStartScript([1, 0]);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.calls).toEqual([
+        startCommand,
+        "bun run supabase -- stop --no-backup",
+        "sleep 15",
+        startCommand,
+      ]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "continues bounded retries with backoff even when cleanup stop exits non-zero",
+    () => {
+      const res = runStartScript([1, 1, 0], [1, 0]);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.calls).toEqual([
+        startCommand,
+        "bun run supabase -- stop --no-backup",
+        "sleep 15",
+        startCommand,
+        "bun run supabase -- stop --no-backup",
+        "sleep 30",
+        startCommand,
+      ]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "exits non-zero after bounded attempts when every start fails",
+    () => {
+      const res = runStartScript([23, 23, 23]);
+      expect(res.status).toBe(23);
+      expect(res.calls).toEqual([
+        startCommand,
+        "bun run supabase -- stop --no-backup",
+        "sleep 15",
+        startCommand,
+        "bun run supabase -- stop --no-backup",
+        "sleep 30",
+        startCommand,
+      ]);
+    },
+  );
 });
