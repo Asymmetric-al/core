@@ -406,7 +406,12 @@ BEGIN
        AND v_link.landing_expires_at > pg_catalog.now()
        AND p_landing_digest IS NOT NULL
        AND v_link.landing_digest = p_landing_digest THEN
-      RETURN pg_catalog.jsonb_build_object('status', 'resumed', 'kind', v_link.kind, 'surface', v_link.surface);
+      RETURN pg_catalog.jsonb_build_object(
+        'status', 'resumed',
+        'kind', v_link.kind,
+        'surface', v_link.surface,
+        'landing_seconds', pg_catalog.floor(pg_catalog.date_part('epoch', v_link.landing_expires_at - pg_catalog.now()))::INTEGER
+      );
     END IF;
     RETURN pg_catalog.jsonb_build_object('status', 'replayed');
   END IF;
@@ -435,7 +440,9 @@ BEGIN
     'status', 'redeemed',
     'kind', v_link.kind,
     'surface', v_link.surface,
-    'sealed_credential', pg_catalog.encode(v_link.sealed_credential, 'base64')
+    'sealed_credential', pg_catalog.encode(v_link.sealed_credential, 'base64'),
+    'landing_seconds', pg_catalog.floor(pg_catalog.date_part('epoch',
+      LEAST(v_link.expires_at, pg_catalog.now() + INTERVAL '15 minutes') - pg_catalog.now()))::INTEGER
   );
 END;
 $$;
