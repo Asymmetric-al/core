@@ -1,4 +1,5 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import { z } from "zod";
 
 export type ProviderTokenKind = "recovery";
 
@@ -52,10 +53,22 @@ async function callProvider(
 }
 
 const refusedByProvider = (status: number) =>
-  status >= 400 && status < 500 && status !== 429;
+  status >= 400 && status < 500 && status !== 401 && status !== 429;
 
-const text = (value: unknown) =>
-  typeof value === "string" && value !== "" ? value : null;
+const generatedLinkSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(1),
+  hashed_token: z.string().min(1).optional(),
+  properties: z
+    .object({ hashed_token: z.string().min(1).optional() })
+    .optional(),
+});
+
+const verifiedSessionSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+  user: z.object({ id: z.string().min(1) }),
+});
 
 export async function generateProviderToken(
   kind: ProviderTokenKind,
@@ -72,13 +85,12 @@ export async function generateProviderToken(
   if (!answer) return "unavailable";
   if (refusedByProvider(answer.status)) return null;
   if (answer.status !== 200) return "unavailable";
-  const record = (answer.json ?? {}) as Record<string, unknown>;
-  const properties = (record.properties ?? {}) as Record<string, unknown>;
-  const userId = text(record.id);
-  const address = text(record.email);
-  const tokenHash = text(record.hashed_token) ?? text(properties.hashed_token);
-  if (!userId || !address || !tokenHash) return "unavailable";
-  return { userId, email: address, tokenHash };
+  const link = generatedLinkSchema.safeParse(answer.json);
+  if (!link.success) return "unavailable";
+  const tokenHash =
+    link.data.hashed_token ?? link.data.properties?.hashed_token ?? null;
+  if (!tokenHash) return "unavailable";
+  return { userId: link.data.id, email: link.data.email, tokenHash };
 }
 
 export async function redeemProviderToken(
@@ -98,13 +110,13 @@ export async function redeemProviderToken(
   if (!answer) return "unavailable";
   if (refusedByProvider(answer.status)) return "refused";
   if (answer.status !== 200) return "unavailable";
-  const session = (answer.json ?? {}) as Record<string, unknown>;
-  const user = (session.user ?? {}) as Record<string, unknown>;
-  const accessToken = text(session.access_token);
-  const refreshToken = text(session.refresh_token);
-  const userId = text(user.id);
-  if (!accessToken || !refreshToken || !userId) return "unavailable";
-  return { accessToken, refreshToken, userId };
+  const session = verifiedSessionSchema.safeParse(answer.json);
+  if (!session.success) return "unavailable";
+  return {
+    accessToken: session.data.access_token,
+    refreshToken: session.data.refresh_token,
+    userId: session.data.user.id,
+  };
 }
 
 export function visitorForwardingFetch(
