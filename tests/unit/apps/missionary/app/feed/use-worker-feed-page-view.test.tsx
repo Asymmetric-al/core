@@ -302,14 +302,14 @@ describe("useWorkerFeedPageView initial loads", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
   });
 
-  it("keeps initial feed loads inside the effect so set-state-in-effect stays clean", () => {
+  it("starts the published, draft and follower reads without running manual reload state changes", () => {
     const source = readFileSync(
       "apps/missionary/app/feed/use-worker-feed-page-view.ts",
       "utf8",
     );
 
     expect(source).toContain("const loadInitialPosts = async");
-    expect(source).toContain("const loadInitialFollowerRequests = async");
+    expect(source).toContain("void loadFollowerRequests(false, true)");
     expect(source).not.toMatch(/void loadPosts\(/);
   });
 });
