@@ -1,3 +1,8 @@
+import {
+  keySetWatch,
+  readRecoveryWindow,
+  type KeySetWatch,
+} from "@asym/auth/password-recovery-session";
 import { appBasePath } from "@asym/database/app-base-path";
 import { createClient } from "@asym/database/supabase/server";
 import { cookies } from "next/headers";
@@ -90,7 +95,26 @@ async function endRecoverySession(supabase: Supabase): Promise<void> {
   const jar = await cookies();
   for (const { name } of jar.getAll())
     if (AUTH_COOKIE.test(name))
-      jar.set(name, "", { path: "/", expires: new Date(0) });
+      jar.set(name, "", { path: "/", maxAge: 0, expires: new Date(0) });
+}
+
+async function heldRecoverySession(
+  supabase: Supabase,
+  keySet: KeySetWatch,
+  recipientUserId: string,
+): Promise<"held" | "none" | "unavailable"> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return "none";
+  let window;
+  try {
+    window = await readRecoveryWindow(supabase, undefined, keySet);
+  } catch {
+    return "unavailable";
+  }
+  if (!window) return "none";
+  const { data: read, error } = await supabase.auth.getUser();
+  if (error) return providerUnavailable(error) ? "unavailable" : "none";
+  return read.user?.id === recipientUserId ? "held" : "none";
 }
 
 async function afterSave(
@@ -145,30 +169,53 @@ async function act(context: DoorwayContext, form: URLSearchParams) {
   if (opening.status === "refused") return refused(context);
 
   const visitor = visitorAddress(context.request);
-  const supabase = await createClient(null, {
-    fetch: visitorForwardingFetch(visitor),
-  });
+  const keySet = keySetWatch(visitorForwardingFetch(visitor));
+  const supabase = await createClient(null, { fetch: keySet.fetch });
+  const endAndRefuse = async () => {
+    await endRecoverySession(supabase);
+    return refused(context);
+  };
   if (opening.status === "sealed") {
-    const tokenHash = openWithLanding(opening.sealed, context.landingId, {
-      tenantId: context.tenantId,
-      nameGeneration: context.nameGeneration,
-      surface: context.surface,
-      kind: KIND,
-      selector: context.selector,
-    });
-    if (!tokenHash) return refused(context);
-    const session = await redeemProviderToken(KIND, tokenHash, visitor);
-    if (session === "refused") return refused(context);
-    if (session === "unavailable")
+    const held = await heldRecoverySession(
+      supabase,
+      keySet,
+      opening.recipientUserId,
+    );
+    if (held === "unavailable") return doorwayUnavailable(context.recoveryPath);
+    if (held === "none") {
+      const tokenHash = openWithLanding(opening.sealed, context.landingId, {
+        tenantId: context.tenantId,
+        nameGeneration: context.nameGeneration,
+        surface: context.surface,
+        kind: KIND,
+        selector: context.selector,
+      });
+      if (!tokenHash) return refused(context);
+      const session = await redeemProviderToken(KIND, tokenHash, visitor);
+      if (session === "refused") return refused(context);
+      if (session === "unavailable")
+        return doorwayUnavailable(context.recoveryPath);
+      if (session.userId !== opening.recipientUserId) return refused(context);
+      const { error } = await supabase.auth.setSession({
+        access_token: session.accessToken,
+        refresh_token: session.refreshToken,
+      });
+      if (error) {
+        await endRecoverySession(supabase);
+        return doorwayUnavailable(context.recoveryPath);
+      }
+    }
+    let confirmed: boolean;
+    try {
+      confirmed = await confirmProtectedLanding(
+        key,
+        KIND,
+        opening.recipientUserId,
+      );
+    } catch {
       return doorwayUnavailable(context.recoveryPath);
-    if (session.userId !== opening.recipientUserId) return refused(context);
-    const { error } = await supabase.auth.setSession({
-      access_token: session.accessToken,
-      refresh_token: session.refreshToken,
-    });
-    if (error) return doorwayUnavailable(context.recoveryPath);
-    if (!(await confirmProtectedLanding(key, KIND, opening.recipientUserId)))
-      return refused(context);
+    }
+    if (!confirmed) return endAndRefuse();
   }
 
   const { data: read, error: readError } = await supabase.auth.getUser();
@@ -176,7 +223,7 @@ async function act(context: DoorwayContext, form: URLSearchParams) {
     return doorwayUnavailable(context.recoveryPath);
   const person = read.user;
   if (!person || person.id !== opening.recipientUserId || !person.email)
-    return refused(context);
+    return endAndRefuse();
 
   const { data, error } = await supabase.auth.updateUser({ password });
   if (error) {
