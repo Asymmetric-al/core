@@ -56,6 +56,12 @@ function publishedFeedErrorMessage(failure: FetchFailure): string {
   return failure.message;
 }
 
+function fetchFollowerRequests() {
+  return fetchJsonResult<{ requests?: FollowerRequest[] }>(
+    "/api/follower-requests?status=pending",
+  );
+}
+
 type WorkerFeedPageViewModel = {
   canRead: boolean;
   canWrite: boolean;
@@ -714,12 +720,12 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     ],
   );
 
-  const loadFollowerRequests = useCallback(
-    async (takesFocus = true, initial = false): Promise<boolean> => {
-      const sequence = ++followerRequestSequence.current;
-      const result = await fetchJsonResult<{ requests?: FollowerRequest[] }>(
-        "/api/follower-requests?status=pending",
-      );
+  const receiveFollowerRequests = useCallback(
+    (
+      sequence: number,
+      result: Awaited<ReturnType<typeof fetchFollowerRequests>>,
+      source: "initial" | "manual" | "recovery",
+    ): boolean => {
       if (!isCurrent() || sequence !== followerRequestSequence.current)
         return false;
       setIsLoadingRequests(false);
@@ -731,8 +737,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           "Failed to fetch follower requests:",
           toError(result.error),
         );
-        if (refusedAsNotSetUp(result.error)) markNotSetUp(takesFocus);
-        else if (initial)
+        if (refusedAsNotSetUp(result.error)) markNotSetUp(source === "manual");
+        else if (source === "initial")
           toast.error("Could not load follower requests", {
             id: "worker-feed-follower-requests-load-error",
           });
@@ -743,6 +749,18 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     [isCurrent, markNotSetUp, setIsLoadingRequests],
   );
 
+  const loadFollowerRequests = useCallback(
+    async (source: "manual" | "recovery" = "manual") => {
+      const sequence = ++followerRequestSequence.current;
+      return receiveFollowerRequests(
+        sequence,
+        await fetchFollowerRequests(),
+        source,
+      );
+    },
+    [receiveFollowerRequests],
+  );
+
   const reloadRequests = useCallback(async () => {
     setIsLoadingRequests(true);
     await loadFollowerRequests();
@@ -750,7 +768,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
   const askWhileNotSetUp = useCallback(async () => {
     const asked = askedAfterRefusal();
-    const requests = loadFollowerRequests(false);
+    const requests = loadFollowerRequests("recovery");
     const sequence = followerRequestSequence.current;
     const [requestsRead, draftsRead] = await Promise.all([
       requests,
@@ -830,9 +848,15 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
     };
 
+    const loadInitialFollowerRequests = async () => {
+      const sequence = ++followerRequestSequence.current;
+      const result = await fetchFollowerRequests();
+      if (!cancelled) receiveFollowerRequests(sequence, result, "initial");
+    };
+
     void loadInitialPosts("published");
     void loadInitialPosts("draft");
-    void loadFollowerRequests(false, true);
+    void loadInitialFollowerRequests();
 
     return () => {
       cancelled = true;
@@ -848,7 +872,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     receiveDrafts,
     revokeRead,
     setIsLoading,
-    loadFollowerRequests,
+    receiveFollowerRequests,
     setFeedError,
   ]);
 
