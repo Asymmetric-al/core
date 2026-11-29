@@ -583,7 +583,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(target.searchParams.get("sourceSiteId")).toBe(world.sites.siteA);
     const reads: Array<Record<string, unknown>> = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/checkout/config")
+      const url = new URL(request.url());
+      if (
+        url.pathname === "/api/checkout/config" &&
+        url.hostname === world.hosts.homeA
+      )
         reads.push(JSON.parse(request.postData() ?? "{}"));
     });
     await page.goto(
