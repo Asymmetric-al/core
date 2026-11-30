@@ -9,7 +9,7 @@ import {
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -84,7 +84,27 @@ const packageName = (specifier) =>
     .slice(0, specifier.startsWith("@") ? 2 : 1)
     .join("/");
 
-const hostingLayout = (externals) => ({
+const REQUIRED = new Set(["require-call", "require-resolve"]);
+
+export function externalSpecifier(
+  resolved,
+  platform = process.platform,
+  kind = "import-statement",
+) {
+  const windows = platform === "win32";
+  return !REQUIRED.has(kind) &&
+    (windows ? path.win32 : path.posix).isAbsolute(resolved)
+    ? pathToFileURL(resolved, { windows }).href
+    : resolved;
+}
+
+export const hostingLayout = (
+  externals,
+  {
+    platform = process.platform,
+    resolve = (specifier, from) => Bun.resolveSync(specifier, from),
+  } = {},
+) => ({
   name: "packages-the-hosting-build-keeps-external",
   setup(build) {
     build.onResolve({ filter: /^[^./]/ }, (args) => {
@@ -96,7 +116,11 @@ const hostingLayout = (externals) => ({
         return undefined;
       try {
         return {
-          path: Bun.resolveSync(args.path, args.resolveDir),
+          path: externalSpecifier(
+            resolve(args.path, args.resolveDir),
+            platform,
+            args.kind,
+          ),
           external: true,
         };
       } catch {
@@ -105,6 +129,50 @@ const hostingLayout = (externals) => ({
     });
   },
 });
+
+const LOADER_SYSTEM = {
+  win32: [
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+  ],
+  posix: ["PATH", "HOME"],
+};
+
+export function loaderEnvironment(
+  list,
+  env = process.env,
+  platform = process.platform,
+) {
+  const windows = platform === "win32";
+  const read = (name) => {
+    const key = windows
+      ? Object.keys(env).find(
+          (each) => each.toUpperCase() === name.toUpperCase(),
+        )
+      : name;
+    return key === undefined ? undefined : env[key];
+  };
+  const system = (windows ? LOADER_SYSTEM.win32 : LOADER_SYSTEM.posix).flatMap(
+    (name) => {
+      const value = read(name);
+      return value === undefined ? [] : [[name, value]];
+    },
+  );
+  return {
+    ...Object.fromEntries(system),
+    SERVER_ENTRIES: list,
+    SKIP_ENV_VALIDATION: "1",
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
+  };
+}
 
 export async function loadServerEntries({ node = "node" } = {}) {
   const entries = serverEntries();
@@ -155,14 +223,7 @@ export async function loadServerEntries({ node = "node" } = {}) {
         cwd: ROOT,
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
-        env: {
-          PATH: process.env.PATH ?? "",
-          HOME: process.env.HOME ?? "",
-          SERVER_ENTRIES: list,
-          SKIP_ENV_VALIDATION: "1",
-          NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-        },
+        env: loaderEnvironment(list),
       },
     );
     if (child.status !== 0)
