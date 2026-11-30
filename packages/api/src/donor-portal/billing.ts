@@ -35,6 +35,9 @@ const donorBilling = withPlatformOperation(
       if (tenantStripe.reason === "stripe_unconfigured") {
         return NextResponse.json(BILLING_UNAVAILABLE, { status: 503 });
       }
+      if (tenantStripe.reason === "lookup_failed") {
+        throw new Error(tenantStripe.message);
+      }
       return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
     }
 
