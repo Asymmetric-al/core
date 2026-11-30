@@ -26,7 +26,7 @@ import {
   type GiftRequest,
   type Outcome,
 } from "./wp8a-rest2a-harness";
-import { claim, report } from "./wp8a-p2r1a-harness";
+import { attempt, claim, report } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -890,7 +890,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
       }));
 
-    it("third list A15: a create known never to have been performed answers closed; one whose outcome is unknown answers unconfirmed", () =>
+    it("third list A15: a create known never to have been performed answers closed; one whose outcome is unknown never dead-letters (it parks, with its case), as the outbox itself refuses", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         for (const known of [true, false]) {
@@ -921,12 +921,15 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome).toBe("dead_letter");
           if (!known) {
             await role(db, null);
-            await db.query("SET LOCAL session_replication_role = replica");
-            await db.query(
+            const refused = await attempt(
+              db,
               "UPDATE public.donation_saga_outbox SET outcome_unknown = true WHERE id = $1",
               [started.operation_id],
             );
-            await db.query("SET LOCAL session_replication_role = origin");
+            expect(
+              refused.ok ? "allowed" : `${refused.code} ${refused.message}`,
+            ).toMatch(/^23514 .*donation_saga_outbox_unknown_check/);
+            continue;
           }
           expect((await replay(db, request)).gift_state, String(known)).toBe(
             known ? "closed" : "unconfirmed",
