@@ -256,8 +256,29 @@ ALTER TABLE public.gift_receipt_facts
 REVOKE ALL ON TABLE public.gift_receipt_facts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+GRANT SELECT (
+  id,
+  tenant_id,
+  posted_gift_id,
+  legal_entity_id,
+  donor_id,
+  receipt_number,
+  facts_version,
+  fact_reason,
+  donor_legal_name,
+  donor_address,
+  issuer_legal_name,
+  issuer_country_code,
+  currency,
+  gift_date,
+  total_amount_cents,
+  tax_deductible_amount_cents,
+  lines_snapshot,
+  issued_at,
+  created_at
+) ON TABLE public.gift_receipt_facts TO authenticated;
 GRANT SELECT ON TABLE public.gift_receipt_facts
-  TO authenticated, service_role, tenant_guard;
+  TO service_role, tenant_guard;
 GRANT INSERT ON TABLE public.gift_receipt_facts
   TO tenant_guard;
 
@@ -307,7 +328,7 @@ SELECT 'gift_receipt_facts',
       ('donor_address', 'contact', 'v-x', 'v--', '---', '---', 'v-x'),
       ('issuer_legal_name', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),
       ('issuer_country_code', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),
-      ('issuer_tax_id', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),
+      ('issuer_tax_id', 'financial', 'v--', 'v--', '---', '---', '---'),
       ('currency', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),
       ('gift_date', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),
       ('total_amount_cents', 'financial', 'v-x', 'v--', '---', '---', 'v-x'),

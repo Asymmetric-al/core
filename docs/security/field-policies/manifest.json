@@ -4982,11 +4982,11 @@
         "type": "text",
         "nullable": false,
         "category": "financial",
-        "mission_control": "v-x",
+        "mission_control": "v--",
         "donor": "v--",
         "missionary": "---",
         "public": "---",
-        "export": "v-x"
+        "export": "---"
       },
       "currency": {
         "type": "text",
