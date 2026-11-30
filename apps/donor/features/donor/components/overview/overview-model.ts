@@ -78,9 +78,9 @@ export function overviewAlerts({
       id: `failed-${gift.id}`,
       title: "A gift didn’t go through",
       detail: `Your ${formatCurrency(gift.amount)} gift to ${name} on ${SHORT_DAY.format(makeDisplayDate(gift.date))} didn’t go through. Check your card or choose another way to pay.`,
-      ...(wallet?.status === "unavailable"
-        ? {}
-        : { href: "/donor-dashboard/wallet", action: "Update payment method" }),
+      ...(wallet?.status === "linked" || wallet?.status === "not_linked"
+        ? { href: "/donor-dashboard/wallet", action: "Update payment method" }
+        : {}),
     });
     break;
   }
