@@ -483,6 +483,76 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     },
   );
 
+  it.each(["restricted", "high_risk", "do_not_publish"])(
+    "A1: requires human approval after a %s lift even when the worker had no revision when restricted and policy is automatic",
+    async (level) => {
+      await act(
+        admin,
+        `select public.set_publication_policy(${lit(id.TA)},${lit(id.mA)},'profile','automatic','Trusted worker')`,
+      );
+      const restrict = () =>
+        `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(level === "do_not_publish" ? "sensitive" : level)},'Cedar',${level === "do_not_publish" ? "true" : "null"},'Safety review')`;
+      const lift = (reason: string) =>
+        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},${lit(reason)})`;
+
+      await act(admin, restrict());
+      await act(admin, lift("Returned home"));
+
+      const firstAsset = await ready(author);
+      const first = await submit("First profile after lift", firstAsset);
+      await expectMatrix(first, firstAsset, {
+        story: "First profile after lift",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
+      });
+
+      await act(reviewer, decision(first, "reject", "Needs edits"));
+      const secondAsset = await ready(author);
+      const second = await submit("Second try after lift", secondAsset);
+      await expectMatrix(second, secondAsset, {
+        story: "Second try after lift",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
+      });
+
+      await act(reviewer, decision(second, "approve"));
+      const autoAsset = await ready(author);
+      const auto = await submit(
+        "Automatic resumes after human approval",
+        autoAsset,
+      );
+      await expectMatrix(auto, autoAsset, {
+        story: "Automatic resumes after human approval",
+        state: "approved",
+        recordFor: ["author", "reviewer"],
+        photoFor: [
+          "author",
+          "other",
+          "follower",
+          "donor",
+          "reviewer",
+          "revokedDonor",
+        ],
+      });
+
+      await act(admin, restrict());
+      await act(admin, lift("Returned home again"));
+      const afterSecondLiftAsset = await ready(author);
+      const afterSecondLift = await submit(
+        "Needs human approval again",
+        afterSecondLiftAsset,
+      );
+      await expectMatrix(afterSecondLift, afterSecondLiftAsset, {
+        story: "Needs human approval again",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
+      });
+    },
+  );
+
   it("R4: no signed-in member besides author and reviewer reads an approved display_name directly from ministry_profile_revisions even when a sensitive worker has an alias", async () => {
     await act(
       admin,

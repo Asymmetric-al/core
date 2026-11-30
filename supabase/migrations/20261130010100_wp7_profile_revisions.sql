@@ -4,7 +4,7 @@
 -- revision is saved only by the new own-ministry command. The two filtered
 -- unique indexes give an assignment at most one candidate and one approval.
 --
--- Field-policy rows inserted: 65 rows in public.field_policies (12 columns on
+-- Field-policy rows inserted: 60 rows in public.field_policies (11 columns on
 -- ministry_profile_revisions and 1 column profile_revision_id on media_uses,
 -- across 5 surfaces: mission_control, donor, missionary, public, export).
 --
@@ -14,20 +14,24 @@
 --    ACCESS EXCLUSIVE on public.ministry_profile_revisions; SHARE ROW EXCLUSIVE
 --    (with ACCESS SHARE) on public.tenants, public.missionaries and
 --    public.media_assets for the three foreign keys.
--- 2. ALTER TABLE public.media_uses: ACCESS EXCLUSIVE on public.media_uses
+-- 2. CREATE TABLE private.profile_review_holds + RLS + policy + seed insert:
+--    ACCESS EXCLUSIVE on private.profile_review_holds; SHARE ROW EXCLUSIVE
+--    (with ACCESS SHARE) on public.tenants and public.missionaries for the two
+--    foreign keys; ACCESS SHARE on public.parties for the seed scan.
+-- 3. ALTER TABLE public.media_uses: ACCESS EXCLUSIVE on public.media_uses
 --    (adds nullable profile_revision_id, drops NOT NULL on post_id and
 --    content_version, adds FK, check and unique constraints).
--- 3. CREATE TRIGGER parties_withdraw_profile: SHARE ROW EXCLUSIVE on
+-- 4. CREATE TRIGGER parties_withdraw_profile: SHARE ROW EXCLUSIVE on
 --    public.parties.
--- 4. Function definitions and comments: ACCESS SHARE on tables referenced by
+-- 5. Function definitions and comments: ACCESS SHARE on tables referenced by
 --    SQL function bodies (public.account_links, public.donors,
 --    public.ministry_media_uploads, public.post_comments, public.posts,
 --    public.profiles, public.parties) plus catalog/function object locks.
--- 5. INSERT INTO public.field_policies (65 rows): ROW EXCLUSIVE on
+-- 6. INSERT INTO public.field_policies (60 rows): ROW EXCLUSIVE on
 --    public.field_policies.
 -- Runtime command lock order: tenant and membership, the own-placement key if
--- applicable, the worker's Party, then revisions (a restriction already holds
--- the Party lock).
+-- applicable, the worker's Party, then revisions and profile_review_holds (a
+-- restriction already holds the Party lock).
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on the next
 -- run at CREATE TABLE public.ministry_profile_revisions (42P07), rolling back.
@@ -84,6 +88,7 @@
 --    WHERE tenant_id IS NULL
 --      AND (record_type = 'ministry_profile_revisions'
 --        OR (record_type = 'media_uses' AND field_key = 'profile_revision_id'));
+--   DROP TABLE private.profile_review_holds;
 --   DROP TABLE public.ministry_profile_revisions;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
@@ -103,7 +108,6 @@ CREATE TABLE public.ministry_profile_revisions (
   photo_asset_id UUID,
   review_state TEXT NOT NULL CHECK (review_state IN ('submitted','approved','rejected','withdrawn')),
   safety_withdrawn BOOLEAN NOT NULL DEFAULT false,
-  human_approved BOOLEAN NOT NULL DEFAULT false,
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, id, photo_asset_id),
@@ -131,6 +135,24 @@ CREATE POLICY profile_revision_read ON public.ministry_profile_revisions FOR SEL
 );
 CREATE POLICY tenant_guard_isolation ON public.ministry_profile_revisions FOR ALL TO tenant_guard
 USING (tenant_id=tenant_guard.current_tenant_id()) WITH CHECK (tenant_id=tenant_guard.current_tenant_id());
+
+CREATE TABLE private.profile_review_holds (
+  tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  worker_id UUID NOT NULL,
+  PRIMARY KEY (tenant_id, worker_id),
+  FOREIGN KEY (tenant_id, worker_id) REFERENCES public.missionaries(tenant_id,id) ON DELETE CASCADE
+);
+ALTER TABLE private.profile_review_holds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.profile_review_holds FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.profile_review_holds FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,DELETE ON TABLE private.profile_review_holds TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON private.profile_review_holds FOR ALL TO tenant_guard
+USING (tenant_id=tenant_guard.current_tenant_id()) WITH CHECK (tenant_id=tenant_guard.current_tenant_id());
+INSERT INTO private.profile_review_holds(tenant_id,worker_id)
+SELECT m.tenant_id,m.id FROM public.missionaries m JOIN public.parties p
+  ON p.tenant_id=m.tenant_id AND p.id=m.party_id
+ WHERE p.security_level IN ('restricted','high_risk') OR p.do_not_publish
+ON CONFLICT DO NOTHING;
 
 ALTER TABLE public.media_uses
   ADD COLUMN profile_revision_id UUID,
@@ -177,17 +199,26 @@ GRANT EXECUTE ON FUNCTION private.lock_profile_party(UUID,UUID), private.approve
 CREATE FUNCTION private.withdraw_restricted_profile_revisions()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
-  UPDATE public.ministry_profile_revisions r SET safety_withdrawn=true,
-    review_state=CASE WHEN r.review_state IN ('submitted','approved') THEN 'withdrawn' ELSE r.review_state END
-   WHERE r.tenant_id=NEW.tenant_id AND NOT r.safety_withdrawn AND r.ministry_assignment_id IN (
-      SELECT m.id FROM public.missionaries m WHERE m.tenant_id=NEW.tenant_id AND m.party_id=NEW.id
-   );
+  IF NEW.security_level IN ('restricted','high_risk') OR NEW.do_not_publish THEN
+    UPDATE public.ministry_profile_revisions r SET safety_withdrawn=true,
+      review_state=CASE WHEN r.review_state IN ('submitted','approved') THEN 'withdrawn' ELSE r.review_state END
+     WHERE r.tenant_id=NEW.tenant_id AND NOT r.safety_withdrawn AND r.ministry_assignment_id IN (
+        SELECT m.id FROM public.missionaries m WHERE m.tenant_id=NEW.tenant_id AND m.party_id=NEW.id
+     );
+  END IF;
+  INSERT INTO private.profile_review_holds(tenant_id,worker_id)
+  SELECT NEW.tenant_id,m.id FROM public.missionaries m
+   WHERE m.tenant_id=NEW.tenant_id AND m.party_id=NEW.id
+  ON CONFLICT DO NOTHING;
   RETURN NULL;
 END;
 $$;
 REVOKE ALL ON FUNCTION private.withdraw_restricted_profile_revisions() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER parties_withdraw_profile AFTER UPDATE OF security_level,do_not_publish ON public.parties
-FOR EACH ROW WHEN (NEW.security_level IN ('restricted','high_risk') OR NEW.do_not_publish)
+FOR EACH ROW WHEN (
+  NEW.security_level IN ('restricted','high_risk') OR NEW.do_not_publish
+  OR OLD.security_level IN ('restricted','high_risk') OR OLD.do_not_publish
+)
 EXECUTE FUNCTION private.withdraw_restricted_profile_revisions();
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -234,14 +265,9 @@ BEGIN
   SELECT EXISTS (
       SELECT 1 FROM public.publication_policies
        WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND path='profile' AND mode='automatic'
-    ) AND NOT (
-      EXISTS (
-        SELECT 1 FROM public.ministry_profile_revisions
-         WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND safety_withdrawn
-      ) AND NOT EXISTS (
-        SELECT 1 FROM public.ministry_profile_revisions
-         WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND NOT safety_withdrawn AND human_approved
-      )
+    ) AND NOT EXISTS (
+      SELECT 1 FROM private.profile_review_holds
+       WHERE tenant_id=v_ctx.tenant_id AND worker_id=v_ministry
     ) INTO v_automatic;
   IF v_automatic THEN PERFORM private.approve_profile_revision(v_ctx.tenant_id,v_ministry,v_revision,v_ctx.actor_id); END IF;
   INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
@@ -297,8 +323,8 @@ BEGIN
   IF p_decision='approve' THEN
     IF NOT v_safe THEN RAISE EXCEPTION 'This public profile is restricted' USING ERRCODE='42501'; END IF;
     PERFORM private.approve_profile_revision(v_ctx.tenant_id,v_ministry,p_revision_id,v_ctx.actor_id);
-    UPDATE public.ministry_profile_revisions SET human_approved=true
-      WHERE id=p_revision_id AND tenant_id=v_ctx.tenant_id;
+    DELETE FROM private.profile_review_holds
+     WHERE tenant_id=v_ctx.tenant_id AND worker_id=v_ministry;
   ELSE
     IF v_revision.review_state <> 'submitted' AND NOT (p_decision='withdraw' AND v_revision.review_state='approved') THEN
       RAISE EXCEPTION 'Revision no longer current' USING ERRCODE='22023';
@@ -623,7 +649,6 @@ SELECT v.record_type,v.field_key,s,
     ('ministry_profile_revisions', 'photo_asset_id', 'public', true),
     ('ministry_profile_revisions', 'review_state', 'care', false),
     ('ministry_profile_revisions', 'safety_withdrawn', 'security', false),
-    ('ministry_profile_revisions', 'human_approved', 'internal', false),
     ('ministry_profile_revisions', 'submitted_at', 'internal', false),
     ('media_uses', 'profile_revision_id', 'internal', false)
   ) v(record_type,field_key,category,projected)
