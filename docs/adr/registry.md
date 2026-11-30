@@ -184,3 +184,16 @@ records target intent, not implementation: the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md)
 says what exists, and the OpenSpec change `build-crm-cms-database-foundation`
 carries the work packages.
+
+## Accepted Agent-First platform architecture record — AL-2898
+
+- [0240: Agents as First-Class Users — Remote MCP Server, Agent-Native CLI, Dual AI Provisioning, and Risk-Tiered Configurable Autonomy](0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)
+
+The canonical directory ended at 0239 before allocation. Number 0240 was absent
+from the directory, the pending-collision register, and the open pull requests
+inspected on 2026-11-30; existing accepted identities are unchanged. This
+founder ruling reconciles `ADR-0238` and `ADR-0099`, amends
+`platform-product-intent`, `platform-boundaries`, `platform-surfaces`, and
+roadmap Phases 31 and 40, and records accepted target intent rather than
+runtime implementation. Tracking issue:
+[AL-2898](https://github.com/Asymmetric-al/core/issues/2898).

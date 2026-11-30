@@ -1,5 +1,6 @@
 import { custodyImagePath } from "@asym/database/media-address";
-import DOMPurify from "isomorphic-dompurify";
+
+import DOMPurify from "@asym/lib/html/purify";
 
 const ALLOWED_POST_LINK_PROTOCOLS = new Set(["http:", "https:"]);
 

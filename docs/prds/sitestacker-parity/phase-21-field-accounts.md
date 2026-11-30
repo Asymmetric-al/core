@@ -3,7 +3,7 @@
 # Phase 21 — Missionary Field Accounts & Support Balances
 
 **Status:** Implementation-ready specification; not implemented
-**Decision authority:** Phase 21 D1–D28, ratified and scope-frozen 2026-08-02
+**Decision authority:** Phase 21 D1–D28, ratified 2026-08-02; amended 2026-11-30 by founder ruling (one live support account balance, immediate crediting of approved gifts, clear gift reversals, and default in-app + Resend email missionary gift/reversal notifications)
 **Confirmed public testing seam:** `FieldAccountOperationsService`
 **OpenSpec change:** `add-field-account-operations`
 
@@ -46,14 +46,15 @@ Tenant-configurable rules could become an untestable financial DSL. Generic
 `paid`, `synced`, `available`, or `reconciled` states could merge independently
 authoritative facts and mislead missionaries and staff.
 
-Missionaries need a calm mini-CRM view of recorded support activity, a clearly
-through-dated finance-confirmed balance when the tenant chooses to publish it,
-statements, support-plan context when used, and low-friction expense work. They
-do not need a second finance console or constant settlement noise. Finance and
-administrators need the exact source coverage, controls, close, policy,
-exceptions, handoff evidence, and recovery needed to trust the result without
-turning Asym into a general ledger, bank, payroll engine, accounts-payable
-ledger, tax engine, or legal adviser.
+Missionaries need a calm mini-CRM view of recorded support activity, one live
+organization-controlled support balance when the tenant chooses to publish it,
+timely gift and reversal notifications, statements, support-plan context when
+used, and low-friction expense work. They do not need a second finance console
+or a confusing split between "provisional" and "Finance-confirmed" balances.
+Finance and administrators need the exact source coverage, controls, period
+close, policy, exceptions, handoff evidence, and recovery needed to trust the
+result without turning Asym into a general ledger, bank, payroll engine,
+accounts-payable ledger, tax engine, or legal adviser.
 
 ## Solution
 
@@ -70,17 +71,31 @@ The permanent operating model is:
    immutable ISO currency. Its balance is derived from immutable, balanced,
    source-addressed Field Account Occurrences; no mutable balance scalar is
    authoritative.
-3. Exact Phase 13 money-designation postings and qualified D21 realized
-   noncash proceeds become provisional Missionary Support Activity. A
-   prospective source-family **Support Allocation Readiness Policy** determines
-   when each positive allocation may enter a Support Cycle close. Adverse
-   corrections always remain appendable.
-4. The tenant chooses monthly by default or a supported biweekly cadence.
-   Finance reviews one exception-first **Support Cycle** and closes it only
-   after a fresh immutable **Support Cycle Integrity Manifest** proves complete
-   coverage, conservation, isolation, and the exact ingestion boundary. Only a
-   close or later append-only correction advances the
-   **Finance-confirmed Field Account Balance**.
+3. Exact approved Phase 13 money-designation postings (card/wallet payment
+   succeeded, ACH cleared/succeeded—never while `processing`—or Finance-posted
+   Phase 15 offline gift batch) and qualified D21 realized noncash proceeds
+   immediately append immutable Gross Support Allocations that credit the
+   Field Account's **one live support balance** (no provisional-vs-confirmed
+   balance split). Refunds, chargebacks, ACH returns, bounced checks/NSF,
+   voids, and write-offs post immediately as clearly labeled **Gift reversal**
+   occurrences that subtract from the balance transparently without erasing the
+   original gift. Approved gifts and gift reversals notify authorized
+   missionaries **in-app and by email (via Resend)** by default—immediate by
+   default, with a simple missionary preference for a daily email summary or
+   in-app only, and offline check batches grouped into one email.
+4. The tenant chooses monthly by default or a supported biweekly cadence for
+   **Support Cycles**. Finance reviews one exception-first Support Cycle and
+   closes it only after a fresh immutable **Support Cycle Integrity Manifest**
+   proves complete coverage, conservation, isolation, and the exact ingestion
+   boundary. Support Cycle Close locks immutable period statements,
+   bookkeeping/tie-out evidence, and monthly assessment-period determinations
+   rather than withholding approved gifts from the missionary's live balance.
+   Administrative assessments (when enabled), approved expenses, reallocations,
+   and compensation/payout transfers appear as separate, clearly labeled
+   append-only entries on that same account. _(Dated history, superseded
+   2026-11-30: earlier D1–D2 wording held open-cycle gifts as provisional
+   activity outside a separate "Finance-confirmed Field Account Balance" until
+   Support Cycle Close.)_
 5. Optional prospective policy modules—Administrative Assessment Profiles,
    Approved Support Plans, Expense Governance, Prospective Expense
    Authorization, Travel Allowance calculations, advances, support-cost
@@ -100,11 +115,13 @@ The permanent operating model is:
    per-currency Operational Cutover at an exact half-open boundary. Shadow work
    is side-effect-dark; every predecessor fact has exactly one disposition;
    activation never becomes a second close or a tenant-global enable bit.
-9. The missionary workspace shows only permission-safe activity and separately
-   through-dated balances that the tenant has chosen to publish. Detailed gift
-   status, assessments, plans, expenses, statements, and explanations appear
-   progressively when useful. It never offers withdrawal or claims support is
-   available, payable, payroll-ready, reimbursed, paid, posted, or reconciled.
+9. The missionary workspace shows permission-safe activity and, when the tenant
+   publishes balances, **one live support account balance** per currency (with
+   clear Gift reversal lines and separate labeled lines for any admin fees,
+   approved expenses, or payouts/transfers). Detailed gift status, assessments,
+   plans, expenses, statements, and explanations appear progressively when
+   useful. It never offers withdrawal or claims support is available, payable,
+   payroll-ready, reimbursed, paid, posted, or reconciled.
 10. Mission Control owns configuration, review, close, and cause-owned
     exceptions. Healthy tenants stay quiet. Every exception names the exact
     cause, affected scope, safe continuing behavior, owner, evidence required,
@@ -122,8 +139,8 @@ traceability contract.
 5. As every user, I want source, Field Account, accounting, payroll, and payment states labelled separately, so that one success never implies another.
 6. As a one-person finance team, I want healthy automation to stay quiet, so that exceptions—not routine mechanics—consume attention.
 7. As a tenant, I want monthly close by default and supported biweekly close, so that Asym fits our actual finance cadence.
-8. As finance staff, I want provisional activity visible before close, so that I can prepare without overstating the confirmed balance.
-9. As a missionary, I want the last finance-confirmed through-date, so that I know how current a published balance is.
+8. As a missionary, I want approved gifts to credit my live support account balance immediately and any refund, return, or bounced check to appear as a clear Gift reversal (with default in-app and Resend email notifications), so that my account stays transparent and current without waiting for month-end close. `[Amended 2026-11-30]`
+9. As a missionary, I want my live support balance dated with its exact as-of time and currency (plus separate historical Support Cycle statements when published), so that I know how current the balance is without confusing two competing balance numbers. `[Amended 2026-11-30]`
 10. As finance staff, I want a close to freeze exact source and policy coverage, so that later facts cannot rewrite history.
 11. As finance staff, I want late and adverse facts appended through governed corrections, so that closed cycles remain immutable.
 12. As staff, I want QBO/Xero and payroll evidence kept independent from Field Account truth, so that disagreement remains diagnosable.
@@ -339,21 +356,37 @@ traceability contract.
   successor, or blocked with a cause. Retry identifiers never define economic
   identity.
 
-### D1–D3 support admission, close, and assessments
+### D1–D3 live support balance, close, and assessments
 
 - Support Cycles use the tenant business timezone and exact half-open
   boundaries. Monthly is the guided default; supported biweekly cadence is
   available. The public progression is Collecting, Finance review, Closed.
-- Positive support is provisional until exact policy-qualified source coverage
-  enters one close. A close is a short CAS-guarded transaction over a fresh
-  Support Cycle Integrity Manifest and captured monotonic ingestion cursor. It
-  performs no provider calls, artifact rendering, or queue I/O.
-- Adverse corrections, reversals, and source-owned late facts remain appendable
-  even when positive admission is quarantined. Closed cycles and statements are
-  never reopened or recomputed in place.
-- Support Allocation Readiness Policy is prospective, immutable, and bounded by
-  source family. Provider-specific evidence retains its provider name in
-  finance detail but never becomes missionary-facing availability.
+- Under the **2026-11-30 founder amendment**, approved monetary gifts (card/
+  wallet succeeded, ACH cleared/succeeded, Finance-posted Phase 15 offline gift
+  batch, or finalized D21 noncash proceeds manifest) append immutable Gross
+  Support Allocations that credit the Field Account's **one live support
+  balance** immediately—there is no separate provisional-vs-confirmed balance
+  split. ACH `processing` never credits the account until cleared.
+- Adverse corrections, refunds, chargebacks, ACH returns, bounced checks/NSF,
+  voids, and source-owned late facts append immediately as clearly labeled
+  **Gift reversal** or correction occurrences even when other positive intake
+  is quarantined. Closed cycles and historical statements are never reopened or
+  recomputed in place.
+- Support Cycle Close is a short CAS-guarded transaction over a fresh Support
+  Cycle Integrity Manifest and captured monotonic ingestion cursor. It locks
+  immutable period statements, bookkeeping tie-outs, and monthly assessment-period
+  determinations rather than holding approved gifts out of the missionary's live
+  balance. It performs no provider calls, artifact rendering, or queue I/O.
+- Optional source-family readiness evidence (Stripe settlement, offline deposit
+  outcome, bank match) remains available for Finance review, period tie-out, and
+  bookkeeping handoff without withholding approved gifts from the live balance.
+  Provider-specific evidence retains its provider name in finance detail and
+  never becomes missionary-facing availability.
+- Approved gifts and gift reversals notify authorized missionaries **in-app and
+  by email (via Resend)** by default through Phase 17/6, defaulting to immediate
+  delivery with a simple missionary preference for a daily email summary or
+  in-app only, and grouping multiple gifts posted together in one offline check
+  batch into one email. Privacy and anonymity rules apply before emission.
 - The explicit baseline is No administrative assessment. Optional Assessment
   Profiles are finite, prospective, non-stacking replacements with exactly one
   winner. Percentage, period minimum/cap, fixed monthly, combined service,
@@ -636,8 +669,10 @@ traceability contract.
   ready count, exception count, and one primary next action; advanced controls
   appear only when enabled or relevant.
 - The missionary workspace is a focused mini-CRM. Its default support view shows
-  recorded activity and only authorized, separately labelled through-dated
-  balances. Gift status, gross/assessment/net, planning, statements, and
+  recorded activity, clear Gift reversals, and—when authorized—**one live
+  support account balance** per currency (no provisional-vs-confirmed split),
+  with any admin fees, approved expenses, or payouts/transfers as separate
+  labeled lines. Gift status, gross/assessment/net, planning, statements, and
   expense detail use progressive disclosure. It cannot expose finance-only
   source evidence, broad donor data, or staff workflows.
 - Copy always names its authority. Approved, reserved, included in support

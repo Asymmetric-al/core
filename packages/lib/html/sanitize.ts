@@ -1,4 +1,4 @@
-import DOMPurify from "isomorphic-dompurify";
+import DOMPurify from "@asym/lib/html/purify";
 
 export function sanitizeRichTextHtml(
   content: string | null | undefined,
