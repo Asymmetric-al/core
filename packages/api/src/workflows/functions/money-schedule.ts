@@ -52,6 +52,10 @@ export async function sendFirstPayment(operationId: string) {
   return sendOneOperation(scheduleRuntime(), operationId);
 }
 
+export async function sendCancelPayment(operationId: string) {
+  await sendOneOperation(scheduleRuntime(), operationId);
+}
+
 export async function paymentClientSecret(input: {
   account: string;
   paymentIntentId: string;
