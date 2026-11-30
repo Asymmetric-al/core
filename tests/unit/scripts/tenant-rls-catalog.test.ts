@@ -3487,4 +3487,231 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
     expect(doc).toMatch(/dynamic SQL[\s\S]{0,160}posted/i);
   });
+
+  it("A2 Part 1: fails catalog check on narrowed UPDATE OF columns, WHEN clauses, wrong level/events, or renamed/missing posted tables", () => {
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'columns'");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'has_when'");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'posted_tables'");
+
+    const fullTriggers = POSTED_IMMUTABLE_TABLES.flatMap((t, idx) => [
+      {
+        table: t,
+        table_schema: "public",
+        table_oid: 1000 + idx,
+        trigger: `${t}_no_mutate`,
+        enabled: "A",
+        timing: "BEFORE",
+        level: "ROW",
+        events: ["DELETE", "UPDATE"],
+        columns: [] as string[],
+        has_when: false,
+        deferrable: false,
+        definition: `CREATE TRIGGER ${t}_no_mutate BEFORE UPDATE OR DELETE ON public.${t} FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        function: "private.refuse_posted_fact_mutation()",
+        function_owner: "postgres",
+        function_language: "plpgsql",
+        function_search_path: '""',
+        function_body: PINNED_REFUSE_POSTED_BODY,
+      },
+      {
+        table: t,
+        table_schema: "public",
+        table_oid: 1000 + idx,
+        trigger: `${t}_no_truncate`,
+        enabled: "A",
+        timing: "BEFORE",
+        level: "STATEMENT",
+        events: ["TRUNCATE"],
+        columns: [] as string[],
+        has_when: false,
+        deferrable: false,
+        definition: `CREATE TRIGGER ${t}_no_truncate BEFORE TRUNCATE ON public.${t} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        function: "private.refuse_posted_fact_mutation()",
+        function_owner: "postgres",
+        function_language: "plpgsql",
+        function_search_path: '""',
+        function_body: PINNED_REFUSE_POSTED_BODY,
+      },
+    ]);
+
+    const fullPostedTables = POSTED_IMMUTABLE_TABLES.map((t, idx) => ({
+      canonical: t,
+      schema: "public",
+      table: t,
+      oid: 1000 + idx,
+    }));
+
+    const evalSnap = (overrides: Record<string, unknown>) =>
+      evaluateTenantRlsCatalog(
+        {
+          tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+          definers: [],
+          commands: [],
+          wrappers: [],
+          grants: [],
+          policies: [],
+          published: [],
+          posted_tables: fullPostedTables,
+          posted_immutability_expected: [...POSTED_IMMUTABLE_TABLES],
+          posted_triggers: fullTriggers,
+          posted_mutation_grants: [],
+          ...overrides,
+        },
+        listed(),
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(
+      evalSnap({
+        posted_triggers: fullTriggers.map((t) =>
+          t.table === "posted_gifts" && t.trigger.endsWith("_no_mutate")
+            ? {
+                ...t,
+                columns: ["amount"],
+                definition:
+                  "CREATE TRIGGER posted_gifts_no_mutate BEFORE DELETE OR UPDATE OF amount ON public.posted_gifts FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()",
+              }
+            : t,
+        ),
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TRIGGER_NARROWED posted_gifts");
+
+    expect(
+      evalSnap({
+        posted_triggers: fullTriggers.map((t) =>
+          t.table === "posted_gifts" && t.trigger.endsWith("_no_mutate")
+            ? {
+                ...t,
+                has_when: true,
+                definition:
+                  "CREATE TRIGGER posted_gifts_no_mutate BEFORE UPDATE OR DELETE ON public.posted_gifts FOR EACH ROW WHEN ((current_setting('app.x', true) IS DISTINCT FROM 'on')) EXECUTE FUNCTION private.refuse_posted_fact_mutation()",
+              }
+            : t,
+        ),
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TRIGGER_NARROWED posted_gifts");
+
+    expect(
+      evalSnap({
+        posted_triggers: fullTriggers.map((t) =>
+          t.table === "posted_gift_lines" && t.trigger.endsWith("_no_mutate")
+            ? { ...t, level: "STATEMENT" }
+            : t,
+        ),
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TRIGGER_NARROWED posted_gift_lines");
+
+    expect(
+      evalSnap({
+        tables: POSTED_IMMUTABLE_TABLES.filter((t) => t !== "posted_gifts").map(
+          (t) => table(t),
+        ),
+        posted_tables: fullPostedTables.map((pt) =>
+          pt.canonical === "posted_gifts"
+            ? { ...pt, schema: "scratch", table: "posted_gifts_moved" }
+            : pt,
+        ),
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TABLE_MOVED posted_gifts");
+
+    expect(
+      evalSnap({
+        tables: POSTED_IMMUTABLE_TABLES.filter(
+          (t) => t !== "gift_receipt_facts",
+        ).map((t) => table(t)),
+        posted_tables: fullPostedTables.filter(
+          (pt) => pt.canonical !== "gift_receipt_facts",
+        ),
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TABLE_MISSING gift_receipt_facts");
+  });
+
+  it("A2 Part 2: scan decodes E-strings and U& identifiers and refuses DROP TABLE, RENAME, SET SCHEMA and DROP COLUMN on posted tables", () => {
+    const bypasses: Array<[string, string, string]> = [
+      [
+        "E-string with escaped quote before DISABLE TRIGGER",
+        "20261201000020_estring_disable.sql",
+        "ALTER TABLE public.posted_gift_lines ALTER COLUMN currency SET DEFAULT E'\\';', DISABLE TRIGGER posted_gift_lines_no_mutate;",
+      ],
+      [
+        "U& unicode-escaped posted table name",
+        "20261201000021_unicode_table.sql",
+        'ALTER TABLE public.U&"posted_gift_line\\0073" DISABLE TRIGGER posted_gift_lines_no_mutate;',
+      ],
+      [
+        "U& unicode-escaped posted table name with custom UESCAPE",
+        "20261201000022_unicode_table_uescape.sql",
+        "ALTER TABLE public.U&\"posted_gift_line!0073\" UESCAPE '!' DISABLE TRIGGER posted_gift_lines_no_mutate;",
+      ],
+      [
+        "U& unicode-escaped refusal function name",
+        "20261201000023_unicode_fn.sql",
+        'CREATE OR REPLACE FUNCTION private.U&"refuse_posted_fact_mutatio\\006E"() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;',
+      ],
+      [
+        "ALTER TABLE RENAME TO on posted table",
+        "20261201000024_rename_table.sql",
+        "ALTER TABLE public.posted_gift_lines RENAME TO pgl_tmp;",
+      ],
+      [
+        "ALTER TABLE SET SCHEMA on posted table",
+        "20261201000025_set_schema.sql",
+        "ALTER TABLE public.posted_gift_lines SET SCHEMA scratch;",
+      ],
+      [
+        "ALTER TABLE DROP COLUMN on posted table",
+        "20261201000026_drop_column.sql",
+        "ALTER TABLE public.posted_gift_lines DROP COLUMN amount CASCADE;",
+      ],
+      [
+        "ALTER TABLE DROP (implicit COLUMN) on posted table",
+        "20261201000027_drop_column_short.sql",
+        "ALTER TABLE public.posted_gift_lines DROP amount CASCADE;",
+      ],
+      [
+        "ALTER TABLE RENAME COLUMN on posted table",
+        "20261201000028_rename_column.sql",
+        "ALTER TABLE public.posted_gift_lines RENAME COLUMN amount_new TO amount;",
+      ],
+      [
+        "DROP TABLE on posted table",
+        "20261201000029_drop_table.sql",
+        "DROP TABLE public.gift_receipt_facts;",
+      ],
+      [
+        "multi-target DROP TABLE naming a posted table",
+        "20261201000030_drop_table_multi.sql",
+        "DROP TABLE IF EXISTS public.other_tmp, public.posted_gifts CASCADE;",
+      ],
+    ];
+
+    for (const [label, file, sql] of bypasses) {
+      const failures = evaluatePostedMigrationSources([{ file, sql }]);
+      expect(failures.length, label).toBeGreaterThan(0);
+    }
+  });
+
+  it("A2 Part 3: states truthfully in gate limit and tenant-guard.md what no layer can see (row edit leaving catalog as found, by any spelling)", () => {
+    const scanLimit = String(
+      (tenantRlsCatalog as Record<string, unknown>)
+        .POSTED_IMMUTABILITY_SCAN_LIMIT ?? "",
+    );
+    expect(scanLimit).toMatch(/posted rows/i);
+    expect(scanLimit).toMatch(/leaves the catalog as it found it/i);
+    expect(scanLimit).toMatch(/by any spelling/i);
+    expect(scanLimit).toMatch(/reviewer/i);
+
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    expect(doc).toMatch(
+      /changes posted rows and leaves the catalog as it found it/i,
+    );
+    expect(doc).toMatch(/by any spelling/i);
+  });
 });

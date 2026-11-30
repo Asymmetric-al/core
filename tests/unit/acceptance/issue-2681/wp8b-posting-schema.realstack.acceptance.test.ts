@@ -6,6 +6,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  TENANT_RLS_CATALOG_SQL,
+  buildPostedImmutabilityProbe,
+  evaluateTenantRlsCatalog,
+} from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
@@ -422,6 +428,106 @@ describe.skipIf(!ADMIN_URL)(
         expect(gateRun.code).toBe("55000");
         expect(gateRun.message).toMatch(/=1\b/);
         expect(gateRun.message).not.toContain(String(gift.id));
+      }));
+
+    it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
+      inTx(db, async () => {
+        const readSnapshot = async () => {
+          const r = await db.query(TENANT_RLS_CATALOG_SQL);
+          const raw = Object.values(r.rows[0]!)[0];
+          return typeof raw === "string"
+            ? JSON.parse(raw)
+            : (raw as Record<string, unknown>);
+        };
+        const probeBody = buildPostedImmutabilityProbe()
+          .replace(/^\s*BEGIN;\s*/i, "")
+          .replace(/\s*ROLLBACK;\s*$/i, "");
+
+        await role(db, null);
+
+        const cleanProbe = await attempt(db, probeBody);
+        expect(cleanProbe.ok, cleanProbe.message ?? "").toBe(true);
+
+        await db.query("SAVEPOINT narrowed_col");
+        await db.query(
+          "DROP TRIGGER posted_gifts_no_mutate ON public.posted_gifts",
+        );
+        await db.query(
+          `CREATE TRIGGER posted_gifts_no_mutate
+             BEFORE UPDATE OF amount OR DELETE ON public.posted_gifts
+             FOR EACH ROW
+             EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        );
+        await db.query(
+          "ALTER TABLE public.posted_gifts ENABLE ALWAYS TRIGGER posted_gifts_no_mutate",
+        );
+
+        const narrowedSnap = await readSnapshot();
+        const narrowedVerdict = evaluateTenantRlsCatalog(
+          narrowedSnap,
+          { entries: [] },
+          { entries: [] },
+        );
+        expect(
+          narrowedVerdict.failures.map((f: { code: string; table?: string }) =>
+            `${f.code} ${f.table ?? ""}`.trim(),
+          ),
+        ).toContain("POSTED_IMMUTABILITY_TRIGGER_NARROWED posted_gifts");
+
+        const narrowedProbe = await attempt(db, probeBody);
+        expect(narrowedProbe.ok).toBe(false);
+        expect(narrowedProbe.message).toMatch(/posted_gifts\./);
+        await db.query("ROLLBACK TO SAVEPOINT narrowed_col");
+
+        await db.query("SAVEPOINT narrowed_when");
+        await db.query(
+          "DROP TRIGGER posted_gifts_no_mutate ON public.posted_gifts",
+        );
+        await db.query(
+          `CREATE TRIGGER posted_gifts_no_mutate
+             BEFORE UPDATE OR DELETE ON public.posted_gifts
+             FOR EACH ROW
+             WHEN (pg_catalog.current_setting('app.bypass_posted', true) IS DISTINCT FROM 'on')
+             EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        );
+        await db.query(
+          "ALTER TABLE public.posted_gifts ENABLE ALWAYS TRIGGER posted_gifts_no_mutate",
+        );
+
+        const whenSnap = await readSnapshot();
+        const whenVerdict = evaluateTenantRlsCatalog(
+          whenSnap,
+          { entries: [] },
+          { entries: [] },
+        );
+        expect(
+          whenVerdict.failures.map((f: { code: string; table?: string }) =>
+            `${f.code} ${f.table ?? ""}`.trim(),
+          ),
+        ).toContain("POSTED_IMMUTABILITY_TRIGGER_NARROWED posted_gifts");
+        await db.query("ROLLBACK TO SAVEPOINT narrowed_when");
+
+        await db.query("SAVEPOINT renamed_tbl");
+        await db.query(
+          "ALTER TABLE public.posted_gifts RENAME TO posted_gifts_renamed_probe",
+        );
+        const renamedSnap = await readSnapshot();
+        const renamedVerdict = evaluateTenantRlsCatalog(
+          renamedSnap,
+          { entries: [] },
+          { entries: [] },
+        );
+        const renamedCodes = renamedVerdict.failures.map(
+          (f: { code: string; table?: string }) =>
+            `${f.code} ${f.table ?? ""}`.trim(),
+        );
+        expect(renamedCodes).toContain(
+          "POSTED_IMMUTABILITY_TABLE_MOVED posted_gifts",
+        );
+        expect(renamedCodes).toContain(
+          "POSTED_IMMUTABILITY_TABLE_MISSING posted_gifts",
+        );
+        await db.query("ROLLBACK TO SAVEPOINT renamed_tbl");
       }));
   },
 );
