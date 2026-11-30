@@ -1706,7 +1706,6 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
     createStripeClientMock.mockReturnValueOnce({
       paymentIntents: { retrieve },
     } as never);
-    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_repeat_reader");
     const reading = await paymentStateFor(
       { account: "acct_alpha1", paymentIntentId: "pi_read1" },
       "sk_test_repeat_reader",
@@ -1725,7 +1724,6 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
       currency: "usd",
       livemode: false,
     });
-    vi.unstubAllEnvs();
   });
 
   it("a live key is refused before any client is made", async () => {
