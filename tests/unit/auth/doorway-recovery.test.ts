@@ -486,6 +486,34 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     ).toContain(`Bearer ${verified.accessToken}`);
     expect(calls.some((c) => c.method === "PUT")).toBe(true);
   });
+  it("once the provider has taken the new password, a landing the records refuse at confirmation (link replaced or landing expired meanwhile) still advances the login's epoch, so every earlier link ends, and the person reads 410 (confirmation N1)", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    h.confirm.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
+    expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("a password the provider refuses advances no epoch: nothing was taken (confirmation N1, guard)", async () => {
+    provider({ saveRefusal: "weak_password" });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(422);
+    expect(h.advance).not.toHaveBeenCalled();
+  });
+
   it("after the save, a confirmation outage ends the landing by the epoch and still signs the person in, saving once (fix round F1: the confirmation follows the save; base: 503 and a retry on the held session)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const calls = provider();

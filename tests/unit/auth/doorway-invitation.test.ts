@@ -323,6 +323,54 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(h.verified.signOut).toHaveBeenCalled();
   });
 
+  it("for a new person, once the provider has taken the password, a refusal of the invitation (409 or 410) or of the landing's confirmation still advances the login's epoch, while an outage keeps the landing for a retry (confirmation N1)", async () => {
+    h.open.mockResolvedValue(opening(true));
+    const act = () =>
+      producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
+    for (const [refusal, status] of [
+      [
+        {
+          ok: false,
+          status: 403,
+          code: "INVITATION_INVALID",
+          error: "Invitation is invalid or no longer available",
+        },
+        410,
+      ],
+      [
+        {
+          ok: false,
+          status: 409,
+          code: "WORKER_HAS_LOGIN",
+          error: "This worker already has a login.",
+        },
+        409,
+      ],
+    ] as const) {
+      h.advance.mockClear();
+      h.accept.mockResolvedValueOnce(refusal);
+      expect((await act()).status).toBe(status);
+      expect(h.advance).toHaveBeenCalledWith(USER.id);
+    }
+    h.advance.mockClear();
+    h.confirm.mockResolvedValueOnce(false);
+    expect((await act()).status).toBe(410);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
+
+    h.advance.mockClear();
+    h.accept.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      code: "RETRY",
+      error: "This organization is busy right now. Try again.",
+    });
+    expect((await act()).status).toBe(503);
+    expect(h.advance).not.toHaveBeenCalled();
+  });
+
   it("for a new person, a stash the records refuse stops before any session, save or acceptance (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
     h.stash.mockResolvedValue(false);
