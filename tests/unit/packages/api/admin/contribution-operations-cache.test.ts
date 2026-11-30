@@ -16,7 +16,7 @@ const {
   loadCorrectionApprovalPolicyMock,
   getAuthContextMock,
   requireRoleMock,
-  resolveViewerProviderDashboardTestModeMock,
+  resolveViewerProviderDashboardModeMock,
   revalidateTagMock,
 } = vi.hoisted(() => ({
   executeContributionActionMock: vi.fn(),
@@ -25,7 +25,7 @@ const {
   loadCorrectionApprovalPolicyMock: vi.fn(),
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
-  resolveViewerProviderDashboardTestModeMock: vi.fn(),
+  resolveViewerProviderDashboardModeMock: vi.fn(),
   revalidateTagMock: vi.fn(),
 }));
 
@@ -78,8 +78,7 @@ vi.mock(
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
   () => ({
-    resolveViewerProviderDashboardTestMode:
-      resolveViewerProviderDashboardTestModeMock,
+    resolveViewerProviderDashboardMode: resolveViewerProviderDashboardModeMock,
   }),
 );
 
@@ -162,7 +161,7 @@ describe("contribution route cache invalidation", () => {
       actionType: "amount_correction",
     });
     loadCorrectionApprovalPolicyMock.mockResolvedValue({});
-    resolveViewerProviderDashboardTestModeMock.mockResolvedValue(false);
+    resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
     executeContributionActionMock.mockResolvedValue(appliedResult());
     decideContributionCorrectionRequestMock.mockResolvedValue({
       request: { id: "request-1", status: "approved" },
@@ -345,7 +344,7 @@ describe("contribution route cache invalidation", () => {
   it.each(["direct", "approval"])(
     "invalidates an applied %s write before a later projection failure",
     async (route) => {
-      resolveViewerProviderDashboardTestModeMock.mockRejectedValue(
+      resolveViewerProviderDashboardModeMock.mockRejectedValue(
         new Error("Projection unavailable"),
       );
 

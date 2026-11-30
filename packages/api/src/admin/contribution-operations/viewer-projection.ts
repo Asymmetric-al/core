@@ -2,7 +2,11 @@ import {
   canDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
-import { stripeDashboardUrls } from "./provider-dashboard";
+import {
+  providerDashboardModeOfGift,
+  stripeDashboardUrls,
+  type ProviderDashboardMode,
+} from "./provider-dashboard";
 import { evaluateReceiptDeliveryOptions } from "./receipt-delivery";
 import {
   buildCorrectionActionAvailability,
@@ -98,14 +102,7 @@ export interface ContributionViewerProjectionOptions {
    * (`resolveCorrectionApprovalPolicy(null)`).
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
-  /**
-   * True when the tenant's resolved Stripe key is a test-mode key
-   * (sk_test_/rk_test_); dashboard proof links then point at
-   * https://dashboard.stripe.com/test/... Resolved server-side (route) only
-   * for viewers holding contributions.use_provider_actions. Defaults to
-   * live-mode links.
-   */
-  providerDashboardTestMode?: boolean;
+  providerDashboardMode?: ProviderDashboardMode | null;
 }
 
 export type ProjectContributionDetailOptions =
@@ -283,7 +280,10 @@ export function projectContributionDetailForViewer(
       dashboardUrls: stripeDashboardUrls({
         paymentIntentId,
         chargeId,
-        testMode: options.providerDashboardTestMode ?? false,
+        mode: providerDashboardModeOfGift(
+          detail.payment.stripe.livemode,
+          options.providerDashboardMode,
+        ),
       }),
     },
   };

@@ -1175,7 +1175,15 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         (url) => url.pathname === "/api/donor/payment-methods",
         (route) =>
           route.request().method() === "GET"
-            ? json(route, { status: "not_linked", methods: [] })
+            ? json(
+                route,
+                {
+                  code: "billing_unavailable",
+                  error:
+                    "Saved payment methods and billing settings aren't available here yet.",
+                },
+                503,
+              )
             : route.continue(),
       );
       const feedRequests: string[] = [];

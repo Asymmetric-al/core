@@ -1,10 +1,11 @@
 import { serverEnv } from "@asym/env";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  isStripeTestModeKey,
-  resolveViewerProviderDashboardTestMode,
+  resolveViewerProviderDashboardMode,
   stripeDashboardUrls,
+  stripeModeOfKey,
 } from "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -50,48 +51,68 @@ function createTenantReadStub(options: {
   };
 }
 
-/**
- * With SKIP_ENV_VALIDATION the env export is a plain runtime object, so
- * overriding the platform fallback key directly keeps these tests hermetic
- * even when the host shell exports STRIPE_SECRET_KEY.
- */
-async function withPlatformStripeKey<T>(
-  key: string | undefined,
-  run: () => Promise<T>,
-): Promise<T> {
-  const envRecord = serverEnv as unknown as Record<string, unknown>;
-  const previousKey = envRecord.STRIPE_SECRET_KEY;
-  envRecord.STRIPE_SECRET_KEY = key;
-  try {
-    return await run();
-  } finally {
-    envRecord.STRIPE_SECRET_KEY = previousKey;
-  }
-}
+const envRecord = serverEnv as unknown as Record<string, unknown>;
+let previousKey: unknown;
+
+beforeEach(() => {
+  previousKey = envRecord.STRIPE_SECRET_KEY;
+  envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
+});
+
+afterEach(() => {
+  envRecord.STRIPE_SECRET_KEY = previousKey;
+});
+
+const resolve = (client: AdminSupabaseClient, viewerCapabilities: string[]) =>
+  resolveViewerProviderDashboardMode({
+    supabaseAdmin: client,
+    tenantId: TENANT_ID,
+    viewerCapabilities,
+  });
 
 describe("admin/contribution-operations/provider-dashboard", () => {
-  describe("isStripeTestModeKey", () => {
-    it("recognizes test-mode secret and restricted keys", () => {
-      expect(isStripeTestModeKey("sk_test_abc")).toBe(true);
-      expect(isStripeTestModeKey("rk_test_abc")).toBe(true);
+  it("AL-2681 part C-3: the contribution detail read selects the gift's recorded livemode", () => {
+    const source = readFileSync(
+      new URL(
+        "../../../../../packages/api/src/admin/contribution-operations/operations.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const detailRead = source.slice(
+      source.indexOf("async function loadContributionOperationDetail"),
+    );
+    const select = /\.select\(\s*"([^"]+)"/.exec(detailRead)?.[1] ?? "";
+
+    expect(select.split(/,\s*/)).toContain("livemode");
+  });
+
+  describe("stripeModeOfKey", () => {
+    it("reads test mode from test secret and restricted keys", () => {
+      expect(stripeModeOfKey("sk_test_abc")).toBe("test");
+      expect(stripeModeOfKey("rk_test_abc")).toBe("test");
     });
 
-    it("treats live keys and missing keys as live mode", () => {
-      expect(isStripeTestModeKey("sk_live_abc")).toBe(false);
-      expect(isStripeTestModeKey("rk_live_abc")).toBe(false);
-      expect(isStripeTestModeKey("")).toBe(false);
-      expect(isStripeTestModeKey(null)).toBe(false);
-      expect(isStripeTestModeKey(undefined)).toBe(false);
+    it("reads live mode from live secret and restricted keys", () => {
+      expect(stripeModeOfKey("sk_live_abc")).toBe("live");
+      expect(stripeModeOfKey("rk_live_abc")).toBe("live");
+    });
+
+    it("AL-2681 part C-3: a missing or unrecognised key has no mode, never live by default", () => {
+      expect(stripeModeOfKey("")).toBeNull();
+      expect(stripeModeOfKey(null)).toBeNull();
+      expect(stripeModeOfKey(undefined)).toBeNull();
+      expect(stripeModeOfKey("whsec_abc")).toBeNull();
     });
   });
 
   describe("stripeDashboardUrls", () => {
-    it("builds live-mode dashboard urls by default targets", () => {
+    it("builds live-mode dashboard urls", () => {
       expect(
         stripeDashboardUrls({
           paymentIntentId: "pi_1",
           chargeId: "ch_1",
-          testMode: false,
+          mode: "live",
         }),
       ).toEqual({
         paymentIntent: "https://dashboard.stripe.com/payments/pi_1",
@@ -99,12 +120,12 @@ describe("admin/contribution-operations/provider-dashboard", () => {
       });
     });
 
-    it("inserts /test after the host for test-mode tenants", () => {
+    it("inserts /test after the host for test mode", () => {
       expect(
         stripeDashboardUrls({
           paymentIntentId: "pi_1",
           chargeId: "ch_1",
-          testMode: true,
+          mode: "test",
         }),
       ).toEqual({
         paymentIntent: "https://dashboard.stripe.com/test/payments/pi_1",
@@ -112,110 +133,71 @@ describe("admin/contribution-operations/provider-dashboard", () => {
       });
     });
 
+    it("AL-2681 part C-3: with no mode there is no link", () => {
+      expect(
+        stripeDashboardUrls({
+          paymentIntentId: "pi_1",
+          chargeId: "ch_1",
+          mode: null,
+        }),
+      ).toEqual({ paymentIntent: null, charge: null });
+    });
+
     it("returns null links for missing provider ids", () => {
       expect(
         stripeDashboardUrls({
           paymentIntentId: null,
           chargeId: null,
-          testMode: true,
+          mode: "test",
         }),
       ).toEqual({ paymentIntent: null, charge: null });
     });
   });
 
-  describe("resolveViewerProviderDashboardTestMode", () => {
-    it("never resolves the tenant key for viewers without the provider capability", async () => {
+  describe("resolveViewerProviderDashboardMode", () => {
+    it("never reads the tenant row for viewers without the provider capability", async () => {
       const stub = createTenantReadStub({ stripeSecretKey: "sk_test_tenant" });
 
-      const testMode = await resolveViewerProviderDashboardTestMode({
-        supabaseAdmin: stub.client,
-        tenantId: TENANT_ID,
-        viewerCapabilities: [
+      await expect(
+        resolve(stub.client, [
           "contributions.view_detail",
           "contributions.request_corrections",
-        ],
-      });
-
-      expect(testMode).toBe(false);
+        ]),
+      ).resolves.toBeNull();
       expect(stub.tenantReads).toBe(0);
     });
 
-    it("resolves test mode from a tenant sk_test_ key for provider-capable viewers", async () => {
+    it("reads test mode from a stored sk_test_ key for provider-capable viewers", async () => {
       const stub = createTenantReadStub({ stripeSecretKey: "sk_test_tenant" });
 
-      await expect(
-        resolveViewerProviderDashboardTestMode({
-          supabaseAdmin: stub.client,
-          tenantId: TENANT_ID,
-          viewerCapabilities: [PROVIDER_CAPABILITY],
-        }),
-      ).resolves.toBe(true);
+      await expect(resolve(stub.client, [PROVIDER_CAPABILITY])).resolves.toBe(
+        "test",
+      );
       expect(stub.tenantReads).toBe(1);
     });
 
-    it("resolves live mode from a tenant live key", async () => {
+    it("reads live mode from a stored live key", async () => {
       const stub = createTenantReadStub({ stripeSecretKey: "sk_live_tenant" });
 
-      await expect(
-        resolveViewerProviderDashboardTestMode({
-          supabaseAdmin: stub.client,
-          tenantId: TENANT_ID,
-          viewerCapabilities: [PROVIDER_CAPABILITY],
-        }),
-      ).resolves.toBe(false);
+      await expect(resolve(stub.client, [PROVIDER_CAPABILITY])).resolves.toBe(
+        "live",
+      );
     });
 
-    it("falls back to the platform key when the tenant has none, mirroring the refund adapter", async () => {
+    it("AL-2681 part C-3: a tenant with no stored key has no mode, though the platform key is set", async () => {
       const stub = createTenantReadStub({ stripeSecretKey: null });
 
-      await withPlatformStripeKey("sk_test_platform", async () => {
-        await expect(
-          resolveViewerProviderDashboardTestMode({
-            supabaseAdmin: stub.client,
-            tenantId: TENANT_ID,
-            viewerCapabilities: [PROVIDER_CAPABILITY],
-          }),
-        ).resolves.toBe(true);
-      });
+      await expect(
+        resolve(stub.client, [PROVIDER_CAPABILITY]),
+      ).resolves.toBeNull();
     });
 
-    it("resolves live mode when neither the tenant nor the platform has a key", async () => {
+    it("AL-2681 part C-3: a missing tenant row has no mode", async () => {
       const stub = createTenantReadStub({ tenantRow: null });
 
-      await withPlatformStripeKey(undefined, async () => {
-        await expect(
-          resolveViewerProviderDashboardTestMode({
-            supabaseAdmin: stub.client,
-            tenantId: TENANT_ID,
-            viewerCapabilities: [PROVIDER_CAPABILITY],
-          }),
-        ).resolves.toBe(false);
-      });
-    });
-
-    it("drives test-mode proof links through the detail projection like the GET route", async () => {
-      const stub = createTenantReadStub({ stripeSecretKey: "sk_test_tenant" });
-      const viewerCapabilities = [PROVIDER_CAPABILITY];
-
-      // Mirrors route.ts GET: resolve the boolean server-side, then hand only
-      // the boolean to the viewer projection.
-      const providerDashboardTestMode =
-        await resolveViewerProviderDashboardTestMode({
-          supabaseAdmin: stub.client,
-          tenantId: TENANT_ID,
-          viewerCapabilities,
-        });
-
-      expect(
-        stripeDashboardUrls({
-          paymentIntentId: "pi_route",
-          chargeId: "ch_route",
-          testMode: providerDashboardTestMode,
-        }),
-      ).toEqual({
-        paymentIntent: "https://dashboard.stripe.com/test/payments/pi_route",
-        charge: "https://dashboard.stripe.com/test/charges/ch_route",
-      });
+      await expect(
+        resolve(stub.client, [PROVIDER_CAPABILITY]),
+      ).resolves.toBeNull();
     });
 
     it("surfaces tenant read failures instead of guessing a mode", async () => {
@@ -223,13 +205,9 @@ describe("admin/contribution-operations/provider-dashboard", () => {
         error: { message: "tenants unavailable" },
       });
 
-      await expect(
-        resolveViewerProviderDashboardTestMode({
-          supabaseAdmin: stub.client,
-          tenantId: TENANT_ID,
-          viewerCapabilities: [PROVIDER_CAPABILITY],
-        }),
-      ).rejects.toThrow("tenants unavailable");
+      await expect(resolve(stub.client, [PROVIDER_CAPABILITY])).rejects.toThrow(
+        "tenants unavailable",
+      );
     });
   });
 });

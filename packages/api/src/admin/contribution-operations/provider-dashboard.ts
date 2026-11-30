@@ -2,36 +2,43 @@ import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-/**
- * Mode-aware Stripe dashboard proof links (issue #266).
- *
- * Test-mode charges only resolve under https://dashboard.stripe.com/test/...,
- * so the provider proof drawer must know which mode the tenant's Stripe key
- * runs in. Only a boolean ever leaves the key resolution — the secret key is
- * never returned, logged, or attached to the projection.
- */
+export type ProviderDashboardMode = "test" | "live";
 
-const STRIPE_TEST_MODE_KEY_PREFIXES = ["sk_test_", "rk_test_"] as const;
+const STRIPE_KEY_MODES: ReadonlyArray<[string, ProviderDashboardMode]> = [
+  ["sk_test_", "test"],
+  ["rk_test_", "test"],
+  ["sk_live_", "live"],
+  ["rk_live_", "live"],
+];
 
-const STRIPE_LIVE_DASHBOARD_BASE_URL = "https://dashboard.stripe.com";
-const STRIPE_TEST_DASHBOARD_BASE_URL = "https://dashboard.stripe.com/test";
+const STRIPE_DASHBOARD_BASE_URL: Record<ProviderDashboardMode, string> = {
+  live: "https://dashboard.stripe.com",
+  test: "https://dashboard.stripe.com/test",
+};
 
-export function isStripeTestModeKey(
+export function stripeModeOfKey(
   secretKey: string | null | undefined,
-): boolean {
-  if (!secretKey) {
-    return false;
-  }
-
-  return STRIPE_TEST_MODE_KEY_PREFIXES.some((prefix) =>
-    secretKey.startsWith(prefix),
+): ProviderDashboardMode | null {
+  if (!secretKey) return null;
+  return (
+    STRIPE_KEY_MODES.find(([prefix]) => secretKey.startsWith(prefix))?.[1] ??
+    null
   );
+}
+
+export function providerDashboardModeOfGift(
+  livemode: boolean | null | undefined,
+  storedKeyMode: ProviderDashboardMode | null | undefined,
+): ProviderDashboardMode | null {
+  if (livemode === true) return "live";
+  if (livemode === false) return "test";
+  return storedKeyMode ?? null;
 }
 
 export interface StripeDashboardUrlsInput {
   paymentIntentId: string | null;
   chargeId: string | null;
-  testMode: boolean;
+  mode: ProviderDashboardMode | null;
 }
 
 export interface StripeDashboardUrls {
@@ -39,13 +46,11 @@ export interface StripeDashboardUrls {
   charge: string | null;
 }
 
-/** Pure URL builder: inserts /test after the host for test-mode tenants. */
 export function stripeDashboardUrls(
   input: StripeDashboardUrlsInput,
 ): StripeDashboardUrls {
-  const baseUrl = input.testMode
-    ? STRIPE_TEST_DASHBOARD_BASE_URL
-    : STRIPE_LIVE_DASHBOARD_BASE_URL;
+  if (!input.mode) return { paymentIntent: null, charge: null };
+  const baseUrl = STRIPE_DASHBOARD_BASE_URL[input.mode];
 
   return {
     paymentIntent: input.paymentIntentId
@@ -55,41 +60,22 @@ export function stripeDashboardUrls(
   };
 }
 
-/**
- * Resolves whether the tenant's effective Stripe key is a test-mode key,
- * using the same tenant-key-then-platform-fallback order as the refund
- * adapter. Returns only the boolean; the key itself never leaves this
- * function. A missing key resolves to live mode — the drawer then simply
- * links to the live dashboard, which is the pre-existing behavior.
- */
-export async function resolveProviderDashboardTestMode(input: {
+export async function resolveProviderDashboardMode(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
-}): Promise<boolean> {
-  const secretKey = await loadTenantStripeSecretKey(input);
-
-  return isStripeTestModeKey(secretKey);
+}): Promise<ProviderDashboardMode | null> {
+  return stripeModeOfKey(await loadTenantStripeSecretKey(input));
 }
 
-/**
- * Route-side gate: the Stripe key is resolved ONLY when the viewer holds
- * contributions.use_provider_actions — unauthorized viewers get their
- * providerProof nulled by the projection anyway, so the tenant key row is
- * never read on their behalf.
- */
-export async function resolveViewerProviderDashboardTestMode(input: {
+export async function resolveViewerProviderDashboardMode(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   viewerCapabilities: string[];
-}): Promise<boolean> {
-  const hasProviderAccess = input.viewerCapabilities.includes(
-    "contributions.use_provider_actions",
-  );
-  if (!hasProviderAccess) {
-    return false;
-  }
+}): Promise<ProviderDashboardMode | null> {
+  if (!input.viewerCapabilities.includes("contributions.use_provider_actions"))
+    return null;
 
-  return resolveProviderDashboardTestMode({
+  return resolveProviderDashboardMode({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
   });
