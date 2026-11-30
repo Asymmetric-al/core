@@ -53,13 +53,10 @@ GRANT SELECT,INSERT,UPDATE ON public.ministry_profile_revisions TO tenant_guard;
 CREATE POLICY profile_revision_read ON public.ministry_profile_revisions FOR SELECT TO authenticated USING (
   tenant_id=(SELECT authz.current_tenant_id()) AND (
     (SELECT authz.assignment_holds('updates.review')) OR
-    (NOT safety_withdrawn AND (
-      review_state='approved' OR (
-        author_user_id=(SELECT authz.current_user_id())
-        AND (SELECT authz.assignment_is('missionary'))
-        AND ministry_assignment_id IN (SELECT authz.caller_missionary_ids())
-      )
-    ))
+    (NOT safety_withdrawn
+      AND author_user_id=(SELECT authz.current_user_id())
+      AND (SELECT authz.assignment_is('missionary'))
+      AND ministry_assignment_id IN (SELECT authz.caller_missionary_ids()))
   )
 );
 CREATE POLICY tenant_guard_isolation ON public.ministry_profile_revisions FOR ALL TO tenant_guard
@@ -302,22 +299,17 @@ $$;
 COMMENT ON FUNCTION private.worker_public_name_for(UUID,UUID) IS
   'For a publishable worker, the public alias, approved profile display name, then Party display name. A restricted or do-not-publish worker yields only an alias or NULL.';
 
-CREATE FUNCTION authz.media_use_is_live(p_tenant_id UUID,p_post_id UUID,p_content_version INTEGER,p_profile_revision_id UUID)
-RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
-  SELECT CASE WHEN p_profile_revision_id IS NULL THEN authz.media_use_is_live(p_tenant_id,p_post_id,p_content_version)
-    ELSE EXISTS(SELECT 1 FROM public.ministry_profile_revisions r WHERE r.tenant_id=p_tenant_id AND r.id=p_profile_revision_id AND r.review_state='approved') END;
-$$;
-REVOKE ALL ON FUNCTION authz.media_use_is_live(UUID,UUID,INTEGER,UUID) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION authz.media_use_is_live(UUID,UUID,INTEGER,UUID) TO authenticated;
-
 CREATE FUNCTION authz.approved_profile_photo_uses(p_asset_id UUID)
 RETURNS TABLE(tenant_id UUID,revision_id UUID) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT u.tenant_id,u.profile_revision_id FROM public.media_uses u
     JOIN public.media_assets a ON a.tenant_id=u.tenant_id AND a.id=u.asset_id AND a.status='ready'
     JOIN public.tenants t ON t.id=u.tenant_id AND t.status='active'
     JOIN public.ministry_profile_revisions r ON r.tenant_id=u.tenant_id AND r.id=u.profile_revision_id
+    JOIN public.missionaries m ON m.tenant_id=r.tenant_id AND m.id=r.ministry_assignment_id
+    JOIN public.parties p ON p.tenant_id=m.tenant_id AND p.id=m.party_id
    WHERE u.tenant_id=(SELECT authz.current_tenant_id()) AND u.asset_id=p_asset_id
-     AND r.review_state='approved' AND NOT r.safety_withdrawn;
+     AND r.review_state='approved' AND NOT r.safety_withdrawn
+     AND p.security_level IN ('standard','sensitive') AND NOT p.do_not_publish;
 $$;
 REVOKE ALL ON FUNCTION authz.approved_profile_photo_uses(UUID) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION authz.approved_profile_photo_uses(UUID) TO authenticated;
@@ -398,8 +390,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT EXISTS (
-    SELECT 1 FROM authz.approved_profile_photo_uses(p_asset_id) u
-     WHERE authz.media_use_is_live(u.tenant_id,NULL,NULL,u.revision_id)
+    SELECT 1 FROM authz.approved_profile_photo_uses(p_asset_id)
   ) OR COALESCE(
            pg_catalog.bool_or(
              candidate.own_pending

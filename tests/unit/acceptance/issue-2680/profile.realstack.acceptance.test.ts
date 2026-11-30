@@ -230,14 +230,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "approved",
-      recordFor: [
-        "author",
-        "other",
-        "follower",
-        "donor",
-        "reviewer",
-        "revokedDonor",
-      ],
+      recordFor: ["author", "reviewer"],
       photoFor: [
         "author",
         "other",
@@ -268,14 +261,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "approved",
-      recordFor: [
-        "author",
-        "other",
-        "follower",
-        "donor",
-        "reviewer",
-        "revokedDonor",
-      ],
+      recordFor: ["author", "reviewer"],
       photoFor: [
         "author",
         "other",
@@ -301,14 +287,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectMatrix(second, nextPhoto, {
       story: "Replacement",
       state: "approved",
-      recordFor: [
-        "author",
-        "other",
-        "follower",
-        "donor",
-        "reviewer",
-        "revokedDonor",
-      ],
+      recordFor: ["author", "reviewer"],
       photoFor: [
         "author",
         "other",
@@ -395,13 +374,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       const asset = await ready(author);
       const revision = await submit("Approved automatically", asset);
-      expect(await rows(donor, revision)).toHaveLength(1);
+      expect(await media(donor, asset)).toBe(true);
+      expect(await rows(donor, revision)).toEqual([]);
       expect(await uses(revision)).toEqual([{ asset_id: asset }]);
       const restrict = (safety: string, hide: boolean) =>
         `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(safety)},'Cedar',${hide ? "true" : "null"},'Safety review')`;
       await act(admin, restrict("standard", false));
       await act(admin, restrict("sensitive", false));
-      expect(await rows(donor, revision)).toHaveLength(1);
+      expect(await media(donor, asset)).toBe(true);
       await act(
         admin,
         restrict(
@@ -451,14 +431,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await expectMatrix(retry, retryAsset, {
         story: "Retry after rejection",
         state: "approved",
-        recordFor: [
-          "author",
-          "other",
-          "follower",
-          "donor",
-          "reviewer",
-          "revokedDonor",
-        ],
+        recordFor: ["author", "reviewer"],
         photoFor: [
           "author",
           "other",
@@ -473,14 +446,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await expectMatrix(autoAgain, autoAgainAsset, {
         story: "Automatic resumes",
         state: "approved",
-        recordFor: [
-          "author",
-          "other",
-          "follower",
-          "donor",
-          "reviewer",
-          "revokedDonor",
-        ],
+        recordFor: ["author", "reviewer"],
         photoFor: [
           "author",
           "other",
@@ -514,4 +480,68 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       });
     },
   );
+
+  it("R4: no signed-in member besides author and reviewer reads an approved display_name directly from ministry_profile_revisions even when a sensitive worker has an alias", async () => {
+    await act(
+      admin,
+      `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},'sensitive','Cedar',null,'Sensitive field work')`,
+    );
+    const asset = await ready(author);
+    const revision = String(
+      (
+        await act(
+          author,
+          `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
+        )
+      )[0]!.id,
+    );
+    await act(reviewer, decision(revision, "approve"));
+
+    const projected = await db.query(
+      "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
+      [id.mA],
+    );
+    expect(projected.rows[0]).toEqual({
+      name: "Cedar",
+      profile: {
+        story: "Field story",
+        tagline: "Serving",
+        photo_url: `/api/media/${asset}`,
+      },
+    });
+
+    for (const [label, caller] of [
+      ["donor", donor],
+      ["follower", follower],
+      ["other missionary", other],
+      ["revoked donor", revokedDonor],
+      ["outsider", outsider],
+    ] as const) {
+      const direct = await read(
+        "authenticated",
+        caller,
+        `select display_name, ministry_assignment_id from public.ministry_profile_revisions where review_state='approved' and id=${lit(revision)}`,
+      );
+      expect(direct.code, label).toBeNull();
+      expect(direct.rows, label).toEqual([]);
+      expect(await media(caller, asset), `photo for ${label}`).toBe(
+        label !== "outsider",
+      );
+    }
+
+    for (const [label, caller] of [
+      ["author", author],
+      ["reviewer", reviewer],
+    ] as const) {
+      const direct = await read(
+        "authenticated",
+        caller,
+        `select display_name, ministry_assignment_id from public.ministry_profile_revisions where id=${lit(revision)}`,
+      );
+      expect(direct.code, label).toBeNull();
+      expect(direct.rows, label).toEqual([
+        { display_name: "Legal Name", ministry_assignment_id: id.mA },
+      ]);
+    }
+  });
 });
