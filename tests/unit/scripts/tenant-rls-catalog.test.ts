@@ -3761,7 +3761,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     );
 
     expect(
-      evalCodes(baseSnap([], 1), listed(["contribution_refund_attempts"])),
+      evalCodes(baseSnap([], 1), listed("contribution_refund_attempts")),
     ).toContain("STALE_HAS_POLICY contribution_refund_attempts");
   });
 });

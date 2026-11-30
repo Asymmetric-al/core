@@ -139,6 +139,15 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_entries",
   "gift_receipt_facts",
 ]);
+export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
+  Object.freeze({
+    table: "contribution_refund_attempts",
+    closedByMigration:
+      "20261130051200_wp8b_2a_review_relink_approve_commands.sql",
+    closedMarkerSql:
+      "to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null",
+  }),
+]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";
 export const POSTED_IMMUTABILITY_FUNCTION_FILE =
@@ -567,6 +576,12 @@ select jsonb_build_object(
       order by f.oid::regprocedure::text)
     from pg_proc f
     where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb),
+  'retired_rls_exceptions_open', coalesce((
+    select jsonb_agg(r.table_name order by r.table_name)
+    from (values
+      ${RETIRED_RLS_EXCEPTIONS.map((e) => `('${e.table}', ${e.closedMarkerSql})`).join(",\n      ")}
+    ) as r(table_name, is_closed)
+    where not r.is_closed), '[]'::jsonb),
   'posted_tables', coalesce((
     select jsonb_agg(jsonb_build_object(
       'canonical', pi.canonical,
@@ -1250,13 +1265,24 @@ export function evaluateTenantRlsCatalog(
       edge.table,
       `${edge.constraint} must restrict tenant deletion`,
     );
+  const retiredKnown = new Set(RETIRED_RLS_EXCEPTIONS.map((e) => e.table));
+  const retiredOpen = new Set(
+    (snapshot.retired_rls_exceptions_open ?? []).filter((name) =>
+      retiredKnown.has(name),
+    ),
+  );
   const tenant = snapshot.tables.filter((t) => t.tenant);
   for (const t of tenant) {
     if (!t.rls)
       fail("RLS_DISABLED", t.table, "row level security is not enabled");
     if (!t.force)
       fail("FORCE_MISSING", t.table, "row level security is not forced");
-    if (Number(t.policies) === 0 && usable && !listed.has(t.table))
+    if (
+      Number(t.policies) === 0 &&
+      usable &&
+      !listed.has(t.table) &&
+      !retiredOpen.has(t.table)
+    )
       fail(
         "NO_POLICY_UNLISTED",
         t.table,
@@ -2123,6 +2149,7 @@ function assertSnapshotShape(snapshot) {
     "every_policy",
     "policy_functions",
     "anchor_functions",
+    "retired_rls_exceptions_open",
     "posted_tables",
     "posted_immutability_expected",
     "posted_triggers",
@@ -2205,6 +2232,10 @@ function assertSnapshotShape(snapshot) {
   for (const f of snapshot.policy_functions)
     if (![f?.function, f?.body].every(isText))
       throw incomplete("function a policy calls", f);
+  if (!snapshot.retired_rls_exceptions_open.every(isText))
+    throw incomplete("retired RLS exception", {
+      relation: "retired_rls_exceptions_open",
+    });
   for (const pt of snapshot.posted_tables)
     if (
       ![pt?.canonical, pt?.schema, pt?.table].every(isText) ||

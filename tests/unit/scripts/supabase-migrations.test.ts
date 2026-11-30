@@ -259,6 +259,7 @@ function runVerifier(
     every_policy: [],
     policy_functions: [],
     anchor_functions: [],
+    retired_rls_exceptions_open: [],
     posted_tables: [],
     posted_immutability_expected: [],
     posted_triggers: [],
