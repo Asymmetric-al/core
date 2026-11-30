@@ -615,5 +615,197 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await cancels(db, gift.donationId)).toHaveLength(1);
         }));
+    type Replayed = {
+      outcome: string;
+      donation_id: string;
+      gift_state: string;
+      payment_intent: string | null;
+    };
+
+    async function replay(client: pg.Client, request: GiftRequest) {
+      const a = await begin(client, request);
+      if (!a.ok) throw new Error(`replay refused: ${a.code} ${a.message}`);
+      return a.rows[0]!.r as Replayed;
+    }
+
+    async function replayIn(client: pg.Client, request: GiftRequest) {
+      await client.query("BEGIN");
+      try {
+        return await replay(client, request);
+      } finally {
+        await client.query("COMMIT");
+      }
+    }
+
+    async function beganOnce(
+      client: pg.Client,
+      request: GiftRequest,
+      donationId: string,
+    ) {
+      await role(client, null);
+      return (
+        await client.query(
+          `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
+                    WHERE key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($1, 'UTF8')), 'hex')) AS keyed,
+                  (SELECT count(*)::int FROM public.donation_saga_outbox
+                    WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates`,
+          [request.key, donationId],
+        )
+      ).rows[0] as { keyed: number; creates: number };
+    }
+
+    it("second addendum A10: after the fourth decline, while its cancel is unconfirmed, the key's replay answers unconfirmed and begins nothing more; a cancel the provider confirms, or a cancelled event, then answers closed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        for (const ending of ["cancel confirmed", "cancelled event"] as const) {
+          const gift = await openGift(db, w.A, w.hostsA.site);
+          for (let n = 1; n <= 4; n += 1)
+            await work(db, (await decline(w.A, gift.pi)).id);
+          expect(await replay(db, gift.request), ending).toMatchObject({
+            outcome: "replayed",
+            donation_id: gift.donationId,
+            gift_state: "unconfirmed",
+            payment_intent: gift.pi,
+          });
+          expect(
+            await beganOnce(db, gift.request, gift.donationId),
+            ending,
+          ).toEqual({ keyed: 1, creates: 1 });
+          if (ending === "cancel confirmed") {
+            const [cancel] = await cancels(db, gift.donationId);
+            const claimed = await claim(db, cancel!.id);
+            await report(db, cancel!.id, claimed.attempt as number, {
+              result: "succeeded",
+              provider_object_id: gift.pi,
+            });
+          } else {
+            const cancelled = await storeEvent(db, w.A, {
+              type: "payment_intent.canceled",
+              pi: gift.pi,
+              amount: AMOUNT,
+            });
+            await work(db, cancelled.id);
+          }
+          expect((await replay(db, gift.request)).gift_state, ending).toBe(
+            "closed",
+          );
+        }
+      }));
+
+    it("second addendum A10, each closing path: the sweep's or staff's abandonment of a gift with a PaymentIntent answers unconfirmed; a gift whose payment was never created answers closed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const sweep = async (donationId: string) => {
+          await role(db, "service_role");
+          const r = (
+            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+              donationId,
+            ])
+          ).rows[0].r as Outcome;
+          await role(db, null);
+          return r;
+        };
+
+        const withIntent = await openGift(db, w.A, w.hostsA.site);
+        await ageIntake(db, withIntent.donationId, 8);
+        expect(await sweep(withIntent.donationId)).toMatchObject({
+          outcome: "abandoned",
+        });
+        expect((await replay(db, withIntent.request)).gift_state).toBe(
+          "unconfirmed",
+        );
+
+        const request: GiftRequest = {
+          host: w.hostsA.site,
+          key: randomUUID(),
+          lines: [{ fund: w.A.fund, amount: AMOUNT }],
+          contact: guestContact(),
+        };
+        const never = begun(await begin(db, request));
+        await ageIntake(db, never.donation_id, 8);
+        expect(await sweep(never.donation_id)).toMatchObject({
+          outcome: "abandoned",
+        });
+        expect((await replay(db, request)).gift_state).toBe("closed");
+
+        const byStaff = await openGift(db, w.A, w.hostsA.site);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donations SET status = 'abandoned', abandoned_by = 'staff' WHERE id = $1",
+          [byStaff.donationId],
+        );
+        expect((await replay(db, byStaff.request)).gift_state).toBe(
+          "unconfirmed",
+        );
+      }));
+
+    for (const order of [
+      "decline first, success late",
+      "success first",
+    ] as const)
+      it(`second addendum A10, two sessions, ${order}: the next submission of the same key begins nothing more and never answers closed while the payment may be paid`, () =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          await db.query("BEGIN");
+          const gift = await openGift(db, fx.A, hosts.site);
+          for (let n = 1; n <= 3; n += 1)
+            await work(db, (await decline(fx.A, gift.pi)).id);
+          const fourth = await decline(fx.A, gift.pi);
+          const success = await storeEvent(db, fx.A, {
+            type: "payment_intent.succeeded",
+            pi: gift.pi,
+            amount: AMOUNT,
+          });
+          await role(db, null);
+          await db.query("COMMIT");
+
+          if (order === "decline first, success late") {
+            const declined = await guardSession(s1, fx.A.tenant, CORE, [
+              fourth.id,
+            ]);
+            await s1.query("COMMIT");
+            expect(said(declined)).toBe("committed");
+            expect(await replayIn(s2, gift.request)).toMatchObject({
+              donation_id: gift.donationId,
+              gift_state: "unconfirmed",
+            });
+            expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+              keyed: 1,
+              creates: 1,
+            });
+            const paid = await guardSession(s1, fx.A.tenant, CORE, [
+              success.id,
+            ]);
+            await s1.query("COMMIT");
+            expect(said(paid)).toBe("committed");
+          } else {
+            const pid2 = await pidOf(s2);
+            const first = await guardSession(s1, fx.A.tenant, CORE, [
+              success.id,
+            ]);
+            const second = guardSession(s2, fx.A.tenant, CORE, [fourth.id]);
+            const waited = await blockedBy(db, pid2);
+            await s1.query("COMMIT");
+            const answer = await second;
+            await s2.query("COMMIT");
+            expect({
+              waited,
+              first: said(first),
+              second: said(answer),
+            }).toEqual({
+              waited: true,
+              first: "committed",
+              second: "committed",
+            });
+          }
+          expect(await replayIn(s2, gift.request)).toMatchObject({
+            donation_id: gift.donationId,
+            gift_state: "paid",
+          });
+          expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+            keyed: 1,
+            creates: 1,
+          });
+          expect(await stagedCount(db, gift.donationId)).toBe(1);
+        }));
   },
 );

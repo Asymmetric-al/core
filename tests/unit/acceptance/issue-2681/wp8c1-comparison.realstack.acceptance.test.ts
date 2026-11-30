@@ -49,6 +49,7 @@ type Payment = {
   currency: string;
   livemode: boolean;
   created: number;
+  paid_at?: number | null;
 };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -600,6 +601,42 @@ describe.skipIf(!ADMIN_URL)(
             next_cursor: null,
           }),
         ).toEqual({ refusal: "22023 comparison_page_malformed" });
+      }));
+    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, never the intent's creation, and from the listing when the page gives none; a page item with no amount received is a malformed page and writes nothing", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const paidJustNow = payment({ paid_at: now() - 120 });
+        const paidLongAgo = payment({ paid_at: now() - 7200 });
+        const noTime = payment({ paid_at: null });
+        await intakeWith(w.A, "pending", paidJustNow.id);
+        await intakeWith(w.A, "pending", paidLongAgo.id);
+        await intakeWith(w.A, "pending", noTime.id);
+        const result = await compare(
+          accountRow,
+          page([paidJustNow, paidLongAgo, noTime], true, null, now()),
+        );
+        expect(
+          (result.opened as Array<{ kind: string; payment_object_id: string }>)
+            .map((o) => `${o.payment_object_id}:${o.kind}`)
+            .sort(),
+        ).toEqual([`${paidLongAgo.id}:effect_missing_in_core`]);
+
+        const before = await comparisonCases(w.A.tenant);
+        const malformed = await compare(
+          accountRow,
+          page([
+            {
+              ...payment(),
+              amount_received: null,
+            } as unknown as Payment,
+          ]),
+        );
+        expect(malformed).toMatchObject({
+          refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+        });
+        expect(await comparisonCases(w.A.tenant)).toEqual(before);
       }));
   },
 );

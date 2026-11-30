@@ -871,4 +871,23 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
     expect(isHomeHost).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
+
+  it("second addendum A10: a replay of a gift closed while its PaymentIntent may still be paid is 409 payment_unconfirmed, never gift_closed; nothing is sent and no client secret is read", async () => {
+    const s = setup({
+      begin: {
+        data: {
+          ...CREATED,
+          outcome: "replayed",
+          gift_state: "unconfirmed",
+          payment_intent: "pi_maybepaid1",
+        },
+        error: null,
+      },
+    });
+    const res = await s.handler(request(body()));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "payment_unconfirmed" });
+    expect(s.sendFirst).not.toHaveBeenCalled();
+    expect(s.clientSecret).not.toHaveBeenCalled();
+  });
 });

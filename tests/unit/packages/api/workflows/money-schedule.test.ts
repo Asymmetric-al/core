@@ -1467,3 +1467,78 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     });
   });
 });
+
+describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Stripe listed it", () => {
+  const listed = (over: Record<string, unknown>) => ({
+    id: "pi_listed2",
+    object: "payment_intent",
+    status: "succeeded",
+    amount: 2000,
+    amount_received: 2000,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+    ...over,
+  });
+
+  it("A11: the list expands each intent's latest charge and passes that charge's time as when the payment was made; an intent with no charge passes none", async () => {
+    const listMock = vi.fn(async () => ({
+      data: [
+        listed({
+          id: "pi_paid2",
+          latest_charge: {
+            id: "ch_1",
+            object: "charge",
+            created: 1_895_007_000,
+          },
+        }),
+        listed({
+          id: "pi_open2",
+          status: "requires_payment_method",
+          amount_received: 0,
+          latest_charge: null,
+        }),
+      ],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+    expect(listMock).toHaveBeenCalledWith(
+      {
+        limit: 100,
+        created: { gte: 1_890_000_000 },
+        expand: ["data.latest_charge"],
+      },
+      { stripeAccount: "acct_alpha1" },
+    );
+    expect(
+      page.payments.map((p) => [p.id, (p as { paid_at?: unknown }).paid_at]),
+    ).toEqual([
+      ["pi_paid2", 1_895_007_000],
+      ["pi_open2", null],
+    ]);
+  });
+
+  it("A12: an amount Stripe did not give is passed as it came, never as zero, so the comparison refuses the page", async () => {
+    const listMock = vi.fn(async () => ({
+      data: [listed({ amount: null, amount_received: null })],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+    expect(page.payments[0]).toMatchObject({
+      amount: null,
+      amount_received: null,
+    });
+  });
+});
