@@ -5270,7 +5270,7 @@ Web Studio D12 and Phase 42 remain online-authoritative: private CMS drafts, sou
 
 #### Implementation and user experience
 
-Start with the named field journeys and measure the actual failure modes before choosing persistence technology. Qualify candidate PWA, TanStack DB, SQLite-WASM or offline-transaction libraries against the repository's supported stack. An earlier library mention is an evaluation option, not proof of production fit.
+Start with the named field journeys and measure the actual failure modes before choosing native mobile persistence technology. Qualify candidate native storage (Expo SQLite / OS SecureStore) and offline-transaction libraries against the repository's supported stack (zero browser PWA / service workers on `ministry.org` per `ADR-0244`). An earlier library mention is an evaluation option, not proof of production fit.
 
 Deliver one approved offline action through queue, reconnect, server acceptance and conflict recovery before broadening the set. Show useful status without requiring technical vocabulary. A source refusal remains visible and actionable rather than endlessly retried. Keep a straightforward online path and a safe option to abandon an unsent request.
 

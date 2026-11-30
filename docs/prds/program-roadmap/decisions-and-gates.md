@@ -80,13 +80,7 @@ participant/form/retention contracts, actual task reuse and retained-rule
 migration. Build owners inspect and bind exact existing commands/schemas rather
 than asking the founder to name implementation symbols.
 
-The [Web packet](../web-studio-hybrid/README.md) requires the exact physical
-content/lease/receipt/outbox transaction, qualified dependency cohort, isolated
-composer, Git App/source capture, build/artifact/activation chain, complete
-catalog and real staff/developer/browser evidence. Puck/React Flow are proposed
-libraries absent from the inspected lockfile; Inngest 4.5.1 is a current pin,
-not proof of production qualification. Provider support, capacity, retention,
-accessibility and plan limitations require measured evidence.
+The [Web packet](../web-studio-hybrid/README.md) — amended 2026-11-30 by [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) to declarative visual authoring (`WEB-VISUAL`) plus Unified Tenant Brand Theming (retiring ministry Git App/source capture, custom TSX build/artifact/activation, and a separate isolated Puck origin) — requires the exact physical content/lease/receipt/outbox transaction, qualified dependency cohort, complete declarative block catalog, WCAG-AA SSR Brand Version delivery, and real staff/browser evidence. Provider support, capacity, retention, accessibility and plan limitations require measured evidence.
 
 The [SMS](../governed-sms/qualification.md) and
 [enterprise](../enterprise-identity/qualification.md) registers each identify

@@ -1,6 +1,6 @@
 # ADR-0029: Tenant-owned Resend and composed delivery identities
 
-**Status:** Accepted (founder rulings, Phase 17 grill session — D10, D17, D20)
+**Status:** Accepted (founder rulings, Phase 17 grill session — D10, D17, D20; amended 2026-11-30 by [ADR-0244](./0244-managed-verified-domain-email-and-native-mobile-field-offline.md) to also admit Asym-managed verified-domain sending on each tenant's own domain — see Amendments below)
 
 > Full record: `docs/prds/sitestacker-parity/phase-17-system-messages-template-management.md`
 > (ratified decisions D10, D17, and D20).
