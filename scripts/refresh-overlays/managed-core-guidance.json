@@ -449,6 +449,42 @@
       "relativePath": "SKILL.md",
       "upstream": "writing-for-agents",
       "core": "writing-great-skills"
+    },
+    {
+      "skillName": "setup-matt-pocock-skills",
+      "relativePath": "SKILL.md",
+      "upstream": "- `CONTEXT.md` and `CONTEXT-MAP.md` at the repo root, and the legacy `CONTEXT.md` / `CONTEXT-MAP.md`. If a legacy file exists, offer to `git mv` it to its `GLOSSARY` name and rewrite those names in `docs/agents/domain.md`.",
+      "core": "- `CONTEXT.md` and `CONTEXT-MAP.md` at the repo root"
+    },
+    {
+      "skillName": "setup-matt-pocock-skills",
+      "relativePath": "SKILL.md",
+      "upstream": "The defaults are the five canonical roles, each label string equal to its name: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. On **yes**, write them as-is.",
+      "core": "The defaults are the five canonical roles, mapped as in [triage-labels.md](triage-labels.md): `needs-triage`, `needs-info` and `ready-for-human` get no `Ready`, `ready-for-agent` becomes `Ready`, and `wontfix` closes the issue with a comment. On **yes**, write that mapping as-is."
+    },
+    {
+      "skillName": "setup-matt-pocock-skills",
+      "relativePath": "triage-labels.md",
+      "upstream": "The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.\n\n| Label in mattpocock/skills | Label in our tracker | Meaning                                  |\n| -------------------------- | -------------------- | ---------------------------------------- |\n| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |\n| `needs-info`               | `needs-info`         | Waiting on reporter for more information |\n| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |\n| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |\n| `wontfix`                  | `wontfix`            | Will not be actioned                     |\n\nWhen a skill mentions a role (e.g. \"apply the AFK-ready triage label\"), use the corresponding label string from this table.\n\nEdit the \"Label in our tracker\" column to match whatever vocabulary you actually use.",
+      "core": "The skills speak in terms of five canonical triage roles. This file maps those roles to the actions taken in this repo's issue tracker. Only `ready-for-agent` maps to a label (`Ready`); the other roles are expressed by comments, assignees or closing the issue.\n\n| Label in mattpocock/skills | Action in our tracker                                                    | Meaning                                  |\n| -------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |\n| `needs-triage`             | apply no readiness label; remove `Ready` if present                      | Maintainer needs to evaluate this issue  |\n| `needs-info`               | post a triage-notes comment; do not apply `Ready` (remove it if present) | Waiting on reporter for more information |\n| `ready-for-agent`          | apply the `Ready` label                                                  | Fully specified, ready for an AFK agent  |\n| `ready-for-human`          | do not apply `Ready` (remove it if present); assign a human owner        | Requires human implementation            |\n| `wontfix`                  | close the issue with a comment; do not create a label                    | Will not be actioned                     |\n\nWhen a skill mentions a role (e.g. \"apply the AFK-ready triage label\"), take the corresponding action from this table.\n\nEdit the \"Action in our tracker\" column to match whatever vocabulary you actually use."
+    },
+    {
+      "skillName": "to-tickets",
+      "relativePath": "SKILL.md",
+      "upstream": "Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction.",
+      "core": "Apply the `Ready` label (the `ready-for-agent` role) unless instructed otherwise; the tickets are agent-grabbable by construction."
+    },
+    {
+      "skillName": "to-tickets",
+      "relativePath": "SKILL.md",
+      "upstream": "**Status:** ready-for-agent",
+      "core": "**Status:** `Ready`"
+    },
+    {
+      "skillName": "wayfinder",
+      "relativePath": "SKILL.md",
+      "upstream": "`wayfinder:` labels are the only labels a map and its tickets carry, never a triage label like `ready-for-agent`: they are decisions, not implementation work.",
+      "core": "`wayfinder:` labels are the only labels a map and its tickets carry, never a triage or readiness label like `Ready` (the `ready-for-agent` role): they are decisions, not implementation work."
     }
   ],
   "snapshots": [

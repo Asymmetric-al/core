@@ -10111,8 +10111,8 @@
       "sourcePath": "skills/engineering/setup-matt-pocock-skills/",
       "rawSkillHash": "b01e05bfe8c323171275c6ceec78b12f1bd4c62dfd26c2cfe8be806d3883f1ed",
       "lockHash": "1e8407ab295ef731364e81941a09437588c31620c17914ccb3abbcada3e8963b",
-      "entrypointHash": "44763a7c7457305c79a6cf57625a00830c245bfc8ff24888e91c58f8036507d7",
-      "treeHash": "96ee52de0a6cd56d41a68407572388f095b4fe152b5251707ade12032111d6f0",
+      "entrypointHash": "a10a69b92b18a7fa32a52745034f990b7da8db5d5318f4591094a1de5601857c",
+      "treeHash": "eb429207c3f8596f47728c126d5322a3fab043407df4e92ef73849f10db87e07",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -11177,8 +11177,8 @@
       "sourcePath": "skills/engineering/to-tickets/",
       "rawSkillHash": "d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1",
       "lockHash": "f83c438df6a1bd955f0154ca741b772ca677e654e48fa4acd0fd10e2088caac0",
-      "entrypointHash": "d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1",
-      "treeHash": "72a0c5afd0a82331b529d3eb5146cdcd2c892004e334f83ca4026f6c2ae9c87a",
+      "entrypointHash": "b0ac69f3d4553b2b2e4afde846d4d38a890e89821cd2bfa9ba27ecf4a5c72807",
+      "treeHash": "e14e1adae1c6872a61874ae29e4a3bed8fddedb5add4ddabe51368f18a2676f6",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12134,8 +12134,8 @@
       "sourcePath": "skills/engineering/wayfinder/",
       "rawSkillHash": "0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f",
       "lockHash": "eec9b3ec0cd815b708670bf163384d257c7d1350ccb823f66043cbe138794298",
-      "entrypointHash": "0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f",
-      "treeHash": "76ea631e267e213167fdd3a4a8611e7f086651c65d47b1296e65e19bbe2862fc",
+      "entrypointHash": "a3be3422c24ad8d118b738f30752888d4c7fecc2b2e5ac7149caa01bc6a75d01",
+      "treeHash": "e167d08f7fd541dd1e82c6ead1fe19dfaf75167420b49be99307d35cdcbe7bc0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
