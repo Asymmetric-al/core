@@ -1,0 +1,6 @@
+interface:
+  display_name: "Reference Design Contract"
+  short_description: "Translate visual references into a structured design contract"
+
+policy:
+  allow_implicit_invocation: false

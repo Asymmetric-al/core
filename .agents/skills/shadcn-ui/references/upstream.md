@@ -2,17 +2,17 @@
 source_url: https://github.com/google-labs-code/stitch-skills
 source_type: github
 upstream_path: plugins/stitch-build/skills/shadcn-ui
-reviewed_commit: 0337446dadde6f8c94210444e2aa9d546126480f
-skills_lock_hash: 2ddfe599ac2ba631ca019f7b6e37ee5df9cd34f83fc016f6ea9d4ba5bbfa0304
+reviewed_commit: 39e9ba2941c68c8ec50c00543680137ff5bf2bea
+skills_lock_hash: 2f8e612f38a240a5e5b0d5cb83afdec028ed44699c8450e310908f0c2471c2f2
 license: Apache-2.0
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream source
 
-This complete skill tree is vendored from [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills/tree/0337446dadde6f8c94210444e2aa9d546126480f/plugins/stitch-build/skills/shadcn-ui) at the immutable reviewed commit above. The installed Core slug is `shadcn-ui`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
+This complete skill tree is vendored from [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills/tree/39e9ba2941c68c8ec50c00543680137ff5bf2bea/plugins/stitch-build/skills/shadcn-ui) at the immutable reviewed commit above. The installed Core slug is `shadcn-ui`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
 
 ## Core adaptations
 

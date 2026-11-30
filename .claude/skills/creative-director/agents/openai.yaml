@@ -1,0 +1,6 @@
+interface:
+  display_name: "Creative Director"
+  short_description: "Recursive creative-direction and campaign ideation framework"
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Signup Optimization"
+  short_description: "Audit and improve signup, registration, and trial-start flows"
+
+policy:
+  allow_implicit_invocation: false

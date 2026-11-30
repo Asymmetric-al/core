@@ -5,9 +5,9 @@ source_path: skills/write-swift/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 16a4b6adb74e338e55e704ce5753ad54d825438b8a63930eeaede9f3c04c9447
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: ad8f3af70b627c165ecd73ecdba49449e35301dd845c397cf813f06582bbdac2
 ---
 
 # Upstream: write-swift
@@ -52,5 +52,5 @@ Canonical copy in this repo: `docs/ai/skills/write-swift/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/write-swift/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `16a4b6adb74e338e55e704ce5753ad54d825438b8a63930eeaede9f3c04c9447`.
+- Raw upstream `SKILL.md` SHA-256: `ad8f3af70b627c165ecd73ecdba49449e35301dd845c397cf813f06582bbdac2`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

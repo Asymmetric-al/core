@@ -221,6 +221,7 @@ describe("issue #2154 done criterion 1: retired readiness/status labels", () => 
 // --- Criterion 2 -----------------------------------------------------------
 
 const NON_ROLE_DAVID = [
+  /(^|\/)creative-director\/references\/(legendary-campaigns\/cards\/.*|scoring-calibration)\.md$/,
   /(^|\/)design-taste-frontend\/library\/photos\.json$/,
   /(^|\/)impeccable\/scripts\/data\/font-index\.json$/,
 ];

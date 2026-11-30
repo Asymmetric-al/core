@@ -10,7 +10,7 @@ const repoRoot = path.resolve(__dirname, "..");
 const skillsRoot = path.join(repoRoot, "docs", "ai", "skills");
 
 const INNGEST_SKILLS_REF = "082798a627bbe9c3ed3a6638a9f56116a035f122";
-const INNGEST_CODEX_PLUGIN_REF = "351e14c55a01f3924ab47f9feb69bae615b8bb52";
+const INNGEST_CODEX_PLUGIN_REF = "c6fb94699c9ead893170cc510721fdcf3471460a";
 const INNGEST_CLAUDE_PLUGIN_REF = "10536d34e593c436a76df9d313a66f480ea318c6";
 
 const coreSkills = [
@@ -173,15 +173,15 @@ async function writeReference({
   let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
   if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
     const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
-    if (!referenceText.includes(upstreamLink)) {
+    const resolvedLink =
+      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
+    if (referenceText.includes(upstreamLink)) {
+      referenceText = referenceText.replace(upstreamLink, resolvedLink);
+    } else if (!referenceText.includes(resolvedLink)) {
       throw new Error(
         "Unable to apply Inngest API companion reference overlay; upstream link changed.",
       );
     }
-    referenceText = referenceText.replace(
-      upstreamLink,
-      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)",
-    );
   }
   const referencesDir = path.join(skillsRoot, targetSkillName, "references");
 

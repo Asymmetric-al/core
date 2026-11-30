@@ -1,0 +1,6 @@
+interface:
+  display_name: "Anti AI Slop Writing"
+  short_description: "Edit prose to avoid detectable AI writing patterns"
+
+policy:
+  allow_implicit_invocation: false

@@ -1,7 +1,6 @@
 ---
 name: use-dom
 description: Use Expo DOM components to run web code in a native webview and as-is on web, or migrate web components incrementally. Core compatibility alias for the official expo-dom skill.
-version: 1.0.0
 license: MIT
 ---
 

@@ -1,0 +1,6 @@
+interface:
+  display_name: "UI SDK Unslop"
+  short_description: "Clean up comments and generated code patterns on UI SDK diffs"
+
+policy:
+  allow_implicit_invocation: false

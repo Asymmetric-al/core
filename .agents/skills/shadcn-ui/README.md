@@ -130,12 +130,12 @@ npx shadcn@latest add button
 
 shadcn/ui provides 50+ components including:
 
-**Layout**: Accordion, Card, Separator, Tabs, Collapsible\
-**Forms**: Button, Input, Label, Checkbox, Radio Group, Select, Textarea\
-**Data Display**: Table, Badge, Avatar, Progress, Skeleton\
-**Overlays**: Dialog, Sheet, Popover, Tooltip, Dropdown Menu\
-**Navigation**: Navigation Menu, Tabs, Breadcrumb, Pagination\
-**Feedback**: Alert, Alert Dialog, Toast, Command\
+**Layout**: Accordion, Card, Separator, Tabs, Collapsible  
+**Forms**: Button, Input, Label, Checkbox, Radio Group, Select, Textarea  
+**Data Display**: Table, Badge, Avatar, Progress, Skeleton  
+**Overlays**: Dialog, Sheet, Popover, Tooltip, Dropdown Menu  
+**Navigation**: Navigation Menu, Tabs, Breadcrumb, Pagination  
+**Feedback**: Alert, Alert Dialog, Toast, Command  
 
 Plus complete **Blocks** like:
 - Authentication forms
@@ -243,7 +243,7 @@ Check your `tsconfig.json` includes path aliases:
 
 ## Contributing
 
-Contributions to improve this skill are welcome! See the root [CONTRIBUTING.md](https://github.com/google-labs-code/stitch-skills/blob/0337446dadde6f8c94210444e2aa9d546126480f/CONTRIBUTING.md) for guidelines.
+Contributions to improve this skill are welcome! See the root [CONTRIBUTING.md](https://github.com/google-labs-code/stitch-skills/blob/39e9ba2941c68c8ec50c00543680137ff5bf2bea/CONTRIBUTING.md) for guidelines.
 
 ## License
 

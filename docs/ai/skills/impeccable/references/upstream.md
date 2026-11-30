@@ -3,16 +3,16 @@ source_name: pbakaus/impeccable
 source_url: https://github.com/pbakaus/impeccable
 source_type: github
 upstream_path: .agents/skills/impeccable/SKILL.md
-reviewed_commit: 8644175285360c166e57b1e35ecadfbc85ff5209
-skills_lock_hash: 88e9a46a91b6ddd1059f03f578bd0f9bbe6d212d6a395124379b9bb5c97c5cf2
+reviewed_commit: e133001fee028d577d3640aecc107f4d6805cf34
+skills_lock_hash: fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d
 license: Apache-2.0
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: impeccable
 
-Reviewed source: https://github.com/pbakaus/impeccable/tree/8644175285360c166e57b1e35ecadfbc85ff5209/.agents/skills/impeccable
-Raw upstream `SKILL.md` SHA-256: `88e9a46a91b6ddd1059f03f578bd0f9bbe6d212d6a395124379b9bb5c97c5cf2`. License notices are preserved in `UPSTREAM-LICENSE`, `UPSTREAM-NOTICE.md`.
+Reviewed source: https://github.com/pbakaus/impeccable/tree/e133001fee028d577d3640aecc107f4d6805cf34/.agents/skills/impeccable
+Raw upstream `SKILL.md` SHA-256: `fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d`. License notices are preserved in `UPSTREAM-LICENSE`, `UPSTREAM-NOTICE.md`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: Mark Core design-system, ownership, and explicit launcher/hook boundaries.
 

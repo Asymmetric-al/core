@@ -5,9 +5,9 @@ source_path: skills/prototype/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: bba39c955eb1871c5a02733976ceec5d0324198e0812e667604756489c89f7b9
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 30def86c5a5a0794a954b2a046d24c847c7129f316d79892abff73d54d79adc0
 ---
 
 # Upstream: emil-prototype
@@ -54,5 +54,5 @@ Canonical copy in this repo: `docs/ai/skills/emil-prototype/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/prototype/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `bba39c955eb1871c5a02733976ceec5d0324198e0812e667604756489c89f7b9`.
+- Raw upstream `SKILL.md` SHA-256: `30def86c5a5a0794a954b2a046d24c847c7129f316d79892abff73d54d79adc0`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

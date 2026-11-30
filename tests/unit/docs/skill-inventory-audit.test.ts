@@ -242,9 +242,9 @@ const reviewedEcosystemSkills = [
     source: "wshobson/agents",
     skillPath:
       "plugins/backend-development/skills/api-design-principles/SKILL.md",
-    reviewedCommit: "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
     computedHash:
-      "1f6166c23c0a0f32d703c19d84b3c30c2873daefb9e8732339a009934fa17013",
+      "1dd2a1c2eb23b279f26375eb9244860c750fee49cfbe457cc07b3b658e75a475",
     licenses: {
       "references/LICENSE.md":
         "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
@@ -255,9 +255,9 @@ const reviewedEcosystemSkills = [
     source: "wshobson/agents",
     skillPath:
       "plugins/backend-development/skills/architecture-patterns/SKILL.md",
-    reviewedCommit: "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
     computedHash:
-      "350caf22b856b7d2908a10a69a8cc13e743c757ba9838716051b4e29fc1d7595",
+      "47bfefe7414168bd6a9132661c99614cf909374d8c15ae9cddeabb3b5a956567",
     licenses: {
       "references/LICENSE.md":
         "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
@@ -268,9 +268,9 @@ const reviewedEcosystemSkills = [
     source: "wshobson/agents",
     skillPath:
       "plugins/cicd-automation/skills/deployment-pipeline-design/SKILL.md",
-    reviewedCommit: "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
     computedHash:
-      "9a56bd9401c1dc8ef5a15758d7234f211193097ddb3895d46d1ddcd730687b18",
+      "4b7898c826fc2247380b00a8c893c1af73ee465eb03afc7a84c9498577b34183",
     licenses: {
       "references/LICENSE.md":
         "8ceaab71b527eb5db43810b74afc618ee36556197d2d51c45fd00aac483988c1",
@@ -419,9 +419,9 @@ const reviewedEcosystemSkills = [
     name: "shadcn-ui",
     source: "google-labs-code/stitch-skills",
     skillPath: "plugins/stitch-build/skills/shadcn-ui/SKILL.md",
-    reviewedCommit: "0337446dadde6f8c94210444e2aa9d546126480f",
+    reviewedCommit: "39e9ba2941c68c8ec50c00543680137ff5bf2bea",
     computedHash:
-      "2ddfe599ac2ba631ca019f7b6e37ee5df9cd34f83fc016f6ea9d4ba5bbfa0304",
+      "2f8e612f38a240a5e5b0d5cb83afdec028ed44699c8450e310908f0c2471c2f2",
     licenses: {
       "references/LICENSE.md":
         "b4133a55232c0996713349891dc55469d46a16ec027c033c9e4108b2149abb42",
@@ -443,9 +443,9 @@ const reviewedEcosystemSkills = [
     name: "use-dom",
     source: "expo/skills",
     skillPath: "plugins/expo/skills/expo-dom/SKILL.md",
-    reviewedCommit: "3d1ca4e2a3c5ffc14817a85dde0bf1b188e9753d",
+    reviewedCommit: "a5c29057480a82ed62a83d3a4cf44218f5678ccb",
     computedHash:
-      "b388777e22619b24bed4b0dc76afa52e1f8c0fe23cb1e90d869d0159ba5167dd",
+      "f4532edf7c4dcbb8ab094070c93235c7435db5145ddcb08b3d867771ea1cc651",
     licenses: {
       "references/LICENSE.md":
         "49c5f9c7097c9a940ff663a54c27a4c60e379df6cc2b3052df0d37a09a85df93",
@@ -479,26 +479,37 @@ const reviewedEcosystemSkills = [
         "a55a73d663695ef30cb5c865b777f8205165f512719a4978f2855b2df71dd682",
     },
   },
-  // Core overlays added by the 2026-11-18 skill-quality pass (AL-2715).
   {
     name: "resend",
     source: "resend/resend-skills",
     skillPath: "skills/resend/SKILL.md",
-    reviewedCommit: "b2ae7b1798b70134faf679f35fc05b4331462988",
+    reviewedCommit: "7135798c12daeed1ac05b0f3be6377188b2f24bd",
     computedHash:
-      "56b5f80dc21a4ef7e7b92586d98af3e00dfdad802fc7be98fd143d95092cdfb3",
+      "206ee6f7a06d40f8eb31466c69775284c5e4b385a349e99a4c8cda02f2941609",
     licenses: {
       "references/UPSTREAM-LICENSE":
         "f71cc2b0a8199ff748415642e1006c760f017d8defbc29237ce43ae1e8fa8197",
     },
   },
   {
+    name: "react-email",
+    source: "resend/react-email",
+    skillPath: "skills/react-email/SKILL.md",
+    reviewedCommit: "e1c0044ade09030902730f4bc504ad755fc68ad9",
+    computedHash:
+      "43a4cbdafb5f03d522f80fec28dce541167c03c0769fa2a94ba469d0179cfc06",
+    licenses: {
+      "references/UPSTREAM-LICENSE":
+        "824a5acd4cf751b349d2f37513b94c682bceddbf6ead1d0225ff0aaa9b7eb2e4",
+    },
+  },
+  {
     name: "agent-email-inbox",
     source: "resend/resend-skills",
     skillPath: "skills/agent-email-inbox/SKILL.md",
-    reviewedCommit: "b2ae7b1798b70134faf679f35fc05b4331462988",
+    reviewedCommit: "7135798c12daeed1ac05b0f3be6377188b2f24bd",
     computedHash:
-      "b4aaeb24aeb4d34ccd48cdce0ab7f91a65aed60ced1704922c977d56add4ee93",
+      "4e2d8cfafdeacd8a7e4f27f0f1fbf676f3a73f63e688ed366bf7d7e068571680",
     licenses: {
       "references/UPSTREAM-LICENSE":
         "f71cc2b0a8199ff748415642e1006c760f017d8defbc29237ce43ae1e8fa8197",
@@ -517,25 +528,12 @@ const reviewedEcosystemSkills = [
     },
   },
   {
-    name: "react-email",
-    source: "resend/react-email",
-    skillPath: "skills/react-email/SKILL.md",
-    reviewedCommit: "e0561e164e9c28859d24373804e30b364931ee77",
-    computedHash:
-      "5d989d8109068b40bfc00111013d8488b577c21d8973013f0e810e946a670987",
-    licenses: {
-      "references/UPSTREAM-LICENSE":
-        "824a5acd4cf751b349d2f37513b94c682bceddbf6ead1d0225ff0aaa9b7eb2e4",
-    },
-  },
-  {
     name: "web-design-guidelines",
     source: "vercel-labs/agent-skills",
     skillPath: "skills/web-design-guidelines/SKILL.md",
-    reviewedCommit: "063bee94c3f4df8453406c830b0a7df0f2860278",
+    reviewedCommit: "5a37a6329fbad3666c3207392a6a7c0110e92efb",
     computedHash:
-      "f3bc47f890f42a44db1007ab390709ec368e4b8c089baee6b0007182236ac474",
-    // No licence notice ships with this skill; see its provenance.
+      "e00cb826cd805a59a39694dc005b3b1264dae306d62e1ddb9df37047e98dda78",
     licenses: {},
   },
   {
@@ -584,6 +582,337 @@ const reviewedEcosystemSkills = [
     licenses: {
       "references/UPSTREAM-license.md":
         "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+    },
+  },
+  {
+    name: "interaction-design",
+    source: "wshobson/agents",
+    skillPath: "plugins/ui-design/skills/interaction-design/SKILL.md",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
+    computedHash:
+      "7d680bfa634fee2b22de66a0d900f03d6f22c0d59969255e19f23f0c6d0d6b3b",
+    licenses: {
+      "references/LICENSE.md":
+        "f89abb55d9f073f38f1703e4518f0613c788c6174be7f13b8dfe48a1c076c746",
+    },
+  },
+  {
+    name: "wcag-audit-patterns",
+    source: "wshobson/agents",
+    skillPath:
+      "plugins/accessibility-compliance/skills/wcag-audit-patterns/SKILL.md",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
+    computedHash:
+      "ecc7cdd80c5c982405328c2eee6c3c720a0d50c02f45361f6b7ad14c1dd5df32",
+    licenses: {
+      "references/LICENSE.md":
+        "f89abb55d9f073f38f1703e4518f0613c788c6174be7f13b8dfe48a1c076c746",
+    },
+  },
+  {
+    name: "screen-reader-testing",
+    source: "wshobson/agents",
+    skillPath:
+      "plugins/accessibility-compliance/skills/screen-reader-testing/SKILL.md",
+    reviewedCommit: "c96b5f6552dba32e4492307493ee613581430715",
+    computedHash:
+      "18aa9444cb8d92c07ec687ef89569ea8810b6d0a3fb8ba0a6a7f23a97ec7f6f1",
+    licenses: {
+      "references/LICENSE.md":
+        "f89abb55d9f073f38f1703e4518f0613c788c6174be7f13b8dfe48a1c076c746",
+    },
+  },
+  {
+    name: "migrate-radix-to-base",
+    source: "shadcn-ui/ui",
+    skillPath: "skills/migrate-radix-to-base/SKILL.md",
+    reviewedCommit: "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
+    computedHash:
+      "f07414f6cc50ee9c7fd800e5749a026323e6028be8613089ba228a98351f1b86",
+    licenses: {
+      "references/LICENSE.md":
+        "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f",
+    },
+  },
+  {
+    name: "brand-guidelines",
+    source: "anthropics/skills",
+    skillPath: "skills/brand-guidelines/SKILL.md",
+    reviewedCommit: "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+    computedHash:
+      "e48840db6ea772ceecdb68b4e50f8cc77e2534b7580aeaf4a6fe6ee7bd845d7d",
+    licenses: {
+      "LICENSE.txt":
+        "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
+    },
+  },
+  {
+    name: "canvas-design",
+    source: "anthropics/skills",
+    skillPath: "skills/canvas-design/SKILL.md",
+    reviewedCommit: "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+    computedHash:
+      "1f0341e58d0b1cfcd6b1bb86219ed6702027e6356aec952e6240b7bc85a1fe73",
+    licenses: {
+      "LICENSE.txt":
+        "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
+    },
+  },
+  {
+    name: "improve-react",
+    source: "millionco/react-doctor",
+    skillPath: "skills/improve-react/SKILL.md",
+    reviewedCommit: "b6ba66ef427bf81995555e380eeba679f8b5d305",
+    computedHash:
+      "ee6095448a511e2507528caae7ba91c5dc462464b603196c5b1931d4924a371a",
+    licenses: {
+      "references/LICENSE.md":
+        "aa9b278de35d20d320e40789db8b3e242096ed4a89c5aaf8fbe23a5e55c08ff1",
+    },
+  },
+  {
+    name: "ui-design",
+    source: "uxpilot-ai/frontend-design-skill",
+    skillPath: "skills/ui-design/SKILL.md",
+    reviewedCommit: "bb66c42c14385784d196b8b5c833946f082957f0",
+    computedHash:
+      "57aa63ec536ab95e6f7ed7786c65d738a5d931f718cb7183466503e4688a0bfb",
+    licenses: {
+      "LICENSE.txt":
+        "a5e9f9b1575301c7a7a03508fdaa2e05a918cc17fd21c6e898096a96d6a34f61",
+    },
+  },
+  {
+    name: "rad-spacing",
+    source: "nolanperk/rad-spacing",
+    skillPath: "rad-spacing.md",
+    reviewedCommit: "15e911236edca0d6c30d29a24581112ae7635a08",
+    computedHash:
+      "666f89751d53ada306a6590c62ff01ee4f2bee59b15c9c0df83e2678f372c468",
+    licenses: {},
+  },
+  {
+    name: "anti-ai-slop-writing",
+    source: "jalaalrd/anti-ai-slop-writing",
+    skillPath: "skills/anti-ai-slop-writing/SKILL.md",
+    reviewedCommit: "63255f9bbb75a265dc5786a04535cd033f487756",
+    computedHash:
+      "9ce473319d8de19a601254f5408e1885fd1f04997df490c2671754a233a48a20",
+    licenses: {},
+  },
+  {
+    name: "modern-web-guidance",
+    source: "GoogleChrome/modern-web-guidance",
+    skillPath: "skills/modern-web-guidance/SKILL.md",
+    reviewedCommit: "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+    computedHash:
+      "ef232fe57a79d4319fee5c19e8b16d938a58e26f3cb998419c38d74638cde352",
+    licenses: {
+      "references/LICENSE.md":
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+  },
+  {
+    name: "unslop-ui",
+    source: "felipebasurto/unslop-ui",
+    skillPath: "skills/unslop-ui/SKILL.md",
+    reviewedCommit: "78cf65d311da128c7f0a9ea25f62731056834251",
+    computedHash:
+      "85d4ffc98bd4b088a387d7fd6d8178fc674aff74db6cd9bea13e0a7187931d59",
+    licenses: {
+      "references/LICENSE.md":
+        "ee0800c063ca6c7ee4a60f08b05715a3f6560bebbdfe271b6574b134cb41a1fa",
+    },
+  },
+  {
+    name: "scandinavian-design",
+    source: "ericzakariasson/scandinavian-design",
+    skillPath: "skills/scandinavian-design/SKILL.md",
+    reviewedCommit: "295742307b97fa0fb848f9be2d6e229ca517c736",
+    computedHash:
+      "3a2ffd5f18c19a7cb39443f800db71f57af06aa13d0bed80cc64053ded64ec9f",
+    licenses: {},
+  },
+  {
+    name: "signup",
+    source: "coreyhaines31/marketingskills",
+    skillPath: "skills/signup/SKILL.md",
+    reviewedCommit: "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64",
+    computedHash:
+      "08f4ef9615989e3f17d9ab8f88758c2c21d3540c8bdc888ac4f1335cc542cc3e",
+    licenses: {
+      "references/LICENSE.md":
+        "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    },
+  },
+  {
+    name: "humanizer",
+    source: "Aboudjem/humanizer-skill",
+    skillPath: "skills/humanizer/SKILL.md",
+    reviewedCommit: "ae6ce56474cd68d1eb130f1a4c9984a7befcafc2",
+    computedHash:
+      "edc9f8d8ca011a7baef2638c88e04c2e7803a596a1e6f4bab771ff211be97b5c",
+    licenses: {
+      "references/LICENSE.md":
+        "192fce177e861e3b0e6888edbd74fcd42b6e05da542d55c62f1cf8070af81528",
+    },
+  },
+  {
+    name: "cinematic-shot",
+    source: "1weiho/cinematic-shot",
+    skillPath: "skills/cinematic-shot/SKILL.md",
+    reviewedCommit: "32d5067331dbbf43787406ac9b796388e1c78f71",
+    computedHash:
+      "3b73b6c53dccc3e0d1f4d7fd916bf09c7fa1f53d5d2943fc0797f8ced167eea8",
+    licenses: {
+      "references/LICENSE.md":
+        "c9d162644eab18fee59327c901e0b94dcc34f5bdc68c513b92c6d938aa96052f",
+    },
+  },
+  {
+    name: "clean-ui-shot",
+    source: "1weiho/cinematic-shot",
+    skillPath: "skills/clean-ui-shot/SKILL.md",
+    reviewedCommit: "32d5067331dbbf43787406ac9b796388e1c78f71",
+    computedHash:
+      "aa0ee0fac8c4ad7b71b316bc07229eda1d3d4b1d48c222420db3f828768fb76d",
+    licenses: {
+      "references/LICENSE.md":
+        "c9d162644eab18fee59327c901e0b94dcc34f5bdc68c513b92c6d938aa96052f",
+    },
+  },
+  {
+    name: "minimalist-ui",
+    source: "nexu-io/openmotion",
+    skillPath: "library/design/skills/minimalist-skill/SKILL.md",
+    reviewedCommit: "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+    computedHash:
+      "8a365fff1bd8e54d5283c0dcf4d65e3be6c63e8b8c4596cab9d224f220377e3a",
+    licenses: {
+      LICENSE:
+        "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df",
+      "references/LICENSE.md":
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+  },
+  {
+    name: "diagram-design",
+    source: "cathrynlavery/diagram-design",
+    skillPath: "skills/diagram-design/SKILL.md",
+    reviewedCommit: "795eec47fd376e5dda0b9e056a49520060cd2f13",
+    computedHash:
+      "e5cc84e069dec306d80c4dcd15343573a33b72997e9877c98eb93ac516ed3051",
+    licenses: {
+      "references/LICENSE.md":
+        "bb7e12e91fecef43024111123ff784cec6c485585561d8b552557c0173b3ed29",
+    },
+  },
+  {
+    name: "browser-testing-with-devtools",
+    source: "addyosmani/agent-skills",
+    skillPath: "skills/browser-testing-with-devtools/SKILL.md",
+    reviewedCommit: "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+    computedHash:
+      "4d2eceecc4549d78faa293a28c6a662d0c060dffbfa1b8805ee7572fffea1d9a",
+    licenses: {
+      "references/LICENSE.md":
+        "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
+    },
+  },
+  {
+    name: "accessibility-engineering",
+    source: "addyosmani/agent-skills",
+    skillPath: "skills/accessibility-engineering/SKILL.md",
+    reviewedCommit: "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+    computedHash:
+      "6c9e5775e397995710f95131eda622d2ba79f7939cea10421aa0bd06c41b6a47",
+    licenses: {
+      "references/LICENSE.md":
+        "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
+    },
+  },
+  {
+    name: "web-quality-audit",
+    source: "addyosmani/web-quality-skills",
+    skillPath: "skills/web-quality-audit/SKILL.md",
+    reviewedCommit: "afa8da942115f2961fdbfa80807ea0b232ff6c00",
+    computedHash:
+      "660e02ead2a84a67c83be7ee98ee778f1ebd9fc25e77be812a1179fc10aadaeb",
+    licenses: {
+      "references/LICENSE.md":
+        "c122223ac43e86421958e18623979942c21b642951e2e3736dcb63eff13587c3",
+    },
+  },
+  {
+    name: "creative-director",
+    source: "smixs/creative-director-skill",
+    skillPath: "SKILL.md",
+    reviewedCommit: "ac06eb255371da35d1db0a146dbfcca8c8857543",
+    computedHash:
+      "14acf7ee4c44313a1b6e6fbc05cd24ba3f9a96b0de9f7a50ad41dacbf1e7287e",
+    licenses: {
+      "references/LICENSE.md":
+        "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    },
+  },
+  {
+    name: "design-review",
+    source: "garrytan/gstack",
+    skillPath: "design-review/SKILL.md",
+    reviewedCommit: "dac70abdc0e1a7d0881642478c8e361d0f6a2fca",
+    computedHash:
+      "c4dcb099aa71128a3c3c1997a9bbbbc6b2995e53ab607d2a1968855066afe220",
+    licenses: {
+      "references/LICENSE.md":
+        "e56fbb5b3d95756f3fa1cfefa24732ec79f18ece1ad08a4e79e00df57e8b198c",
+    },
+  },
+  {
+    name: "login-flow",
+    source: "nexu-io/openmotion",
+    skillPath: "library/design/skills/login-flow/SKILL.md",
+    reviewedCommit: "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+    computedHash:
+      "5f2a74b781e734246c9193151abd7e26f839dd1956d5896690bbb84d1a37f022",
+    licenses: {
+      "references/LICENSE.md":
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+  },
+  {
+    name: "reference-design-contract",
+    source: "nexu-io/openmotion",
+    skillPath: "library/design/skills/reference-design-contract/SKILL.md",
+    reviewedCommit: "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+    computedHash:
+      "0c355ca7d6c05a2d17a2f11bdb4837c80b081389edbf535f8ad8968455648bc1",
+    licenses: {
+      "references/LICENSE.md":
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    },
+  },
+  {
+    name: "heydamir-unslop",
+    source: "heydamir/unslop",
+    skillPath: "skills/unslop/SKILL.md",
+    reviewedCommit: "620163eedb3529d9cd23a3994ed8d287d06f760d",
+    computedHash:
+      "8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386",
+    licenses: {
+      "references/LICENSE.md":
+        "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    },
+  },
+  {
+    name: "swiss-design",
+    source: "zeke/swiss-design-skill",
+    skillPath: "SKILL.md",
+    reviewedCommit: "285009f3dc4ba311f59bb757973274de2c9446c3",
+    computedHash:
+      "03ea8eef8fe9174eb8f093fd421569518f7ef3a399c5661eb08be93f7d54d98e",
+    licenses: {
+      "references/LICENSE.md":
+        "edeb16e7ab15c9ef740bd80355d8d414c59a17306ac333b8448bf67e8ed69e9f",
     },
   },
 ] as const;
@@ -735,6 +1064,43 @@ const expectedNames = [
   "next-partial-prefetching-adoption",
   "next-partial-prefetching-optimizer",
   "openspec",
+  "accessibility-engineering",
+  "anti-ai-slop-writing",
+  "brand-guidelines",
+  "break-ui",
+  "browser-testing-with-devtools",
+  "canvas-design",
+  "cinematic-shot",
+  "clean-ui-shot",
+  "creative-director",
+  "design-review",
+  "diagram-design",
+  "heydamir-unslop",
+  "humanizer",
+  "implement-spec",
+  "improve-react",
+  "interaction-design",
+  "learn-taste",
+  "login-flow",
+  "migrate-radix-to-base",
+  "minimalist-ui",
+  "modern-web-guidance",
+  "pr",
+  "rad-spacing",
+  "reference-design-contract",
+  "retro",
+  "scandinavian-design",
+  "screen-reader-testing",
+  "signup",
+  "swiss-design",
+  "ui-design",
+  "ui-sdk-expert-review",
+  "ui-sdk-unslop",
+  "ui-sdk-write-code",
+  "ui-sdk-write-docs",
+  "unslop-ui",
+  "wcag-audit-patterns",
+  "web-quality-audit",
 ].sort();
 
 describe("reviewed installed skill inventory", () => {

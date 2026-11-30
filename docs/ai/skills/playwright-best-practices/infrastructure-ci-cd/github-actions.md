@@ -181,12 +181,12 @@ jobs:
 
 ```typescript
 // playwright.config.ts
-import { defineConfig } from "@playwright/test";
+import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   reporter: process.env.CI
-    ? [["blob"], ["github"]]
-    : [["html", { open: "on-failure" }]],
+    ? [['blob'], ['github']]
+    : [['html', { open: 'on-failure' }]],
 });
 ```
 
@@ -251,7 +251,7 @@ jobs:
     env:
       CI: true
       BASE_URL: ${{ vars.STAGING_URL }}
-      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }} # pragma: allowlist secret
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
       API_TOKEN: ${{ secrets.API_TOKEN }}
 
     steps:
@@ -296,7 +296,7 @@ name: Nightly Regression
 
 on:
   schedule:
-    - cron: "0 3 * * 1-5"
+    - cron: '0 3 * * 1-5'
   workflow_dispatch:
 
 jobs:
@@ -352,14 +352,14 @@ on:
     inputs:
       node-version:
         type: string
-        default: "lts/*"
+        default: 'lts/*'
       test-command:
         type: string
-        default: "npx playwright test"
+        default: 'npx playwright test'
     secrets:
       BASE_URL:
         required: false
-      TEST_PASSWORD: # pragma: allowlist secret
+      TEST_PASSWORD:
         required: false
 
 jobs:
@@ -370,7 +370,7 @@ jobs:
     env:
       CI: true
       BASE_URL: ${{ secrets.BASE_URL }}
-      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }} # pragma: allowlist secret
+      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v4
@@ -421,38 +421,38 @@ jobs:
   e2e:
     uses: ./.github/workflows/pw-reusable.yml
     with:
-      node-version: "lts/*"
+      node-version: 'lts/*'
     secrets:
       BASE_URL: ${{ secrets.STAGING_URL }}
-      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }} # pragma: allowlist secret
+      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 ```
 
 ## Scenario Guide
 
-| Scenario                   | Approach                                   |
-| -------------------------- | ------------------------------------------ |
-| Small suite (< 5 min)      | Single job, no sharding                    |
-| Medium suite (5-20 min)    | 2-4 shards with matrix                     |
-| Large suite (20+ min)      | 4-8 shards + blob merge                    |
-| Cross-browser on PRs       | Chromium only on PRs; all browsers on main |
-| Staging/prod smoke tests   | Separate workflow with `environment:`      |
-| Nightly full regression    | `schedule` trigger + `workflow_dispatch`   |
-| Multiple repos, same setup | Reusable workflow with `workflow_call`     |
-| Reproducible env needed    | Container job with Playwright image        |
+| Scenario | Approach |
+|---|---|
+| Small suite (< 5 min) | Single job, no sharding |
+| Medium suite (5-20 min) | 2-4 shards with matrix |
+| Large suite (20+ min) | 4-8 shards + blob merge |
+| Cross-browser on PRs | Chromium only on PRs; all browsers on main |
+| Staging/prod smoke tests | Separate workflow with `environment:` |
+| Nightly full regression | `schedule` trigger + `workflow_dispatch` |
+| Multiple repos, same setup | Reusable workflow with `workflow_call` |
+| Reproducible env needed | Container job with Playwright image |
 
 ## Common Mistakes
 
-| Mistake                         | Problem                      | Fix                                                         |
-| ------------------------------- | ---------------------------- | ----------------------------------------------------------- |
-| No `concurrency` group          | Duplicate runs waste minutes | Add `concurrency: { group: ..., cancel-in-progress: true }` |
-| `fail-fast: true` with sharding | One failure cancels others   | Set `fail-fast: false`                                      |
-| No browser caching              | 60-90 seconds wasted per run | Cache `~/.cache/ms-playwright`                              |
-| No `timeout-minutes`            | Stuck jobs run for 6 hours   | Set explicit timeout: 20-30 minutes                         |
-| Artifacts only on failure       | No report when tests pass    | Use `if: ${{ !cancelled() }}`                               |
-| Hardcoded secrets               | Security risk                | Use GitHub Secrets and Environments                         |
-| All browsers on every PR        | 3x CI cost                   | Chromium on PR; cross-browser on main                       |
-| No artifact retention           | Default 90-day fills storage | Set `retention-days: 7-14`                                  |
-| Missing `--with-deps`           | Browser launch failures      | Always use `npx playwright install --with-deps`             |
+| Mistake | Problem | Fix |
+|---|---|---|
+| No `concurrency` group | Duplicate runs waste minutes | Add `concurrency: { group: ..., cancel-in-progress: true }` |
+| `fail-fast: true` with sharding | One failure cancels others | Set `fail-fast: false` |
+| No browser caching | 60-90 seconds wasted per run | Cache `~/.cache/ms-playwright` |
+| No `timeout-minutes` | Stuck jobs run for 6 hours | Set explicit timeout: 20-30 minutes |
+| Artifacts only on failure | No report when tests pass | Use `if: ${{ !cancelled() }}` |
+| Hardcoded secrets | Security risk | Use GitHub Secrets and Environments |
+| All browsers on every PR | 3x CI cost | Chromium on PR; cross-browser on main |
+| No artifact retention | Default 90-day fills storage | Set `retention-days: 7-14` |
+| Missing `--with-deps` | Browser launch failures | Always use `npx playwright install --with-deps` |
 
 ## Troubleshooting
 
@@ -476,10 +476,10 @@ jobs:
 
 ```typescript
 // playwright.config.ts
-import { defineConfig } from "@playwright/test";
+import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
-  workers: process.env.CI ? "50%" : undefined,
+  workers: process.env.CI ? '50%' : undefined,
   use: {
     actionTimeout: process.env.CI ? 15_000 : 10_000,
     navigationTimeout: process.env.CI ? 30_000 : 15_000,
@@ -527,12 +527,12 @@ export default defineConfig({
 
 ```typescript
 // playwright.config.ts
-import { defineConfig } from "@playwright/test";
+import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   reporter: process.env.CI
-    ? [["html", { open: "never" }], ["github"]]
-    : [["html", { open: "on-failure" }]],
+    ? [['html', { open: 'never' }], ['github']]
+    : [['html', { open: 'on-failure' }]],
 });
 ```
 
