@@ -102,7 +102,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].n as number;
     }
 
-    it("the first three declines leave the gift open to retry; the fourth abandons it by the sweep's path with one cancel request and one audit row; the key's replay then answers closed", () =>
+    it("the first three declines leave the gift open to retry; the fourth abandons it by the sweep's path with one cancel request and one audit row; the key's replay then answers unconfirmed while the cancel is not confirmed (second addendum A10)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await openGift(db, w.A, w.hostsA.site);
@@ -164,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
         };
         expect(replay).toMatchObject({
           outcome: "replayed",
-          gift_state: "closed",
+          gift_state: "unconfirmed",
         });
       }));
 

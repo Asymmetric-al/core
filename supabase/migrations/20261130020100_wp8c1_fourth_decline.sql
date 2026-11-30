@@ -15,16 +15,27 @@
 -- one audit row, and answers outcome abandoned with the cancel request's id.
 -- An intake that is processing takes the move a decline makes (to failed)
 -- first, then the sweep's move (to abandoned): the status-move rule is
--- unchanged. The first three failures change nothing they did not change before. A
--- replay of the gift's key then answers 409 gift_closed. When the gift's
+-- unchanged. The first three failures change nothing they did not change before. When the gift's
 -- binding is already disconnected the cancel cannot be sent: it is parked at
 -- once (last_error_code binding_disconnected) and linked to the binding's
 -- disconnect task as provider_request_parked_disconnected, as a queued
 -- request is parked when its account closes, and the answer names it as
 -- cancel_parked_operation_id with no cancel_operation_id to send.
 --
--- Locks: no table. CREATE OR REPLACE takes the replaced function's object
--- lock; lock_timeout = '5s' stops a run rather than let it queue behind a
+-- tenant_guard.begin_line_gift is replaced as its owner: as 20261128080000
+-- wrote it, with one change. A replay of a gift's key answers its gift_state
+-- 'closed' only when Core knows nothing was taken: a cancellation of its
+-- PaymentIntent was observed, its cancel request was performed by the
+-- provider (linked), or no PaymentIntent was ever created (its create
+-- request refused or abandoned). A gift that is closed in Core but whose
+-- PaymentIntent may still be paid (abandoned by the fourth decline, the
+-- sweep or staff with its cancel not yet confirmed, or a create request
+-- dead-lettered with its outcome unknown) answers 'unconfirmed', and the
+-- intake answers 409 payment_unconfirmed: the page keeps the key and starts
+-- no new gift. 'paid' wins over both, as before.
+--
+-- Locks: no table. Each CREATE OR REPLACE takes the replaced function's
+-- object lock; lock_timeout = '5s' stops a run rather than let it queue behind a
 -- running apply.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row reruns cleanly
@@ -41,6 +52,10 @@
 --   SET LOCAL lock_timeout = '5s';
 --   re-run, verbatim, the CREATE OR REPLACE of tenant_guard.money_apply_payment_event
 --     from 20261127050000;
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;
+--   re-run, verbatim, the CREATE OR REPLACE of tenant_guard.begin_line_gift
+--     from 20261128080000;
+--   RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   COMMIT;
 
 BEGIN;
@@ -1320,6 +1335,538 @@ BEGIN
   );
 END;
 $$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.begin_line_gift(
+  p_tenant_id UUID,
+  p_host TEXT,
+  p_entry_surface TEXT,
+  p_client_key TEXT,
+  p_lines JSONB,
+  p_fee_cover BIGINT,
+  p_payment_method TEXT,
+  p_is_anonymous BOOLEAN,
+  p_source_code TEXT,
+  p_contact JSONB,
+  p_actor JSONB,
+  p_site_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_status TEXT;
+  v_host TEXT;
+  v_state TEXT;
+  v_site UUID;
+  v_surfaces TEXT[];
+  v_site_status TEXT;
+  v_key_digest TEXT;
+  v_code TEXT;
+  v_email TEXT;
+  v_first TEXT;
+  v_last TEXT;
+  v_address JSONB;
+  v_actor_user UUID;
+  v_actor_email TEXT;
+  v_actor_confirmed BOOLEAN;
+  v_request JSONB;
+  v_request_digest TEXT;
+  v_existing RECORD;
+  v_line RECORD;
+  v_target TEXT;
+  v_line_entity UUID;
+  v_reserved BOOLEAN;
+  v_active BOOLEAN;
+  v_entity UUID;
+  v_sum BIGINT;
+  v_binding RECORD;
+  v_fee_fund UUID;
+  v_currency TEXT;
+  v_source UUID;
+  v_unlisted TEXT;
+  v_id UUID;
+  v_number INTEGER;
+  v_operation UUID;
+  v_operation_status TEXT;
+  v_replay RECORD;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001',
+            DETAIL = 'The intake command runs only at READ COMMITTED.';
+  END IF;
+
+  v_status := private.share_lock_tenant(p_tenant_id);
+  v_host := CASE
+              WHEN pg_catalog.octet_length(p_host) <= 300
+              THEN pg_catalog.lower(pg_catalog.regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''))
+            END;
+  v_actor_email := NULLIF(pg_catalog.lower(pg_catalog.btrim(p_actor ->> 'email')), '');
+  v_actor_confirmed := CASE WHEN pg_catalog.jsonb_typeof(p_actor -> 'email_confirmed') = 'boolean'
+                            THEN (p_actor ->> 'email_confirmed')::BOOLEAN END;
+  v_actor_user := CASE WHEN (p_actor ->> 'user_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                       THEN (p_actor ->> 'user_id')::UUID END;
+
+  IF p_entry_surface = 'website' THEN
+    SELECT l.state, l.surfaces
+      INTO v_state, v_surfaces
+      FROM private.share_lock_site_domain(p_tenant_id, v_host) AS l;
+    IF FOUND THEN
+      SELECT d.site_id
+        INTO v_site
+        FROM public.site_domains AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.host = v_host;
+    END IF;
+    IF (v_state = 'active'
+        AND 'website' = ANY (v_surfaces)
+        AND v_site IS NOT NULL) IS NOT TRUE THEN
+      RAISE EXCEPTION 'host_not_admitted'
+        USING ERRCODE = '42501',
+              DETAIL = 'A guest gives only on an active claimed name of a Site.';
+    END IF;
+    SELECT s.status
+      INTO v_site_status
+      FROM public.sites AS s
+     WHERE s.tenant_id = p_tenant_id
+       AND s.id = v_site
+       FOR SHARE;
+    IF (v_site_status = 'active') IS NOT TRUE THEN
+      RAISE EXCEPTION 'host_not_admitted'
+        USING ERRCODE = '42501',
+              DETAIL = 'A guest gives only on an active Site.';
+    END IF;
+    IF p_actor IS NOT NULL THEN
+      PERFORM 1
+         FROM public.donor_portal_hosts AS h
+        WHERE h.tenant_id = p_tenant_id
+          AND h.primary_domain = v_host
+          FOR SHARE;
+      IF (FOUND AND 'donor_account' = ANY (v_surfaces)) IS NOT TRUE THEN
+        RAISE EXCEPTION 'actor_not_admitted'
+          USING ERRCODE = '22023',
+                DETAIL = 'A signed-in giver gives in place only where the Site''s name is also the organization''s home domain.';
+      END IF;
+      IF (v_actor_user IS NOT NULL AND v_actor_confirmed IS NOT NULL) IS NOT TRUE THEN
+        RAISE EXCEPTION 'actor_required'
+          USING ERRCODE = '22023',
+                DETAIL = 'A signed-in gift names the verified signed-in giver.';
+      END IF;
+    END IF;
+    IF p_site_id IS NOT NULL THEN
+      RAISE EXCEPTION 'source_site_not_admitted'
+        USING ERRCODE = '22023',
+              DETAIL = 'A Site''s checkout takes its Site from its name; only a hand-off to the home domain names one.';
+    END IF;
+  ELSIF p_entry_surface = 'donor_account' THEN
+    PERFORM 1
+       FROM public.donor_portal_hosts AS h
+      WHERE h.tenant_id = p_tenant_id
+        AND h.primary_domain = v_host
+        FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'host_not_admitted'
+        USING ERRCODE = '42501',
+              DETAIL = 'A signed-in gift comes only from the organization''s home name.';
+    END IF;
+    SELECT l.state, l.surfaces
+      INTO v_state, v_surfaces
+      FROM private.share_lock_site_domain(p_tenant_id, v_host) AS l;
+    IF (v_state = 'active' AND 'donor_account' = ANY (v_surfaces)) IS NOT TRUE THEN
+      RAISE EXCEPTION 'host_not_admitted'
+        USING ERRCODE = '42501',
+              DETAIL = 'The home name is not an active claimed name serving the account area.';
+    END IF;
+    IF (v_actor_user IS NOT NULL AND v_actor_confirmed IS NOT NULL) IS NOT TRUE THEN
+      RAISE EXCEPTION 'actor_required'
+        USING ERRCODE = '22023',
+              DETAIL = 'An account-area gift names the verified signed-in giver.';
+    END IF;
+    v_site := NULL;
+    IF p_site_id IS NOT NULL THEN
+      SELECT s.id
+        INTO v_site
+        FROM public.sites AS s
+       WHERE s.tenant_id = p_tenant_id
+         AND s.id = p_site_id
+         AND s.status = 'active'
+         FOR SHARE;
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'host_not_admitted'
+      USING ERRCODE = '42501',
+            DETAIL = 'The entry surface is website or donor_account.';
+  END IF;
+
+  IF (v_status = 'active') IS NOT TRUE THEN
+    RAISE EXCEPTION 'organization_inactive'
+      USING ERRCODE = '55000',
+            DETAIL = 'The organization is not active.';
+  END IF;
+
+  IF (p_client_key IS NOT NULL
+      AND pg_catalog.char_length(p_client_key) BETWEEN 1 AND 200
+      AND p_client_key !~ '[[:cntrl:]]') IS NOT TRUE THEN
+    RAISE EXCEPTION 'client_key_invalid'
+      USING ERRCODE = '22023',
+            DETAIL = 'A client key is 1 to 200 characters with no control character.';
+  END IF;
+
+  v_key_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_client_key, 'UTF8')), 'hex');
+  v_code := NULLIF(pg_catalog.lower(pg_catalog.btrim(p_source_code)), '');
+  v_email := NULLIF(pg_catalog.lower(pg_catalog.btrim(p_contact ->> 'email')), '');
+  v_first := NULLIF(pg_catalog.btrim(p_contact ->> 'first_name'), '');
+  v_last := NULLIF(pg_catalog.btrim(p_contact ->> 'last_name'), '');
+  v_address := CASE WHEN pg_catalog.jsonb_typeof(p_contact -> 'address') = 'object'
+                    THEN p_contact -> 'address' END;
+  v_request := pg_catalog.jsonb_build_object(
+    'host', v_host,
+    'entry_surface', p_entry_surface,
+    'lines', p_lines,
+    'fee_cover', p_fee_cover,
+    'payment_method', p_payment_method,
+    'is_anonymous', p_is_anonymous,
+    'source_code', v_code,
+    'contact', pg_catalog.jsonb_build_object(
+      'email', v_email, 'first_name', v_first, 'last_name', v_last, 'address', v_address
+    ),
+    'actor', pg_catalog.jsonb_build_object(
+      'user_id', v_actor_user, 'email', v_actor_email, 'email_confirmed', v_actor_confirmed
+    ),
+    'source_site', p_site_id
+  );
+  v_request_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_request::TEXT, 'UTF8')), 'hex');
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('begin_line_gift:' || p_tenant_id::TEXT || ':' || v_key_digest, 0)
+  );
+
+  SELECT r.request_digest, r.donation_id
+    INTO v_existing
+    FROM public.donation_intake_requests AS r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.key_digest = v_key_digest;
+
+  IF NOT FOUND THEN
+    IF (p_payment_method = 'card') IS NOT TRUE THEN
+      RAISE EXCEPTION 'payment_method_refused'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift is paid by card.';
+    END IF;
+
+    IF p_is_anonymous IS NULL THEN
+      RAISE EXCEPTION 'anonymity_required'
+        USING ERRCODE = '22023',
+              DETAIL = 'The giver chooses whether the gift is anonymous.';
+    END IF;
+
+    IF (pg_catalog.jsonb_typeof(p_contact) = 'object'
+        AND v_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+        AND pg_catalog.char_length(v_email) <= 254
+        AND pg_catalog.char_length(COALESCE(v_first, '')) <= 200
+        AND pg_catalog.char_length(COALESCE(v_last, '')) <= 200) IS NOT TRUE THEN
+      RAISE EXCEPTION 'contact_required'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift names an address to write to.';
+    END IF;
+
+    IF (pg_catalog.jsonb_typeof(p_lines) = 'array'
+        AND pg_catalog.jsonb_array_length(p_lines) BETWEEN 1 AND 99
+        AND p_fee_cover IS NOT NULL
+        AND p_fee_cover >= 0
+        AND p_fee_cover <= 1000000000000) IS NOT TRUE THEN
+      RAISE EXCEPTION 'lines_invalid'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift has 1 to 99 donor lines and a fee cover of zero or more cents.';
+    END IF;
+
+    v_sum := 0;
+    v_entity := NULL;
+    FOR v_line IN
+      SELECT l.value, l.ordinality
+        FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, ordinality)
+    LOOP
+      IF (pg_catalog.jsonb_typeof(v_line.value) = 'object'
+          AND pg_catalog.jsonb_typeof(v_line.value -> 'amount') = 'number'
+          AND (v_line.value ->> 'amount') ~ '^[1-9][0-9]{0,11}$'
+          AND ((v_line.value ? 'fund_id') <> (v_line.value ? 'missionary_id'))
+          AND (SELECT pg_catalog.count(*) FROM pg_catalog.jsonb_object_keys(v_line.value)) = 2
+          AND COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id')
+                ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
+        RAISE EXCEPTION 'lines_invalid'
+          USING ERRCODE = '22023',
+                DETAIL = pg_catalog.format('Line %s names one fund or worker and a whole number of cents above zero.', v_line.ordinality);
+      END IF;
+
+      v_target := COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id');
+      v_line_entity := NULL;
+      v_reserved := false;
+      v_active := true;
+      IF v_line.value ? 'fund_id' THEN
+        SELECT f.legal_entity_id, f.is_reserved_fee_cover, f.is_active
+          INTO v_line_entity, v_reserved, v_active
+          FROM public.funds AS f
+         WHERE f.tenant_id = p_tenant_id
+           AND f.id = v_target::UUID;
+      ELSE
+        SELECT m.legal_entity_id
+          INTO v_line_entity
+          FROM public.missionaries AS m
+         WHERE m.tenant_id = p_tenant_id
+           AND m.id = v_target::UUID;
+      END IF;
+
+      IF v_line_entity IS NULL OR v_active IS NOT TRUE THEN
+        RAISE EXCEPTION 'target_not_found'
+          USING ERRCODE = '22023',
+                DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+      END IF;
+      IF v_reserved THEN
+        RAISE EXCEPTION 'reserved_fund_line'
+          USING ERRCODE = '22023',
+                DETAIL = pg_catalog.format('Line %s names the reserved fee-cover fund.', v_line.ordinality);
+      END IF;
+      IF v_entity IS NULL THEN
+        v_entity := v_line_entity;
+      ELSIF v_entity <> v_line_entity THEN
+        RAISE EXCEPTION 'lines_span_entities'
+          USING ERRCODE = '22023',
+                DETAIL = 'A gift''s lines name targets of one legal entity.';
+      END IF;
+      v_sum := v_sum + (v_line.value ->> 'amount')::BIGINT;
+    END LOOP;
+
+    IF p_fee_cover * 100 > v_sum * 5 + 10000 THEN
+      RAISE EXCEPTION 'fee_cover_out_of_range'
+        USING ERRCODE = '22023',
+              DETAIL = 'A fee cover is at most five percent of the donor''s lines plus 100 cents.';
+    END IF;
+
+    SELECT b.id, b.provider_account_ref, b.livemode, b.status
+      INTO v_binding
+      FROM public.payment_account_bindings AS b
+     WHERE b.tenant_id = p_tenant_id
+       AND b.legal_entity_id = v_entity
+       AND b.livemode = false
+       AND b.status IN ('pending', 'active', 'restricted')
+       FOR SHARE;
+
+    IF NOT FOUND OR (v_binding.status = 'active') IS NOT TRUE THEN
+      RAISE EXCEPTION 'binding_unavailable'
+        USING ERRCODE = '55000',
+              DETAIL = 'The legal entity has no active test-mode payment account binding.';
+    END IF;
+
+    IF p_fee_cover > 0 THEN
+      SELECT f.id
+        INTO v_fee_fund
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.legal_entity_id = v_entity
+         AND f.is_reserved_fee_cover;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'fee_fund_missing'
+          USING ERRCODE = '55000',
+                DETAIL = 'The legal entity has no reserved fee-cover fund.';
+      END IF;
+    END IF;
+
+    SELECT e.currency
+      INTO v_currency
+      FROM public.legal_entities AS e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.id = v_entity;
+
+    IF v_currency = 'usd' AND (v_sum + p_fee_cover NOT BETWEEN 50 AND 99999999) THEN
+      RAISE EXCEPTION 'amount_out_of_range'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.';
+    END IF;
+
+    IF v_code ~ '^[a-z0-9][a-z0-9_-]{0,63}$' THEN
+      SELECT c.id
+        INTO v_source
+        FROM public.giving_source_codes AS c
+       WHERE c.tenant_id = p_tenant_id
+         AND c.code = v_code
+         AND c.is_active;
+      IF NOT FOUND THEN
+        v_unlisted := v_code;
+      END IF;
+    END IF;
+
+    v_id := pg_catalog.gen_random_uuid();
+
+    INSERT INTO public.donation_intake_requests (tenant_id, key_digest, request_digest, donation_id)
+    VALUES (p_tenant_id, v_key_digest, v_request_digest, v_id)
+    ON CONFLICT (tenant_id, key_digest) DO NOTHING;
+
+    IF FOUND THEN
+      INSERT INTO public.donations (
+        id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
+        amount, currency, payment_method, is_anonymous, site_id, entry_surface, source_code_id,
+        unlisted_source_code
+      )
+      VALUES (
+        v_id, p_tenant_id, v_entity, v_binding.id, v_binding.provider_account_ref, false,
+        v_sum + p_fee_cover, v_currency, p_payment_method, p_is_anonymous, v_site, p_entry_surface,
+        v_source, v_unlisted
+      );
+
+      v_number := 0;
+      FOR v_line IN
+        SELECT l.value
+          FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, ordinality)
+         ORDER BY l.ordinality
+      LOOP
+        v_number := v_number + 1;
+        INSERT INTO public.donation_intake_lines (
+          tenant_id, donation_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount
+        )
+        VALUES (
+          p_tenant_id, v_id, v_entity, v_number,
+          (v_line.value ->> 'fund_id')::UUID, (v_line.value ->> 'missionary_id')::UUID,
+          false, (v_line.value ->> 'amount')::BIGINT
+        );
+      END LOOP;
+
+      IF p_fee_cover > 0 THEN
+        INSERT INTO public.donation_intake_lines (
+          tenant_id, donation_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount
+        )
+        VALUES (p_tenant_id, v_id, v_entity, v_number + 1, v_fee_fund, NULL, true, p_fee_cover);
+      END IF;
+
+      INSERT INTO public.donation_intake_contacts (
+        tenant_id, donation_id, legal_entity_id, email, first_name, last_name, address,
+        actor_user_id, actor_email, actor_email_confirmed
+      )
+      VALUES (
+        p_tenant_id, v_id, v_entity, v_email, v_first, v_last, v_address,
+        v_actor_user, v_actor_email, v_actor_confirmed
+      );
+
+      v_operation := tenant_guard.money_enqueue_payment_request(v_id);
+
+      INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+      VALUES (
+        p_tenant_id,
+        v_actor_user,
+        'gift_intake_begun',
+        'donation',
+        v_id::TEXT,
+        pg_catalog.jsonb_build_object(
+          'entry_surface', p_entry_surface,
+          'site_id', v_site,
+          'lines', pg_catalog.jsonb_array_length(p_lines),
+          'fee_cover', p_fee_cover,
+          'request_digest', v_request_digest,
+          'operation_id', v_operation
+        )
+      );
+
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'created',
+        'donation_id', v_id,
+        'operation_id', v_operation,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'amount', v_sum + p_fee_cover,
+        'currency', v_currency,
+        'provider_account', v_binding.provider_account_ref,
+        'payment_intent', NULL,
+        'gift_state', 'open'
+      );
+    END IF;
+
+    SELECT r.request_digest, r.donation_id
+      INTO v_existing
+      FROM public.donation_intake_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.key_digest = v_key_digest;
+  END IF;
+
+  IF (v_existing.request_digest = v_request_digest) IS NOT TRUE THEN
+    RAISE EXCEPTION 'idempotency_key_reused'
+      USING ERRCODE = '23505',
+            DETAIL = 'This key began another gift; a new gift needs a new key.';
+  END IF;
+
+  SELECT d.id, d.amount, d.currency, d.provider_account_ref, d.stripe_payment_intent_id, d.status
+    INTO v_replay
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = v_existing.donation_id;
+
+  SELECT o.id, o.status
+    INTO v_operation, v_operation_status
+    FROM public.donation_saga_outbox AS o
+   WHERE o.tenant_id = p_tenant_id
+     AND o.donation_id = v_existing.donation_id
+     AND o.request_kind = 'create_payment';
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'replayed',
+    'donation_id', v_replay.id,
+    'operation_id', v_operation,
+    'tenant_id', tenant_guard.current_tenant_id(),
+    'amount', v_replay.amount,
+    'currency', v_replay.currency,
+    'provider_account', v_replay.provider_account_ref,
+    'payment_intent', v_replay.stripe_payment_intent_id,
+    'gift_state', CASE
+                    WHEN v_replay.status = 'completed'
+                      OR EXISTS (
+                           SELECT 1
+                             FROM public.payment_observations AS p
+                            WHERE p.tenant_id = p_tenant_id
+                              AND p.donation_id = v_replay.id
+                              AND p.effect_kind = 'succeeded'
+                         )
+                      OR EXISTS (
+                           SELECT 1
+                             FROM public.payment_event_cases AS c
+                            WHERE c.tenant_id = p_tenant_id
+                              AND c.donation_id = v_replay.id
+                              AND c.kind IN ('paid_after_abandon', 'paid_while_parked')
+                         )
+                    THEN 'paid'
+                    WHEN EXISTS (
+                           SELECT 1
+                             FROM public.payment_observations AS p
+                            WHERE p.tenant_id = p_tenant_id
+                              AND p.donation_id = v_replay.id
+                              AND p.effect_kind = 'canceled'
+                         )
+                      OR EXISTS (
+                           SELECT 1
+                             FROM public.donation_saga_outbox AS c
+                            WHERE c.tenant_id = p_tenant_id
+                              AND c.donation_id = v_replay.id
+                              AND c.request_kind = 'cancel_payment'
+                              AND c.status = 'linked'
+                         )
+                      OR (v_replay.stripe_payment_intent_id IS NULL
+                          AND v_operation_status IN ('refused', 'abandoned'))
+                    THEN 'closed'
+                    WHEN v_replay.status = 'abandoned'
+                      OR v_operation_status IN ('refused', 'dead_letter', 'abandoned')
+                    THEN 'unconfirmed'
+                    ELSE 'open'
+                  END
+  );
+END;
+$$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;
 
