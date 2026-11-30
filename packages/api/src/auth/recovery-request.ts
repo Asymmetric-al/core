@@ -5,7 +5,7 @@ import {
   type LinkRequest,
   type MailedLink,
 } from "./link-request";
-import { admitRecoveryRecipient } from "../identity/protected-links";
+import { admitLinkRecipient } from "../identity/protected-links";
 
 export const RECOVERY_LINK_SECONDS = 30 * 60;
 
@@ -21,7 +21,12 @@ const RECOVERY: MailedLink = {
   lifetimeSeconds: RECOVERY_LINK_SECONDS,
   surfaces: ["staff", "missionary", "donor_account"],
   admit: (request) =>
-    admitRecoveryRecipient(request.nameGeneration, request.email),
+    admitLinkRecipient(
+      request.nameGeneration,
+      request.surface,
+      "recovery",
+      request.email,
+    ),
   mail: recoveryMail,
   answers: {
     sent: RECOVERY_SENT,
