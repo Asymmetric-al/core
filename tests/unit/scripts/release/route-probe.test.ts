@@ -369,8 +369,145 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
 
   it("passes this checkout's routes once the posts routes answer as the hotfix made them answer on hosting", async () => {
     for (const app of APPS) {
-      const result = await askAs("develop", app, releaseRoutes(app));
+      const routes = releaseRoutes(app);
+      const result = await askAs("develop", app, routes);
+      expect(routes.length, app).toBeGreaterThan(0);
+      expect(result.asked, app).toBe(routes.length);
       expect(result.failures, app).toEqual([]);
     }
+  });
+});
+
+describe("AL-2671 route probe fix round: the protection value, the budget and the answers that are asked again", () => {
+  const route = (routePath: string) => ({
+    app: "donor",
+    path: routePath,
+    file: `apps/donor/app${routePath}/route.ts`,
+  });
+
+  it("sends nothing to an address that resolves outside the deployment's origin, and names it as a failure (R1)", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    const result = await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes: [route("/api/health")],
+      pathPrefix: "@evil.example",
+      bypassSecret: "bypass",
+      request: request as unknown as typeof fetch,
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(result.failures).toEqual([
+      {
+        path: "/api/health",
+        status: null,
+        reason: "resolves outside the deployment's origin; nothing was sent",
+      },
+    ]);
+  });
+
+  it("keeps every request on the deployment's own origin, a doubled or reversed slash included (R1)", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes: [route("/api/health"), route("/\\evil.example")],
+      pathPrefix: "/",
+      bypassSecret: "bypass",
+      request: request as unknown as typeof fetch,
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [input] of request.mock.calls as unknown as Array<[URL]>)
+      expect(new URL(String(input)).origin).toBe("https://donor-1.vercel.app");
+  });
+
+  it("refuses to send the protection value over anything but https, and still asks a plain local server without one (R1)", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    await expect(
+      probeRoutes({
+        url: "http://donor-dev.vercel.app",
+        routes: [route("/api/health")],
+        bypassSecret: "bypass",
+        request: request as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/only over https/);
+    expect(request).not.toHaveBeenCalled();
+    expect(
+      await probeRoutes({
+        url: "http://127.0.0.1:9",
+        routes: [route("/api/health")],
+        request: request as unknown as typeof fetch,
+      }),
+    ).toEqual({ asked: 1, failures: [] });
+  });
+
+  it("refuses two route files that would be asked on one path, naming both (R4)", () => {
+    expect(() =>
+      routesFromFiles([
+        "apps/donor/app/api/x/route.ts",
+        "apps/donor/app/api/[...slug]/route.ts",
+      ]),
+    ).toThrow(
+      /apps\/donor\/app\/api\/x\/route\.ts.*apps\/donor\/app\/api\/\[\.\.\.slug\]\/route\.ts|apps\/donor\/app\/api\/\[\.\.\.slug\]\/route\.ts.*apps\/donor\/app\/api\/x\/route\.ts/,
+    );
+  });
+
+  it("reports the routes left when the time budget is spent as not asked, and fails (R5)", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    const result = await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes: [route("/api/a"), route("/api/b")],
+      request: request as unknown as typeof fetch,
+      deadline: Date.now() - 1,
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(result.failures).toEqual([
+      {
+        path: "/api/a",
+        status: null,
+        reason: "was not asked: the probe's time budget was spent",
+      },
+      {
+        path: "/api/b",
+        status: null,
+        reason: "was not asked: the probe's time budget was spent",
+      },
+    ]);
+  });
+
+  it("takes a status outside 100 to 599 as no answer (R7)", () => {
+    for (const status of [0, 99, 600, 999])
+      expect(routeVerdict({ status }), String(status)).toBe("no answer");
+  });
+
+  it("judges a route's own 503 JSON whatever its length, and asks a 502, a 504 or a 503 that is not the route's own once more before it fails (R7)", async () => {
+    const long = JSON.stringify({
+      error: "giving_unavailable",
+      detail: "x".repeat(6000),
+    });
+    const seen: Record<string, number> = {};
+    const request = vi.fn(async (input: URL) => {
+      const name = new URL(String(input)).pathname;
+      seen[name] = (seen[name] ?? 0) + 1;
+      if (name === "/api/long")
+        return new Response(long, {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        });
+      if (name === "/api/cold" && seen[name] === 1)
+        return new Response(null, { status: 502 });
+      if (name === "/api/gateway") return new Response(null, { status: 504 });
+      return new Response(null, { status: 401 });
+    });
+    const result = await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes: [route("/api/long"), route("/api/cold"), route("/api/gateway")],
+      request: request as unknown as typeof fetch,
+    });
+    expect(seen).toEqual({ "/api/long": 1, "/api/cold": 2, "/api/gateway": 2 });
+    expect(result.failures).toEqual([
+      {
+        path: "/api/gateway",
+        status: 504,
+        reason: "HTTP 504 with an empty body",
+      },
+    ]);
   });
 });
