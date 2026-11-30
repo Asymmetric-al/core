@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { serverEnv } from "@asym/env";
+import { clientEnv, env, serverEnv } from "@asym/env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveTenantStripe } from "../../src/stripe/tenant-client";
@@ -29,20 +29,51 @@ const params = (fake: ReturnType<typeof fakeSupabaseAdmin>) => ({
   tenantId: "tenant-1",
 });
 
-const envRecord = serverEnv as unknown as Record<string, unknown>;
-let previousSecret: unknown;
-let previousPublishable: unknown;
+const PLATFORM_KEYS = {
+  STRIPE_SECRET_KEY: "sk_test_platform",
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_platform",
+};
+const envRecords = [serverEnv, env, clientEnv] as unknown as Array<
+  Record<string, unknown>
+>;
+let restore: Array<() => void> = [];
 
 beforeEach(() => {
-  previousSecret = envRecord.STRIPE_SECRET_KEY;
-  previousPublishable = envRecord.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-  envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
-  envRecord.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_platform";
+  restore = [];
+  for (const record of envRecords) {
+    for (const [name, value] of Object.entries(PLATFORM_KEYS)) {
+      const previous = record[name];
+      record[name] = value;
+      restore.push(() => {
+        record[name] = previous;
+      });
+    }
+  }
+  for (const [name, value] of Object.entries(PLATFORM_KEYS))
+    vi.stubEnv(name, value);
+  const bun = (globalThis as { Bun?: { env?: Record<string, string> } }).Bun;
+  vi.stubGlobal("Bun", {
+    ...bun,
+    env: { ...bun?.env, ...PLATFORM_KEYS },
+  });
 });
 
 afterEach(() => {
-  envRecord.STRIPE_SECRET_KEY = previousSecret;
-  envRecord.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = previousPublishable;
+  for (const undo of restore.reverse()) undo();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it("AL-2681 part C-3 fix round R2: every place the process can read a Stripe key holds one during these tests", () => {
+  expect(process.env.STRIPE_SECRET_KEY).toBe("sk_test_platform");
+  expect(
+    (globalThis as { Bun?: { env?: Record<string, string> } }).Bun?.env
+      ?.STRIPE_SECRET_KEY,
+  ).toBe("sk_test_platform");
+  for (const record of envRecords) {
+    expect(record.STRIPE_SECRET_KEY).toBe("sk_test_platform");
+    expect(record.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).toBe("pk_test_platform");
+  }
 });
 
 describe("resolveTenantStripe", () => {
