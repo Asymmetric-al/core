@@ -1297,5 +1297,72 @@ describe.skipIf(!ADMIN_URL)(
         expect(down).toMatch(/WHERE\s+auto_posting_enabled/i);
         expect(down).toMatch(/55000/);
       }));
+
+    it("R7: no role can mark a line-based staged_gifts row posted without a posted_gifts row, while approve_and_post_staged_gift and legacy staged_gifts still succeed", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const intake = await giftIntake(db, fx.A, {
+          lines: [{ amount: 3300 }],
+        });
+        await pay(db, intake);
+        const gift = (await giftOf(db, intake.donationId))!;
+
+        await role(db, null);
+        await grant(db, [
+          "GRANT UPDATE ON TABLE public.staged_gifts TO service_role",
+        ]);
+        for (const roleName of ["service_role", null]) {
+          await role(db, roleName);
+          const directPost = await attempt(
+            db,
+            "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1",
+            [gift.id],
+          );
+          expect(directPost.ok).toBe(false);
+          expect(directPost.code).toBe("23514");
+          expect(directPost.message).toBe(
+            "staged_gift_posted_requires_posted_row",
+          );
+        }
+
+        await role(db, null);
+        const approved = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              gift.id,
+              await stagedUpdatedAt(gift.id as string),
+              randomUUID(),
+              "Posting line-based gift through the one approve path (R7)",
+            ],
+          ),
+        );
+        expect(approved.posted_gift_id).toBeTruthy();
+
+        await role(db, null);
+        const legacyDonation = randomUUID();
+        const legacyStaged = randomUUID();
+        await db.query(
+          "INSERT INTO public.donations (id, tenant_id, amount, currency, status) VALUES ($1, $2, 1200, 'usd', 'completed')",
+          [legacyDonation, fx.A.tenant],
+        );
+        await db.query(
+          "INSERT INTO public.staged_gifts (id, tenant_id, donation_id, amount, currency, status) VALUES ($1, $2, $3, 1200, 'usd', 'needs_review')",
+          [legacyStaged, fx.A.tenant, legacyDonation],
+        );
+        await role(db, "service_role");
+        const legacyPosted = await attempt(
+          db,
+          "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1 RETURNING status",
+          [legacyStaged],
+        );
+        expect(legacyPosted.ok).toBe(true);
+        expect(legacyPosted.rows).toEqual([{ status: "posted" }]);
+        await role(db, null);
+      }));
   },
 );
