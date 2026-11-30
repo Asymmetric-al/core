@@ -668,7 +668,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     );
   });
 
-  it("a request with no Host header is unavailable and calls nothing", async () => {
+  it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2 (was 503 giving_unavailable): a request with no Host header fails the challenge and calls nothing", async () => {
     const s = setup();
     const req = request(body());
     const headers = new Headers(req.headers);
@@ -680,8 +680,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         body: JSON.stringify(body()),
       }),
     );
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "challenge_failed" });
     expect(s.calls).toEqual([]);
+    expect(s.verifyChallenge).not.toHaveBeenCalled();
   });
 
   it("keeps apart what a donor must be told apart: a ministry that cannot take gifts here, a payment that could not start (try again), a burst, a failed challenge (outcome 4 of 27 November)", async () => {
@@ -718,5 +720,104 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       retry: true,
     });
     expect(challengeDown.calls).toEqual([]);
+  });
+});
+
+describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST checks the normalized Host against the challenge before identity, the limiter or the intake", () => {
+  it("a Host that is no host answers 400 challenge_failed before the challenge, the session, the limiter and the intake", async () => {
+    for (const host of [
+      "give example.test",
+      "give.example.test:port",
+      ":443",
+    ]) {
+      const resolveActor = vi.fn(async () => null);
+      const isHomeHost = vi.fn(async () => true);
+      const s = setup({ resolveActor, isHomeHost });
+      const res = await s.handler(
+        request(body({ mode: "signed_in" }), { host }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "challenge_failed" });
+      expect(s.verifyChallenge).not.toHaveBeenCalled();
+      expect(resolveActor).not.toHaveBeenCalled();
+      expect(isHomeHost).not.toHaveBeenCalled();
+      expect(s.rpc).not.toHaveBeenCalled();
+    }
+  });
+
+  it("asks the challenge with the normalized Host, and a hostname mismatch is challenge_failed before the session, the limiter and the intake", async () => {
+    const s = setup();
+    await s.handler(request(body(), { host: "Give.Example.Test:443." }));
+    expect(s.verifyChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: "token-1",
+        remoteIp: "198.51.100.4",
+        expectedHost: "give.example.test",
+      }),
+    );
+    expect(s.calls.map((c) => c.fn)).toEqual([
+      "take_intake_attempt",
+      "begin_line_gift",
+    ]);
+
+    const resolveActor = vi.fn(async () => null);
+    const mismatch = setup({
+      resolveActor,
+      verifyChallenge: vi.fn(async () => ({
+        ok: false as const,
+        reason: "invalid" as const,
+      })),
+    });
+    const res = await mismatch.handler(request(body({ mode: "signed_in" })));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "challenge_failed" });
+    expect(resolveActor).not.toHaveBeenCalled();
+    expect(mismatch.rpc).not.toHaveBeenCalled();
+  });
+
+  it("checks the real verifier end to end: a verdict for another hostname is refused, the request's own host passes; the provider is a fake", async () => {
+    const { verifyGuestChallenge } =
+      await import("../../../../../packages/api/src/donate/guest/challenge");
+    const verdictFor = (hostname: string) =>
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ success: true, "error-codes": [], hostname }),
+            { status: 200 },
+          ),
+      );
+    for (const [hostname, status] of [
+      ["evil.example", 400],
+      ["give.example.test", 200],
+    ] as const) {
+      const fetchImpl = verdictFor(hostname);
+      const s = setup({
+        verifyChallenge: (input) =>
+          verifyGuestChallenge({ ...input, fetchImpl }),
+      });
+      const res = await s.handler(request(body()));
+      expect(res.status).toBe(status);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      if (status === 400) {
+        expect(await res.json()).toEqual({ error: "challenge_failed" });
+        expect(s.rpc).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("server-secret failures stay a retryable 503 payment_not_started, not a failed challenge", async () => {
+    const s = setup({
+      verifyChallenge: vi.fn(async () => ({
+        ok: false as const,
+        reason: "unavailable" as const,
+      })),
+    });
+    const res = await s.handler(request(body()));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "payment_not_started",
+      retry: true,
+    });
+    expect(s.rpc).not.toHaveBeenCalled();
   });
 });

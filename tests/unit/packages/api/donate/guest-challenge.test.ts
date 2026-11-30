@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   CHALLENGE_VERIFY_URL,
+  normalizeRequestHost,
   verifyGuestChallenge,
 } from "../../../../../packages/api/src/donate/guest/challenge";
 
@@ -156,6 +157,124 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         fetchImpl: hanging,
         timeoutMs: 20,
       }),
+    ).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge's hostname must be the request's own host (rule 13)", () => {
+  const verdict = (hostname?: string) =>
+    answering(200, {
+      success: true,
+      "error-codes": [],
+      ...(hostname === undefined ? {} : { hostname }),
+    });
+  const ask = (expectedHost: string, fetchImpl: ReturnType<typeof answering>) =>
+    verifyGuestChallenge({
+      token: "token-1",
+      remoteIp: "198.51.100.4",
+      secret: SECRET,
+      expectedHost,
+      fetchImpl,
+    });
+
+  it("normalizes a Host: ASCII-trimmed, the port and one trailing dot dropped, lowercased; empty or inner space is no host", () => {
+    expect(normalizeRequestHost(" Give.Example.Test:8443. ")).toBe(
+      "give.example.test",
+    );
+    expect(normalizeRequestHost("\tGIVE.example.test\n")).toBe(
+      "give.example.test",
+    );
+    expect(normalizeRequestHost("give.example.test..")).toBe(
+      "give.example.test.",
+    );
+    expect(normalizeRequestHost("[::1]:3000")).toBe("[::1]");
+    for (const bad of [
+      null,
+      undefined,
+      "",
+      "   ",
+      ":443",
+      ".",
+      "give example.test",
+      "give.example.test:port",
+      " give.example.test",
+    ])
+      expect(normalizeRequestHost(bad)).toBeNull();
+  });
+
+  it("a passing verdict for the request's host passes, however the Host header is written", async () => {
+    for (const host of [
+      "give.example.test",
+      "Give.Example.Test",
+      "give.example.test:443",
+      "give.example.test.",
+    ])
+      expect(await ask(host, verdict("give.example.test"))).toEqual({
+        ok: true,
+      });
+    expect(
+      await ask("give.example.test", verdict("GIVE.example.test")),
+    ).toEqual({ ok: true });
+  });
+
+  it("a passing verdict for another hostname, or with no hostname, is a failed challenge", async () => {
+    expect(await ask("give.example.test", verdict("evil.example"))).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(
+      await ask("give.example.test", verdict("give.example.test.evil.example")),
+    ).toEqual({ ok: false, reason: "invalid" });
+    expect(await ask("give.example.test", verdict())).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(await ask("give.example.test", verdict(""))).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+  });
+
+  it("a request with no usable host fails the challenge without asking the provider", async () => {
+    for (const host of ["", "  ", "give example.test"]) {
+      const fetchImpl = verdict("give.example.test");
+      expect(await ask(host, fetchImpl)).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
+  });
+
+  it("server-side failures stay unavailable whatever the host: no secret, the provider's own secret codes, a non-200 answer", async () => {
+    const fetchImpl = verdict("give.example.test");
+    expect(
+      await verifyGuestChallenge({
+        token: "token-1",
+        remoteIp: "198.51.100.4",
+        secret: undefined,
+        expectedHost: "evil.example",
+        fetchImpl,
+      }),
+    ).toEqual({ ok: false, reason: "unavailable" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    for (const code of [
+      "internal-error",
+      "invalid-input-secret",
+      "missing-input-secret",
+    ])
+      expect(
+        await ask(
+          "give.example.test",
+          answering(200, {
+            success: false,
+            "error-codes": [code],
+            hostname: "evil.example",
+          }),
+        ),
+      ).toEqual({ ok: false, reason: "unavailable" });
+    expect(
+      await ask("give.example.test", answering(503, { success: true })),
     ).toEqual({ ok: false, reason: "unavailable" });
   });
 });
