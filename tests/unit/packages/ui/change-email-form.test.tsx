@@ -115,13 +115,6 @@ describe("AL-2671 N4 2c (ruling D3): the change of sign-in e-mail form", () => {
       screen.getByLabelText("Current password").getAttribute("aria-invalid"),
     ).toBe("true");
     expect(current).toBeTruthy();
-    await ask(
-      refusal(400, "EMAIL_CHANGE_SAME", "That’s already your sign-in e-mail."),
-      "That’s already your sign-in e-mail.",
-    );
-    expect(
-      screen.getByLabelText("New sign-in e-mail").getAttribute("aria-invalid"),
-    ).toBe("true");
     const outage = await ask(
       refusal(
         503,
@@ -131,5 +124,22 @@ describe("AL-2671 N4 2c (ruling D3): the change of sign-in e-mail form", () => {
       "We can’t send the links right now. Try again in a few minutes.",
     );
     expect(outage.closest('[role="alert"]')).not.toBeNull();
+  });
+
+  it("puts no refusal on the address field, since the route answers every new address alike: an unknown code is the form's (R3)", async () => {
+    render(<ChangeEmailForm />);
+    changeRoute.mockResolvedValueOnce(
+      refusal(400, "EMAIL_CHANGE_SAME", "That’s already your sign-in e-mail."),
+    );
+    fill("New sign-in e-mail", "next@example.test");
+    fill("Current password", "the current phrase");
+    submit();
+    const shown = await screen.findByText(
+      "That’s already your sign-in e-mail.",
+    );
+    expect(shown.closest('[role="alert"]')).not.toBeNull();
+    expect(
+      screen.getByLabelText("New sign-in e-mail").getAttribute("aria-invalid"),
+    ).not.toBe("true");
   });
 });
