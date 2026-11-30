@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizeStoredPostContent } from "../../../../../packages/api/src/posts/content";
 import { forReader } from "../../../../../packages/api/src/posts/select";
 import {
   postUpdateSchema,
@@ -30,6 +31,19 @@ describe("WP7 2a: an update names custody images only, and readers are given not
         .success,
     ).toBe(false);
     expect(postUpdateSchema.safeParse({ media: [legacy] }).success).toBe(false);
+  });
+
+  it("rejects legacy-only images and removes legacy HTML images from a mixed update", () => {
+    const html = '<img alt="old" src="https://example.org/old.jpg">';
+    const doc = JSON.stringify({
+      type: "doc",
+      content: [{ type: "image", attrs: { src: legacy.url } }],
+    });
+    for (const content of [html, doc]) {
+      expect(postWriteSchema.safeParse({ content }).success).toBe(false);
+      expect(postUpdateSchema.safeParse({ content }).success).toBe(false);
+    }
+    expect(normalizeStoredPostContent("News" + html)).toBe("News");
   });
 
   it("a reader, the author included, is given custody media items, no legacy image address and no legacy image in the text", () => {

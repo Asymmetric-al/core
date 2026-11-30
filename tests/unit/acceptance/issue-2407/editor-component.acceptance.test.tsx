@@ -82,6 +82,18 @@ describe("#2407a criterion 15 [A] editor component", () => {
     await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain(URL));
     expect(h.from).not.toHaveBeenCalled();
   });
+  it("refuses an empty update image before starting an upload", async () => {
+    const { uploadUpdateImage } =
+      await import("../../../../packages/ui/components/shadcn/rich-text-editor/update-image-upload");
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 400 }));
+    await expect(
+      uploadUpdateImage(new File([], "empty.png", { type: "image/png" })),
+    ).rejects.toThrow(/empty/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("WP7 2a: the feed purpose uploads through media custody (start, signed PUT, finalize) and inserts the custody address; it never posts to /api/upload/editor-image", async () => {
     const ASSET = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
     const SIGNED =

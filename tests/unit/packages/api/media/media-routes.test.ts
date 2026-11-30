@@ -981,6 +981,29 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
       params: Promise.resolve({ assetId }),
     });
 
+  it("resolves a review assignment for a cookie-only staff image request", async () => {
+    mocks.sessionRpc.mockImplementation(async (name: string) => ({
+      data:
+        name === "resolve_staff_media_access"
+          ? []
+          : [{ tenant_id: tenantA, reviewer_assignment_id: assignmentA }],
+      error: null,
+    }));
+    mocks.getAuthContext.mockImplementation(async (_request, options) =>
+      options.proposedAssignmentId === assignmentA
+        ? makeStaffAuth(tenantA, assignmentA)
+        : { isAuthenticated: false, assignmentDenial: "ambiguous" },
+    );
+    scopedRpc.mockResolvedValue({ data: true, error: null });
+    const response = await mediaGet(
+      new NextRequest(`http://localhost/admin/api/media/${assetId}`, {
+        headers: { cookie: "session=fixture", "x-asym-role-class": "staff" },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+    expect(response.status).toBe(200);
+  });
+
   it("asks the asset's organization, resolves the caller there by the request's own role class, asks the scoped resolver on the caller's own token, and streams uncached", async () => {
     const donor = makeMemberAuth(tenantA, assignmentA, "donor");
     mocks.getAuthContext.mockResolvedValue(donor);
@@ -1207,6 +1230,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(missionary, {
       assetId,
       lane: "ministry",
+      sessionClient: expect.objectContaining({ rpc: expect.any(Function) }),
       signal: expect.any(AbortSignal),
     });
   });

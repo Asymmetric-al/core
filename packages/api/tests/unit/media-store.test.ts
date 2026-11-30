@@ -1917,14 +1917,58 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     await staged(own, authA.userId);
     await staged(another, randomUUID());
     await staged(unmarked);
+    const assignmentId = randomUUID();
+    const missionary: AuthenticatedContext = {
+      ...authA,
+      role: "missionary",
+      memberships: [
+        {
+          tenantId: tenantA,
+          role: "missionary",
+          isActive: true,
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      ],
+      assignment: {
+        userId: authA.userId,
+        tenantId: tenantA,
+        assignmentId,
+        membershipRole: "missionary",
+        revision: "1",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+    };
+    const sessionClient = {
+      rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const ministry = { lane: "ministry", sessionClient } as const;
+    await expect(
+      finalizeMediaUpload(authA, { assetId: own, ...ministry }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
+    ).rejects.toMatchObject({ status: 404 });
+    sessionClient.rpc.mockResolvedValue({
+      data: [
+        {
+          id: assignmentId,
+          user_id: authA.userId,
+          tenant_id: tenantA,
+          role: "missionary",
+        },
+      ],
+      error: null,
+    });
     for (const assetId of [another, unmarked])
       await expect(
-        finalizeMediaUpload(authA, { assetId, lane: "ministry" }),
+        finalizeMediaUpload(missionary, { assetId, ...ministry }),
       ).rejects.toMatchObject({ status: 404 });
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.rows.get(another)!.status).toBe("uploading");
     expect(
-      await finalizeMediaUpload(authA, { assetId: own, lane: "ministry" }),
+      await finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
     ).toMatchObject({ id: own, status: "ready" });
   });
 });

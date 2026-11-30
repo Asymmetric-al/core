@@ -11,6 +11,26 @@ const runtimeRows = (app: string, path: string) =>
     );
 
 describe("WP7 2a: the missionary's editor uploads move to custody and its update images go through custody", () => {
+  it("requires the request tenant and approved audience inside both privileged read helpers", () => {
+    const migration = read(
+      "supabase/migrations/20261129070000_wp7_2a_images.sql",
+    );
+    for (const name of [
+      "media_asset_candidates",
+      "post_comment_author_names",
+    ]) {
+      const body = migration
+        .split(`CREATE FUNCTION authz.${name}(`)[1]
+        ?.split("$$;")[0];
+      expect(body, name).toContain("authz.current_tenant_id()");
+      expect(body, name).toContain("private.approved_update_audience(");
+    }
+    const deletion = migration
+      .split("CREATE OR REPLACE FUNCTION tenant_guard.delete_media_asset(")[1]
+      ?.split("$$;")[0];
+    expect(deletion).toContain("public.ministry_media_uploads");
+  });
+
   it("the missionary app retains its profile photo route; the donor's photo route and Mission Control's care route stay", () => {
     expect(existsSync("apps/missionary/app/api/upload/image/route.ts")).toBe(
       true,

@@ -135,19 +135,22 @@ describe.skipIf(!ADMIN_URL)(
       options: {
         post?: string;
         content?: string[];
-        media?: string[];
+        media?: string[] | null;
         visibility?: string;
         publish?: boolean;
         command?: "submit_ministry_update" | "save_ministry_update";
       },
     ) => {
-      const media = JSON.stringify(
-        (options.media ?? []).map((asset) => ({
-          url: `/api/media/${asset}`,
-          type: "image",
-        })),
-      );
-      return `select public.${options.command ?? "submit_ministry_update"}(${lit(tenant)}, ${options.post ? `${lit(options.post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(docWith(title, options.content ?? []))}, ${lit(media)}::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, null::timestamptz, false) as id`;
+      const media =
+        options.media === null
+          ? null
+          : JSON.stringify(
+              (options.media ?? []).map((asset) => ({
+                url: `/api/media/${asset}`,
+                type: "image",
+              })),
+            );
+      return `select public.${options.command ?? "submit_ministry_update"}(${lit(tenant)}, ${options.post ? `${lit(options.post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(docWith(title, options.content ?? []))}, ${media === null ? "null" : lit(media)}::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, null::timestamptz, false) as id`;
     };
     const submit = async (
       title: string,
@@ -435,6 +438,71 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("extracts decoded image addresses from stored content and attachments", async () => {
+      const asset = id.mA;
+      const variants = [
+        `/missionary/api/media/${asset}`,
+        `/ADMIN/API/MEDIA/${asset}?variant=W960`,
+      ];
+      for (const url of variants) {
+        const content = JSON.stringify({
+          type: "doc",
+          content: [{ type: "image", attrs: { src: url } }],
+        });
+        for (const [doc, media] of [
+          [content.replaceAll("/", "\\/"), "[]"],
+          [content.replaceAll("/", "\\u002f"), "[]"],
+          ["plain text", JSON.stringify([{ type: "image", url }])],
+        ]) {
+          const r = await db.query(
+            "select authz.ministry_update_asset_ids($1, $2::jsonb) as ids",
+            [doc, media],
+          );
+          expect(r.rows[0].ids).toEqual([asset]);
+        }
+      }
+    });
+
+    it.each(["submit_ministry_update", "save_ministry_update"] as const)(
+      "%s preserves only custody attachments when media is omitted",
+      (commandName) =>
+        inSavepoint(async () => {
+          const asset = await ownImage();
+          const post = await submit("Existing", {
+            media: [asset],
+            publish: false,
+          });
+          await db.query(
+            "update public.posts set media = media || $2::jsonb where id = $1",
+            [
+              post,
+              JSON.stringify([
+                { type: "image", url: "https://example.test/legacy.jpg" },
+              ]),
+            ],
+          );
+          for (const media of [null, []]) {
+            const r = await act(
+              missionary,
+              submitSqlWith(id.TA, "Edited", {
+                post,
+                command: commandName,
+                media,
+                publish: false,
+              }),
+            );
+            expect(r.code, r.message).toBeNull();
+            const stored = await db.query(
+              "select media from public.posts where id = $1",
+              [post],
+            );
+            expect(stored.rows[0].media).toEqual(
+              media ?? [{ type: "image", url: `/api/media/${asset}` }],
+            );
+          }
+        }),
+    );
+
     it("save_ministry_update refuses another ministry's image before it writes", () =>
       inSavepoint(async () => {
         const foreign = await ownImage(secondMissionary);
@@ -465,7 +533,11 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(result.code, result.message).toBeNull();
         const saved = result.rows[0]!.id as { id: string; revision: string };
-        expect(saved.revision).toBeTruthy();
+        const revision = await db.query(
+          "select updated_at = $2::timestamptz as matches from public.posts where id = $1",
+          [saved.id, saved.revision],
+        );
+        expect(revision.rows).toEqual([{ matches: true }]);
         expect(await uses(asset)).toEqual([
           {
             asset_id: asset,
@@ -565,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const sql of [
           "delete from public.media_uses",
           "update public.media_uses set content_version = content_version + 1",
-          `insert into public.media_uses (tenant_id, asset_id, post_id, content_version) values (${lit(id.TA)}, ${lit(asset)}, ${lit(post)}, 99)`,
+          `insert into public.media_uses (tenant_id, asset_id, post_id, content_version, created_by) values (${lit(id.TA)}, ${lit(asset)}, ${lit(post)}, 99, ${lit(id.UM)})`,
         ]) {
           for (const caller of [missionary, reviewer, admin]) {
             const r = await act(caller, sql);
@@ -573,7 +645,7 @@ describe.skipIf(!ADMIN_URL)(
           }
           for (const role of ["anon", "service_role", "tenant_guard"]) {
             const r = await writeAs(role, {} as never, sql);
-            expect(r.code, `${role} ${sql}: ${r.message}`).not.toBeNull();
+            expect(r.code, `${role} ${sql}: ${r.message}`).toBe("42501");
           }
         }
         expect(await uses()).toEqual(before);
@@ -742,7 +814,7 @@ describe.skipIf(!ADMIN_URL)(
     const commentAuthors = (caller: Who | null, post: string) =>
       read(
         caller,
-        `select user_id::text from public.post_comment_authors(${lit(post)}) order by user_id`,
+        `select user_id::text, display_name from public.post_comment_authors(${lit(post)}) order by user_id`,
       );
 
     it("item 12: whoever may read an approved partners-only update reads its commenters' names; nobody else does", () =>
@@ -756,6 +828,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         const pub = await submit("For everyone");
         await approve(pub);
+        await db.query(
+          "update public.profiles set display_name = 'Ana Lee' where id = $1",
+          [id.UDA],
+        );
         for (const target of [partners, waiting, pub])
           await db.query(
             "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
@@ -764,7 +840,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const caller of [follower, missionary, reviewer]) {
           const r = await commentAuthors(caller, partners);
           expect(r.code, r.message).toBeNull();
-          expect(r.rows).toEqual([{ user_id: id.UDA }]);
+          expect(r.rows).toEqual([
+            { user_id: id.UDA, display_name: "Ana Lee" },
+          ]);
         }
         for (const caller of [
           nonFollower,
@@ -783,7 +861,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.rows).toEqual([]);
         }
         const r = await commentAuthors(nonFollower, pub);
-        expect(r.rows).toEqual([{ user_id: id.UDA }]);
+        expect(r.rows).toEqual([{ user_id: id.UDA, display_name: "Ana Lee" }]);
         expect((await commentAuthors(null, partners)).code).toBe("42501");
         await db.query("delete from public.follows where id = $1", [id.fA]);
         expect((await commentAuthors(follower, partners)).rows).toEqual([]);

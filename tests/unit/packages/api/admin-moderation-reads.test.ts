@@ -147,7 +147,18 @@ it("keeps a missing tenant author anonymous", async () => {
   expect((await response.json()).comments[0].author).toBeNull();
 });
 it("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
-  const q = query({ data: [{ id: "old-flagged" }], error: null, count: 7 });
+  const q = query({
+    data: [
+      {
+        id: "old-flagged",
+        image_url: "https://example.org/x.jpg",
+        media: [{ type: "image", url: "https://example.org/x.jpg" }],
+        content: 'News<img src="https://example.org/x.jpg">',
+      },
+    ],
+    error: null,
+    count: 7,
+  });
   mocks.session.mockResolvedValue({ from: () => q });
   mocks.admin.mockReturnValue({
     client: { from: () => query({ data: [], error: null }) },
@@ -164,7 +175,13 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     "pending_review",
   ]);
   expect(q.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
-  expect((await response.json()).total).toBe(7);
+  const body = await response.json();
+  expect(body.total).toBe(7);
+  expect(body.posts[0]).toMatchObject({
+    image_url: null,
+    media: [],
+    content: "News",
+  });
 });
 it("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
   const q = query({ data: [], error: null, count: 3 });
