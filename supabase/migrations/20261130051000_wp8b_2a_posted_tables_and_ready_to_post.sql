@@ -180,7 +180,7 @@ CREATE TABLE public.posted_gifts (
   import_batch_id UUID,
   receipt_eligibility TEXT NOT NULL
     CONSTRAINT posted_gifts_receipt_eligibility_check
-      CHECK (receipt_eligibility IN ('eligible', 'issuer_tax_id_missing', 'issuer_not_supported', 'recorded_outside_asym')),
+      CHECK (receipt_eligibility IN ('eligible', 'issuer_tax_id_missing', 'issuer_not_supported', 'donor_legal_name_missing', 'recorded_outside_asym')),
   receipt_ineligibility_reason TEXT,
   posted_by_mode TEXT NOT NULL
     CONSTRAINT posted_gifts_posted_by_mode_check

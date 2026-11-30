@@ -1147,6 +1147,9 @@ BEGIN
   ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
     v_eligibility := 'issuer_tax_id_missing';
     v_ineligibility := 'issuer_tax_id_missing';
+  ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
+    v_eligibility := 'donor_legal_name_missing';
+    v_ineligibility := 'donor_legal_name_missing';
   ELSE
     v_eligibility := 'eligible';
     v_ineligibility := NULL;
@@ -1317,7 +1320,7 @@ BEGIN
       v_receipt_number,
       1,
       'initial',
-      COALESCE(NULLIF(pg_catalog.btrim(v_donor.name), ''), 'Donor'),
+      pg_catalog.btrim(v_donor.name),
       v_donor.address,
       v_entity.legal_name,
       v_entity.country_code,
