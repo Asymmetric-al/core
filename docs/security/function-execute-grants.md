@@ -1006,3 +1006,23 @@ replaces `tenant_guard.money_apply_payment_event` and, as its owner,
 `tenant_guard.begin_line_gift` (a replay answers `unconfirmed` rather than
 `closed` while a closed gift's PaymentIntent may still be paid), each with its
 owner, security and grantees unchanged.
+
+## Functions added or changed by AL-2681 (issue 2857 item 61, the repeat-gift check)
+
+| Function                                                                                                                     | Security | EXECUTE grantees (exact)               |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, text, jsonb, bigint, uuid, jsonb)`                               | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb)`                                           | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.begin_checked_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261130040000_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
+takes its organization from the verified host as `public.begin_line_gift` does
+and refuses `42501 host_not_admitted` without one; each guard function enters
+that organization first and runs only at READ COMMITTED. The check reads only
+the login's own gifts and stores at most one pause row per key in
+`public.signed_in_repeat_checks` (forced row security, the guard's isolation
+policy, no API grant); the checked intake verifies the decision against that
+row and begins the gift through the unchanged `tenant_guard.begin_line_gift`.
+`public.purge_intake_attempts` is replaced with its owner, security and
+grantees unchanged; it also removes expired pause rows.
