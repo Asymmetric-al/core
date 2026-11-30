@@ -217,12 +217,22 @@ export function passwordLandingProducer(
     credential: string | null,
     confirmed: boolean,
   ): Promise<Response> {
+    const endEarlierLinks = async () => {
+      try {
+        await advanceLoginLinkEpoch(person.id);
+      } catch {
+        console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
+      }
+    };
     if (spec.afterSave) {
       const stop = credential
         ? await spec.afterSave(context, session.client, credential)
         : refused(context);
       if (stop) {
-        if (stop.status !== 503) await session.end();
+        if (stop.status !== 503) {
+          await endEarlierLinks();
+          await session.end();
+        }
         return stop;
       }
     }
@@ -236,6 +246,7 @@ export function passwordLandingProducer(
         answer = "unavailable";
       }
       if (answer === false) {
+        await endEarlierLinks();
         await session.end();
         return refused(context);
       }
@@ -250,11 +261,7 @@ export function passwordLandingProducer(
       }
     if (!used) {
       console.error(`[auth] ${spec.kind}_landing_not_consumed`);
-      try {
-        await advanceLoginLinkEpoch(person.id);
-      } catch {
-        console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
-      }
+      await endEarlierLinks();
     }
     try {
       await clearSignInAccount(signInAccountKey(person.email));
