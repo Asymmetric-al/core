@@ -179,6 +179,14 @@ export async function POST(request: Request, route: Selector) {
         ...pressKey,
         landingSealed: null,
       });
+      if (answer.status === "resumed") {
+        if (answer.surface !== surface) return refused();
+        const stop = await doorwayProducer(answer.kind)?.admit?.(
+          answer.recipientUserId,
+          recoveryPath,
+        );
+        if (stop) return stop;
+      }
       if (answer.status === "sealable") {
         if (answer.surface !== surface) return refused();
         const stop = await doorwayProducer(answer.kind)?.admit?.(

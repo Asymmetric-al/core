@@ -167,7 +167,13 @@ export type Press =
       surface: string;
       landingSeconds: number;
     }
-  | { status: "resumed"; kind: string; surface: string; landingSeconds: number }
+  | {
+      status: "resumed";
+      kind: string;
+      surface: string;
+      landingSeconds: number;
+      recipientUserId: string | null;
+    }
   | { status: "replayed" }
   | { status: "refused" };
 
@@ -212,7 +218,15 @@ export async function pressProtectedLink(link: {
   if (answer.status === "redeemed" || answer.status === "resumed") {
     if (!kind || !surface || landingSeconds === null)
       throw new ProtectedLinksUnavailableError();
-    return { status: answer.status, kind, surface, landingSeconds };
+    return answer.status === "redeemed"
+      ? { status: "redeemed", kind, surface, landingSeconds }
+      : {
+          status: "resumed",
+          kind,
+          surface,
+          landingSeconds,
+          recipientUserId: text(answer.recipient_user_id),
+        };
   }
   if (answer.status === "replayed") return { status: "replayed" };
   return { status: "refused" };
@@ -384,7 +398,8 @@ export async function issueAddressChange(request: {
   current: AddressChangeLink;
   fresh: AddressChangeLink;
   lifetimeSeconds: number;
-}): Promise<{ host: string; expiresAt: string } | null> {
+  deliverNew: boolean;
+}): Promise<{ host: string; expiresAt: string; deliverNew: boolean } | null> {
   const answer = await answerOf("issue_address_change", {
     p_name_generation: request.nameGeneration,
     p_surface: request.surface,
@@ -398,18 +413,20 @@ export async function issueAddressChange(request: {
     p_new_verifier_digest: bytea(request.fresh.verifierDigest),
     p_new_sealed: bytea(request.fresh.sealed),
     p_lifetime_seconds: request.lifetimeSeconds,
+    p_deliver_new: request.deliverNew,
   });
   if (answer.issued !== true) return null;
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
-  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
-  return { host, expiresAt };
+  if (!host || !expiresAt || typeof answer.deliver_new !== "boolean")
+    throw new ProtectedLinksUnavailableError();
+  return { host, expiresAt, deliverNew: answer.deliver_new };
 }
 
 export type AddressChangeKind = "address_change_current" | "address_change_new";
 
 export type AddressChangeRecord =
-  | { status: "ready"; requestId: string; newEmail: string }
+  | { status: "ready"; requestId: string; newEmail: string; oldEmail: string }
   | { status: "waiting" }
   | { status: "declined" }
   | { status: "refused" };
@@ -427,8 +444,10 @@ export async function recordAddressChange(
   if (answer.status === "ready") {
     const requestId = text(answer.request_id);
     const newEmail = text(answer.new_email);
-    if (!requestId || !newEmail) throw new ProtectedLinksUnavailableError();
-    return { status: "ready", requestId, newEmail };
+    const oldEmail = text(answer.old_email);
+    if (!requestId || !newEmail || !oldEmail)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "ready", requestId, newEmail, oldEmail };
   }
   if (answer.status === "waiting" || answer.status === "declined")
     return { status: answer.status };

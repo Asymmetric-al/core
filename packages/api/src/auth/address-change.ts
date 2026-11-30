@@ -26,7 +26,12 @@ import {
 const ATTEMPTS = 3;
 
 type Person = { id: string; email: string };
-type Ready = { status: "ready"; requestId: string; newEmail: string };
+type Ready = {
+  status: "ready";
+  requestId: string;
+  newEmail: string;
+  oldEmail: string;
+};
 
 const VIEWS: Record<AddressChangeKind, { title: string; message: string }> = {
   address_change_current: {
@@ -96,7 +101,7 @@ async function applyLoginAddressChange(
   kind: AddressChangeKind,
   person: Person,
   ready: Ready,
-): Promise<"applied" | "declined" | "unavailable"> {
+): Promise<"applied" | "declined" | "unavailable" | "unfinished"> {
   const set = await setLoginAddress(person.id, ready.newEmail);
   if (set === "unavailable") return "unavailable";
   const applied = set === "changed";
@@ -110,18 +115,18 @@ async function applyLoginAddressChange(
       applied,
     );
   } catch {
-    return applied ? "unavailable" : "declined";
+    return applied ? "unfinished" : "declined";
   }
   if (!applied) return "declined";
   if (finished !== "applied" && !(await ensureEarlierLinksEnded(person.id)))
-    return "unavailable";
+    return "unfinished";
   return "applied";
 }
 
 async function tellOldAddress(
   tenantId: string,
   oldEmail: string,
-  selector: string,
+  requestId: string,
 ): Promise<void> {
   try {
     if (await hasHardSuppression(tenantId, oldEmail)) return;
@@ -131,7 +136,7 @@ async function tellOldAddress(
       sender,
       oldEmail,
       addressChangedMail(sender.fromName),
-      `address-changed:${selector}`,
+      `address-changed:${requestId}`,
     );
     if (!sent) console.error("[auth] address_change_notice_not_sent");
   } catch {
@@ -176,19 +181,20 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
     if (recorded.status === "waiting") return done(context, waitingView());
     if (recorded.status === "declined") return done(context, unchangedView());
     const outcome = await applyLoginAddressChange(key, kind, person, recorded);
-    if (outcome === "unavailable")
-      return doorwayResponse(
-        landing(
-          context,
-          "We couldn’t finish the change. Press Confirm to try again.",
-        ),
-        { status: 503 },
-      );
     if (outcome === "declined") return done(context, unchangedView());
-    after(() =>
-      tellOldAddress(context.tenantId, person.email, context.selector),
+    if (outcome !== "unavailable")
+      after(() =>
+        tellOldAddress(context.tenantId, recorded.oldEmail, recorded.requestId),
+      );
+    if (outcome === "applied")
+      return done(context, changedView(recorded.newEmail));
+    return doorwayResponse(
+      landing(
+        context,
+        "We couldn’t finish the change. Press Confirm to try again.",
+      ),
+      { status: 503 },
     );
-    return done(context, changedView(recorded.newEmail));
   }
 
   return { kind, admit, landing, act };

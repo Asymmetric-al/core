@@ -254,6 +254,7 @@ export function passwordLandingProducer(
     password: string,
     credential: string | null,
     confirmed: boolean,
+    settle: (response: Response) => Promise<Response>,
   ): Promise<Response> {
     const endEarlierLinks = async () => {
       for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -267,16 +268,15 @@ export function passwordLandingProducer(
       console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
       return false;
     };
-    const unfinished = () => doorwayUnavailable(context.recoveryPath);
+    const unfinished = () => settle(doorwayUnavailable(context.recoveryPath));
     if (spec.afterSave) {
       const stop = credential
         ? await spec.afterSave(context, session.client, credential)
         : refused(context);
       if (stop) {
-        if (stop.status !== 503) {
-          if (!(await endEarlierLinks())) return unfinished();
-          await session.end();
-        }
+        if (stop.status === 503) return settle(stop);
+        if (!(await endEarlierLinks())) return unfinished();
+        await session.end();
         return stop;
       }
     }
@@ -372,6 +372,7 @@ export function passwordLandingProducer(
       password,
       credential,
       confirmed,
+      async (response) => response,
     );
   }
 
@@ -406,7 +407,7 @@ export function passwordLandingProducer(
 
     let credential: string;
     let tokens: Tokens;
-    let restash: (() => Promise<void>) | null = null;
+    let restash: (() => Promise<boolean>) | null = null;
     if (opening.status === "session") {
       const stashed = openWithLanding(
         opening.sealed,
@@ -474,8 +475,9 @@ export function passwordLandingProducer(
       if (stashed === false) return refused(context);
       if (stashed === "unavailable")
         restash = async () => {
-          restash = null;
-          await stash();
+          const again = await stash();
+          if (again !== "unavailable") restash = null;
+          return again === true;
         };
     }
     const retryable = async (response: Response) => {
@@ -527,6 +529,7 @@ export function passwordLandingProducer(
       password,
       credential,
       false,
+      retryable,
     );
   }
 

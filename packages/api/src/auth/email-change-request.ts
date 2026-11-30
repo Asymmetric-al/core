@@ -31,6 +31,7 @@ import {
 } from "./sign-in-answers";
 import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
+  admitLinkRecipient,
   extendLinkIssuanceLease,
   issueAddressChange,
   releaseLinkIssuanceLease,
@@ -58,11 +59,6 @@ const ANSWERS = {
     code: "EMAIL_CHANGE_INVALID",
     error: "Enter the new address and your current password.",
   },
-  same: {
-    status: 400,
-    code: "EMAIL_CHANGE_SAME",
-    error: "That’s already your sign-in e-mail.",
-  },
   signedOut: {
     status: 401,
     code: "EMAIL_CHANGE_SIGNED_OUT",
@@ -85,6 +81,18 @@ type Answer = { status: number; code: string; error: string };
 
 const refuse = ({ status, code, error }: Answer) =>
   noStoreJson({ ok: false, code, error }, status);
+
+const SURFACE_ROLE: Record<ProtectedSurface, string> = {
+  staff: "staff",
+  missionary: "missionary",
+  donor_account: "donor",
+};
+
+const notAdmitted = (surface: ProtectedSurface) =>
+  noStoreJson(
+    { error: `Forbidden: requires a ${SURFACE_ROLE[surface]} membership` },
+    403,
+  );
 
 export const emailChangeBody = z.object({
   currentPassword: z.string(),
@@ -129,8 +137,12 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     ))
   )
     return "limited";
-  for (const email of [issue.currentEmail, issue.newEmail])
-    if (await hasHardSuppression(issue.tenantId, email)) return "suppressed";
+  if (await hasHardSuppression(issue.tenantId, issue.currentEmail))
+    return "suppressed";
+  const deliverNew = !(await hasHardSuppression(
+    issue.tenantId,
+    issue.newEmail,
+  ));
   const lease = await takeLinkIssuanceLease(issue.currentEmail);
   if (!lease) return "leased";
   try {
@@ -145,6 +157,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       current: current.link,
       fresh: fresh.link,
       lifetimeSeconds: ADDRESS_CHANGE_LINK_SECONDS,
+      deliverNew,
     });
     if (!issued) return "not-issued";
     if (
@@ -163,12 +176,15 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
       `auth-link:${current.link.selector}`,
     );
-    const toNew = await sendAuthMail(
-      issue.sender,
-      issue.newEmail,
-      addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
-      `auth-link:${fresh.link.selector}`,
-    );
+    const toNew =
+      deliverNew && issued.deliverNew
+        ? await sendAuthMail(
+            issue.sender,
+            issue.newEmail,
+            addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+            `auth-link:${fresh.link.selector}`,
+          )
+        : true;
     return toCurrent && toNew ? "sent" : "send-failed";
   } finally {
     try {
@@ -224,12 +240,25 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (!person?.email) return refuse(ANSWERS.signedOut);
   const currentEmail = person.email.toLowerCase();
-  if (change.newEmail === currentEmail) return refuse(ANSWERS.same);
 
   const name = readNameTenantState(request.headers);
   const generation = readNameGeneration(request.headers);
   if (name.kind !== "valid" || generation.kind !== "valid")
     return refuse(ANSWERS.unavailable);
+  const base = appBasePath();
+  const surface = surfaceOfBase(base);
+  let admitted: boolean;
+  try {
+    admitted = await admitLinkRecipient(
+      generation.generation,
+      surface,
+      "address_change_current",
+      currentEmail,
+    );
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
+  if (!admitted) return notAdmitted(surface);
   const address = signInClientAddress(request);
   if (!address) return refuse(ANSWERS.unavailable);
 
@@ -248,12 +277,12 @@ export async function POST(request: Request): Promise<Response> {
     change.current,
   );
   if (refusal) return refuse(refusal);
+  if (change.newEmail === currentEmail) return noStoreJson(EMAIL_CHANGE_SENT);
 
-  const base = appBasePath();
   const issue: AddressChangeIssue = {
     tenantId: name.tenantId,
     nameGeneration: generation.generation,
-    surface: surfaceOfBase(base),
+    surface,
     basePath: base,
     userId: person.id,
     currentEmail,
