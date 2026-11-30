@@ -66,6 +66,16 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     expect(down).not.toMatch(/\(only with no reconciliation row\)/);
   });
 
+  it("addendum A9: 20261130020000 says the full Down is for before any reconciliation case exists, how to roll back after, and how long its locks are held", () => {
+    const head = header(COMPARISON);
+    expect(head).toMatch(/before any reconciliation case exists/);
+    expect(head).toMatch(/stop the writer/i);
+    expect(head).toMatch(/keep(ing)? the wider schema and the cases/);
+    expect(section(COMPARISON, "Locks")).toMatch(
+      /constraint validation and the index build[\s\S]*row counts/,
+    );
+  });
+
   it("20261130020100 says it locks no table, reruns cleanly, gives a committed check that never errors, and a Down in its own transaction", () => {
     expect(section(DECLINE, "Locks")).toMatch(/no table/);
     const recovery = section(DECLINE, "Recovery");

@@ -7,6 +7,8 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   blockedBy,
+  storeEvent,
+  work,
   digest,
   giftIntake,
   inTx,
@@ -67,7 +69,8 @@ const page = (
   payments: Payment[],
   complete = true,
   nextCursor: string | null = null,
-) => ({ payments, complete, next_cursor: nextCursor });
+  listedAt = Date.now() / 1000 + 60,
+) => ({ payments, complete, next_cursor: nextCursor, listed_at: listedAt });
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c pull request 1, issue 2857 items 20, 21 and 25: the scheduled comparison of payments with Stripe, and access loss (real stack, every test rolled back unless it says two sessions)",
@@ -521,6 +524,82 @@ describe.skipIf(!ADMIN_URL)(
           expect(await compare(accountRow, page([odd as never]))).toEqual({
             refusal: "22023 comparison_page_malformed",
           });
+      }));
+    it("addendum A5: a reconciliation case is refused unless its account, its mode and the provider's object are all present", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        for (const [account, livemode, object] of [
+          [null, false, '{"id":"pi_x"}'],
+          ["acct_alpha1", null, '{"id":"pi_x"}'],
+          ["acct_alpha1", false, null],
+        ] as const) {
+          await db.query("SAVEPOINT a5");
+          await role(db, "tenant_guard");
+          await db.query("SELECT tenant_guard.enter($1::uuid)", [w.A.tenant]);
+          const refused = await db
+            .query(
+              `INSERT INTO public.payment_event_cases
+                 (tenant_id, kind, event_id, payment_object_id, provenance, provider_account_ref, livemode, provider_object)
+               VALUES ($1, 'unmatched_payment', NULL, $2, 'reconciliation', $3, $4, $5::jsonb)`,
+              [w.A.tenant, paymentIntent(), account, livemode, object],
+            )
+            .then(
+              () => "inserted",
+              (e: { code?: string }) => e.code,
+            );
+          await db.query("ROLLBACK TO SAVEPOINT a5");
+          await role(db, null);
+          expect(refused).toBe("23514");
+        }
+      }));
+
+    it("addendum A6: a success Core records after the provider's list was read opens no effect-missing-at-provider case; one recorded before the list does", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const txStart = Number(
+          (await db.query("SELECT extract(epoch FROM now()) AS t")).rows[0].t,
+        );
+        const listed = payment({
+          status: "requires_payment_method",
+          amount_received: 0,
+        });
+        await intakeWith(w.A, "pending", listed.id);
+        await work(
+          db,
+          (
+            await storeEvent(db, w.A, {
+              type: "payment_intent.succeeded",
+              pi: listed.id,
+              amount: listed.amount,
+            })
+          ).id,
+        );
+        expect(
+          await compare(accountRow, page([listed], true, null, txStart - 1)),
+        ).toMatchObject({ outcome: "compared" });
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) => c.kind === "effect_missing_at_provider",
+          ),
+        ).toEqual([]);
+        expect(
+          await compare(accountRow, page([listed], true, null, txStart + 60)),
+        ).toMatchObject({ outcome: "compared" });
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) => c.kind === "effect_missing_at_provider",
+          ),
+        ).toHaveLength(1);
+        expect(
+          await compare(accountRow, {
+            payments: [listed],
+            complete: true,
+            next_cursor: null,
+          }),
+        ).toEqual({ refusal: "22023 comparison_page_malformed" });
       }));
   },
 );

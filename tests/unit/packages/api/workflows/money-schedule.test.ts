@@ -1336,7 +1336,15 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     ]);
     const unknown = vi.fn(async (fn: string, args: Record<string, unknown>) =>
       fn === "claim_provider_event"
-        ? { data: { outcome: "unknown_anchor" }, error: null }
+        ? {
+            data: {
+              claimed: false,
+              terminal: true,
+              outcome: "unknown_anchor",
+              event_id: EVENT,
+            },
+            error: null,
+          }
         : rpc(fn, args),
     );
     const result = await runMoneySchedule(deps({}, unknown as never));

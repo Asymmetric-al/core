@@ -523,5 +523,97 @@ describe.skipIf(!ADMIN_URL)(
           expect(observed).toBe(1);
           expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
+    it("addendum A1: three declines, a processing event, then the fourth decline commits its observation, closes the gift by the sweep's path and queues one cancel; a fifth changes nothing", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await openGift(db, w.A, w.hostsA.site);
+        for (let n = 1; n <= 3; n += 1)
+          await work(db, (await decline(w.A, gift.pi)).id);
+        await work(
+          db,
+          (
+            await storeEvent(db, w.A, {
+              type: "payment_intent.processing",
+              pi: gift.pi,
+              amount: AMOUNT,
+            })
+          ).id,
+        );
+        expect((await intakeState(db, gift.donationId)).status).toBe(
+          "processing",
+        );
+        const fourth = await decline(w.A, gift.pi);
+        expect(await work(db, fourth.id)).toMatchObject({
+          outcome: "abandoned",
+          reason: "fourth_decline",
+        });
+        await role(db, null);
+        const observed = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
+            [fourth.id],
+          )
+        ).rows[0].n;
+        expect(observed).toBe(1);
+        expect(await intakeState(db, gift.donationId)).toEqual({
+          status: "abandoned",
+          abandoned_by: "sweep",
+        });
+        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+
+        const fifth = await work(db, (await decline(w.A, gift.pi)).id);
+        expect(fifth.outcome).not.toBe("abandoned");
+        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        expect((await intakeState(db, gift.donationId)).status).toBe(
+          "abandoned",
+        );
+      }));
+
+    for (const order of ["processing first", "decline first"] as const)
+      it(`addendum A1, two sessions, ${order}: a processing event racing the fourth decline closes the gift once with one cancel`, () =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          await db.query("BEGIN");
+          const gift = await openGift(db, fx.A, hosts.site);
+          for (let n = 1; n <= 3; n += 1)
+            await work(db, (await decline(fx.A, gift.pi)).id);
+          const fourth = await decline(fx.A, gift.pi);
+          const processing = await storeEvent(db, fx.A, {
+            type: "payment_intent.processing",
+            pi: gift.pi,
+            amount: AMOUNT,
+          });
+          await role(db, null);
+          await db.query("COMMIT");
+
+          const [firstId, secondId] =
+            order === "processing first"
+              ? [processing.id, fourth.id]
+              : [fourth.id, processing.id];
+          const pid2 = await pidOf(s2);
+          const first = await guardSession(s1, fx.A.tenant, CORE, [firstId]);
+          const second = guardSession(s2, fx.A.tenant, CORE, [secondId]);
+          const waited = await blockedBy(db, pid2);
+          await s1.query("COMMIT");
+          const answer = await second;
+          await s2.query("COMMIT");
+          expect({ waited, first: said(first), second: said(answer) }).toEqual({
+            waited: true,
+            first: "committed",
+            second: "committed",
+          });
+          const own = (a: typeof first) =>
+            a.ok ? (a.rows[0]!.r as Outcome) : null;
+          const declined =
+            order === "processing first" ? own(answer) : own(first);
+          expect(declined).toMatchObject({
+            outcome: "abandoned",
+            reason: "fourth_decline",
+          });
+          expect(await intakeState(db, gift.donationId)).toEqual({
+            status: "abandoned",
+            abandoned_by: "sweep",
+          });
+          expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        }));
   },
 );

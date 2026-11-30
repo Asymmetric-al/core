@@ -839,3 +839,36 @@ describe("AL-2681 WP8c fix round R1: the handler grants the testing secret's exe
     );
   });
 });
+
+describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before it meets the verdict's hostname", () => {
+  it("give.example.test.. with a verdict naming give.example.test answers 400 challenge_failed before identity, the limiter and the intake", async () => {
+    const { verifyGuestChallenge } =
+      await import("../../../../../packages/api/src/donate/guest/challenge");
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            "error-codes": [],
+            hostname: "give.example.test",
+          }),
+          { status: 200 },
+        ),
+    );
+    const resolveActor = vi.fn(async () => null);
+    const isHomeHost = vi.fn(async () => true);
+    const s = setup({
+      resolveActor,
+      isHomeHost,
+      verifyChallenge: (input) => verifyGuestChallenge({ ...input, fetchImpl }),
+    });
+    const res = await s.handler(
+      request(body({ mode: "signed_in" }), { host: "give.example.test.." }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "challenge_failed" });
+    expect(resolveActor).not.toHaveBeenCalled();
+    expect(isHomeHost).not.toHaveBeenCalled();
+    expect(s.rpc).not.toHaveBeenCalled();
+  });
+});

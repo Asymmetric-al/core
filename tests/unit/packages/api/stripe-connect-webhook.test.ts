@@ -116,10 +116,11 @@ function fakeDatabase(
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
+    seed?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const mappings = [...(options.mappings ?? [])];
-  const stored: Array<Record<string, unknown>> = [];
+  const stored: Array<Record<string, unknown>> = [...(options.seed ?? [])];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const order: string[] = [];
   const tablesTouched: string[] = [];
@@ -651,4 +652,69 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that can
       );
     },
   );
+});
+
+describe("AL-2681 WP8c addendum A8: a redelivered account event that already reached a final state is answered 200 without building a reader", () => {
+  const mapped = [
+    {
+      tenant_id: TENANT_A,
+      provider_account_id: "acct_alpha1",
+      livemode: false,
+    },
+  ];
+
+  it.each(["processed", "ignored", "dead_letter", "deferred"])(
+    "stored %s: 200 with a missing key, and no claim",
+    async (status) => {
+      const event = thinEvent();
+      const db = fakeDatabase({
+        mappings: mapped,
+        seed: [
+          {
+            id: "00000000-0000-0000-0000-000000000199",
+            stripe_event_id: event.id,
+            tenant_id: TENANT_A,
+            processing_status: status,
+          },
+        ],
+      });
+      const { rawBody, signature } = signed(event);
+      const res = await handler(
+        db,
+        fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
+        { secretKey: "" },
+      ).POST(request(rawBody, signature));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        received: true,
+        outcome: status,
+      });
+      expect(db.rpcCalls.map((c) => c.fn)).not.toContain(
+        "claim_provider_event",
+      );
+    },
+  );
+
+  it("stored but not final: still 503 before any attempt is spent (item 29 stands)", async () => {
+    const event = thinEvent();
+    const db = fakeDatabase({
+      mappings: mapped,
+      seed: [
+        {
+          id: "00000000-0000-0000-0000-000000000198",
+          stripe_event_id: event.id,
+          tenant_id: TENANT_A,
+          processing_status: "received",
+        },
+      ],
+    });
+    const { rawBody, signature } = signed(event);
+    const res = await handler(
+      db,
+      fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
+      { secretKey: "" },
+    ).POST(request(rawBody, signature));
+    expect(res.status).toBe(503);
+    expect(db.rpcCalls.map((c) => c.fn)).not.toContain("claim_provider_event");
+  });
 });
