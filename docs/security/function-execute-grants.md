@@ -1011,7 +1011,7 @@ owner, security and grantees unchanged.
 
 | Function                                                                                                                     | Security | EXECUTE grantees (exact)               |
 | ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, text, jsonb, bigint, uuid, jsonb)`                               | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb)`                                           | INVOKER  | `postgres` (owner), `service_role`     |
 | `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.begin_checked_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)`             | INVOKER  | `postgres` (owner), `service_role`     |

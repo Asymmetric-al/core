@@ -12,7 +12,7 @@
 --    window. Forced row security, the guard's isolation policy, no API grant.
 --    The key is the intake key's digest; nothing is added to public.donations
 --    or to the sealed public.donation_intake_requests.
--- 2. tenant_guard.check_signed_in_repeat_gift(tenant, host, surface, key,
+-- 2. tenant_guard.check_signed_in_repeat_gift(tenant, surface, key,
 --    lines, fee cover, login, provider readings) and its worker wrapper
 --    public.check_signed_in_repeat_gift(host, ...), which takes the
 --    organization from the verified host as public.begin_line_gift does. Under
@@ -132,7 +132,6 @@ SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.check_signed_in_repeat_gift(
   p_tenant_id UUID,
-  p_host TEXT,
   p_entry_surface TEXT,
   p_client_key TEXT,
   p_lines JSONB,
@@ -157,6 +156,14 @@ DECLARE
   v_donor UUID;
   v_donors INTEGER;
   v_gift RECORD;
+  v_line RECORD;
+  v_target TEXT;
+  v_line_entity UUID;
+  v_reserved BOOLEAN;
+  v_active BOOLEAN;
+  v_entity UUID;
+  v_sum BIGINT;
+  v_currency TEXT;
   v_seen INTEGER;
   v_paid_at TIMESTAMPTZ;
   v_processing_at TIMESTAMPTZ;
@@ -164,7 +171,6 @@ DECLARE
   v_reading JSONB;
   v_reads JSONB;
   v_uncertain TEXT;
-  v_match RECORD;
   v_match_state TEXT;
   v_match_at TIMESTAMPTZ;
   v_match_id UUID;
@@ -239,6 +245,66 @@ BEGIN
           AND r.key_digest = v_key_digest
      ) THEN
     RETURN pg_catalog.jsonb_build_object('state', 'existing');
+  END IF;
+
+  v_sum := 0;
+  FOR v_line IN
+    SELECT l.value, l.ordinality
+      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, ordinality)
+  LOOP
+    v_target := COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id');
+    v_line_entity := NULL;
+    v_reserved := false;
+    v_active := true;
+    IF v_line.value ? 'fund_id' THEN
+      SELECT f.legal_entity_id, f.is_reserved_fee_cover, f.is_active
+        INTO v_line_entity, v_reserved, v_active
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.id = v_target::UUID;
+    ELSE
+      SELECT m.legal_entity_id
+        INTO v_line_entity
+        FROM public.missionaries AS m
+       WHERE m.tenant_id = p_tenant_id
+         AND m.id = v_target::UUID;
+    END IF;
+    IF v_line_entity IS NULL OR v_active IS NOT TRUE THEN
+      RAISE EXCEPTION 'target_not_found'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+    END IF;
+    IF v_reserved THEN
+      RAISE EXCEPTION 'reserved_fund_line'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names the reserved fee-cover fund.', v_line.ordinality);
+    END IF;
+    IF v_entity IS NULL THEN
+      v_entity := v_line_entity;
+    ELSIF v_entity <> v_line_entity THEN
+      RAISE EXCEPTION 'lines_span_entities'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift''s lines name targets of one legal entity.';
+    END IF;
+    v_sum := v_sum + (v_line.value ->> 'amount')::BIGINT;
+  END LOOP;
+
+  IF p_fee_cover * 100 > v_sum * 5 + 10000 THEN
+    RAISE EXCEPTION 'fee_cover_out_of_range'
+      USING ERRCODE = '22023',
+            DETAIL = 'A fee cover is at most five percent of the donor''s lines plus 100 cents.';
+  END IF;
+
+  SELECT e.currency
+    INTO v_currency
+    FROM public.legal_entities AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.id = v_entity;
+
+  IF v_currency = 'usd' AND (v_sum + p_fee_cover NOT BETWEEN 50 AND 99999999) THEN
+    RAISE EXCEPTION 'amount_out_of_range'
+      USING ERRCODE = '22023',
+            DETAIL = 'A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.';
   END IF;
 
   SELECT k.party_id
@@ -695,12 +761,12 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION
-  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
+  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
   tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
-  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
+  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
   tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
   TO service_role;
 
@@ -733,7 +799,7 @@ BEGIN
   END IF;
 
   RETURN tenant_guard.check_signed_in_repeat_gift(
-    v_tenant, p_host, p_entry_surface, p_client_key, p_lines, p_fee_cover, p_user_id, p_provider
+    v_tenant, p_entry_surface, p_client_key, p_lines, p_fee_cover, p_user_id, p_provider
   );
 END;
 $$;
