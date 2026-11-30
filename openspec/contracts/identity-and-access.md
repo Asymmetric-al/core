@@ -570,6 +570,33 @@ of defense.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-d5b1944180548d20688d"></a>
+
+## Sensitive Actions Enforce Capabilities Server-Side
+
+<!-- BEGIN CONTRACT {"id":"d5b1944180548d20688d","name":"Sensitive Actions Enforce Capabilities Server-Side"} -->
+
+Sensitive and high-risk actions MUST resolve fine-grained capabilities
+server-side from the actor's role, staff subrole, and tenant memberships, and
+MUST deny on mismatch; UI hiding MUST NOT be treated as sufficient protection.
+Capability resolution MUST happen behind the server boundary, not in the
+browser.
+
+Today the platform enforces granular capabilities for sensitive contribution
+actions (for example, refunds, corrections, approvals, and provider actions
+resolve distinct capabilities) and gates automation management behind an
+explicit manage permission. Broader Mission Control access is currently uniform
+across staff subroles in the MVP posture, with per-subrole narrowing reserved as
+forward work; the durable direction is least privilege per subrole.
+
+Organization-level fund management MUST require `contributions.manage_settings`, held today only by `tenant_admin`, with no new role or wider capability bundle.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-ea962786dbc04401b437"></a>
 
 ## Phase 27 bounded source actions preserve current authority
