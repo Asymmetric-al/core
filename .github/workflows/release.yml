@@ -249,8 +249,9 @@ jobs:
     runs-on: ubuntu-latest
     # Worst-case sequential budget for three apps (`apps: all`):
     # 3 x 20m stage builds (60m) + 3 x staged checks (6 x 30s + 5 x 5s = ~11m)
+    # + the route probe's one budget for the release (6m)
     # + 3 x live checks (18 x 30s + 17 x 10s = ~36m) + ~10m checkout/setup/API
-    # calls = ~117m; 150m leaves headroom so a run is not cancelled after promotion.
+    # calls = ~123m; 150m leaves headroom so a run is not cancelled after promotion.
     timeout-minutes: 150
     environment: release-production
     env:

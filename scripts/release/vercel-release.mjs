@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
 import {
+  PROBE_BUDGET_MS,
+  SWITCH_ON_SENTENCE,
   describeFailures,
   probeRoutes,
   releaseRoutes,
@@ -352,23 +354,30 @@ export async function checkDeploymentHealth({
 }) {
   const isLive = phase === "live";
   const suffix = isLive ? "." : "; not promoted.";
+  const base = new URL(url);
+  const target = new URL(`${base.origin}${pathPrefix}${MIGRATION_HEALTH_PATH}`);
+  if (
+    bypassSecret &&
+    (base.protocol !== "https:" || target.origin !== base.origin)
+  ) {
+    stop(
+      `The protection value is sent only over https to the deployment's own origin; ${base.origin} is not${suffix}`,
+    );
+  }
   let last = "no response";
   let lastSeenId = null;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let response;
     let body;
     try {
-      response = await request(
-        new URL(`${pathPrefix}${MIGRATION_HEALTH_PATH}`, url),
-        {
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.timeout(30_000),
-          headers: bypassSecret
-            ? { "x-vercel-protection-bypass": bypassSecret }
-            : {},
-        },
-      );
+      response = await request(target, {
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(30_000),
+        headers: bypassSecret
+          ? { "x-vercel-protection-bypass": bypassSecret }
+          : {},
+      });
       body = await response.json();
     } catch {
       last = "the health route could not be reached";
@@ -618,6 +627,7 @@ export async function deployRelease({
     stop("RELEASE_SUPABASE_PROJECT_REF is not a valid Supabase project ref.");
   }
   const serveUnderPaths = resolveServeUnderPaths(env);
+  let probeLeft = PROBE_BUDGET_MS;
   const staged = [];
   for (const app of apps) {
     await assertStagingEnabled({ call, app });
@@ -637,19 +647,26 @@ export async function deployRelease({
       sleep,
     });
     log(`${deployment.app}: migration health check passed.`);
+    const started = Date.now();
     const probed = await probeRoutes({
       url: deployment.url,
       routes: routes(deployment.app),
       pathPrefix: pathPrefixes[deployment.app],
       bypassSecret: env[BYPASS_SECRETS[deployment.app]],
       request,
+      deadline: started + probeLeft,
     });
+    probeLeft -= Date.now() - started;
     if (probed.failures.length > 0) {
       stop(
         `${deployment.app}: the route probe stopped the promotion: ${describeFailures(probed.failures)}; not promoted. See docs/ops/release-job.md, If the route probe stops a promotion.`,
       );
     }
-    log(`${deployment.app}: route probe passed (${probed.asked} routes).`);
+    log(
+      serveUnderPaths
+        ? `${deployment.app}: the route probe asked ${probed.asked} routes; ${SWITCH_ON_SENTENCE}`
+        : `${deployment.app}: route probe passed (${probed.asked} routes).`,
+    );
   }
   const order = serveUnderPaths
     ? ["donor", "admin", "missionary"]
@@ -900,19 +917,47 @@ export async function runCli(
     const url = option(rest, "--url");
     if (!url || !app) stop("probe needs --app and --url.");
     projectFor(app);
+    const bypassSecret = env[BYPASS_SECRETS[app]];
+    const pathPrefix = deploymentPathPrefix(app, env);
+    const serveUnderPaths = resolveServeUnderPaths(env);
+    if (bypassSecret && new URL(url).protocol !== "https:") {
+      stop(
+        `The protection value is sent only over https; ${new URL(url).origin} is not. Nothing was asked.`,
+      );
+    }
+    try {
+      await checkDeploymentHealth({
+        url,
+        bypassSecret,
+        pathPrefix,
+        serveUnderPaths,
+        request,
+        sleep,
+        attempts: 1,
+      });
+    } catch (error) {
+      stop(
+        `${app}: the probe could not prove it reached the app (${String(error?.message ?? error).replace(/; not promoted\.$|\.$/, "")}). Nothing was asked.`,
+      );
+    }
+    const asking = (routes ?? releaseRoutes)(app);
     const probed = await probeRoutes({
       url,
-      routes: (routes ?? releaseRoutes)(app),
-      pathPrefix: deploymentPathPrefix(app, env),
-      bypassSecret: env[BYPASS_SECRETS[app]],
+      routes: asking,
+      pathPrefix,
+      bypassSecret,
       request,
     });
     if (probed.failures.length > 0) {
       stop(
-        `${app}: the route probe found ${probed.failures.length} of ${probed.asked} routes failing: ${describeFailures(probed.failures)}.`,
+        `${app}: the route probe found ${probed.failures.length} of ${asking.length} routes failing: ${describeFailures(probed.failures)}.`,
       );
     }
-    log(`${app}: route probe passed (${probed.asked} routes).`);
+    log(
+      serveUnderPaths
+        ? `${app}: the route probe asked ${probed.asked} routes; ${SWITCH_ON_SENTENCE}`
+        : `${app}: route probe passed (${probed.asked} routes).`,
+    );
     return;
   }
   productionPathPrefixes(Object.keys(APPS), env);

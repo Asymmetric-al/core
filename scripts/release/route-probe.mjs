@@ -13,6 +13,11 @@ export const CATCH_ALL_SEGMENT = "x";
 
 export const UNASKABLE = Object.freeze({});
 
+export const PROBE_BUDGET_MS = 6 * 60_000;
+const REQUEST_TIMEOUT_MS = 20_000;
+const NOT_ASKED = "was not asked: the probe's time budget was spent";
+const ELSEWHERE = "resolves outside the deployment's origin; nothing was sent";
+
 const ROUTE_FILE = /^route\.(ts|tsx|js|jsx|mjs)$/;
 const APP_ROUTE = /^apps\/(admin|donor|missionary)\/app\/(.*)$/;
 
@@ -37,8 +42,15 @@ export function routesFromFiles(files, app) {
   for (const file of files) {
     const route = routeOfFile(file);
     if (!route || (app && route.app !== app)) continue;
-    if (Object.hasOwn(UNASKABLE, `${route.app} ${route.path}`)) continue;
-    seen.set(`${route.app} ${route.path}`, route);
+    const key = `${route.app} ${route.path}`;
+    if (Object.hasOwn(UNASKABLE, key)) continue;
+    const earlier = seen.get(key);
+    if (earlier) {
+      throw new Error(
+        `Two route files would be asked on one path, ${key}: ${earlier.file} and ${route.file}.`,
+      );
+    }
+    seen.set(key, route);
   }
   return [...seen.values()].sort((left, right) =>
     left.app === right.app
@@ -73,7 +85,8 @@ export function releaseRoutes(app, { root = ROOT } = {}) {
 }
 
 export function routeVerdict({ status, contentType, body, vercelError }) {
-  if (!Number.isInteger(status)) return "no answer";
+  if (!Number.isInteger(status) || status < 100 || status > 599)
+    return "no answer";
   if (status < 500) return null;
   const text = typeof body === "string" ? body.trim() : "";
   if (!text) return `HTTP ${status} with an empty body`;
@@ -110,11 +123,17 @@ async function askOnce(request, target, init) {
   }
   return {
     status,
-    body: body.slice(0, 4000),
+    body,
     contentType: response.headers?.get?.("content-type") ?? null,
     vercelError: response.headers?.get?.("x-vercel-error") ?? null,
   };
 }
+
+const askAgain = (answer) =>
+  answer.status === null ||
+  answer.status === 502 ||
+  answer.status === 504 ||
+  (answer.status === 503 && routeVerdict(answer) !== null);
 
 export async function probeRoutes({
   url,
@@ -123,28 +142,53 @@ export async function probeRoutes({
   bypassSecret,
   request = fetch,
   concurrency = 6,
-  timeoutMs = 20_000,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  deadline = Date.now() + PROBE_BUDGET_MS,
+  now = Date.now,
 }) {
+  const base = new URL(url);
+  if (bypassSecret && base.protocol !== "https:") {
+    throw new Error(
+      `The protection value is sent only over https; ${base.origin} is not.`,
+    );
+  }
   const failures = [];
   const queue = [...routes];
+  let asked = 0;
   const ask = async (route) => {
-    const target = new URL(`${pathPrefix}${route.path}`, url);
-    let answer = { status: null };
+    let target = null;
+    try {
+      target = new URL(`${base.origin}${pathPrefix}${route.path}`);
+    } catch {
+      target = null;
+    }
+    if (target?.origin !== base.origin) {
+      failures.push({ path: route.path, status: null, reason: ELSEWHERE });
+      return;
+    }
+    let answer = null;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const left = deadline - now();
+      if (left <= 0) break;
+      if (attempt === 1) asked += 1;
       try {
         answer = await askOnce(request, target, {
           method: "GET",
           redirect: "manual",
           cache: "no-store",
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(Math.min(timeoutMs, left)),
           headers: bypassSecret
             ? { "x-vercel-protection-bypass": bypassSecret }
             : {},
         });
-        break;
       } catch {
         answer = { status: null };
       }
+      if (!askAgain(answer)) break;
+    }
+    if (answer === null) {
+      failures.push({ path: route.path, status: null, reason: NOT_ASKED });
+      return;
     }
     const reason = routeVerdict(answer);
     if (reason)
@@ -159,14 +203,22 @@ export async function probeRoutes({
   );
   await Promise.all(workers);
   failures.sort((left, right) => (left.path < right.path ? -1 : 1));
-  return { asked: routes.length, failures };
+  return { asked, failures };
 }
 
 export const describeFailures = (failures) =>
   failures
-    .map((failure) =>
-      failure.status === null
-        ? `${failure.path} gave no answer`
-        : `${failure.path} answered ${failure.reason}`,
+    .map(
+      ({ path: route, reason }) =>
+        `${route} ${
+          reason === "no answer"
+            ? "gave no answer"
+            : reason.startsWith("HTTP")
+              ? `answered ${reason}`
+              : reason
+        }`,
     )
     .join(", ");
+
+export const SWITCH_ON_SENTENCE =
+  "with CORE_SERVE_UNDER_PATHS on, the front answers before most handlers load, so this is not proof that they load.";
