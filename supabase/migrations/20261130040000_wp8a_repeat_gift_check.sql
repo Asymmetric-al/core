@@ -389,22 +389,24 @@ BEGIN
         EXIT;
       END IF;
 
-      SELECT pg_catalog.min(p.provider_created_at)
-        INTO v_paid_at
-        FROM public.payment_observations AS p
-       WHERE p.tenant_id = p_tenant_id
-         AND p.donation_id = v_gift.id
-         AND p.effect_kind = 'succeeded';
+      SELECT LEAST(
+               (SELECT pg_catalog.min(p.provider_created_at)
+                  FROM public.payment_observations AS p
+                 WHERE p.tenant_id = p_tenant_id
+                   AND p.donation_id = v_gift.id
+                   AND p.effect_kind = 'succeeded'),
+               (SELECT pg_catalog.min(COALESCE(v.event_created_at, e.created_at))
+                  FROM public.payment_event_cases AS e
+                  LEFT JOIN public.stripe_connect_events AS v
+                    ON v.tenant_id = e.tenant_id
+                   AND v.id = e.event_id
+                 WHERE e.tenant_id = p_tenant_id
+                   AND e.donation_id = v_gift.id
+                   AND e.kind IN ('paid_after_abandon', 'paid_while_parked'))
+             )
+        INTO v_paid_at;
 
-      IF v_gift.status = 'completed'
-         OR v_paid_at IS NOT NULL
-         OR EXISTS (
-              SELECT 1
-                FROM public.payment_event_cases AS e
-               WHERE e.tenant_id = p_tenant_id
-                 AND e.donation_id = v_gift.id
-                 AND e.kind IN ('paid_after_abandon', 'paid_while_parked')
-            ) THEN
+      IF v_gift.status = 'completed' OR v_paid_at IS NOT NULL THEN
         v_paid_at := COALESCE(v_paid_at, v_gift.created_at);
         IF v_paid_at >= v_window AND (v_match_state IS DISTINCT FROM 'paid' OR v_paid_at > v_match_at) THEN
           v_match_state := 'paid';
@@ -698,22 +700,32 @@ BEGIN
                 AND NOT i.is_fee_cover
            ) = v_want
        AND (
-             (d.status IN ('completed', 'processing')
+             ((d.status = 'completed'
+               OR EXISTS (
+                    SELECT 1 FROM public.payment_observations AS p
+                     WHERE p.tenant_id = p_tenant_id AND p.donation_id = d.id AND p.effect_kind = 'succeeded')
+               OR EXISTS (
+                    SELECT 1 FROM public.payment_event_cases AS e
+                     WHERE e.tenant_id = p_tenant_id AND e.donation_id = d.id
+                       AND e.kind IN ('paid_after_abandon', 'paid_while_parked')))
+              AND COALESCE(
+                    LEAST(
+                      (SELECT pg_catalog.min(p.provider_created_at)
+                         FROM public.payment_observations AS p
+                        WHERE p.tenant_id = p_tenant_id AND p.donation_id = d.id AND p.effect_kind = 'succeeded'),
+                      (SELECT pg_catalog.min(COALESCE(v.event_created_at, e.created_at))
+                         FROM public.payment_event_cases AS e
+                         LEFT JOIN public.stripe_connect_events AS v
+                           ON v.tenant_id = e.tenant_id AND v.id = e.event_id
+                        WHERE e.tenant_id = p_tenant_id AND e.donation_id = d.id
+                          AND e.kind IN ('paid_after_abandon', 'paid_while_parked'))),
+                    d.created_at) >= v_now - INTERVAL '15 minutes')
+          OR (d.status = 'processing'
               AND COALESCE(
                     (SELECT pg_catalog.max(p.provider_created_at)
                        FROM public.payment_observations AS p
-                      WHERE p.tenant_id = p_tenant_id
-                        AND p.donation_id = d.id
-                        AND p.effect_kind IN ('succeeded', 'processing')),
+                      WHERE p.tenant_id = p_tenant_id AND p.donation_id = d.id AND p.effect_kind = 'processing'),
                     d.created_at) >= v_now - INTERVAL '15 minutes')
-          OR EXISTS (
-               SELECT 1
-                 FROM public.payment_observations AS p
-                WHERE p.tenant_id = p_tenant_id
-                  AND p.donation_id = d.id
-                  AND p.effect_kind = 'succeeded'
-                  AND p.provider_created_at >= v_now - INTERVAL '15 minutes'
-             )
            )
      ORDER BY d.id
      LIMIT 1;
