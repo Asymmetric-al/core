@@ -1364,5 +1364,118 @@ describe.skipIf(!ADMIN_URL)(
         expect(legacyPosted.rows).toEqual([{ status: "posted" }]);
         await role(db, null);
       }));
+
+    it("R8: any stored non-final reversing provider event (received, processing, failed, dead_letter) stops posting with 23514, while ignored does not", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+
+        for (const [status, eventType] of [
+          ["received", "charge.refunded"],
+          ["processing", "refund.created"],
+          ["failed", "charge.dispute.created"],
+          ["dead_letter", "charge.refund.updated"],
+        ] as const) {
+          const intake = await giftIntake(db, fx.A, {
+            lines: [{ amount: 2600 }],
+          });
+          const paid = await pay(db, intake);
+          const gift = (await giftOf(db, intake.donationId))!;
+          const ev = await storeEvent(db, fx.A, {
+            type: eventType,
+            payload: (e) => ({
+              ...e,
+              data: {
+                object: {
+                  id: `re_${randomUUID().replaceAll("-", "").slice(0, 18)}`,
+                  object: "refund",
+                  amount: 2600,
+                  currency: "usd",
+                  payment_intent: paid.pi,
+                  livemode: false,
+                },
+              },
+            }),
+          });
+          await role(db, null);
+          if (status === "processing") {
+            await db.query(
+              "UPDATE public.stripe_connect_events SET processing_status = 'processing', lease_expires_at = now() + interval '5 minutes' WHERE id = $1",
+              [ev.id],
+            );
+          } else if (status === "failed") {
+            await db.query(
+              "UPDATE public.stripe_connect_events SET processing_status = 'failed' WHERE id = $1",
+              [ev.id],
+            );
+          } else if (status === "dead_letter") {
+            await db.query(
+              "UPDATE public.stripe_connect_events SET processing_status = 'dead_letter', dead_letter_at = now() WHERE id = $1",
+              [ev.id],
+            );
+          }
+
+          const refused = await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              gift.id,
+              await stagedUpdatedAt(gift.id as string),
+              randomUUID(),
+              `Should refuse stored ${status} ${eventType}`,
+            ],
+          );
+          expect(refused.ok, `${status} ${eventType}`).toBe(false);
+          expect(refused.code, `${status} ${eventType}`).toBe("23514");
+          expect(refused.message, `${status} ${eventType}`).toBe(
+            "staged_gift_deferred_event",
+          );
+        }
+
+        const ignoredIntake = await giftIntake(db, fx.A, {
+          lines: [{ amount: 2700 }],
+        });
+        const ignoredPaid = await pay(db, ignoredIntake);
+        const ignoredGift = (await giftOf(db, ignoredIntake.donationId))!;
+        const ignoredEv = await storeEvent(db, fx.A, {
+          type: "charge.refunded",
+          payload: (e) => ({
+            ...e,
+            data: {
+              object: {
+                id: `ch_${randomUUID().replaceAll("-", "").slice(0, 18)}`,
+                object: "charge",
+                amount: 2700,
+                amount_refunded: 2700,
+                currency: "usd",
+                payment_intent: ignoredPaid.pi,
+                livemode: false,
+              },
+            },
+          }),
+        });
+        await role(db, null);
+        await db.query(
+          "UPDATE public.stripe_connect_events SET processing_status = 'ignored' WHERE id = $1",
+          [ignoredEv.id],
+        );
+        const allowedIgnored = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              ignoredGift.id,
+              await stagedUpdatedAt(ignoredGift.id as string),
+              randomUUID(),
+              "Ignored reversing event does not block posting",
+            ],
+          ),
+        );
+        expect(allowedIgnored.posted_gift_id).toBeTruthy();
+      }));
   },
 );

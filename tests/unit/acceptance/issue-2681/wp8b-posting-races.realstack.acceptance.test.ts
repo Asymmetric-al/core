@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -573,6 +573,106 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
           expect(res.ok).toBe(false);
           expect(res.code).toBe("42501");
+        }));
+    }
+
+    for (const order of ["store_first", "approve_first"] as const) {
+      it(`R8: storing a reversing provider event vs. approval (${order}): stored received event stops approval, first commit wins`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const financeA = await staff(db, fx.A, "finance");
+          const { paid, gift, rev } = await committedPaidGift(fx.A, {
+            lines: [{ amount: 4400 }],
+          });
+          const eventId = `evt_${randomUUID().replaceAll("-", "")}`;
+          const rawPayload = JSON.stringify({
+            id: eventId,
+            object: "event",
+            type: "charge.refunded",
+            livemode: false,
+            data: {
+              object: {
+                id: `ch_${randomUUID().replaceAll("-", "").slice(0, 18)}`,
+                object: "charge",
+                amount: 4400,
+                amount_refunded: 4400,
+                currency: "usd",
+                payment_intent: paid.pi,
+                livemode: false,
+              },
+            },
+          });
+          const payloadSha = createHash("sha256")
+            .update(rawPayload)
+            .digest("hex");
+
+          const insertReceivedEvent = async (client: pg.Client) => {
+            await client.query("BEGIN");
+            await client.query("SET LOCAL ROLE service_role");
+            await client.query(
+              `INSERT INTO public.stripe_connect_events
+                 (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at, payload_sha256, raw_payload, processing_status)
+               VALUES ($1, $2, 'charge.refunded', false, $3, now(), $4, $5::jsonb, 'received')`,
+              [fx.A.tenant, eventId, fx.A.account, payloadSha, rawPayload],
+            );
+            await client.query("COMMIT");
+          };
+
+          if (order === "store_first") {
+            await insertReceivedEvent(s1);
+            await prepareCallerTx(s2, financeA);
+            const res2 = await launch(
+              s2,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                rev,
+                randomUUID(),
+                "Approve after stored received refund",
+              ],
+            );
+            await s2.query("ROLLBACK");
+            expect(res2.ok).toBe(false);
+            expect(res2.code).toBe("23514");
+            expect(res2.message).toBe("staged_gift_deferred_event");
+            const postedCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                [gift.id],
+              )
+            ).rows[0]!.n;
+            expect(postedCount).toBe(0);
+          } else {
+            await prepareCallerTx(s1, financeA);
+            const leadRes = await s1.query(
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                rev,
+                randomUUID(),
+                "Approve before reversing event stored",
+              ],
+            );
+            expect(leadRes.rows[0]!.r.posted_gift_id).toBeTruthy();
+            await insertReceivedEvent(s2);
+            await s1.query("COMMIT");
+
+            const postedCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                [gift.id],
+              )
+            ).rows[0]!.n;
+            const storedCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
+                [eventId],
+              )
+            ).rows[0]!.n;
+            expect(postedCount).toBe(1);
+            expect(storedCount).toBe(1);
+          }
         }));
     }
   },
