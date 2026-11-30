@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
   digest,
@@ -45,7 +45,12 @@ describe.skipIf(!ADMIN_URL)(
       finishChange,
     } = f;
 
+    const opened: pg.Client[] = [];
+
     beforeAll(() => f.setup());
+    afterEach(() =>
+      Promise.all(opened.splice(0).map((c) => c.end().catch(() => undefined))),
+    );
     afterAll(() => f.teardown());
 
     const refused: Answer = { status: "refused" };
@@ -54,6 +59,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rawSession(): Promise<pg.Client> {
       const c = new pg.Client({ connectionString: ADMIN_URL });
+      opened.push(c);
       await c.connect();
       return c;
     }
@@ -399,10 +405,6 @@ describe.skipIf(!ADMIN_URL)(
         );
         const where =
           "account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')";
-        await admin.query(
-          `update private.link_issuance_leases set expires_at = now() + interval '1500 milliseconds' where ${where}`,
-          [account],
-        );
         const holder = await rawSession();
         const waiter = await session();
         try {
@@ -410,6 +412,10 @@ describe.skipIf(!ADMIN_URL)(
             await pidOf(holder),
             await pidOf(waiter),
           ];
+          await admin.query(
+            `update private.link_issuance_leases set expires_at = clock_timestamp() + interval '1500 milliseconds' where ${where}`,
+            [account],
+          );
           await holder.query("begin");
           await holder.query(
             `select 1 from private.link_issuance_leases where ${where} for update`,
@@ -426,6 +432,15 @@ describe.skipIf(!ADMIN_URL)(
             [account, token],
           );
           expect(await waitsFor(waiterPid, holderPid)).toBe(true);
+          expect(
+            (
+              await admin.query<{ held: boolean }>(
+                `select clock_timestamp() < expires_at as held from private.link_issuance_leases where ${where}`,
+                [account],
+              )
+            ).rows,
+            "the waiter blocked while the lease was still held",
+          ).toEqual([{ held: true }]);
           await sleep(2000);
           await holder.query("commit");
           expect((await extended).rows[0].r).toBe(false);
@@ -445,17 +460,9 @@ describe.skipIf(!ADMIN_URL)(
       it("refuses a press and a confirmation whose expiry passed while a second session waited for the row's lock, and changes no row (item 47)", async () => {
         const who = await staff();
         const link = await issue(who);
-        await admin.query(
-          "update public.protected_action_links set expires_at = now() + interval '1500 milliseconds' where selector = $1",
-          [link.selector],
-        );
         const lander = await staff();
         const landed = await issue(lander);
         const mine = await pressed(landed);
-        await admin.query(
-          "update public.protected_action_links set landing_expires_at = now() + interval '1500 milliseconds' where selector = $1",
-          [landed.selector],
-        );
         const holder = await rawSession();
         const pressing = await session();
         const confirming = await session();
@@ -465,6 +472,14 @@ describe.skipIf(!ADMIN_URL)(
             await pidOf(pressing),
             await pidOf(confirming),
           ];
+          await admin.query(
+            "update public.protected_action_links set expires_at = clock_timestamp() + interval '2500 milliseconds' where selector = $1",
+            [link.selector],
+          );
+          await admin.query(
+            "update public.protected_action_links set landing_expires_at = clock_timestamp() + interval '2500 milliseconds' where selector = $1",
+            [landed.selector],
+          );
           await holder.query("begin");
           await holder.query(
             "select 1 from public.protected_action_links where selector = any($1::text[]) for update",
@@ -486,6 +501,23 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(await waitsFor(pressingPid, holderPid)).toBe(true);
           expect(await waitsFor(confirmingPid, holderPid)).toBe(true);
+          expect(
+            (
+              await admin.query<{ selector: string; live: boolean }>(
+                `select selector,
+                        clock_timestamp() + interval '1 second'
+                          <= case when selector = $1 then expires_at else landing_expires_at end as live
+                   from public.protected_action_links
+                  where selector = any(array[$1, $2])
+                  order by selector = $1 desc`,
+                [link.selector, landed.selector],
+              )
+            ).rows,
+            "each waiter blocked while its link was still eligible",
+          ).toEqual([
+            { selector: link.selector, live: true },
+            { selector: landed.selector, live: true },
+          ]);
           await sleep(2000);
           await holder.query("commit");
           expect((await pressAnswer).rows[0].r).toEqual(refused);
@@ -907,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
-      it("keeps a recorded request's own address when another session issues a newer request between the record and the update, and ends it when the newer request comes first (rule 2, two sessions)", async () => {
+      it("serializes a recorded request's repeated record and a newer request's issue in the database: the record answers that request's own address and payload, and a record after the newer request is refused (rule 2, two sessions; the provider's update is issue 2877 item 58)", async () => {
         async function recorded(who: Login) {
           const request = await change(who);
           const current = await pressed(request.current);
