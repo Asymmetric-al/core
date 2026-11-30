@@ -7,7 +7,8 @@ const ROOT = path.resolve(__dirname, "../../..");
 const MODULE = "packages/api/src/auth/auth-links.ts";
 const KEY = ["SUPABASE", "SECRET", "KEY"].join("_");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-const SKIP_DIR = /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve)$/;
+const SKIP_DIR =
+  /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve|\.output)$/;
 const TEST_FILE = /\.(test|spec)\.|\.d\.ts$/;
 
 function sources(dir: string, found: string[] = []): string[] {
