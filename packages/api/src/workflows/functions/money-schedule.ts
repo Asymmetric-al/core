@@ -6,6 +6,8 @@ import {
   sendOneOperation,
   type AccountReader,
   type MoneyScheduleRpc,
+  type PaymentReader,
+  type ProviderPayment,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
 import { createStripeClient } from "../../stripe/client";
@@ -28,6 +30,51 @@ export function accountReaderFor(secretKey: string): AccountReader {
   };
 }
 
+type PaymentIntentLister = {
+  paymentIntents: {
+    list(
+      params: Record<string, unknown>,
+      options: { stripeAccount: string },
+    ): Promise<{ data: Array<Record<string, unknown>>; has_more?: boolean }>;
+  };
+};
+
+function providerPayment(intent: Record<string, unknown>): ProviderPayment {
+  return {
+    id: String(intent.id),
+    object: "payment_intent",
+    status: String(intent.status),
+    amount: Number(intent.amount),
+    amount_received: Number(intent.amount_received),
+    currency: String(intent.currency),
+    livemode: intent.livemode === true,
+    created: Number(intent.created),
+  };
+}
+
+export function paymentReaderFor(secretKey: string): PaymentReader {
+  const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
+    timeout: ACCOUNT_READ_DEADLINE_MS,
+    maxNetworkRetries: 0,
+  }) as unknown as PaymentIntentLister;
+  return {
+    list: async (accountId, page) => {
+      const listed = await stripe.paymentIntents.list(
+        {
+          limit: 100,
+          ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
+          created: { gte: page.createdGte },
+        },
+        { stripeAccount: accountId },
+      );
+      return {
+        payments: listed.data.map(providerPayment),
+        hasMore: listed.has_more === true,
+      };
+    },
+  };
+}
+
 const testKey = () =>
   assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? "");
 
@@ -45,6 +92,7 @@ async function runWithAdminClient() {
   return runMoneySchedule({
     ...scheduleRuntime(),
     accountReader: () => accountReaderFor(testKey()),
+    paymentReader: () => paymentReaderFor(testKey()),
   });
 }
 

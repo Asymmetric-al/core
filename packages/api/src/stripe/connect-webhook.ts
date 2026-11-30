@@ -293,6 +293,14 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
+    let reader: StripeConnectClient | null = null;
+    try {
+      reader = provider();
+    } catch {
+      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT)
+        return retryLater(notification.id, "stripe_unavailable");
+    }
+
     const claimRes = await db.rpc("claim_provider_event", {
       p_event_id: rawEventId,
       p_lease_seconds: LEASE_SECONDS,
@@ -326,7 +334,9 @@ export function createStripeConnectWebhookHandler(
 
     let snapshot: ConnectedAccountSnapshot | null = null;
     try {
-      snapshot = await fetchConnectedAccountSnapshot(provider(), accountId!);
+      snapshot = reader
+        ? await fetchConnectedAccountSnapshot(reader, accountId!)
+        : null;
     } catch {
       if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
         await recordFailure(
