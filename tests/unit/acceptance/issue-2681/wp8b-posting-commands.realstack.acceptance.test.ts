@@ -1,10 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { spawnPsql } from "../../../../scripts/lib/psql.mjs";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 import {
   ADMIN_URL,
@@ -1303,7 +1304,7 @@ describe.skipIf(!ADMIN_URL)(
     it("A3: auto_posting_enabled cannot be created or replaced ON via INSERT, ON CONFLICT DO UPDATE, DELETE+INSERT, or COPY, while OFF insert and set_auto_posting_enabled succeed", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
-        const financeA = await staff(db, fx.A, "finance");
+        const adminA = await staff(db, fx.A, "admin");
 
         await role(db, "service_role");
         const directInsertOn = await attempt(
@@ -1388,12 +1389,17 @@ describe.skipIf(!ADMIN_URL)(
           "\\.",
           "ROLLBACK;",
         ].join("\n");
-        const copyRes = spawnPsql({
-          databaseUrl: ADMIN_URL,
-          args: ["-v", "ON_ERROR_STOP=1"],
-          input: copySql,
-          stdio: "pipe",
-        });
+        const { connection, env } = psqlConnection(ADMIN_URL);
+        const copyRes = spawnSync(
+          process.env.PSQL_BIN?.trim() || "psql",
+          [connection, "-X", "-v", "ON_ERROR_STOP=1"],
+          {
+            env,
+            input: copySql,
+            encoding: "utf8",
+            shell: false,
+          },
+        );
         expect(copyRes.status).not.toBe(0);
         expect(`${copyRes.stderr ?? ""}${copyRes.stdout ?? ""}`).toContain(
           "auto_posting_insert_enabled_refused",
@@ -1402,7 +1408,7 @@ describe.skipIf(!ADMIN_URL)(
         const enabledViaCommand = outcomeOf(
           await asCaller(
             db,
-            financeA,
+            adminA,
             "SELECT public.set_auto_posting_enabled($1, true, $2) AS r",
             [fx.A.tenant, "Enabling auto-posting through the command path"],
           ),

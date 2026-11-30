@@ -76,6 +76,15 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.auto_posting_enabled IS TRUE THEN
+      RAISE EXCEPTION 'auto_posting_insert_enabled_refused'
+        USING ERRCODE = '23514',
+              DETAIL = 'Automatic posting cannot be enabled on insert; create the row off and enable it through the command update.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF NEW.auto_posting_version < OLD.auto_posting_version THEN
     RAISE EXCEPTION 'auto_posting_version_cannot_decrease'
       USING ERRCODE = '23514',
@@ -97,7 +106,7 @@ REVOKE ALL ON FUNCTION private.contribution_approval_policies_auto_posting_versi
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER contribution_approval_policies_auto_posting_version_guard
-  BEFORE UPDATE ON public.contribution_approval_policies
+  BEFORE INSERT OR UPDATE ON public.contribution_approval_policies
   FOR EACH ROW
   EXECUTE FUNCTION private.contribution_approval_policies_auto_posting_version_guard();
 
