@@ -13,7 +13,7 @@ export const LINK_ROUTES = [
 ];
 
 export const GATE_LIMIT =
-  "This gate is a tripwire for the ordinary spellings of a login's address update, not a proof that none exists. It does not see: a module reached through createRequire or a path with a query or hash suffix; a table handle kept in a variable before its update; a view or other relation over the users table; a name looked up through Reflect.get or joined with .concat; anything built while the program runs. What holds the rule is that the provider's secret key is read in one module (packages/api/src/auth/auth-links.ts, pinned by tests/unit/auth/auth-links-custody.test.ts) and every service-role client is frozen to the reviewed allowlist (docs/security/service-role-client-allowlist.json), and a reviewer of any change that touches a login's address looks for the classes above.";
+  "This gate is a tripwire for the ordinary spellings of a login's address update, not a proof that none exists. It does not see: a module reached through createRequire or a path with a query or hash suffix; a table handle kept in a variable before its update; a view or other relation over the users table; a name looked up through Reflect.get or joined with .concat; anything built while the program runs. What holds the rule is that the provider's secret key is read in one module (packages/api/src/auth/auth-links.ts, pinned by tests/unit/auth/auth-links-custody.test.ts) and the service-role clients are frozen to the reviewed allowlist (docs/security/service-role-client-allowlist.json), and a reviewer of any change that touches a login's address looks for the classes above.";
 
 export interface PackageInfo {
   name: string;
