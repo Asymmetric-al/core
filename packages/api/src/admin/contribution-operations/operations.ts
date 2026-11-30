@@ -102,6 +102,7 @@ function normalizeDonation(row: JsonRecord) {
     stripePaymentIntentId: asString(row.stripe_payment_intent_id),
     stripeChargeId: asString(row.stripe_charge_id),
     stripeRefundIds: asStringArray(row.stripe_refund_ids),
+    livemode: typeof row.livemode === "boolean" ? row.livemode : null,
     giftDate:
       asString(row.gift_date) ??
       asString(row.created_at) ??
@@ -333,7 +334,7 @@ async function loadContributionOperationDetail(input: {
   const donationResult = await input.supabaseAdmin
     .from("donations")
     .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format",
+      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, livemode",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.contributionId)

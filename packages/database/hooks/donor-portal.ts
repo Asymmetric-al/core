@@ -221,25 +221,6 @@ export function useUpdateDonorPortal() {
   });
 }
 
-export function useCreateDonorBillingPortalSession() {
-  // Creates a Stripe Billing Portal session and returns its redirect URL; it
-  // changes no cached donor data, and the return trip is a full navigation.
-  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
-  return useMutation({
-    mutationFn: async () => {
-      const response = await ownApiFetch("/api/donor/billing-portal", {
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
-        },
-        method: "POST",
-      });
-
-      return parseJsonResponse<{ url: string; stripeManaged: true }>(response);
-    },
-  });
-}
-
 /** A saved payment method as the wallet shows it (read from Stripe). */
 export type DonorWalletPaymentMethod = {
   id: string;
@@ -254,7 +235,63 @@ export type DonorWalletPaymentMethod = {
 
 export type DonorWallet =
   | { status: "linked"; methods: DonorWalletPaymentMethod[] }
-  | { status: "not_linked"; methods: [] };
+  | { status: "not_linked"; methods: [] }
+  | { status: "unavailable"; methods: [] };
+
+export type DonorBillingPortalSession =
+  { url: string; stripeManaged: true } | { status: "unavailable" };
+
+function isBillingUnavailable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as { status?: unknown }).status === 503 &&
+    (error as { code?: unknown }).code === "billing_unavailable"
+  );
+}
+
+export async function openDonorBillingPortal(): Promise<DonorBillingPortalSession> {
+  const response = await ownApiFetch("/api/donor/billing-portal", {
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+    },
+    method: "POST",
+  });
+
+  try {
+    return await parseJsonResponse<{ url: string; stripeManaged: true }>(
+      response,
+    );
+  } catch (error) {
+    if (isBillingUnavailable(error)) return { status: "unavailable" };
+    throw error;
+  }
+}
+
+export async function fetchDonorWallet(): Promise<DonorWallet> {
+  const response = await ownApiFetch("/api/donor/payment-methods", {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    method: "GET",
+  });
+
+  try {
+    return await parseJsonResponse<DonorWallet>(response);
+  } catch (error) {
+    if (isBillingUnavailable(error))
+      return { status: "unavailable", methods: [] };
+    throw error;
+  }
+}
+
+export function useCreateDonorBillingPortalSession() {
+  // Creates a Stripe Billing Portal session and returns its redirect URL; it
+  // changes no cached donor data, and the return trip is a full navigation.
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
+  return useMutation({
+    mutationFn: openDonorBillingPortal,
+  });
+}
 
 const DONOR_WALLET_QUERY_KEY = ["donor", "wallet"] as const;
 
@@ -262,13 +299,6 @@ const DONOR_WALLET_QUERY_KEY = ["donor", "wallet"] as const;
 export function useDonorWallet() {
   return useQuery({
     queryKey: DONOR_WALLET_QUERY_KEY,
-    queryFn: async () => {
-      const response = await ownApiFetch("/api/donor/payment-methods", {
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-        method: "GET",
-      });
-      return parseJsonResponse<DonorWallet>(response);
-    },
+    queryFn: fetchDonorWallet,
   });
 }

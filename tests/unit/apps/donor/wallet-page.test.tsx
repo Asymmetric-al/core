@@ -233,6 +233,58 @@ describe("WalletPage", () => {
     ).toBeNull();
   });
 
+  it("AL-2681 part C-3, ruling 4: when billing is unavailable it says so in one sentence and offers no button", () => {
+    state.wallet.data = { status: "unavailable", methods: [] };
+    render(<WalletPage />);
+    expect(
+      screen.getByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(
+      screen.queryByRole("link", { name: "Find a missionary" }),
+    ).toBeNull();
+    expect(screen.queryByText(/save a card for next time/)).toBeNull();
+    expect(screen.queryByText(/manage all saved methods in Stripe/)).toBeNull();
+    expect(state.portal.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("AL-2681 part C-3, ruling 4: a portal that answers unavailable sends no one away and reads the wallet again", async () => {
+    state.portal.mutateAsync.mockResolvedValue({ status: "unavailable" });
+    render(<WalletPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage payment methods" }),
+    );
+    await waitFor(() => expect(state.wallet.refetch).toHaveBeenCalled());
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("AL-2681 part C-3 fix round B4: under the saved methods it sends the donor to Manage payment methods, never to Recurring gifts", () => {
+    render(<WalletPage />);
+    expect(screen.queryByRole("link", { name: "Recurring gifts" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Gift links reflect our records. Confirm or change which method will be charged with Manage payment methods.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("AL-2681 part C-3 fix round B5: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
+    const view = render(<WalletPage />);
+    const regionsBefore = screen.getAllByRole("status");
+    state.wallet.data = { status: "unavailable", methods: [] };
+    view.rerender(<WalletPage />);
+    const sentence = screen.getAllByText(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
+    expect(sentence).toHaveLength(1);
+    const region = sentence[0]!.closest('[role="status"]');
+    expect(region).not.toBeNull();
+    expect(regionsBefore).toContain(region);
+  });
+
   it("directs an empty linked wallet to Stripe without declaring it has no saved methods", () => {
     state.wallet.data = { status: "linked", methods: [] };
     render(<WalletPage />);

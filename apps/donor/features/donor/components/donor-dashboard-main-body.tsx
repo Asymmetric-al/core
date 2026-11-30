@@ -359,12 +359,14 @@ export function DonorDashboardMainBody() {
           <AlertDescription>
             <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
               <span>{alert.detail}</span>
-              <Link
-                href={alert.href}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                {alert.action}
-              </Link>
+              {alert.href && alert.action ? (
+                <Link
+                  href={alert.href}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  {alert.action}
+                </Link>
+              ) : null}
             </div>
           </AlertDescription>
         </Alert>

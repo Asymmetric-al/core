@@ -58,6 +58,11 @@ not create or target one.
 - [ ] Stripe event destinations exist on admin at `/api/webhooks/stripe-connect`
       and `/api/webhooks/stripe-payment-events`; the legacy per-app
       `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
+- [ ] Before Release 9 is promoted, and once legacy intake is quiet, each
+      hosted database answers `0` to
+      `SELECT count(*) FROM public.donation_saga_outbox WHERE kind = 'legacy_saga' AND status IS DISTINCT FROM 'completed'`,
+      or every row it counts is reconciled and accounted for (AL-2681,
+      issue #2857 item 73)
 - [ ] Production readiness verifier passes for the exact commit to ship:
       `bun run verify:vercel-production -- --commit <sha>`
 - [ ] Release-specific rollback/forward-fix plan recorded and reviewed for this deploy; follow the [production release controls](./production-release.md).

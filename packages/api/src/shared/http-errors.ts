@@ -12,14 +12,18 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
-import { ApiHttpError, ApiResponseContractError } from "./api-http-error";
+import {
+  ApiHttpError,
+  ApiOperatorRefusal,
+  ApiResponseContractError,
+} from "./api-http-error";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
 export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 
 // Browser-safe modules import the class from "./api-http-error" directly;
 // this re-export keeps the server-side import surface unchanged.
-export { ApiHttpError, ApiResponseContractError };
+export { ApiHttpError, ApiOperatorRefusal, ApiResponseContractError };
 
 const STATUS_BY_ERROR_CODE: Record<string, number> = {
   "23503": 409, // foreign_key_violation
@@ -223,7 +227,9 @@ export function toErrorResponse(
 ) {
   const normalized = toApiHttpError(error, fallbackMessage);
   const message =
-    normalized.status >= 500 && !(error instanceof ApiResponseContractError)
+    normalized.status >= 500 &&
+    !(error instanceof ApiResponseContractError) &&
+    !(error instanceof ApiOperatorRefusal)
       ? "Internal error"
       : normalized.message;
   return NextResponse.json(

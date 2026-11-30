@@ -22,3 +22,5 @@ export class ApiHttpError extends Error {
 }
 
 export class ApiResponseContractError extends ApiHttpError {}
+
+export class ApiOperatorRefusal extends ApiHttpError {}

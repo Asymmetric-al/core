@@ -6,6 +6,12 @@ import { listDonorWallet } from "./wallet";
 import { withPlatformOperation } from "../shared/with-operation";
 import { resolveTenantStripe } from "../stripe/tenant-client";
 
+export const BILLING_UNAVAILABLE = {
+  code: "billing_unavailable",
+  error:
+    "Saved payment methods and billing settings aren't available here yet.",
+} as const;
+
 /**
  * The donor's Stripe billing, as one operation:
  * - GET lists their saved payment methods (read only), for the wallet.
@@ -21,6 +27,20 @@ const donorBilling = withPlatformOperation(
       ctx.tenantId,
     );
 
+    const tenantStripe = await resolveTenantStripe({
+      supabaseAdmin,
+      tenantId: ctx.tenantId,
+    });
+    if (!tenantStripe.ok) {
+      if (tenantStripe.reason === "stripe_unconfigured") {
+        return NextResponse.json(BILLING_UNAVAILABLE, { status: 503 });
+      }
+      if (tenantStripe.reason === "lookup_failed") {
+        throw new Error(tenantStripe.message);
+      }
+      return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+    }
+
     if (request.method === "GET" && !donor.stripe_customer_id) {
       return NextResponse.json({ status: "not_linked", methods: [] });
     }
@@ -30,20 +50,6 @@ const donorBilling = withPlatformOperation(
         { error: "No Stripe customer is linked to this donor account" },
         { status: 409 },
       );
-    }
-
-    const tenantStripe = await resolveTenantStripe({
-      supabaseAdmin,
-      tenantId: ctx.tenantId,
-    });
-    if (!tenantStripe.ok) {
-      if (tenantStripe.reason === "stripe_unconfigured") {
-        return NextResponse.json(
-          { error: "Stripe is not configured for this organization" },
-          { status: 503 },
-        );
-      }
-      return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
     }
 
     const { stripe } = tenantStripe;

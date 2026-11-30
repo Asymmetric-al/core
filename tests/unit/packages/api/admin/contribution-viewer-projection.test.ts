@@ -15,7 +15,7 @@ const NO_APPROVAL_POLICY = resolveCorrectionApprovalPolicy({
   stronger_approval_categories: [],
 });
 
-function makeDetail() {
+function makeDetail(donationOverrides: Record<string, unknown> = {}) {
   const detail = buildContributionDetail({
     donation: {
       id: "donation_1",
@@ -47,6 +47,7 @@ function makeDetail() {
       source: "online",
       createdAt: "2026-05-10T00:00:00.000Z",
       updatedAt: "2026-05-10T00:00:00.000Z",
+      ...donationOverrides,
     },
     donor: {
       id: "donor_1",
@@ -246,11 +247,15 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(operatorProjected.revision).toBe(detail.revision);
   });
 
-  it("exposes provider proof, historical CRM evidence, dashboard links, and safe provider actions to authorized operators", () => {
-    const projected = projectContributionDetailForViewer(makeDetail(), [
-      "contributions.use_provider_actions",
-      "contributions.request_corrections",
-    ]);
+  it("exposes provider proof, historical CRM evidence, dashboard links, and safe provider actions to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
+    const projected = projectContributionDetailForViewer(
+      makeDetail(),
+      [
+        "contributions.use_provider_actions",
+        "contributions.request_corrections",
+      ],
+      { providerDashboardMode: "live" },
+    );
 
     expect(projected.providerProof).toMatchObject({
       paymentIntentId: "pi_proof",
@@ -287,13 +292,66 @@ describe("admin/contribution-operations/viewer-projection", () => {
     const projected = projectContributionDetailForViewer(
       makeDetail(),
       ["contributions.use_provider_actions"],
-      { providerDashboardTestMode: true },
+      { providerDashboardMode: "test" },
     );
 
     expect(projected.providerProof?.dashboardUrls).toEqual({
       paymentIntent: "https://dashboard.stripe.com/test/payments/pi_proof",
       charge: "https://dashboard.stripe.com/test/charges/ch_proof",
     });
+  });
+
+  it("AL-2681 part C-3: the detail carries the gift's recorded livemode, and null when the gift records none", () => {
+    expect(makeDetail({ livemode: false }).payment.stripe.livemode).toBe(false);
+    expect(makeDetail({ livemode: true }).payment.stripe.livemode).toBe(true);
+    expect(makeDetail().payment.stripe.livemode).toBeNull();
+  });
+
+  it("AL-2681 part C-3: a gift that records livemode false links the test dashboard, whatever the organization stores", () => {
+    const detail = makeDetail();
+    detail.payment.stripe.livemode = false;
+
+    for (const providerDashboardMode of [null, "live"] as const) {
+      const projected = projectContributionDetailForViewer(
+        detail,
+        ["contributions.use_provider_actions"],
+        { providerDashboardMode },
+      );
+      expect(projected.providerProof?.dashboardUrls).toEqual({
+        paymentIntent: "https://dashboard.stripe.com/test/payments/pi_proof",
+        charge: "https://dashboard.stripe.com/test/charges/ch_proof",
+      });
+    }
+  });
+
+  it("AL-2681 part C-3: a gift that records livemode true links the live dashboard, whatever the organization stores", () => {
+    const detail = makeDetail();
+    detail.payment.stripe.livemode = true;
+
+    const projected = projectContributionDetailForViewer(
+      detail,
+      ["contributions.use_provider_actions"],
+      { providerDashboardMode: "test" },
+    );
+    expect(projected.providerProof?.dashboardUrls).toEqual({
+      paymentIntent: "https://dashboard.stripe.com/payments/pi_proof",
+      charge: "https://dashboard.stripe.com/charges/ch_proof",
+    });
+  });
+
+  it("AL-2681 part C-3: with no mode on the gift and no stored key there is no dashboard link, never a guess from the platform key", () => {
+    for (const options of [{}, { providerDashboardMode: null }]) {
+      const projected = projectContributionDetailForViewer(
+        makeDetail(),
+        ["contributions.use_provider_actions"],
+        options,
+      );
+      expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
+      expect(projected.providerProof?.dashboardUrls).toEqual({
+        paymentIntent: null,
+        charge: null,
+      });
+    }
   });
 
   it("blocks webhook replay in the retirement words when no provider events exist (AL-2681 part C-2b)", () => {
@@ -315,15 +373,19 @@ describe("admin/contribution-operations/viewer-projection", () => {
     );
   });
 
-  it("links the charge-only dashboard while webhook replay stays retired (AL-2681 part C-2b)", () => {
+  it("links the charge-only dashboard while webhook replay stays retired (AL-2681 part C-2b; part C-3: the live link comes from the stored live key)", () => {
     const detail = makeDetail();
     detail.payment.stripe.paymentIntentId = null;
     detail.payment.stripe.chargeId = "ch_only";
 
-    const projected = projectContributionDetailForViewer(detail, [
-      "contributions.use_provider_actions",
-      "contributions.request_corrections",
-    ]);
+    const projected = projectContributionDetailForViewer(
+      detail,
+      [
+        "contributions.use_provider_actions",
+        "contributions.request_corrections",
+      ],
+      { providerDashboardMode: "live" },
+    );
 
     const replayEntry = projected.actionAvailability.find(
       (entry) => entry.actionType === "stripe_replay",

@@ -2431,3 +2431,137 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     expect(screen.getByRole("alert")).toBe(region);
   });
 });
+
+describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went away never touches the form that replaced it", () => {
+  it("the form goes away while /api/donate is in flight and a new form gives the same gift; when the old answer arrives it marks and confirms nothing, and only the new form's payment is confirmed", async () => {
+    const original = globalThis.fetch;
+    const gates: Array<() => void> = [];
+    const opened: Array<Promise<void>> = [0, 1].map(
+      () => new Promise<void>((resolve) => gates.push(resolve)),
+    );
+    let donateCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/donate") return original(url, init);
+        const gate = opened[donateCalls] ?? Promise.resolve();
+        donateCalls += 1;
+        const response = await original(url, init);
+        await gate;
+        return response;
+      }),
+    );
+    donateAnswers = [created("pi_old_secret_a"), created("pi_new_secret_b")];
+
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(donateCalls).toBe(1));
+    first.unmount();
+
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(donateCalls).toBe(2));
+    expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+
+    gates[0]!();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    expect(stripe.confirms).toEqual([]);
+
+    gates[1]!();
+    await screen.findByText("Your gift was received.");
+    expect(stripe.confirms.map((confirm) => confirm.clientSecret)).toEqual([
+      "pi_new_secret_b",
+    ]);
+  });
+});
+
+describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went away changes nothing of the form that replaced it, on every branch", () => {
+  function gateDonates() {
+    const original = globalThis.fetch;
+    const gates: Array<() => void> = [];
+    const opened: Array<Promise<void>> = [0, 1].map(
+      () => new Promise<void>((resolve) => gates.push(resolve)),
+    );
+    const state = { calls: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/donate") return original(url, init);
+        const gate = opened[state.calls] ?? Promise.resolve();
+        state.calls += 1;
+        const response = await original(url, init);
+        await gate;
+        return response;
+      }),
+    );
+    return { gates, state };
+  }
+
+  it.each([
+    ["a 400", { status: 400, body: { error: "invalid_request" } }],
+    ["a 503", { status: 503, body: { error: "giving_unavailable" } }],
+    ["a 409 gift_closed", { status: 409, body: { error: "gift_closed" } }],
+    [
+      "idempotency_key_reused",
+      { status: 409, body: { error: "idempotency_key_reused" } },
+    ],
+    ["a 200 without a client secret", { status: 200, body: { intakeId: "i" } }],
+    ["the account-changed answer", created("pi_old_secret_a", "acct_other")],
+  ] as Array<[string, Answer]>)(
+    "R1 (a): the old form's stale %s arrives first and leaves the new form's claim and gift record alone; the new form's payment is confirmed",
+    async (_label, stale) => {
+      const { gates, state } = gateDonates();
+      donateAnswers = [stale, created("pi_new_secret_b")];
+
+      const first = render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await waitFor(() => expect(state.calls).toBe(1));
+      first.unmount();
+
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await waitFor(() => expect(state.calls).toBe(2));
+
+      gates[0]!();
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      expect(storedGiftKeys()).toEqual([donates()[1]?.body.key]);
+
+      gates[1]!();
+      await screen.findByText("Your gift was received.");
+      expect(stripe.confirms.map((confirm) => confirm.clientSecret)).toEqual([
+        "pi_new_secret_b",
+      ]);
+    },
+  );
+
+  it("R1 (b): the old form goes away while the card form submits; when that submit resolves it claims nothing and never releases the new form's claim", async () => {
+    const { gates, state } = gateDonates();
+    let finishSubmit!: () => void;
+    stripe.submit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSubmit = () => resolve({});
+        }),
+    );
+    donateAnswers = [created("pi_new_secret_b")];
+
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(stripe.submit).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(state.calls).toBe(1));
+
+    finishSubmit();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+
+    gates[0]!();
+    await screen.findByText("Your gift was received.");
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms.map((confirm) => confirm.clientSecret)).toEqual([
+      "pi_new_secret_b",
+    ]);
+  });
+});

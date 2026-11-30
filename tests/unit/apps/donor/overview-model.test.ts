@@ -151,6 +151,53 @@ describe("donor overview", () => {
     ]);
   });
 
+  it("AL-2681 part C-3, ruling 4: with billing unavailable a failed gift is still raised, with no way into the wallet, and no card alert", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot(),
+      wallet: { status: "unavailable", methods: [] },
+      now: NOW,
+    });
+    expect(alerts).toEqual([
+      {
+        id: "failed-d2",
+        title: "A gift didn’t go through",
+        detail:
+          "Your $30.00 gift to Field Team 1 on Oct 20 didn’t go through. Check your card or choose another way to pay.",
+      },
+    ]);
+  });
+
+  it("AL-2681 part C-3 fix round B3: while the wallet has not answered, a failed gift is raised with no way into the wallet", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot(),
+      wallet: undefined,
+      now: NOW,
+    });
+    expect(alerts).toEqual([
+      {
+        id: "failed-d2",
+        title: "A gift didn’t go through",
+        detail:
+          "Your $30.00 gift to Field Team 1 on Oct 20 didn’t go through. Check your card or choose another way to pay.",
+      },
+    ]);
+  });
+
+  it.each(["linked", "not_linked"] as const)(
+    "AL-2681 part C-3 fix round B3: a wallet that answered %s keeps the way to update the payment method",
+    (status) => {
+      const alerts = overviewAlerts({
+        snapshot: snapshot(),
+        wallet: { status, methods: [] },
+        now: NOW,
+      });
+      expect(alerts[0]).toMatchObject({
+        href: "/donor-dashboard/wallet",
+        action: "Update payment method",
+      });
+    },
+  );
+
   it("stays quiet when the card is fine and the failed gift is now paid", () => {
     const alerts = overviewAlerts({
       snapshot: snapshot({
