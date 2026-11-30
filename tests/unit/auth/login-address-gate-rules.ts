@@ -362,12 +362,26 @@ function assignsEmail(statement: string, keyword: RegExp): boolean {
   return false;
 }
 
+function withoutSqlComments(sql: string): string {
+  const kept: string[] = [];
+  let from = 0;
+  let quoted = false;
+  for (let at = 0; at < sql.length; at += 1) {
+    if (sql[at] === "'") quoted = !quoted;
+    const pair = quoted ? "" : sql.slice(at, at + 2);
+    if (pair !== "--" && pair !== "/*") continue;
+    const close =
+      pair === "--" ? sql.indexOf("\n", at) : sql.indexOf("*/", at + 2);
+    kept.push(sql.slice(from, at), " ");
+    from = close === -1 ? sql.length : pair === "--" ? close : close + 2;
+    at = from - 1;
+  }
+  kept.push(sql.slice(from));
+  return kept.join("");
+}
+
 function sqlSites(file: string, text: string): string[] {
-  const plain = (
-    file.endsWith(".sql")
-      ? text.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ")
-      : text
-  )
+  const plain = (file.endsWith(".sql") ? withoutSqlComments(text) : text)
     .toLowerCase()
     .replace(/["`\\]/g, "");
   const found: string[] = [];
