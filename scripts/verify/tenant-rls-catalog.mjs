@@ -139,6 +139,27 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_entries",
   "gift_receipt_facts",
 ]);
+export const POSTED_IMMUTABILITY_FUNCTION =
+  "private.refuse_posted_fact_mutation()";
+export const POSTED_IMMUTABILITY_FUNCTION_FILE =
+  "20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql";
+export const POSTED_IMMUTABILITY_FUNCTION_BODY = `BEGIN
+  RAISE EXCEPTION 'posted_fact_immutable'
+    USING ERRCODE = '23514',
+          DETAIL = pg_catalog.format(
+            '%s is refused on immutable table %I.%I.',
+            TG_OP,
+            TG_TABLE_SCHEMA,
+            TG_TABLE_NAME
+          );
+END;`;
+export const POSTED_IMMUTABILITY_SCAN_LIMIT =
+  "Posted immutability scan limit: dynamic SQL (EXECUTE) inside a migration that disables, edits and re-enables posted-table triggers cannot be seen by static scanning and must be checked by the migration reviewer.";
+
+const normalizePostedBody = (body) =>
+  String(body ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
@@ -487,11 +508,19 @@ select jsonb_build_object(
       'table', c.relname,
       'trigger', t.tgname,
       'enabled', t.tgenabled::text,
-      'definition', pg_get_triggerdef(t.oid))
+      'definition', pg_get_triggerdef(t.oid),
+      'function', tf.oid::regprocedure::text,
+      'function_owner', pr.rolname,
+      'function_language', pl.lanname,
+      'function_search_path', (select substr(cfg, 13) from unnest(tf.proconfig) cfg where cfg like 'search_path=%' limit 1),
+      'function_body', (tf.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(tf.oid), '')))
       order by c.relname, t.tgname)
     from pg_trigger t
     join pg_class c on c.oid = t.tgrelid
     join pg_namespace n on n.oid = c.relnamespace
+    join pg_proc tf on tf.oid = t.tgfoid
+    join pg_roles pr on pr.oid = tf.proowner
+    join pg_language pl on pl.oid = tf.prolang
     where n.nspname = 'public'
       and c.relname in (${quoted(POSTED_IMMUTABLE_TABLES)})
       and not t.tgisinternal), '[]'::jsonb),
@@ -1779,6 +1808,21 @@ export function evaluateTenantRlsCatalog(
         name,
         "posted immutable table triggers must have tgenabled = 'A' (ENABLE ALWAYS)",
       );
+    } else {
+      const pinnedBody = normalizePostedBody(POSTED_IMMUTABILITY_FUNCTION_BODY);
+      const triggerFunctionOk = (tr) =>
+        tr.function === POSTED_IMMUTABILITY_FUNCTION &&
+        tr.function_owner === "postgres" &&
+        tr.function_language === "plpgsql" &&
+        tr.function_search_path === '""' &&
+        normalizePostedBody(tr.function_body) === pinnedBody;
+      if (!triggerFunctionOk(mutate) || !triggerFunctionOk(trunc)) {
+        fail(
+          "POSTED_IMMUTABILITY_FUNCTION_CHANGED",
+          name,
+          `posted immutable table triggers must call ${POSTED_IMMUTABILITY_FUNCTION} owned by postgres with empty search_path and the pinned refusal body`,
+        );
+      }
     }
   }
   for (const g of snapshot.posted_mutation_grants ?? []) {
@@ -1924,7 +1968,19 @@ function assertSnapshotShape(snapshot) {
     if (![f?.function, f?.body].every(isText))
       throw incomplete("function a policy calls", f);
   for (const t of snapshot.posted_triggers)
-    if (![t?.table, t?.trigger, t?.enabled, t?.definition].every(isText))
+    if (
+      ![
+        t?.table,
+        t?.trigger,
+        t?.enabled,
+        t?.definition,
+        t?.function,
+        t?.function_owner,
+        t?.function_language,
+        t?.function_body,
+      ].every(isText) ||
+      !textOrNull(t?.function_search_path)
+    )
       throw incomplete("posted trigger", { relation: t?.table });
   for (const g of snapshot.posted_mutation_grants)
     if (
@@ -1935,33 +1991,364 @@ function assertSnapshotShape(snapshot) {
 }
 
 const POSTED_TABLE_PATTERN = POSTED_IMMUTABLE_TABLES.join("|");
-const DISABLE_POSTED_TRIGGER_RE = new RegExp(
-  `(?:ALTER\\s+TABLE\\s+(?:ONLY\\s+)?(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\s+(?:DISABLE\\s+TRIGGER|ENABLE\\s+(?:REPLICA\\s+)?TRIGGER)|DROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?[^;]+\\s+ON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?)`,
+const ALTER_POSTED_TABLE_RE = new RegExp(
+  `\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
   "i",
 );
+const ALTER_DISABLES_TRIGGER_RE =
+  /\b(?:DISABLE\s+TRIGGER|ENABLE\s+(?:REPLICA\s+)?TRIGGER)\b/i;
+const ALTER_REWRITES_COLUMN_TYPE_RE =
+  /\bALTER\s+(?:COLUMN\s+)?(?:"[^"]+"|[a-z_][a-z0-9_$]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i;
+const DROP_POSTED_TRIGGER_RE = new RegExp(
+  `\\bDROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?[\\s\\S]+?\\bON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
+  "i",
+);
+const REPLACE_POSTED_TRIGGER_RE = new RegExp(
+  `\\bCREATE\\s+OR\\s+REPLACE\\s+TRIGGER\\b[\\s\\S]+?\\bON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
+  "i",
+);
+const REFUSE_POSTED_FN_MUTATION_RE =
+  /\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:"?private"?\s*\.\s*)?"?refuse_posted_fact_mutation"?\b/i;
 const REPLICATION_ROLE_RE =
   /\b(?:SET\s+(?:LOCAL\s+|SESSION\s+)?session_replication_role\b|set_config\s*\(\s*'session_replication_role')/i;
+
+function splitSqlStatements(sql) {
+  const statements = [];
+  let start = 0;
+  let i = 0;
+  let quote = null;
+  let dollarTag = null;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (dollarTag) {
+      if (sql.startsWith(dollarTag, i)) {
+        i += dollarTag.length;
+        dollarTag = null;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) {
+        if (sql[i + 1] === quote) {
+          i += 2;
+        } else {
+          quote = null;
+          i += 1;
+        }
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "$") {
+      const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+      if (m) {
+        dollarTag = m[0];
+        i += dollarTag.length;
+        continue;
+      }
+    }
+    if (ch === ";") {
+      const part = sql.slice(start, i).trim();
+      if (part) statements.push(part);
+      start = i + 1;
+    }
+    i += 1;
+  }
+  const tail = sql.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
 
 export function evaluatePostedMigrationSources(files) {
   const failures = [];
   for (const { file, sql } of files ?? []) {
     const stripped = stripComments(String(sql ?? ""));
-    if (DISABLE_POSTED_TRIGGER_RE.test(stripped)) {
+    const statements = splitSqlStatements(stripped);
+    let disablesTrigger = false;
+    let rewritesTable = false;
+    let redefinesFn = false;
+    let setsReplicationRole = REPLICATION_ROLE_RE.test(stripped);
+
+    for (const stmt of statements) {
+      const alterMatch = ALTER_POSTED_TABLE_RE.exec(stmt);
+      if (alterMatch) {
+        const rest = stmt.slice(alterMatch.index + alterMatch[0].length);
+        if (ALTER_DISABLES_TRIGGER_RE.test(rest)) disablesTrigger = true;
+        if (ALTER_REWRITES_COLUMN_TYPE_RE.test(rest)) rewritesTable = true;
+      }
+      if (
+        DROP_POSTED_TRIGGER_RE.test(stmt) ||
+        REPLACE_POSTED_TRIGGER_RE.test(stmt)
+      ) {
+        disablesTrigger = true;
+      }
+      if (
+        file !== POSTED_IMMUTABILITY_FUNCTION_FILE &&
+        REFUSE_POSTED_FN_MUTATION_RE.test(stmt)
+      ) {
+        redefinesFn = true;
+      }
+    }
+
+    if (disablesTrigger) {
       failures.push({
         code: "MIGRATION_DISABLES_POSTED_IMMUTABILITY",
         table: file,
-        detail: `migration ${file} disables, downgrades or drops an immutability trigger on a posted table`,
+        detail: `migration ${file} disables, downgrades, replaces or drops an immutability trigger on a posted table. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
       });
     }
-    if (REPLICATION_ROLE_RE.test(stripped)) {
+    if (rewritesTable) {
+      failures.push({
+        code: "MIGRATION_REWRITES_POSTED_TABLE",
+        table: file,
+        detail: `migration ${file} rewrites a posted table via ALTER COLUMN ... TYPE, which bypasses row triggers. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (redefinesFn) {
+      failures.push({
+        code: "MIGRATION_REDEFINES_POSTED_IMMUTABILITY_FUNCTION",
+        table: file,
+        detail: `migration ${file} creates, alters or drops ${POSTED_IMMUTABILITY_FUNCTION} outside ${POSTED_IMMUTABILITY_FUNCTION_FILE}. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (setsReplicationRole) {
       failures.push({
         code: "MIGRATION_SETS_REPLICATION_ROLE",
         table: file,
-        detail: `migration ${file} sets session_replication_role`,
+        detail: `migration ${file} sets session_replication_role. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
       });
     }
   }
   return failures;
+}
+
+export function buildPostedImmutabilityProbe() {
+  return `BEGIN;
+DO $probe$
+DECLARE
+  v_tenant_id UUID;
+  v_entity_id UUID;
+  v_fund_id UUID;
+  v_donor_id UUID;
+  v_gift_id UUID;
+  v_line_id UUID;
+  v_entry_id UUID;
+  v_fact_id UUID;
+  v_mode TEXT;
+  v_refused BOOLEAN;
+  v_msg TEXT;
+BEGIN
+  INSERT INTO public.tenants (name, slug)
+  VALUES ('Posted Immutability Probe', 'posted-immutability-probe-' || pg_catalog.gen_random_uuid()::TEXT)
+  RETURNING id INTO v_tenant_id;
+
+  INSERT INTO public.legal_entities (tenant_id, name, legal_name, country_code, currency, tax_id)
+  VALUES (v_tenant_id, 'Probe Entity', 'Probe Legal Entity', 'US', 'usd', '12-3456789')
+  RETURNING id INTO v_entity_id;
+
+  INSERT INTO public.funds (tenant_id, legal_entity_id, name)
+  VALUES (v_tenant_id, v_entity_id, 'Probe Fund')
+  RETURNING id INTO v_fund_id;
+
+  INSERT INTO public.donors (tenant_id, party_id, name)
+  VALUES (
+    v_tenant_id,
+    public.donor_party_for_insert(v_tenant_id, NULL, 'Probe Donor', NULL),
+    'Probe Donor'
+  )
+  RETURNING id INTO v_donor_id;
+
+  INSERT INTO public.posted_gifts (
+    tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+    amount, currency, gift_date, receipt_eligibility, posted_by_mode
+  )
+  VALUES (
+    v_tenant_id, 'immutability_probe:' || v_tenant_id::TEXT, 'manual', v_donor_id, v_entity_id,
+    100, 'usd', CURRENT_DATE, 'eligible', 'human'
+  )
+  RETURNING id INTO v_gift_id;
+
+  INSERT INTO public.posted_gift_lines (
+    tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount
+  )
+  VALUES (v_tenant_id, v_gift_id, v_entity_id, 'usd', 1, v_fund_id, false, 100)
+  RETURNING id INTO v_line_id;
+
+  INSERT INTO public.posted_gift_entries (
+    tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+    entry_kind, amount_delta_cents, source_key
+  )
+  VALUES (
+    v_tenant_id, v_gift_id, v_line_id, v_entity_id, 'usd',
+    'correction_delta', 50, 'probe:' || v_tenant_id::TEXT
+  )
+  RETURNING id INTO v_entry_id;
+
+  INSERT INTO public.gift_receipt_facts (
+    tenant_id, posted_gift_id, legal_entity_id, donor_id,
+    receipt_number, facts_version, fact_reason,
+    donor_legal_name, issuer_legal_name, issuer_country_code, issuer_tax_id,
+    currency, gift_date, total_amount_cents, tax_deductible_amount_cents, lines_snapshot
+  )
+  VALUES (
+    v_tenant_id, v_gift_id, v_entity_id, v_donor_id,
+    1, 1, 'initial',
+    'Probe Donor', 'Probe Legal Entity', 'US', '12-3456789',
+    'usd', CURRENT_DATE, 100, 100, '[{"line_number":1,"amount":100}]'::jsonb
+  )
+  RETURNING id INTO v_fact_id;
+
+  SET CONSTRAINTS ALL IMMEDIATE;
+
+  FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
+    PERFORM pg_catalog.set_config('session_replication_role', v_mode, true);
+
+    v_refused := false;
+    BEGIN
+      UPDATE public.posted_gifts SET amount = 200 WHERE id = v_gift_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner UPDATE on posted_gifts was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      DELETE FROM public.posted_gifts WHERE id = v_gift_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner DELETE on posted_gifts was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      TRUNCATE TABLE public.posted_gifts CASCADE;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner TRUNCATE on posted_gifts was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      UPDATE public.posted_gift_lines SET amount = 200 WHERE id = v_line_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner UPDATE on posted_gift_lines was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      DELETE FROM public.posted_gift_lines WHERE id = v_line_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner DELETE on posted_gift_lines was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      TRUNCATE TABLE public.posted_gift_lines CASCADE;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner TRUNCATE on posted_gift_lines was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      UPDATE public.posted_gift_entries SET amount_delta_cents = 75 WHERE id = v_entry_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner UPDATE on posted_gift_entries was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      DELETE FROM public.posted_gift_entries WHERE id = v_entry_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner DELETE on posted_gift_entries was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      TRUNCATE TABLE public.posted_gift_entries CASCADE;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner TRUNCATE on posted_gift_entries was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      UPDATE public.gift_receipt_facts SET donor_legal_name = 'Changed' WHERE id = v_fact_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner UPDATE on gift_receipt_facts was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      DELETE FROM public.gift_receipt_facts WHERE id = v_fact_id;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner DELETE on gift_receipt_facts was not refused in % mode', v_mode;
+    END IF;
+
+    v_refused := false;
+    BEGIN
+      TRUNCATE TABLE public.gift_receipt_facts CASCADE;
+    EXCEPTION WHEN check_violation THEN
+      v_msg := SQLERRM;
+      v_refused := (v_msg = 'posted_fact_immutable');
+    END;
+    IF NOT v_refused THEN
+      RAISE EXCEPTION 'owner TRUNCATE on gift_receipt_facts was not refused in % mode', v_mode;
+    END IF;
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('session_replication_role', 'origin', true);
+END
+$probe$;
+ROLLBACK;
+`;
 }
 
 /**
