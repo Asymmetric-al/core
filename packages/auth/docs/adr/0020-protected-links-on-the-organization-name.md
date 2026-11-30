@@ -250,12 +250,17 @@ person meets changes: the provider's mail, the browser's sign-up,
     - a table handle kept in a variable before its update;
     - a view or other relation over the users table;
     - a name looked up through `Reflect.get` or joined with `.concat`;
-    - anything built while the program runs.
+    - anything built while the program runs;
+    - a signed-in person calling the provider's own update-user interface
+      with their session, which needs neither key (issue 2877 item 54).
 
     What holds the rule is custody. The provider's secret key is read in one
     module (`auth-links.ts`, pinned by `tests/unit/auth/auth-links-custody.test.ts`),
     and the service-role clients are frozen to the reviewed allowlist
-    (`docs/security/service-role-client-allowlist.json`). A reviewer of a
+    (`docs/security/service-role-client-allowlist.json`), apart from
+    `packages/database/supabase/admin.ts` and `packages/api/src/identity/*`,
+    which that gate exempts and which call nothing on the provider's user
+    interface. A reviewer of a
     change that touches a login's address looks for the classes above. With
     the switch off the settings keep the read-only address and their sentence.
 
