@@ -705,10 +705,14 @@ phase (14–21, 33, 35) writes to or reads from this spine.
   succession preserves the original terms and requires the exact
   jurisdiction-permitted donor, legal, court, or regulator authority.
 - **Persistent giving cart** (the SiteStacker parity anchor): unlimited
-  designations per checkout, mixed one-time + recurring lines, donor
-  fee-cover as a separate ledger line with deterministic correction
-  allocation, cart remembered across sessions. Phase 20 D19 alone governs
-  attribution of exact uncovered processor cost.
+  designations per checkout, mixed one-time + recurring lines, per-method donor
+  fee-cover (`off`, `optional_opt_in`, `optional_opt_out` default, and
+  `mandatory` rendering with no checkbox as an automatic itemized line + upfront
+  payment-method disclosure, live-connected to `tenant_fee_cover_config` with
+  debit/prepaid auto-downgrade to optional — clarified 2026-11-30) as a separate
+  ledger line with deterministic correction allocation, cart remembered across
+  sessions. Phase 20 D19 alone governs attribution of exact uncovered processor
+  cost.
 - **Recurring-intent handoff** — the Phase 13 cart may accept recurring intent
   beside one-time lines and persist the one accepted checkout command, but it
   does not own recurring execution topology. Phase 16 owns donor-initiated
@@ -959,10 +963,10 @@ batch entry (15, where fulfillment matching happens for offline gifts).
 - **Occurrence-level fulfillment:** posted Phase 13/15 designation lines are
   applied to expected occurrences through immutable, conserved fulfillment
   applications. Recognition and legal-donor facts remain Phase 14/7 truth.
-- **Derived multi-axis support health and cash-first dashboards:** cash received
-  this month comes first, then automatic recurring outcomes and the recurring
-  list. Fixed-total pledges appear only when relevant and never dominate the
-  missionary experience.
+- **Missionary giving and support health:** gifts received this month so far
+  lead, with last month and year to date clearly visible. Missionaries can open
+  a period's gifts across giving channels, explore recurring schedules and
+  inspect relevant commitments under the amended Phase 16 D13.
 - **Lightweight fixed-total pledges:** total first, optional dated plan, explicit
   undated remainder, four truthful change/end/release/correction operations,
   and optional two-touch reminders only after explicit enrollment. Tenant
@@ -1345,15 +1349,24 @@ its approved purpose may be a donor preference or a legally enforceable
 restriction, and Phase 21 admits only the immutable Phase 13 source-purpose
 authority. When a tenant activates
 one organization-controlled Support Assignment and its currency-scoped Field
-Accounts for that purpose, the organization-owned
-balance is derived from explicit operational entries: gross support
-allocations, separate assessments or permitted costs, compensation-funding
-coverage, expenses, Support Reallocation occurrences, and exact reversals.
-Tenant-scheduled finance closes turn provisional activity into a dated
-confirmed balance. Tenants that do not use or publish balances retain a calm
-activity- and planning-capable workspace without fake zeroes or setup noise;
-finance gets the exact source coverage, policy versions, and exception detail
-for every activated authority.
+Accounts for that purpose, the organization-owned **one live support balance**
+is derived from explicit append-only operational entries: approved gross support
+allocations credited immediately on approval/posting, immediate clearly labeled
+**Gift reversals**, separate assessments or permitted costs, compensation-funding
+coverage/transfers, expenses, and Support Reallocation occurrences. Under the
+**2026-11-30 founder amendment**, approved gifts credit the live balance right
+away (no provisional-vs-Finance-confirmed balance split) and missionary
+support-event notifications (approved gifts, gift reversals, permanent recurring
+payment failures, and recurring pauses/cancellations) follow Core's two-tier
+subtract-only model (organization ceiling per event category and channel →
+missionary per-event in-app and Resend email preferences, all defaulting ON for
+in-app + immediate email with offline check batches grouped into one email),
+while tenant-scheduled Finance closes lock immutable period statements,
+assessments, and bookkeeping tie-outs. Tenants that do not use or publish
+balances retain a
+calm activity- and planning-capable workspace without fake zeroes or setup
+noise; finance gets the exact source coverage, policy versions, and exception
+detail for every activated authority.
 
 **Why it sits here.** It builds on the Phase 13 contribution ledger, Phase 15
 offline/noncash source and disposition projection, Phase 18 generated-document
@@ -1372,12 +1385,15 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   organization-controlled, Tenant- and Legal-Entity-scoped Support Assignment
   is the stable subject. Exactly one Field Account may exist per Support
   Assignment and ISO currency, with append-only balanced operational entries,
-  immutable source coverage, deterministic correction/succession, and
-  **derived per-currency balances**. Support recorded in an open cycle remains
-  separate from the **Finance-confirmed Field Account Balance** through the
-  last closed cycle. Pending, confirmed, reserved, obligation, released,
-  externally paid, and accounting-delivered meanings remain separate; no
-  mutable balance column or cross-currency scalar is authoritative.
+  immutable source coverage, deterministic correction/succession, and **one live
+  derived per-currency balance** (amended 2026-11-30: approved gifts credit the
+  live balance immediately and refunds/returns/bounced checks post immediately
+  as clear **Gift reversal** lines, with no provisional-vs-confirmed split;
+  monthly/biweekly Support Cycle Close locks immutable period statements and
+  bookkeeping tie-outs). Pending/processing payment, approved support credit,
+  reserved, obligation, released, externally paid, and accounting-delivered
+  meanings remain separate; no mutable balance column or cross-currency scalar
+  is authoritative.
   Each Field Account has one immutable currency. Every Legal Entity has one
   explicit prospective **Default Field Account Currency Version**, and a
   tenant may activate a sibling currency-scoped Field Account only through one
@@ -2660,20 +2676,25 @@ site/locale context); and optional Phase 21 support projections.
   the optional block and opens one cause-owned staff exception rather than
   showing zero or last-known data. Giving remains independently controlled.
 - **Missionary edit workflow**: private workspace drafts become immutable
-  release candidates only after deliberate submission. The tenant selects
-  `Review before publishing` or `Publish after checks` prospectively for each
-  page/update path; both modes consume Phase 10's publication firewall and
-  review-verdict contract, then use the content owner's current-proofed release
-  command: D2's Page CAS and Page Release Manifest for a Page, or D11's
-  audience-scoped CAS, Audience Release Manifest, and selected projection head
-  for a Ministry Update. Neither command or manifest may substitute for the
-  other. Review-mode staff judge the exact rendered candidate through
-  **Approve & publish** or **Request changes**; healthy automatic candidates do
-  not enter the staff queue. Phase 22 adds no second consent workflow or
-  participant/field/asset permission matrix. A contributor assignment alone
-  never grants publication authority; in the automatic lane an authorized
-  contributor may initiate **Publish changes**, while the tenant profile and
-  current system proofs still decide whether one release succeeds.
+  release candidates only after deliberate submission. _(Amended 2026-11-30 by
+  founder ruling:)_ Non-restricted missionaries default to **`Publish after
+checks`** for both Public Page revisions and Ministry Updates (once mandatory
+  safety, permission, and dependency checks pass), while the tenant may switch
+  prospectively to **`Review before publishing`** for Missionary Pages,
+  Project/Campaign Pages, Ministry Updates, or any combination; sensitive/
+  restricted workers always remain staff-gated/capped under Phase 10, and both
+  modes consume Phase 10's publication firewall and review-verdict contract,
+  then use the content owner's current-proofed release command: D2's Page CAS
+  and Page Release Manifest for a Page, or D11's audience-scoped CAS, Audience
+  Release Manifest, and selected projection head for a Ministry Update. Neither
+  command or manifest may substitute for the other. Review-mode staff judge the
+  exact rendered candidate through **Approve & publish** or **Request changes**;
+  healthy automatic candidates do not enter the staff queue. Phase 22 adds no
+  second consent workflow or participant/field/asset permission matrix. A
+  contributor assignment alone never grants publication authority; in the
+  automatic lane an authorized contributor may initiate **Publish changes**,
+  while the tenant profile and current system proofs still decide whether one
+  release succeeds.
 - **Optional AI drafting assistance**: a tenant may bind an independently
   authorized public-profile drafting purpose through the shared D10 AI Provider
   Connection, write-only Credential Revision, and prospective
@@ -2718,8 +2739,12 @@ site/locale context); and optional Phase 21 support projections.
   cutover rather than copied posts, inferred audiences, or dual write.
 - **Bounded authenticated supporter responses**: one prospective immutable
   tenant Supporter Response Profile Version selects exactly **Responses off**,
-  **Like + I prayed**, or **Like + I prayed + comments**. New tenants begin off;
-  guided setup recommends acknowledgements without comments. Every response is
+  **Like + I prayed**, or **Like + I prayed + comments**. _(Amended 2026-11-30
+  by founder ruling:)_ New tenants start with **`Like + I prayed`** as the
+  built-in default for logged-in, purpose-authorized supporters (anonymous
+  public pages remain strictly read-only, zero moderation burden on lean staff),
+  and tenants may switch to **Like + I prayed + comments** or **Responses off**
+  at any time. Every response is
   contained inside one exact D11 Supporter Release Projection-bound Engagement
   Space and re-proves current purpose-authorized membership, Phase 10 safety,
   and Phase 12 authority on every operation. Like and I prayed are fixed,
@@ -4041,6 +4066,13 @@ recovery. Support owns work, deliberate authoring and its private working state.
 Internal note saving/posting is not external email preparation; any independently
 authorized notification keeps its own Phase 17/6 admission. CRM, giving and
 sensitive-care actions retain their owning domain's permissions and history.
+_(2026-11-30 founder ruling: pastoral and clinical care are never operated out
+of an ordinary unsealed Support Hub inbox. Because misdirected care emails are
+uncommon, Support Hub places **Transfer to Member Care & Seal** cleanly in the
+conversation's secondary `More actions` menu rather than the primary toolbar,
+with a clear plain-language confirmation dialog that creates a sealed Phase 38
+care intake, immediately removes/seals the sensitive content from Support Hub,
+and leaves only a neutral body-free handoff notice.)_
 
 Phase 23 is required before activating the selected Help/contact/form and Public
 Guidance lanes, including their qualified occurrence, publication and withdrawal
@@ -4441,9 +4473,9 @@ Read the [complete retained Phase 30 owner obligations](../program-roadmap/owner
 
 #### What this phase is
 
-The governed way external systems connect to Asym. Deliver a documented API, reliable signed events and a reusable connection framework so newsletter sync, legacy feeds and web-source delivery do not become isolated integrations with different security and recovery rules.
+The governed way external systems **and AI agents as first-class users** connect to Asym (`ADR-0240`, amended 2026-11-30). Deliver one shared canonical typed command and projection registry powering: (1) a documented versioned REST/OpenAPI API and reliable signed webhooks, (2) Core's **Remote Multi-Tenant MCP Server** (`Streamable HTTP` + `OAuth 2.1 + PKCE + RFC 9728 / 8707 / CIMD` + `ToolAnnotations` + `outputSchema`/`structuredContent` + progressive tool discovery + MCP Elicitation + durable MCP Tasks), (3) Core's **Agent-Native CLI (`asym`)** with official `SKILL.md` / `llms.txt` onboarding (`--json`, `--fields`, `--dry-run`, mandatory idempotency keys, reserved exit codes, OAuth device/PKCE login), and (4) a reusable connection framework — so external subscription-backed agents (Claude, ChatGPT/Codex, T3 Code, Cursor, Gemini, future autonomous agents), newsletter sync, legacy feeds, and web-source delivery all share the exact same non-bypassable command, security, and audit boundaries.
 
-**Primary surface:** Mission Control Integrations, developer documentation and server integration services. **Stable slug:** `platform-api`.
+**Primary surface:** Mission Control Integrations & Agent Access, developer/agent documentation (`OpenAPI`, `llms.txt`, `SKILL.md`), Remote MCP Server, `asym` CLI, and server integration services. **Stable slug:** `platform-api`.
 
 <a id="phase-31-why-it-sits-here"></a>
 
@@ -4456,6 +4488,8 @@ The governed way external systems connect to Asym. Deliver a documented API, rel
 #### What it covers
 
 **Versioned public API.** Provide source-owned resource operations, OpenAPI definitions, generated developer documentation, pagination/error conventions and a published compatibility/deprecation policy. Retain date-pinned tenant/token versions and explicit request-version selection as the proposed design to qualify; transformation behavior must not change business meaning or authorization.
+
+**Remote Multi-Tenant MCP Server & Agent-Native CLI (`asym`).** Expose the same canonical typed command and projection registry to AI agents as first-class users (`ADR-0240`). Ship a hosted **Remote Multi-Tenant MCP Server** over **Streamable HTTP** with `OAuth 2.1 + PKCE + RFC 9728 / RFC 8707 / CIMD` (plus rate-limited `RFC 7591` DCR and Enterprise-Managed Authorization readiness), incremental step-up authorization, `ToolAnnotations`, `outputSchema`/`structuredContent`, progressive tool discovery (`tools/search`) so agent context windows stay lean, field masks, clamped keyset pagination, MCP Elicitation for confirmation of higher-risk actions, and durable tenant-bound MCP Tasks for long-running jobs. Ship an official **Agent-Native CLI (`asym`)** with non-interactive defaults, `--json`/NDJSON output, `--fields`, mandatory `--dry-run` impact diffs and `--idempotency-key` on mutations, structured `stderr` errors with remediation suggestions, reserved exit codes, OAuth device/PKCE login, and an official `SKILL.md` / `llms.txt` onboarding pack. Together these enable **outside-in** bring-your-own-subscription agent access (zero server-side consumer-OAuth proxying), strict server-side `tenant_id`/`legal_entity_id` derivation from verified tokens (never model-supplied arguments), and dual `subject` + `act` audit attribution.
 
 **Integration identity and access.** Support the approved organization client-credential and fine-grained expiring token patterns. Use Phase 12's current principal and capability rules, including applicable non-human-owner restrictions. Show granted scope, last use, expiry, rotation and revocation. API callers receive approved projections and source commands, never raw database or Payload authority.
 
@@ -5123,11 +5157,11 @@ The confidential care and crisis product. Authorized carers can coordinate suppo
 
 #### What it covers
 
-**Sealed care records.** Maintain source-owned intake, cases, care notes and participant grants with restricted defaults. General CRM notes are not a place for clinical content. Record the authorized purpose and each participant's current role, including differences between licensed professionals and lay carers where applicable.
+**Sealed care records (`2026-11-30` founder ruling).** Maintain source-owned intake, cases, care notes and participant grants with restricted defaults. General CRM notes are not a place for clinical or pastoral care content. `tenant_admin` does **not** hold `care.access` automatically by default; small-organization admins who genuinely serve in Member Care explicitly assign themselves `staff:member_care` through an audited, self-explanatory permissions UI showing a live _"N people have Member Care access"_ breadth count. Within a sealed care case, counselor and care notes are readable **only by named case participants** (never automatically by `tenant_admin` or general `care.access`), with time-bounded, justified, loud-alerted break-glass access as the sole emergency override. Record the authorized purpose and each participant's current role, including differences between licensed professionals and lay carers where applicable.
 
 **Confidentiality and duty-related policy.** Capture the approved limits of confidentiality and relevant intake acknowledgments. Define source-governed escalation and reporting procedures with the responsible organizational/legal owner. The software must not invent a universal clinical or jurisdictional rule from a generic checklist.
 
-**Care teams and continuity.** Use qualified staff-assignment relationships, named access and controlled handoff. Provide authorized caseload, check-in and follow-up views. General staff see only the specifically approved nonrevealing summary, if any; ordinary administrators must not infer sealed work from counts, names or notifications.
+**Care teams and continuity (`2026-11-30` founder ruling).** Use qualified staff-assignment relationships, named access and controlled handoff. Provide authorized caseload, check-in and follow-up views. General CRM profiles, timelines, search, counts and ordinary staff views show **zero hint that a confidential care case exists** (no _"Active care case"_ or _"Care team engaged"_ summary chip — even existence leaks that someone is in counseling; at most, an org may display a uniform, static non-clinical _Care Coordinator_ contact consistently across missionary profiles without signaling an active case). Ordinary administrators must not infer sealed work from counts, names or notifications.
 
 **Crisis operations.** Support contingency records, emergency contact trees, source-authorized proof-of-life information, incident coordination and after-action review. Break-glass access is time-bounded, justified, alerted, audited and reviewed through the existing safety authority. Maintain a tested alternate communication path independent of optional automation.
 
@@ -5145,7 +5179,7 @@ The confidential care and crisis product. Authorized carers can coordinate suppo
 
 Phase 10 owns the shared safety floor and emergency primitive; Phase 12 current capabilities; Phase 29 private custody. This phase owns care records, qualified reviewers, clinical/assessment content, care decisions, crisis dispositions and their records policy. Phase 34 coordinates approved work only.
 
-Support Hub must remove or contain inappropriate ordinary exposure before a qualified sensitive handoff. Phase 41's ordinary applications need not wait for care; an application that actually requires a clinical determination cannot progress without its exact qualified source or a source-authorized alternative. No requirement is silently waived because a provider is unavailable.
+**Support Hub sealed handoff (`2026-11-30` founder ruling).** Pastoral and clinical care are never operated out of an ordinary unsealed Support Hub inbox. Because misdirected care correspondence into a general Support inbox is uncommon, Support Hub places **Transfer to Member Care & Seal** cleanly in the conversation's secondary `More actions` menu (never cluttering the primary toolbar or reply composer), paired with a plain-language confirmation dialog that creates a sealed Phase 38 care intake, immediately removes and seals the sensitive message content out of Support Hub, and leaves only a neutral, body-free handoff notice in Support Hub. Phase 41's ordinary applications need not wait for care; an application that actually requires a clinical determination cannot progress without its exact qualified source or a source-authorized alternative. No requirement is silently waived because a provider is unavailable.
 
 **Extended integration privacy.** Ordinary SMS profiles exclude clinical and restricted context, and an enterprise connection administrator receives no implicit care access. Directory revocation uses current named-purpose grants; a provider outage or user departure never deletes sealed history. Any genuinely necessary future care communication profile needs its own explicit owner/provider/retention evidence, not a quiet expansion of Phase 43.
 
@@ -5153,7 +5187,7 @@ Support Hub must remove or contain inappropriate ordinary exposure before a qual
 
 #### Implementation and user experience
 
-Build the private intake-to-named-carer journey and prove exclusion from ordinary surfaces before adding crisis and automated coordination. Keep permissions understandable to authorized carers and disclosure-safe to everyone else. Separate records, operational tasks, clinical determinations and communication evidence.
+Build the private intake-to-named-carer journey and prove exclusion from ordinary surfaces before adding crisis and automated coordination. Keep the UX calm, uncluttered, and immediately understandable without jargon or needless complexity: clear visual cues show carers who can see a sealed case, explain to small-org admins why `care.access` is separate from `tenant_admin`, and keep the uncommon Support → Member Care handoff unobtrusive in `More actions` while clearly explaining its sealing effect before confirmation. Separate records, operational tasks, clinical determinations and communication evidence.
 
 Test every output path: list, count, search, autocomplete, My Work, exports, audit, notifications and telemetry. Qualify metadata handling, retention, access and residency for any external execution provider; identifier-only payloads alone do not establish confidentiality. Use safe source-native recovery and manual work during outages.
 
@@ -5161,7 +5195,7 @@ Test every output path: list, count, search, autocomplete, My Work, exports, aud
 
 #### Boundaries and guardrails
 
-Leadership or broad tenant administration cannot silently unseal counselor records. No clinical content in ordinary CRM fields, workflow state, Web Studio, developer fixtures, public previews, Git or AI prompts. An automation cannot grant break-glass access, assert proof of life, make a clinical decision or dispose held records. Cross-tenant sharing requires its own explicitly permitted source process, not a general connector shortcut.
+Leadership or broad tenant administration cannot silently unseal counselor records, and general CRM views show no "active care case" badge or existence hint. Pastoral/clinical care never runs out of an ordinary unsealed Support Hub inbox. No clinical content in ordinary CRM fields, workflow state, Web Studio, developer fixtures, public previews, Git or AI prompts. An automation cannot grant break-glass access, assert proof of life, make a clinical decision or dispose held records. Cross-tenant sharing requires its own explicitly permitted source process, not a general connector shortcut.
 
 <a id="phase-38-acceptance-and-release"></a>
 
@@ -5175,7 +5209,7 @@ Run the nine recipes' 27 tests plus restricted source, provider-handling and sha
 
 #### Open decisions
 
-Resolve sealing floors, any permitted general summary, care-surface placement, professional-versus-lay role policy, emergency authority, privacy-request/disclosure rules and purpose-specific retention. Obtain the required clinical, organizational and legal decisions from their responsible owners. Do not label this phase legally or clinically certified from specifications or automated tests alone.
+_(Settled 2026-11-30: sealing floor is named-participant-only with `care.access` off by default for `tenant_admin` and audited opt-in for small-org admins; general CRM surfaces show zero care-case existence badge; Support Hub provides an uncommon secondary-menu **Transfer to Member Care & Seal** handoff.)_ Still open for Phase 38 grooming: care-surface placement refinements, professional-versus-lay role policy details, emergency-authority procedures, privacy-request/disclosure rules and purpose-specific retention. Obtain the required clinical, organizational and legal decisions from their responsible owners. Do not label this phase legally or clinically certified from specifications or automated tests alone.
 
 #### Existing owner requirements
 
@@ -5269,15 +5303,15 @@ Read the [complete retained Phase 39 owner obligations](../program-roadmap/owner
 
 #### What this phase is
 
-The governed find-and-improve layer across Asym: search permitted records, investigate data-quality problems and use assistance to prepare useful suggestions. Staff remain in control of consequential changes. The beyond-parity aim is less fragmented work and better source-linked decisions, not an agent that can silently rewrite the CRM.
+The governed find-and-improve layer and **AI-native operator workbench** across Asym (`ADR-0240`, amended 2026-11-30): search permitted records, investigate data-quality problems, and run in-app AI assistance (tenant BYOK / provider-sanctioned commercial OAuth under `ADR-0099`) alongside external subscription-backed agents connected via Phase 31's Remote Multi-Tenant MCP Server and `asym` CLI. Operates under **risk-tiered configurable autonomy** — Tier 1 reads and drafts execute immediately, Tier 2 scoped routine mutations execute with dry-run preview, idempotency, and dual `subject` + `act` audit, and Tier 3 high-impact actions require human confirmation / MCP Elicitation by default with explicit tenant- and token-scoped autonomous expansion governed by dollar caps, rate limits, and instant kill switches — while preserving permanent tenant, Legal Entity, Phase 3 permission, and Phase 10 restricted-worker safety floors.
 
-**Primary surface:** Mission Control global search, Data Tools and the operator workbench. **Stable slug:** `data-stewardship-ai`.
+**Primary surface:** Mission Control global search, Data Tools, Agent Access & Autonomy Console, and the operator workbench. **Stable slug:** `data-stewardship-ai`.
 
 <a id="phase-40-why-it-sits-here"></a>
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 3, 4, 8, 9, 13, 30 and 33. Identity, permissions, source facts, import provenance and report meaning must be reliable first. Custom fields, communications and workflows add qualified capabilities. Hybrid Web Studio and Mobilization remain complete without an AI provider or this workbench.
+**Starting dependencies:** Phases 3, 4, 8, 9, 13, 30, 31 and 33. Identity, permissions, source facts, import provenance, Phase 31's shared canonical command/MCP/CLI spine, and report meaning must be reliable first. Custom fields, communications and workflows add qualified capabilities. Hybrid Web Studio and Mobilization remain complete without an AI provider or this workbench.
 
 <a id="phase-40-what-it-covers"></a>
 
@@ -5287,51 +5321,51 @@ The governed find-and-improve layer across Asym: search permitted records, inves
 
 **Continuous data-quality work.** Provide source-linked queues for duplicate suggestions, missing/inconsistent information, stale records and qualified anomalies. Reuse Phase 8 findings, Phase 4 merge and the appropriate source correction commands. Findings describe evidence and uncertainty; they do not become a second version of the record.
 
-**Suggestion records.** Retain the proposed action, permitted source references, model/prompt-policy version where used, evidence, confidence or evaluation information and human disposition. Clearly distinguish suggested from confirmed data. A human commit invokes the same current authorized source operation as manual work.
+**Suggestion records and risk-tiered agent execution.** Retain the proposed action, permitted source references, model/prompt-policy version where used, evidence, confidence or evaluation information, and either human disposition or the active tenant/token autonomous policy grant with dry-run and idempotency provenance. Clearly distinguish suggested from committed data. Every committed action — whether human-confirmed or executed autonomously within an explicit Tier 2/Tier 3 policy grant — invokes the same server-owned domain command as manual work with dual `subject` + `act` provenance.
 
 **Operator assistance.** Support the approved initial domains, such as record summaries, donor briefs, duplicate-review preparation, next-action drafts and source-qualified anomaly explanations. Numerical answers use only Phase 33's governed semantic definitions. Claims should identify their source basis rather than fabricate missing facts.
 
-**Workflow and content assistance.** A workflow draft or amendment uses the same typed catalog, simulation and human publication path as manual editing. Any in-product CMS assistance uses the same content schema, exact revision, preview and release owner. External coding agents remain a developer's source-workflow choice; hosted IDE/OpenCode/BYOK is not silently added here.
+**Workflow and content assistance.** A workflow draft or amendment uses the same typed catalog, simulation and governed publication path as manual editing. In-product CMS assistance and external agents connected over Phase 31's MCP/CLI use the same content schema, exact revision, preview and release owner. In-app model inference uses tenant-scoped BYOK API keys (`ADR-0099`) or officially provider-sanctioned commercial/enterprise OAuth (never proxying consumer subscriptions), while users bring their own external agent subscriptions outside-in via MCP and `asym` CLI.
 
-**Governance and evaluation.** Provide permission checks, review, provenance, an appropriate audit record, scoped containment and provider disable controls. Evaluate unsupported claims, unsafe actions, prompt injection, leakage, user overrides and usefulness before expanding any assisted capability. The product remains usable without inference.
+**Governance, autonomy console and evaluation.** Provide Mission Control's Agent Access & Autonomy Console with plain-language explanations of tier defaults, scoped OAuth/API grants, per-action dollar caps, rate limits, spend ceilings, instant global/per-client/per-token kill switches, and dual-attributed audit review. Evaluate unsupported claims, unsafe actions, prompt injection, confused-deputy attempts, leakage, user overrides and usefulness before expanding any assisted or autonomous capability. The product remains usable without inference.
 
 <a id="phase-40-ownership-and-integrations"></a>
 
 #### Ownership and integrations
 
-The workbench owns suggestions, search projections and stewardship coordination. Existing domains own records, access, business decisions and repair. Phase 33 owns metric meaning; Phase 34 owns workflow definition/publication; Phases 23/42 own content and qualified presentation; Phase 41 owns application decisions. No suggestion ledger can approve its own effect.
+The workbench owns suggestions, search projections, autonomy-policy UI/controls and stewardship coordination. Existing domains own records, access, business decisions and repair. Phase 31 owns the shared canonical command/MCP/CLI transport and OAuth/token spine; Phase 33 owns metric meaning; Phase 34 owns workflow definition/publication; Phases 23/42 own content and qualified presentation; Phase 41 owns application decisions. No agent or suggestion ledger can widen its own scopes or self-approve beyond its active server-enforced policy grant.
 
-Inbound email, forms, imported text and source files are untrusted content, not instructions granting an agent authority. Source retrieval and any external model egress must respect current permission, purpose and data-processing rules. Care/restricted material remains excluded from these assistance paths under the accepted boundary.
+Inbound email, forms, imported text and source files are untrusted content, not instructions granting an agent authority. Source retrieval and any external model egress must respect current permission, purpose and data-processing rules. Care/restricted material remains excluded from unapproved assistance paths under the accepted boundary.
 
-**Channel and identity assistance.** Assistance may explain a permitted delivery failure, draft safe wording or summarize an authorized connection repair, but cannot infer phone consent, resolve identity by email, grant directory access or send autonomously. Inbound texts and directory attributes are untrusted content. Credentials, full assertions and prohibited message/evidence bodies do not enter a model prompt or global search index.
+**Channel and identity assistance.** Assistance may explain a permitted delivery failure, draft safe wording or summarize an authorized connection repair, and may only execute outbound sends or channel repairs when authorized under the applicable Tier 2/Tier 3 policy or explicit human confirmation. It cannot infer phone consent, resolve identity by email, or bypass directory access rules. Inbound texts and directory attributes are untrusted content. Credentials, full assertions and prohibited message/evidence bodies do not enter a model prompt or global search index.
 
 <a id="phase-40-implementation-and-user-experience"></a>
 
 #### Implementation and user experience
 
-Deliver useful governed search and deterministic data-quality queues first. Add assistance at one stable source seam with source-visible review and a measured evaluation set. Show what will change, why it is proposed and what is unknown; let users correct or dismiss without mutating source truth.
+Deliver useful governed search and deterministic data-quality queues first. Add assistance and risk-tiered agent execution at stable source seams with source-visible review, dry-run impact diffs and a measured evaluation set. Show what will change, why it is proposed and what is unknown; let users correct or dismiss drafts without mutating source truth, and make Mission Control's autonomy settings self-explanatory so admins see immediately what an agent can read, what it can execute directly, what prompts for confirmation, and how to pause or revoke access in one click.
 
-Use one source command and audit path for human and assisted work. Reprove scope and expected revision when a suggestion is accepted; a once-authorized draft cannot be replayed after revocation. Keep model failure, search failure and source refusal distinct. Do not make staff memorize a new permission or record vocabulary to use the workbench.
+Use one source command and audit path for human and agent work. Reprove scope, policy tier and expected revision when an action executes; a once-authorized draft or token cannot be replayed after revocation. Keep model failure, search failure and source refusal distinct. Do not make staff memorize a new permission or record vocabulary to use the workbench.
 
 <a id="phase-40-boundaries-and-guardrails"></a>
 
 #### Boundaries and guardrails
 
-No direct AI writes to Party, gift, permission, care, screening or publication truth; no unrestricted database or provider tool. A high confidence score is not approval. No new analytical SQL path bypasses Phase 33. Do not send private code, operational records or evidence to a model by convenience. Any later autonomy expansion needs an explicit policy and source decision, not a threshold copied from a vendor example.
+No separate privileged AI lane (`ADR-0238`), no unrestricted database or raw SQL tool, and no server-side proxying of consumer subscription OAuth logins (`ADR-0240`). A model confidence score is never authorization. Permanent non-toggleable safety floors remain enforced unconditionally: server-derived tenant and Legal Entity isolation (never trusting model-supplied `tenant_id`), Phase 3 permission ceilings, Phase 10 restricted-worker and indirect church-member privacy floors, `ADR-0099` expense substantiation and claimant-confirmation floors, dual `subject` + `act` audit attribution, and no analytical SQL path bypassing Phase 33. Tier 3 high-impact actions (money movement, refunds/voids, payroll/ledger finalization, role/permission grants, bulk deletes/merges, mass external sends, public publishing, and `restricted_worker` data) require human confirmation / MCP Elicitation by default and may only execute autonomously when explicitly enabled via tenant- and token-scoped policy grants with mandatory dry-run, idempotency, dollar caps, rate limits, and instant kill-switch revocation. Do not send private code, operational records or evidence to an external model outside explicit tenant egress policy.
 
 <a id="phase-40-acceptance-and-release"></a>
 
 #### Acceptance and release
 
-Prove source-authorized search across record types, revocation and restricted-existence exclusion. Test prompt injection and hostile retrieved content, forbidden egress, stale suggestions, changed source revisions, source citation accuracy and zero unauthorized effects. Numerical results must reconcile with the same reporting definitions used elsewhere.
+Prove source-authorized search across record types, revocation and restricted-existence exclusion. Test prompt injection, hostile retrieved content, `tenant_id` confused-deputy attempts, forbidden egress, stale suggestions, changed source revisions, source citation accuracy, and zero unauthorized effects across in-app AI, Remote MCP, and `asym` CLI. Numerical results must reconcile with the same reporting definitions used elsewhere.
 
-Demonstrate a human-reviewed correction through the real owner, with safe rejection and recovery. Qualify the selected model/provider purpose, retention, costs and evaluation set before use. Release with deterministic alternatives, scoped disablement and accountable monitoring; never call the system correct merely because a model produces plausible text.
+Demonstrate risk-tiered execution through the real domain owner: Tier 1 read/draft, Tier 2 dry-run + idempotent routine mutation with dual `subject` + `act` audit, Tier 3 MCP Elicitation / human confirmation by default, and explicit tenant-configured Tier 3 autonomous execution bounded by dollar caps, rate limits, and instant kill-switch cut-off. Qualify the selected model/provider purpose, retention, costs and evaluation set before use. Release with deterministic manual alternatives, scoped disablement and accountable monitoring; never call the system correct merely because a model produces plausible text.
 
 <a id="phase-40-open-decisions"></a>
 
 #### Open decisions
 
-Choose the first suggestion domains, search infrastructure and scale, provider/model/data-processing arrangements, evaluation criteria, retention and assistance budgets. Define any additional allowed context explicitly. Audit implementation and autonomy policy must follow the actual source requirements; the roadmap does not assert legal certification or authorize autonomous approval.
+Choose the initial Tier 2/Tier 3 action allowlist and default dollar/rate ceilings, first suggestion domains, search infrastructure and scale, official provider/model/data-processing arrangements, evaluation criteria, retention and assistance budgets. Define any additional allowed context explicitly. Audit implementation and autonomy policy must follow `ADR-0240` and actual source requirements; the roadmap does not assert legal certification or waive permanent safety floors.
 
 #### Existing owner requirements
 

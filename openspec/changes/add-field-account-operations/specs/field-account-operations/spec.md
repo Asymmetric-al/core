@@ -11,21 +11,22 @@ activation, correction, and records and export meaning.
 
 ### Requirement: D1 Finance-closed Support Cycles Preserve Independent Financial Truth
 
-The product MUST expose one tenant-, actor-, environment-, and Legal-Entity- scoped `FieldAccountOperationsService` as the public business boundary for Phase 21 commands and queries.
+The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-scoped `FieldAccountOperationsService` as the public business boundary for Phase 21 commands and queries.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-c318a4ce4b8f374486ce` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-9eb6242ac60f9e602950` MUST apply without exception.
 
-#### Scenario: Finance closes an ordinary Support Cycle
+#### Scenario: Approved gifts credit the live balance immediately and Support Cycle Close locks period evidence
 
-- **GIVEN** one Field Account has a proved opening position, exact open-cycle
-  occurrences, complete source coverage, and a fresh Support Cycle Integrity
-  Manifest
-- **WHEN** an authorized finance principal closes the cycle through
+- **GIVEN** one Field Account has a proved opening position and receives an
+  approved card gift, a cleared ACH gift, or a Finance-posted offline gift
+- **WHEN** the approved source occurrence commits through
   `FieldAccountOperationsService`
-- **THEN** the service persists one immutable Support Cycle Close and advances
-  the Finance-confirmed Field Account Balance through that exact boundary
-- **AND** provisional activity after the captured boundary remains outside the
-  confirmed balance.
+- **THEN** the service immediately appends an immutable Gross Support
+  Allocation occurrence that increases the single live Field Account balance
+- **AND** a subsequent Support Cycle Close backed by a fresh Support Cycle
+  Integrity Manifest locks immutable period statements and bookkeeping evidence
+  through that boundary without creating a separate provisional-vs-confirmed
+  balance split.
 
 #### Scenario: Close evidence becomes stale during review
 
@@ -34,8 +35,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-c318a4c
 - **WHEN** finance submits the stale reviewed close
 - **THEN** the service returns a typed stale or blocked result with zero close
   effect
-- **AND** the prior confirmed balance remains visible with its through date and
-  the new activity remains provisional.
+- **AND** the live Field Account balance continues to reflect committed
+  occurrences while the period close waits for a fresh manifest.
 
 #### Scenario: An approved reimbursement lacks payment evidence
 
@@ -58,35 +59,49 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-c318a4c
 
 ### Requirement: D2 Rail-qualified Admission Alone Advances Positive Support
 
-The system MUST derive a provisional Support Allocation Candidate only from an exact eligible Phase 13 posted money-designation occurrence or one exact source-final D21 Realized Support Basis.
+The system MUST credit a Field Account immediately upon an exact approved Phase 13 money-designation posting or finalized D21 Realized Support Basis, show reversals clearly as Gift reversals, and notify authorized missionaries on channels enabled by both tenant settings and recipient preferences.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-e588b4dbe57850c261d5` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-81edd0f4b5ed42d73e7d` MUST apply without exception.
 
-#### Scenario: Provider-qualified positive support is admitted
+#### Scenario: An approved gift credits the live balance immediately and notifies the missionary
 
-- **GIVEN** an eligible posted contribution allocation and the exact evidence
-  required by its active Support Allocation Readiness Policy
-- **WHEN** finance closes the covering Support Cycle
-- **THEN** the close records unique Support Cycle Admission Coverage for the
-  exact source, policy, evidence, and Field Account occurrence
-- **AND** the positive amount advances the confirmed balance exactly once.
+- **GIVEN** an exact eligible Phase 13 gift is approved (card succeeds, ACH
+  clears, or Finance posts an offline gift batch)
+- **WHEN** `FieldAccountOperationsService` records the occurrence
+- **THEN** the Gross Support Allocation credits the single live Field Account
+  balance immediately without waiting for Support Cycle Close
+- **AND** authorized missionaries receive notifications only on channels enabled
+  by both the tenant ceiling and their own per-event preference (in-app and/or
+  Resend email under their active cadence, grouping gifts from one offline batch
+  into a single email when email is enabled) while preserving donor anonymity.
+
+#### Scenario: A gift reversal reduces the live balance transparently and notifies the missionary
+
+- **GIVEN** a previously credited gift is later refunded, returned (ACH/NSF),
+  charged back, or voided
+- **WHEN** the source-owned reversal occurrence commits
+- **THEN** the system preserves the original gift, immediately appends a clearly
+  labeled **Gift reversal** occurrence reducing the live balance, and notifies
+  authorized missionaries only on channels enabled by both the tenant ceiling
+  and their own per-event preference (in-app and/or Resend email)
+- **AND** raw bank or processor error details remain staff-only.
 
 #### Scenario: A positive source is still processing
 
-- **GIVEN** a source occurrence is unposted, still processing, missing required
-  evidence, or belongs to the wrong Tenant, Legal Entity, currency, or source
-  family
-- **WHEN** readiness is evaluated or a close is attempted
-- **THEN** the candidate is held with the exact waiting or review reason
-- **AND** no admission coverage or confirmed-balance effect is created.
+- **GIVEN** a source occurrence is unposted, still processing (such as ACH
+  `processing`), or belongs to the wrong Tenant, Legal Entity, currency, or
+  source family
+- **WHEN** admission is evaluated
+- **THEN** no Gross Support Allocation or live-balance credit is created until
+  the source payment clears or posts.
 
 #### Scenario: One side of a redesignation is incomplete
 
 - **GIVEN** a Phase 13 redesignation consists of a sum-preserving negative and
   positive pair
-- **AND** only one member is complete at the close fence
-- **WHEN** finance attempts to close the affected scope
-- **THEN** the complete pair is blocked from admission
+- **AND** only one member is complete
+- **WHEN** admission or close evaluates the affected scope
+- **THEN** the incomplete pair is blocked from committing
 - **AND** the service MUST NOT publish a half-redesignation or invent an offset.
 
 #### Scenario: Adverse evidence arrives while positives are quarantined
@@ -94,17 +109,17 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-e588b4d
 - **GIVEN** a source capability outage quarantines new affected positive work
 - **AND** an exact refund or return is subsequently observed
 - **WHEN** Phase 21 evaluates the mandatory adverse occurrence
-- **THEN** the adverse occurrence continues through its append-only correction
-  path
+- **THEN** the adverse occurrence continues through its immediate append-only
+  **Gift reversal** path
 - **AND** unrelated Field Accounts and source families remain available for
-  ordinary close work.
+  ordinary work.
 
 #### Scenario: A missionary opens optional source-status detail
 
 - **GIVEN** one authorized activity row is source-proved as received and a
   second exact attempt is source-proved as declined
 - **WHEN** the missionary opens the optional detail disclosure
-- **THEN** the first row says `Received` with no availability or finality claim
+- **THEN** the first row says `Received` with no withdrawal or finality claim
 - **AND** the second may say `Not received` with `Declined` detail only when
   privacy filtering permits it, without exposing the provider reason, hidden
   supporter identity, exact-time fingerprint, or staff readiness state.
@@ -165,8 +180,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-e109239
 #### Scenario: A captured but unqualified in-period allocation is excluded
 
 - **GIVEN** an allocation source-effective inside `[period_start, period_end)`
-  is captured but remains provisional or unqualified and lacks unique Support
-  Cycle Admission Coverage
+  is captured but remains unposted, processing, or unqualified and lacks unique
+  Support Cycle Admission Coverage
 - **WHEN** the initial Assessment Period Determination commits
 - **THEN** it excludes that allocation and creates no assessment effect for it.
 
@@ -230,7 +245,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-118404a
 
 #### Scenario: Finance authorizes a fully covered compensation period
 
-- **GIVEN** one active Plan, current Engagement Authority, a Finance-confirmed
+- **GIVEN** one active Plan, current Engagement Authority, a live Field Account
   balance, exact unused capacity, and no conflicting period Decision
 - **WHEN** finance authorizes the Proposal
 - **THEN** the service atomically creates one immutable Decision and exact
@@ -240,7 +255,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-118404a
 
 #### Scenario: The proposed amount is underfunded
 
-- **GIVEN** the Plan target exceeds confirmed unused Field Account capacity and
+- **GIVEN** the Plan target exceeds unreserved Field Account capacity and
   separately authorized organization funding
 - **WHEN** finance evaluates the Proposal
 - **THEN** one cause-owned Compensation Exception Case records the Field
@@ -280,8 +295,9 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-80f38a4
 - **WHEN** finance uses the exact approval action
 - **THEN** one source debit and the conserving destination credit set commit as
   one atomic same-currency occurrence group
-- **AND** no Finance-confirmed balance changes until one later close admits the
-  complete group.
+- **AND** both live Field Account balances update atomically while the period's
+  Support Cycle Close locks the group into immutable statements and bookkeeping
+  evidence.
 
 #### Scenario: Purpose authority is missing or ambiguous
 
@@ -323,8 +339,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-3f6d7e1
 - **GIVEN** one active Field Account in the Legal Entity's explicit default
   currency
 - **WHEN** a missionary views Support balances
-- **THEN** the product shows one exact ISO-labelled Finance-confirmed support
-  balance with its own through date
+- **THEN** the product shows one exact ISO-labelled live support account
+  balance with its own as-of timestamp (and no provisional-vs-confirmed split)
 - **AND** shows no multicurrency, exchange-rate, or inactive-currency noise.
 
 #### Scenario: A converted source is allocated to target-currency support
@@ -450,7 +466,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-297804c
 
 Every exact Tenant, Legal Entity, Support Assignment, purpose, and currency scope MUST default to `Support planning not managed in Asym`.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-840312f4e8465497b804` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-292d65f99bf14ca32a5c` MUST apply without exception.
 
 #### Scenario: A tenant does not manage support planning in Asym
 
@@ -460,13 +476,13 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-840312f
   or setup task is created
 - **AND** D1-D8 behavior remains unchanged.
 
-#### Scenario: A compatible Plan and close produce coverage
+#### Scenario: A compatible Plan and live balance produce coverage
 
-- **GIVEN** one active Plan Version and one compatible through-dated
-  Finance-confirmed Planning Coverage Base in the same currency
+- **GIVEN** one active Plan Version and one compatible Planning Coverage Base
+  derived from the live Field Account Balance in the same currency
 - **WHEN** the support workspace is projected
 - **THEN** Balance Coverage and any Reserve Position are derived with the exact
-  pinned Plan, close, profile, and source versions
+  pinned Plan, balance cursor, profile, and source versions
 - **AND** the result is labelled as planning information rather than available
   money or compensation authority.
 
@@ -1032,7 +1048,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-cd70027
 
 `FieldAccountOperationsService` MUST resolve exactly one immutable, prospective **Expense Field Account Effect Recognition Profile** for each exact Tenant, Legal Entity, purpose, Field Account, ISO currency, and certified source family.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-8273919f42cc28ecc1f4` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-ae8417c1dbe9e75b09b9` MUST apply without exception.
 
 #### Scenario: A claimant-paid obligation qualifies
 

@@ -1,6 +1,6 @@
 # ADR-0129: Bounded Supporter Response Profiles
 
-**Status:** Accepted (founder ruling, Phase 22 grill session - D12)
+**Status:** Accepted (founder ruling, Phase 22 grill session - D12; amended 2026-11-30 by founder ruling to make `Like + I prayed` the built-in default for logged-in supporters)
 
 ## Context
 
@@ -28,11 +28,11 @@ collapsing or duplicating any of those truths.
 
 ## Decision
 
-> **C-prime-amended-and-hardened (C-prime-R) — one prospective, immutable,
-> tenant-owned Supporter Response Profile Version, initially `Responses off` and
-> then choosing exactly one of `Responses off`, `Like + I prayed`, or
-> `Like + I prayed + comments`, with acknowledgement-only recommended in guided
-> setup; acting only as a ceiling over exact D11 Supporter Release Projection-bound
+> **C-prime-amended-and-hardened (C-prime-R; amended 2026-11-30) — one prospective, immutable,
+> tenant-owned Supporter Response Profile Version, defaulting to `Like + I prayed`
+> for logged-in purpose-authorized supporters and prospectively choosing exactly
+> one of `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`;
+> acting only as a ceiling over exact D11 Supporter Release Projection-bound
 > Engagement Spaces, each structurally carrying Tenant, Legal Entity, environment,
 > canonical source and purpose, Update ID and immutable Revision, Release Projection
 > and version, audience, safety and authorization epochs, Response Profile Version,
@@ -74,9 +74,12 @@ collapsing or duplicating any of those truths.
 
 ## Consequences
 
-- Every tenant starts with **Responses off**. Guided setup recommends
-  **Like + I prayed** because it provides a relational signal without creating a
-  moderation queue.
+- Every tenant starts with **`Like + I prayed`** as the built-in default for
+  logged-in, purpose-authorized supporters (anonymous public pages remain
+  strictly read-only), providing immediate low-friction encouragement without
+  creating a moderation queue. Organizations can prospectively turn on comments
+  (`Like + I prayed + comments`) or turn responses off (`Responses off`) at any
+  time.
 - A tenant that deliberately enables comments chooses one simple publication
   posture and one existing authorized moderation group. Healthy acknowledgement
   activity stays quiet; reports and held comments form one exception-first lane.

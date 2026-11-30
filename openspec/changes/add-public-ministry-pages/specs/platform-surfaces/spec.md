@@ -27,7 +27,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-c1c913181d3744
 
 Mission Control SHALL provide one review queue and one Public Pages workspace whose `To review`, `Needs attention`, `All pages`, and setup/settings views are derived from current source-owned facts.
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-0c6e47aa546d2616f7fb` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-9f40c7bf594042486384` MUST apply without exception.
 
 #### Scenario: Staff review a contributor change
 

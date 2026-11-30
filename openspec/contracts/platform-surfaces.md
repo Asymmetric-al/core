@@ -123,6 +123,49 @@ engine, provider log, sent-mail archive, or business-record owner.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-1c179417981876bc378c"></a>
+
+## Agent Programmatic Access Through Remote MCP And CLI Is First-Class
+
+<!-- BEGIN CONTRACT {"id":"1c179417981876bc378c","name":"Agent Programmatic Access Through Remote MCP And CLI Is First-Class"} -->
+
+Core SHALL expose a governed Remote Multi-Tenant MCP Server and an Agent-Native
+CLI (`asym`) with an official `SKILL.md` / `llms.txt` discovery pack as
+first-class programmatic channels over the same canonical domain commands and
+projections used by the web surfaces.
+
+Rather than inventing a fifth competing source of truth or waiting for a late
+bolt-on phase, every qualified domain command and projection across Mission
+Control, the Missionary Workspace, the Donor Portal, and Public Sites SHALL
+register once with JSON Schema (`2020-12`) input/output contracts and become
+consistently reachable through the **Remote Multi-Tenant MCP Server** and the
+**`asym` CLI** starting with Phase 31 (`ADR-0240`).
+
+The Remote MCP Server MUST use **Streamable HTTP** transport (not deprecated
+HTTP+SSE), stateless per-request tenant/Legal-Entity isolation, **OAuth 2.1 +
+PKCE** with `RFC 9728` Protected Resource Metadata, `RFC 8707` audience
+binding, Client ID Metadata Documents (CIMD), rate-limited Dynamic Client
+Registration, and incremental step-up authorization. Every MCP tool MUST carry
+standard `ToolAnnotations` (`readOnlyHint`, `destructiveHint`,
+`idempotentHint`, `openWorldHint`), `outputSchema` / `structuredContent`,
+progressive tool discovery, field masks, clamped keyset pagination, MCP
+Elicitation for confirmation/clarification, and tenant-bound durable MCP Task
+handles (`io.modelcontextprotocol/tasks`) for long-running asynchronous work.
+
+The **`asym` CLI** MUST be non-interactive by default, emit deterministic
+`--json` / NDJSON output and structured `stderr` error payloads with actionable
+recovery suggestions and reserved exit codes (`0`, `2`, `10`, `12`, `15`, `20`,
+`30`, `40`), support `--fields` masks, mandatory `--dry-run` impact previews,
+mandatory `--idempotency-key` deduplication on mutations, `asym schema` /
+`asym tools search` introspection, and OAuth 2.1 PKCE / device-flow login
+(`asym auth login`).
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-26456795f67e0688123f"></a>
 
 ## Recipients See One Logical Document And One Current PDF
@@ -399,6 +442,45 @@ Publishing, scheduling, generation, batch review, correction, access, and repair
 MUST meet WCAG 2.2 AA and the documented keyboard, focus, status-announcement,
 touch-target, zoom/reflow, forced-color, long-locale, RTL, and supported
 screen-reader proof.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-9f40c7bf594042486384"></a>
+
+## Mission Control Provides One Review Operations And Settings Home
+
+<!-- BEGIN CONTRACT {"id":"9f40c7bf594042486384","name":"Mission Control Provides One Review Operations And Settings Home"} -->
+
+Mission Control SHALL provide one review queue and one Public Pages workspace
+whose `To review`, `Needs attention`, `All pages`, and setup/settings views are
+derived from current source-owned facts. Review SHALL present exact candidate
+diff and preview with `Approve & publish` and `Request changes` as the primary
+actions and terminal `Reject` as a deliberately secondary action. Operations
+SHALL group by cause, impact, owner, and safe next action. Settings SHALL ask
+only D23's two family reach and one review question during initial setup, then
+use exactly `Visibility and publishing`, `Page appearance and discovery`,
+`Optional features`, and `Chosen on each page` with short scope-first owner
+forms and plain-language consequence previews. Under the 2026-11-30 founder
+amendment, unconfigured D2 reach SHALL appear as `Safe fallback — not yet
+chosen: Not public`, uncustomized D4 non-restricted publishing posture SHALL
+appear as `Built-in default: Publish after checks` (with Phase 10 restricted
+workers always staff-gated and unreadable/invalid profile errors failing closed
+to `Review before publishing`), and uncustomized D12 logged-in supporter
+responses SHALL appear as `Built-in default: Like + I prayed` (anonymous public
+pages strictly read-only; comments Off until explicitly enabled); none SHALL be
+misrepresented as a saved organization override. Presentation authoring SHALL
+separate `Page design — all languages` from `Content — this language`;
+contributors SHALL see tenant-owned structure as `Set by your organization`,
+and single-locale Sites SHALL not show unnecessary locale machinery. The exact
+D10 candidate preview SHALL remain review truth; the separate current public
+Page SHALL appear only as `View live page`. In the review surface, `Approve &
+publish` and `Request changes` SHALL remain primary, while `Edit page` SHALL be
+secondary and appear only with independent D24 edit authority; it SHALL create
+a successor rather than changing the reviewed candidate in place.
 
 <!-- END CONTRACT -->
 

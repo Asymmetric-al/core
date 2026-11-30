@@ -11,9 +11,12 @@ never makes support worker-owned.
 
 An internal reallocation is an immutable same-Tenant, same-Legal-Entity,
 same-currency balanced Field Account occurrence. The Decision and every side of
-the pair append atomically against exact reviewed versions, and the complete
-pair advances both Finance-confirmed balances only through one later Support
-Cycle Close. Cross-entity, cross-currency, personal, and external destinations
+the pair append atomically against exact reviewed versions and update both live
+Field Account balances immediately as one conserving group, then lock into the
+period's Support Cycle Close for statements and bookkeeping. _(Dated history,
+superseded 2026-11-30: earlier wording held the committed pair out of a separate
+Finance-confirmed balance until Support Cycle Close.)_ Cross-entity,
+cross-currency, personal, and external destinations
 are not internal reallocations. Earlier Phase 21 wording that says `internal
 transfer` means only this D5-qualified internal Support Reallocation occurrence
 and grants no worker execution authority.
