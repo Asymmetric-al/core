@@ -259,6 +259,8 @@ function runVerifier(
     every_policy: [],
     policy_functions: [],
     anchor_functions: [],
+    posted_tables: [],
+    posted_immutability_expected: [],
     posted_triggers: [],
     posted_mutation_grants: [],
   };
