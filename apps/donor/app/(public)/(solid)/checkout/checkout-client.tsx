@@ -280,6 +280,7 @@ function GiveForm(props: {
   onGuest: () => void;
   heldOutcome: Outcome | null;
   onFinal: (final: boolean) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -303,11 +304,15 @@ function GiveForm(props: {
     props.amountCents + feeCents(props.amountCents, props.coverFees);
   const signedIn = props.mode === "signed_in";
   const shown = touched ? outcome : (outcome ?? props.heldOutcome);
-  const { onFinal } = props;
+  const { onFinal, onBusy } = props;
   const isFinal = Boolean(shown?.final);
   useEffect(() => {
     onFinal(isFinal);
   }, [onFinal, isFinal]);
+  useEffect(() => {
+    onBusy?.(busy);
+  }, [onBusy, busy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const freshChallenge = () => {
     setToken(null);
@@ -701,11 +706,23 @@ function GiveForm(props: {
   const guestOffer = shown?.signInOnly ? null : props.guestInstead;
   const guestButton =
     guestOffer?.kind === "mode" ? (
-      <Button type="button" variant="link" onClick={props.onGuest}>
+      <Button
+        type="button"
+        variant="link"
+        onClick={props.onGuest}
+        disabled={busy}
+      >
         Give as a guest instead
       </Button>
     ) : guestOffer?.kind === "link" ? (
-      <a className="text-sm underline" href={guestOffer.href}>
+      <a
+        className="text-sm underline"
+        href={guestOffer.href}
+        aria-disabled={busy || undefined}
+        onClick={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
         Give as a guest instead
       </a>
     ) : null;
@@ -732,6 +749,7 @@ function GiveForm(props: {
               type="email"
               autoComplete="email"
               required
+              disabled={busy}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
@@ -741,6 +759,7 @@ function GiveForm(props: {
             <Input
               id="checkout-first-name"
               autoComplete="given-name"
+              disabled={busy}
               value={firstName}
               onChange={(event) => setFirstName(event.target.value)}
             />
@@ -750,6 +769,7 @@ function GiveForm(props: {
             <Input
               id="checkout-last-name"
               autoComplete="family-name"
+              disabled={busy}
               value={lastName}
               onChange={(event) => setLastName(event.target.value)}
             />
@@ -767,6 +787,7 @@ function GiveForm(props: {
         <Checkbox
           id="checkout-anonymous"
           aria-labelledby="checkout-anonymous-label"
+          disabled={busy}
           checked={anonymous}
           onCheckedChange={(checked) => setAnonymous(checked === true)}
         />
@@ -836,9 +857,8 @@ function GiveForm(props: {
       <Button
         ref={giveRef}
         type="submit"
-        disabled={
-          busy || !stripe || !elements || !props.amountValid || repeat !== null
-        }
+        disabled={!stripe || !elements || !props.amountValid || repeat !== null}
+        aria-disabled={busy || undefined}
         aria-busy={busy}
       >
         {props.amountValid && props.amountInBounds
@@ -858,6 +878,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
   );
   const [coverFees, setCoverFees] = useState(link.coverFees);
+  const [giving, setGiving] = useState(false);
   const [lastCents, setLastCents] = useState(() =>
     link.amountCents !== null && withinBounds(link.amountCents, link.coverFees)
       ? link.amountCents
@@ -1063,6 +1084,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   return (
     <div
       data-checkout-gift=""
+      aria-busy={giving || undefined}
       className="min-h-dvh bg-background pb-24 pt-24 font-sans"
     >
       <div className="container mx-auto max-w-2xl px-4">
@@ -1115,6 +1137,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     <Input
                       id="checkout-amount"
                       inputMode="decimal"
+                      disabled={giving}
                       value={amountText}
                       aria-invalid={amountError !== null}
                       aria-describedby={
@@ -1146,6 +1169,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     <Checkbox
                       id="checkout-cover"
                       aria-labelledby="checkout-cover-label"
+                      disabled={giving}
                       checked={coverFees}
                       onCheckedChange={(checked) =>
                         setCoverFees(checked === true)
@@ -1225,6 +1249,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     onGuest={() => setMode("guest")}
                     heldOutcome={held}
                     onFinal={setFormFinal}
+                    onBusy={setGiving}
                   />
                 </Elements>
               ) : (

@@ -42,7 +42,8 @@ export function CheckoutRepeatPrompt(props: {
           <Button
             type="button"
             onClick={props.onConfirm}
-            disabled={!props.confirmReady || props.busy}
+            disabled={!props.confirmReady}
+            aria-disabled={props.busy || undefined}
             aria-busy={props.busy}
           >
             {props.confirm}

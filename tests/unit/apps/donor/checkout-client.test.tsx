@@ -3120,12 +3120,19 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       const key = String(donates()[0]!.body.key);
       if (change === "an amount edited")
         typeInto(screen.getByLabelText("Amount (USD)"), "50");
-      else
-        fireEvent.click(
-          screen.getByRole("button", { name: "Give as a guest instead" }),
-        );
+      else {
+        const guest = screen.getByRole("button", {
+          name: "Give as a guest instead",
+        });
+        expect(guest).toHaveProperty("disabled", true);
+        fireEvent.click(guest);
+      }
       gated.open();
       await new Promise((resolve) => setTimeout(resolve, 50));
+      if (change === "a switch to give as a guest") {
+        expect(region()).not.toBeNull();
+        return;
+      }
       expect(region()).toBeNull();
       expect(storedGiftKeys()).toContain(key);
       await waitFor(() => expect(pageLocks.held.size).toBe(0));
