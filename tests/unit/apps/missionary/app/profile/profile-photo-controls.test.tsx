@@ -4,18 +4,18 @@ import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-const uploads = vi.hoisted(() => ({ paths: [] as string[] }));
+const uploads = vi.hoisted(() => ({ submitters: [] as unknown[] }));
 
 // The upload dialog needs storage; record each uploader and render its trigger.
 vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   ImageUpload: ({
     children,
-    path,
+    uploadFile,
   }: {
     children: React.ReactNode;
-    path: string;
+    uploadFile?: unknown;
   }) => {
-    uploads.paths.push(path);
+    uploads.submitters.push(uploadFile);
     return <>{children}</>;
   },
 }));
@@ -25,7 +25,7 @@ import { ProfileFormColumn } from "../../../../../../apps/missionary/app/profile
 
 afterEach(() => {
   cleanup();
-  uploads.paths = [];
+  uploads.submitters = [];
 });
 
 function show(avatarUrl: string) {
@@ -43,7 +43,10 @@ function show(avatarUrl: string) {
 
 it("offers one clear way to change the profile picture", () => {
   show("https://example.test/jordan.jpg");
-  expect(uploads.paths.filter((path) => path === "avatars")).toHaveLength(1);
+  expect(uploads.submitters).toEqual([expect.any(Function)]);
+  expect(
+    screen.getByRole("textbox", { name: "Public display name" }),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Change photo" })).toBeTruthy();
 });
 

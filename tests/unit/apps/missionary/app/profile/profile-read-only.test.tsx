@@ -151,13 +151,7 @@ it("keeps the photo uploads focusable but unusable, and says why", async () => {
   expect(document.activeElement).toBe(avatar);
   fireEvent.click(avatar);
 
-  const cover = screen.getByRole("button", { name: /Cover photo/ });
-  expect(cover.getAttribute("aria-disabled")).toBe("true");
-  expect(cover.tabIndex).toBe(0);
-  expect(describedBy(cover)).toContain(notice.id);
-  expect(describedBy(cover)).toHaveLength(2);
-  fireEvent.click(cover);
-  fireEvent.keyDown(cover, { key: "Enter" });
+  expect(screen.queryByRole("button", { name: /Cover photo/ })).toBeNull();
 
   await waitFor(() => expect(openPicker).not.toHaveBeenCalled());
 });
