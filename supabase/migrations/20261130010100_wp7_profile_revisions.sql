@@ -535,22 +535,24 @@ AS $$
 $$;
 
 INSERT INTO public.field_policies(record_type,field_key,surface,visible,editable,exportable,sensitivity_category)
-SELECT v.record_type,v.field_key,s,s='mission_control',false,false,v.category::public.field_sensitivity_category
+SELECT v.record_type,v.field_key,s,
+  s='mission_control' OR (v.projected AND s IN ('donor','missionary','public')),
+  false,false,v.category::public.field_sensitivity_category
   FROM (VALUES
-    ('ministry_profile_revisions', 'id', 'internal'),
-    ('ministry_profile_revisions', 'tenant_id', 'internal'),
-    ('ministry_profile_revisions', 'ministry_assignment_id', 'internal'),
-    ('ministry_profile_revisions', 'author_user_id', 'care'),
-    ('ministry_profile_revisions', 'story', 'care'),
-    ('ministry_profile_revisions', 'tagline', 'public'),
-    ('ministry_profile_revisions', 'display_name', 'contact'),
-    ('ministry_profile_revisions', 'photo_asset_id', 'internal'),
-    ('ministry_profile_revisions', 'review_state', 'care'),
-    ('ministry_profile_revisions', 'safety_withdrawn', 'security'),
-    ('ministry_profile_revisions', 'human_approved', 'internal'),
-    ('ministry_profile_revisions', 'submitted_at', 'internal'),
-    ('media_uses', 'profile_revision_id', 'internal')
-  ) v(record_type,field_key,category)
+    ('ministry_profile_revisions', 'id', 'internal', false),
+    ('ministry_profile_revisions', 'tenant_id', 'internal', false),
+    ('ministry_profile_revisions', 'ministry_assignment_id', 'internal', false),
+    ('ministry_profile_revisions', 'author_user_id', 'care', false),
+    ('ministry_profile_revisions', 'story', 'public', true),
+    ('ministry_profile_revisions', 'tagline', 'public', true),
+    ('ministry_profile_revisions', 'display_name', 'contact', true),
+    ('ministry_profile_revisions', 'photo_asset_id', 'public', true),
+    ('ministry_profile_revisions', 'review_state', 'care', false),
+    ('ministry_profile_revisions', 'safety_withdrawn', 'security', false),
+    ('ministry_profile_revisions', 'human_approved', 'internal', false),
+    ('ministry_profile_revisions', 'submitted_at', 'internal', false),
+    ('media_uses', 'profile_revision_id', 'internal', false)
+  ) v(record_type,field_key,category,projected)
   CROSS JOIN pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) s;
 
 COMMIT;

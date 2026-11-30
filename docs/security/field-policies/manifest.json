@@ -4385,11 +4385,11 @@
       "story": {
         "type": "text",
         "nullable": true,
-        "category": "care",
+        "category": "public",
         "mission_control": "v--",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "v--",
         "export": "---"
       },
       "tagline": {
@@ -4397,9 +4397,9 @@
         "nullable": true,
         "category": "public",
         "mission_control": "v--",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "v--",
         "export": "---"
       },
       "display_name": {
@@ -4407,19 +4407,19 @@
         "nullable": true,
         "category": "contact",
         "mission_control": "v--",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "v--",
         "export": "---"
       },
       "photo_asset_id": {
         "type": "uuid",
         "nullable": true,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "v--",
         "export": "---"
       },
       "review_state": {
