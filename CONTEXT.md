@@ -5341,12 +5341,17 @@ The single derived per-currency organization-controlled Field Account balance
 initially established through a reconciled Field Account Operational Cutover and
 thereafter updated immediately by immutable approved gift allocations (card
 succeeded, ACH cleared, Finance-posted offline gift, or finalized D21 noncash
-proceeds), immediate clearly labeled **Gift reversal** occurrences, assessments
-(when enabled), approved expenses, reallocations, and compensation/payout
-transfers, presented with its exact as-of timestamp. Sibling currency balances
-remain independent and are never added or converted into one total. There is no
-separate provisional-vs-confirmed balance split; Support Cycle Close locks
-immutable historical statements and bookkeeping tie-out.
+proceeds) and immediate clearly labeled **Gift reversal** occurrences, while
+expense effects adjust the balance according to their source-family D23
+recognition profile (D16 settlement/funding coverage for claimant-reimbursable
+expenses; certified source-owned actual coverage for organization-card,
+cash/direct-payment, and certified-payable expenses—never unconditional approval
+alone), alongside assessments (when enabled), reallocations, and
+compensation/payout transfers, presented with its exact as-of timestamp. Sibling
+currency balances remain independent and are never added or converted into one
+total. There is no separate provisional-vs-confirmed balance split; Support
+Cycle Close locks immutable historical statements, assessments, and bookkeeping
+tie-out.
 _Avoid_: available funds, withdrawable balance, worker wallet, provisional vs.
 Finance-confirmed balance split, bare donation sum
 
