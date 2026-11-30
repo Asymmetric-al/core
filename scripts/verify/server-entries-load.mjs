@@ -1,0 +1,169 @@
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+
+const LIBRARY_ENTRIES = [
+  ["@asym/lib/posts/link-policy", "packages/lib/posts/link-policy.ts"],
+  ["@asym/lib/html/sanitize", "packages/lib/html/sanitize.ts"],
+  ["@asym/lib/components/safe-html", "packages/lib/components/safe-html.tsx"],
+];
+
+const LOAD_EACH = `
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const entries = JSON.parse(readFileSync(process.env.SERVER_ENTRIES, "utf8"));
+const loaded = [];
+const failures = [];
+for (const { name, out } of entries) {
+  try {
+    await import(pathToFileURL(out).href);
+    loaded.push(name);
+  } catch (error) {
+    failures.push({
+      name,
+      code: error?.code ?? null,
+      message: String(error?.message ?? error).split("\\n")[0].slice(0, 300),
+    });
+  }
+}
+process.stdout.write(JSON.stringify({ loaded, failures }));
+`;
+
+export function serverEntries(root = ROOT) {
+  const api = JSON.parse(
+    readFileSync(path.join(root, "packages/api/package.json"), "utf8"),
+  );
+  const fromApi = Object.entries(api.exports)
+    .filter(
+      ([, target]) =>
+        typeof target === "string" &&
+        /\.tsx?$/.test(target) &&
+        !target.includes("*"),
+    )
+    .map(([key, target]) => [
+      `@asym/api${key.slice(1)}`,
+      path.join("packages/api", target),
+    ]);
+  return [...fromApi, ...LIBRARY_ENTRIES]
+    .map(([name, file]) => ({ name, file: path.join(root, file) }))
+    .filter((entry) => existsSync(entry.file));
+}
+
+const installedPackages = {
+  name: "installed-packages-stay-external",
+  setup(build) {
+    build.onResolve({ filter: /^[^./]/ }, (args) => {
+      if (args.path.startsWith("@asym/")) return undefined;
+      if (args.path === "server-only")
+        return { path: "node:process", external: true };
+      if (args.path.startsWith("node:") || !args.resolveDir)
+        return { path: args.path, external: true };
+      try {
+        return {
+          path: Bun.resolveSync(args.path, args.resolveDir),
+          external: true,
+        };
+      } catch {
+        return { path: args.path, external: true };
+      }
+    });
+  },
+};
+
+export async function loadServerEntries({ node = "node" } = {}) {
+  const entries = serverEntries();
+  const out = mkdtempSync(path.join(tmpdir(), "asym-server-entries-"));
+  try {
+    const built = await Bun.build({
+      entrypoints: entries.map((entry) => entry.file),
+      outdir: out,
+      root: ROOT,
+      target: "node",
+      format: "esm",
+      splitting: true,
+      conditions: ["node"],
+      plugins: [installedPackages],
+    });
+    if (!built.success)
+      return {
+        built: false,
+        loaded: [],
+        failures: built.logs.map((log) => ({
+          name: "build",
+          code: null,
+          message: String(log).slice(0, 300),
+        })),
+      };
+    const list = path.join(out, "entries.json");
+    writeFileSync(
+      list,
+      JSON.stringify(
+        entries.map((entry) => ({
+          name: entry.name,
+          out: path.join(
+            out,
+            path.relative(ROOT, entry.file).replace(/\.tsx?$/, ".js"),
+          ),
+        })),
+      ),
+    );
+    const child = spawnSync(
+      node,
+      [
+        "--no-experimental-require-module",
+        "--input-type=module",
+        "-e",
+        LOAD_EACH,
+      ],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "",
+          SERVER_ENTRIES: list,
+          SKIP_ENV_VALIDATION: "1",
+          NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
+        },
+      },
+    );
+    if (child.status !== 0)
+      return {
+        built: true,
+        loaded: [],
+        failures: [
+          {
+            name: "loader",
+            code: child.status,
+            message: (child.stderr || child.stdout).slice(0, 600),
+          },
+        ],
+      };
+    return { built: true, ...JSON.parse(child.stdout) };
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const result = await loadServerEntries({
+    node: process.env.NODE_BINARY || "node",
+  });
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+  process.exit(result.failures.length === 0 ? 0 : 1);
+}
