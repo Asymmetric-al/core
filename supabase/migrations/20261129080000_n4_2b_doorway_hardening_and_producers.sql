@@ -36,15 +36,24 @@
 -- An invitation link goes only to an address with a live issued membership
 -- invitation of the surface's role in the organization
 -- (private.live_invitation_expiry), on the organization's home name for that
--- surface (public.invitation_home_generation, read from the stored name of the
--- invitation's own organization by the invitation's selector, never from a
--- request or a caller's argument; service_role reads only the selector and
--- organization of public.membership_invitations), to the login its address
--- already has. It may live up to seven
--- days and never past its invitation; every other link keeps the one-hour
--- bound. Opening a landing also answers whether its login still awaits
+-- surface (public.name_home_generation, read from the stored home of the
+-- verified name's organization by the name's generation, never from a caller's
+-- argument), to the login its address already has. It lives up to seven days
+-- and ends with its invitation (an asked lifetime past it is cut to it); every
+-- other link keeps the one-hour bound. Its press, read, opening, stash and
+-- confirmation refuse it once its invitation is no longer live, unless its
+-- recipient accepted it after the link was issued
+-- (private.invitation_admits_link), so a revoked invitation stops before any
+-- provider call. Opening a landing also answers whether its login still awaits
 -- confirmation, so the invitation's landing step asks a new person for a
 -- password and an existing login to accept while signed in.
+--
+-- Fix round 1: sealing a landing and stashing a session refuse a recovery link
+-- whose recipient is no longer eligible (item 17); every landing digest is
+-- compared in constant time, as the verifier's is (private.digests_equal); and
+-- the older recovery admission, tenant_guard.admit_recovery_recipient, keeps its
+-- three arguments for the build running during the release and admits only the
+-- organization's home name, ready or active (item 15).
 --
 -- 20261129050000's calls keep their signatures for the build that runs during
 -- the release; the ones replaced here gain checks and lose none.
@@ -65,9 +74,8 @@
 -- version, 20261129080000.
 --
 -- Down (only after the build that calls them is rolled back; in one
--- transaction): DELETE the invitation links (kind 'invitation'); REVOKE SELECT
--- (selector, tenant_id) ON public.membership_invitations FROM service_role; DROP
--- FUNCTION public.invitation_home_generation(text, text),
+-- transaction): DELETE the invitation links (kind 'invitation'); DROP
+-- FUNCTION public.name_home_generation(bigint, text),
 -- tenant_guard.home_name_generation(uuid, text),
 -- public.extend_link_issuance_lease(text, uuid,
 -- integer), public.stash_protected_landing_session(text,
@@ -82,16 +90,19 @@
 -- tenant_guard.redeem_protected_link, tenant_guard.seal_protected_landing,
 -- tenant_guard.read_protected_landing, tenant_guard.open_protected_landing,
 -- tenant_guard.confirm_protected_landing,
--- tenant_guard.consume_protected_landing and private.advance_login_link_epoch
+-- tenant_guard.consume_protected_landing, tenant_guard.admit_recovery_recipient
+-- and private.advance_login_link_epoch
 -- with their text in 20261129050000_n4_2a_protected_action_links.sql (as
 -- tenant_guard for the guard's, under SET LOCAL ROLE tenant_guard with GRANT
 -- CREATE ON SCHEMA tenant_guard TO tenant_guard before and REVOKE after); DROP
--- FUNCTION private.live_invitation_expiry(uuid, text, text),
+-- FUNCTION private.invitation_admits_link(uuid, text, text, uuid, timestamptz),
+-- private.live_invitation_expiry(uuid, text, text),
 -- private.login_awaits_confirmation(uuid),
 -- private.recovery_recipient_eligible(uuid, uuid),
 -- private.digests_equal(bytea, bytea), private.protected_link_host(uuid,
 -- bigint, text); restore protected_action_links_seal_check to seal versions 1
--- and 2 (after setting any version 3 row's seal to NULL) and
+-- and 2 (after setting both sealed_credential and seal_version to NULL on every
+-- version 3 row) and
 -- protected_action_links_expiry_check to one hour for every kind; then NOTIFY pgrst,
 -- 'reload schema'.
 
@@ -233,6 +244,40 @@ REVOKE ALL ON FUNCTION private.live_invitation_expiry(UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.live_invitation_expiry(UUID, TEXT, TEXT) TO tenant_guard;
 
+CREATE FUNCTION private.invitation_admits_link(
+  p_tenant_id UUID,
+  p_surface TEXT,
+  p_email TEXT,
+  p_user_id UUID,
+  p_since TIMESTAMPTZ
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.live_invitation_expiry(p_tenant_id, p_surface, p_email) IS NOT NULL
+      OR EXISTS (
+           SELECT 1
+             FROM public.membership_invitations AS i
+            WHERE i.tenant_id = p_tenant_id
+              AND i.email_normalized = public.normalize_email(p_email)
+              AND i.status = 'accepted'
+              AND i.delivery_mode = 'email'
+              AND i.accepted_by = p_user_id
+              AND i.accepted_at >= p_since
+              AND i.role::TEXT = CASE p_surface
+                                   WHEN 'staff' THEN 'staff'
+                                   WHEN 'missionary' THEN 'missionary'
+                                 END);
+$$;
+
+ALTER FUNCTION private.invitation_admits_link(UUID, TEXT, TEXT, UUID, TIMESTAMPTZ) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.invitation_admits_link(UUID, TEXT, TEXT, UUID, TIMESTAMPTZ)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.invitation_admits_link(UUID, TEXT, TEXT, UUID, TIMESTAMPTZ) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION private.advance_login_link_epoch(p_user_id UUID)
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -343,6 +388,7 @@ DECLARE
   v_recipient UUID;
   v_epoch BIGINT;
   v_expires TIMESTAMPTZ;
+  v_invitation_expires TIMESTAMPTZ;
   v_allowed BOOLEAN;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -363,12 +409,17 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('issued', false);
   END IF;
   v_expires := pg_catalog.now() + pg_catalog.make_interval(secs => p_lifetime_seconds);
+  IF p_kind = 'invitation' THEN
+    v_invitation_expires := private.live_invitation_expiry(p_tenant_id, p_surface, v_email);
+    v_expires := LEAST(v_expires, v_invitation_expires);
+  END IF;
   v_allowed := CASE p_kind
     WHEN 'recovery' THEN private.recovery_recipient_eligible(p_tenant_id, v_recipient)
     WHEN 'registration' THEN p_surface = 'donor_account'
                              AND private.login_awaits_confirmation(v_recipient)
     WHEN 'invitation' THEN p_surface IN ('staff', 'missionary')
-                           AND v_expires <= private.live_invitation_expiry(p_tenant_id, p_surface, v_email)
+                           AND v_invitation_expires IS NOT NULL
+                           AND v_expires >= pg_catalog.now() + INTERVAL '60 seconds'
     ELSE false
   END;
   IF v_allowed IS NOT TRUE THEN
@@ -441,13 +492,16 @@ BEGIN
   v_live := private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NOT NULL
             AND private.login_link_epoch(v_link.recipient_user_id) = v_link.recipient_epoch
             AND (v_link.kind <> 'recovery'
-                 OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id));
+                 OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+            AND (v_link.kind <> 'invitation'
+                 OR private.invitation_admits_link(p_tenant_id, v_link.surface,
+                      v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at));
 
   IF v_link.status IN ('redeemed', 'opened') THEN
     IF NOT v_live OR v_link.landing_expires_at < v_now + INTERVAL '1 second' THEN
       RETURN pg_catalog.jsonb_build_object('status', 'refused');
     END IF;
-    IF p_existing_landing_digest IS NOT NULL AND v_link.landing_digest = p_existing_landing_digest THEN
+    IF private.digests_equal(v_link.landing_digest, p_existing_landing_digest) THEN
       RETURN pg_catalog.jsonb_build_object(
         'status', 'resumed',
         'kind', v_link.kind,
@@ -536,13 +590,16 @@ BEGIN
   v_live := private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NOT NULL
             AND private.login_link_epoch(v_link.recipient_user_id) = v_link.recipient_epoch
             AND (v_link.kind <> 'recovery'
-                 OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id));
+                 OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+            AND (v_link.kind <> 'invitation'
+                 OR private.invitation_admits_link(p_tenant_id, v_link.surface,
+                      v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at));
 
   IF v_link.status IN ('redeemed', 'opened') THEN
     IF NOT v_live OR v_link.landing_expires_at < v_now + INTERVAL '1 second' THEN
       RETURN pg_catalog.jsonb_build_object('status', 'refused');
     END IF;
-    IF p_existing_landing_digest IS NOT NULL AND v_link.landing_digest = p_existing_landing_digest THEN
+    IF private.digests_equal(v_link.landing_digest, p_existing_landing_digest) THEN
       RETURN pg_catalog.jsonb_build_object(
         'status', 'resumed',
         'kind', v_link.kind,
@@ -611,7 +668,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.status <> 'redeemed'
      OR v_link.sealed_credential IS NOT NULL
@@ -619,7 +676,12 @@ BEGIN
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
      OR v_link.landing_expires_at < v_now + INTERVAL '1 second'
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
-     OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
+     OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
+     OR (v_link.kind = 'recovery'
+         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind = 'invitation'
+         AND NOT private.invitation_admits_link(p_tenant_id, v_link.surface,
+               v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at)) THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   UPDATE public.protected_action_links AS l
@@ -653,7 +715,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.status NOT IN ('redeemed', 'opened')
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
@@ -661,7 +723,10 @@ BEGIN
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
      OR (v_link.kind = 'recovery'
-         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id)) THEN
+         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind = 'invitation'
+         AND NOT private.invitation_admits_link(p_tenant_id, v_link.surface,
+               v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at)) THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   RETURN pg_catalog.jsonb_build_object(
@@ -695,7 +760,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status NOT IN ('redeemed', 'opened')
@@ -704,7 +769,10 @@ BEGIN
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
      OR (v_link.kind = 'recovery'
-         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id)) THEN
+         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind = 'invitation'
+         AND NOT private.invitation_admits_link(p_tenant_id, v_link.surface,
+               v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at)) THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   IF v_link.status = 'opened' THEN
@@ -757,7 +825,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status <> 'redeemed'
@@ -767,7 +835,12 @@ BEGIN
      OR v_link.name_generation IS DISTINCT FROM p_name_generation
      OR v_link.landing_expires_at < v_now + INTERVAL '1 second'
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
-     OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
+     OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
+     OR (v_link.kind = 'recovery'
+         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind = 'invitation'
+         AND NOT private.invitation_admits_link(p_tenant_id, v_link.surface,
+               v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at)) THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   UPDATE public.protected_action_links AS l
@@ -804,7 +877,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status <> 'redeemed'
@@ -815,7 +888,10 @@ BEGIN
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
      OR (v_link.kind = 'recovery'
-         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id)) THEN
+         AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind = 'invitation'
+         AND NOT private.invitation_admits_link(p_tenant_id, v_link.surface,
+               v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at)) THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   UPDATE public.protected_action_links AS l
@@ -859,7 +935,7 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
   IF v_link.id IS NULL
      OR p_landing_digest IS NULL
-     OR v_link.landing_digest IS DISTINCT FROM p_landing_digest
+     OR NOT private.digests_equal(v_link.landing_digest, p_landing_digest)
      OR v_link.surface IS DISTINCT FROM p_surface
      OR v_link.kind IS DISTINCT FROM p_kind
      OR v_link.status <> 'opened'
@@ -890,6 +966,43 @@ REVOKE ALL ON FUNCTION tenant_guard.stash_protected_landing_session(UUID, TEXT, 
 GRANT EXECUTE ON FUNCTION tenant_guard.stash_protected_landing_session(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID, BYTEA)
   TO service_role;
 
+CREATE OR REPLACE FUNCTION tenant_guard.admit_recovery_recipient(
+  p_tenant_id UUID,
+  p_name_generation BIGINT,
+  p_email TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user UUID;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF NOT EXISTS (
+       SELECT 1 FROM public.site_domains AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.generation = p_name_generation
+          AND d.state IN ('ready', 'active')
+          AND EXISTS (
+                SELECT 1 FROM public.donor_portal_hosts AS h
+                 WHERE h.tenant_id = d.tenant_id AND h.primary_domain = d.host)) THEN
+    RETURN false;
+  END IF;
+  v_user := private.login_by_email(p_email);
+  RETURN v_user IS NOT NULL
+     AND NOT private.is_platform_operator(v_user)
+     AND EXISTS (
+       SELECT 1 FROM authz.memberships AS m
+        WHERE m.tenant_id = p_tenant_id
+          AND m.user_id = v_user
+          AND m.is_active
+          AND m.revoked_at IS NULL);
+END;
+$$;
+
 CREATE FUNCTION tenant_guard.home_name_generation(p_tenant_id UUID, p_surface TEXT)
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -918,10 +1031,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.home_name_generation(UUID, TEXT) TO servi
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-GRANT SELECT (selector, tenant_id) ON public.membership_invitations TO service_role;
-
-CREATE FUNCTION public.invitation_home_generation(
-  p_invitation_selector TEXT,
+CREATE FUNCTION public.name_home_generation(
+  p_name_generation BIGINT,
   p_surface TEXT
 )
 RETURNS BIGINT
@@ -933,7 +1044,7 @@ AS $$
 DECLARE
   v_tenant UUID;
 BEGIN
-  SELECT i.tenant_id INTO v_tenant FROM public.membership_invitations AS i WHERE i.selector = p_invitation_selector;
+  SELECT d.tenant_id INTO v_tenant FROM public.site_domains AS d WHERE d.generation = p_name_generation;
   IF v_tenant IS NULL THEN
     RETURN NULL;
   END IF;
@@ -941,10 +1052,10 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.invitation_home_generation(TEXT, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.invitation_home_generation(TEXT, TEXT)
+ALTER FUNCTION public.name_home_generation(BIGINT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.name_home_generation(BIGINT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.invitation_home_generation(TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.name_home_generation(BIGINT, TEXT) TO service_role;
 
 CREATE FUNCTION public.admit_link_recipient(
   p_name_generation BIGINT,
