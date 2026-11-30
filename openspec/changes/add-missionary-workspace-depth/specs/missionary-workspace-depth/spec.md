@@ -764,29 +764,29 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-15f48
 - **WHEN** Maya seeks correction or removal
 - **THEN** the interface uses qualified source correction, restriction or disposition and offers no generic Unshare, deletion or recall promise.
 
-### Requirement: REQ28-R08 — Configure missionary contact correction
+### Requirement: REQ28-R08 — Configure missionary supporter visibility and contact editing
 
 The system SHALL satisfy this contract and the common safeguards in the canonical specification.
 
-Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-559071938489f9cd7892` MUST apply without exception.
+Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-838f47898c80fed58764` MUST apply without exception.
 
 #### Scenario: AC28-R08-01
 
-- **GIVEN** an authorized policy administrator without contact-content access
-- **WHEN** configuring missionary-purpose edit scope and fields
-- **THEN** the existing permission surface shows current versus pending effect and inherited restrictions without granting content or editing rights.
+- **GIVEN** a new organization with default missionary field policies
+- **WHEN** a missionary views a direct, non-anonymous supporter of their assigned fund(s) or project(s)
+- **THEN** normal supporter details (name, email, phone, mailing address, fund giving history, recurring schedule, next giving date, end date) are visible and basic contact fields are editable while permanent safety floors remain excluded.
 
 #### Scenario: AC28-R08-02
 
-- **GIVEN** valid existing grants, a removed grant or missing authority
-- **WHEN** effective policy is evaluated
-- **THEN** valid independent grants remain, the denied action is withheld, and no blanket default or all-access-revoked claim is inferred.
+- **GIVEN** an authorized single organization administrator without supporter-content access
+- **WHEN** they toggle specific supporter fields' missionary visibility or editability off or back on
+- **THEN** the server-enforced tenant field policy applies immediately with audit logging and requires no second approver unless the organization explicitly opts into two-person governance.
 
 #### Scenario: AC28-R08-03
 
-- **GIVEN** actual projection-policy widening
-- **WHEN** it is proposed and applied
-- **THEN** the distinct-human approval and current-base rules of ADR-0211 apply; an ordinary already-authorized contact-value Save creates no additional approval queue.
+- **GIVEN** any tenant field toggle
+- **WHEN** projection or mutation runs
+- **THEN** permanent non-toggleable floors (other missionaries' donors/split lines, anonymous donor identities, payment/processor/decline details, staff/care notes, and indirect church-remittance member contact fields) stay withheld, while platform-wide baseline widening retains ADR-0211 distinct-human approval.
 
 ### Requirement: REQ28-R09 — Correct only eligible contact fields
 
@@ -1812,7 +1812,7 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-e7c6d
 
 The system SHALL satisfy this contract and the common safeguards in the canonical specification.
 
-Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-1190118138df5adbab10` MUST apply without exception.
+Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-0f879942b28e60d92b17` MUST apply without exception.
 
 #### Scenario: AC28-F01-01
 
@@ -1828,6 +1828,12 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-11901
 
 - **GIVEN** story US28-F01: As a missionary, I want to understand my permitted support information without confusing money, commitments or relationships, so that I can decide what to do confidently.
 - **THEN** Given no approved Plan or no goal, the view states that absence without a zero target, a funding percentage or an inferred finance requirement.
+
+#### Scenario: AC28-F01-04
+
+- **GIVEN** a church's checks are usually recorded between the 10th and 15th and it has no recorded schedule
+- **WHEN** the missionary checks on the 22nd and current records show an online gift but no check this month
+- **THEN** the view shows the usual window and says no check from this church has been recorded for this ministry this month. Only the actual online gift contributes to received giving from the church for the period.
 
 ### Requirement: REQ28-F02 — Preserve continuing relationships independently of giving recency
 
@@ -1854,7 +1860,7 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-d806f
 
 The system SHALL satisfy this contract and the common safeguards in the canonical specification.
 
-Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-eebb8504da92813821fb` MUST apply without exception.
+Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-246f3d99b797fa329853` MUST apply without exception.
 
 #### Scenario: AC28-F03-01
 
@@ -1869,7 +1875,7 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-eebb8
 #### Scenario: AC28-F03-03
 
 - **GIVEN** story US28-F03: As a missionary, I want financial information to reflect my actual authorized scope, so that a shared donor or designation never exposes another ministry's information.
-- **THEN** A missionary's relationship permission does not expose staff financial ratings, private remittance provenance or P14-prohibited contact fields; an independently authorized contact surface retains its own boundary.
+- **THEN** A missionary's relationship permission does not expose staff financial ratings, private remittance provenance, or contact fields for anonymous donors, do-not-contact supporters, or indirect church-remittance members; direct, non-anonymous supporters show only fields permitted by the organization's current missionary field policy.
 
 ### Requirement: REQ28-F04 — Keep incomplete sources honest and independently recoverable
 
@@ -2716,6 +2722,36 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-fdef3
 
 - **GIVEN** story US28-F44: As an operations owner, I want explicit activation evidence and bounded recovery, so that incomplete legacy behavior cannot masquerade as a reliable financial workspace.
 - **THEN** Failure exercises trigger the stated owner response below and preserve financial facts, source history and purpose identities during recovery.
+
+### Requirement: REQ28-F45 — Notify missionaries on gifts, reversals, and recurring changes with tenant ceiling and per-event preferences
+
+The system SHALL satisfy this contract and the common safeguards in the canonical specification.
+
+Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-7d8857d09e1f5098a4b1` MUST apply without exception.
+
+#### Scenario: AC28-F45-01
+
+- **GIVEN** an online card gift succeeds or an ACH gift clears for an authorized missionary assignment under default settings
+- **WHEN** the gift credits the live support account balance
+- **THEN** the missionary receives an immediate in-app notification and a Resend email showing only permitted supporter and gift details.
+
+#### Scenario: AC28-F45-02
+
+- **GIVEN** Finance posts an offline check batch containing fifteen gifts for the same missionary assignment
+- **WHEN** the batch commits under default immediate settings
+- **THEN** the missionary receives one grouped Resend email summarizing the batch while all fifteen gifts are individually visible in-app and in the live account balance.
+
+#### Scenario: AC28-F45-03
+
+- **GIVEN** a previously credited gift is later refunded, returned, or bounced, or a recurring gift terminally fails after retries, pauses, or cancels under default settings
+- **WHEN** the source occurrence commits
+- **THEN** the live balance/schedule updates transparently and the missionary receives an in-app and Resend email notification (following the tenant ceiling and that event's missionary preference) with calm factual copy and no raw bank/processor decline details or automatic outreach tasks.
+
+#### Scenario: AC28-F45-04
+
+- **GIVEN** an organization disables a category or email channel (for example, turning off cancellation emails) or a missionary sets per-event preferences within the enabled scope (for example, immediate email for approved gifts, daily summary for reversals, and in-app only for recurring pauses)
+- **WHEN** subsequent events occur
+- **THEN** delivery obeys the intersection of tenant ceiling and per-event missionary preference while keeping anonymous/private supporters anonymous across every channel.
 
 ### Requirement: REQ28-M01 — Control the exact public signup entry
 

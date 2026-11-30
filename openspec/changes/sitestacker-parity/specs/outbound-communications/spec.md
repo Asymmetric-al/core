@@ -326,11 +326,15 @@ Every clause in `openspec/contracts/outbound-communications.md#contract-fe1ca6dc
   missionary remains authorized to see its designation-safe support state
 - AND `recurring_occurrence_missed_v1` is Live in the pinned activation
   generation with its complete source, recipient, presentation, and proof bundle
-- WHEN the required in-product step is eligible
-- THEN the existing notification model presents one grouped, privacy-safe
-  terminal-miss notice without attempt, retry, decline, or payment-method detail
-- AND reading or archiving the notice does not change the recurring arrangement
-  or create an outreach task
+- WHEN the two-tier missionary support-event notification policy (Tier 1 tenant
+  ceiling intersected with Tier 2 missionary per-event preference, defaulting ON
+  for both in-app and Resend email per the 2026-11-30 founder ruling) permits
+  in-product and/or email delivery
+- THEN the notification model delivers the permitted grouped, privacy-safe
+  terminal-miss notice (in-app and/or Resend email) without attempt, retry,
+  decline, or payment-method detail
+- AND disabling in-app or email at either tier suppresses that channel without
+  changing the recurring arrangement or creating an automatic outreach task
 
 #### Scenario: Reserved recurring meanings create no communication work
 

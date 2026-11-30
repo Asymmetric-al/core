@@ -14,8 +14,17 @@ negative cases hard to prove.
 ## Decision
 
 Use `field_policies` as a field-only static lookup of record type, field key,
-surface and the reserved dormant Tenant dimension to visibility, editability,
-exportability and sensitivity. It contains no conditional expressions, dotted-key
+surface and `tenant_id` (`NULL` for platform baseline defaults, tenant-scoped
+for organization overrides) to visibility, editability, exportability and
+sensitivity. Under the **2026-11-30 founder amendment**, the missionary surface
+defaults to a **micro-CRM posture** for direct, non-anonymous supporters of a
+missionary's assigned fund(s) or project(s)—with normal supporter fields (name,
+email, phone, mailing address, giving history to their fund(s)/project(s),
+recurring schedule, next giving date, and end date) visible by default and basic
+contact fields (address, phone, email) editable by default—while each
+organization can granularly toggle individual permitted supporter fields'
+visibility and editability off or back on through tenant-scoped `field_policies`
+overrides. `field_policies` contains no conditional expressions, dotted-key
 execution or per-value provenance. Classify whole JSONB/array columns; unknown
 keys, surfaces and unclassified fields fail closed outside Mission Control.
 
@@ -24,7 +33,12 @@ policy: Tenant, exact Legal Entity, purpose, ownership, relationship, anonymity,
 record flags/state and applicable consent. Legal Entity is an exact row floor
 inside Tenant, not a policy dimension or another role system. Capabilities apply
 inside one validated Tenant Authorization Context; neither another hat nor RLS
-visibility can enlarge the projection. Processor identifiers retain hard locks.
+visibility can enlarge the projection. Permanent non-toggleable floors remain
+hard-locked off the missionary surface regardless of any tenant override: other
+missionaries' donors and sibling split-gift lines, anonymous donor identities,
+payment credentials / processor identifiers / raw bank decline codes, staff-only
+or member-care notes, and contact details for indirect church-remittance members
+who have never given directly.
 The retired CRM→surface shadow-sync stack is not this access model.
 
 ## Trade-offs and rejected alternatives

@@ -19,3 +19,12 @@ The September 22 roadmap supplies the following explicit later-phase planning am
 - Source maintainer/support, license and retention evidence must come from the responsible parties and exact artifacts. A planning document cannot manufacture those facts.
 
 These choices have falsifiable gates and an implementation owner. A demand for arbitrary untrusted production code, independently hosted frontends, expanded Article grammar, cross-Tenant source sharing or weaker safety requires a new explicit owner/product decision; none is a fallback when qualification fails.
+
+## 2026-11-30 Founder Amendment (`ADR-0243`, [AL-2912](https://github.com/Asymmetric-al/core/issues/2912))
+
+Under `adopt-tenant-owned-domains` Ruling 1 (where `/` and `/admin` share one tenant origin `ministry.org`), [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) supersedes the `HA-A2` / `HA-A3` isolated-origin / `HA-A4` ministry-authored TSX runtime-compilation scope (`WEB-SOURCE` / `WEB-HYBRID`):
+
+- **Operative Phase 42 scope is `WEB-VISUAL` declarative visual authoring only** (`HA-A1` bounded `composition/2` Stack/Split/Grid layouts over Asym-owned trusted React section blocks, brand tokens, and sanitized rich text — zero ministry-authored custom TSX compiled into Core's managed runtime and no separate isolated third-party composer origin).
+- **Custom-coded websites** use `adopt-tenant-owned-domains` **Ruling 6** (externally hosted site on `www.ministry.org` wired to Core via API/MCP and giving/portal handoffs on `give.ministry.org` / `my.ministry.org`).
+- **Unified Tenant Brand Theming (`ADR-0243`)** extends Phase 24 immutable, WCAG-AA-enforced, data-only Brand Versions across both Donor Dashboard and Missionary Workspace via zero-FOUC SSR CSS variables.
+- Historical 2026-09-22 `contracts/*.json` planning captures remain archived intact for provenance.

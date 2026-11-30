@@ -3,7 +3,8 @@
 ## Purpose
 
 Define the durable autonomy, identity, governance, rollout, and verification
-boundaries for Eve before any runtime capability is activated.
+boundaries for Eve as **strictly an internal Asym platform-operator engineering
+bot** (`ADR-0241`) before any runtime capability is activated.
 
 ## Requirements
 
@@ -30,16 +31,19 @@ Every clause in `openspec/contracts/eve-autonomous-operations.md#contract-6bb803
 
 ### Requirement: Eve Uses Accountable Execution Identities
 
-Eve MUST resolve actor identity and scope from trusted app-owned execution boundaries.
+Eve MUST operate strictly as an internal Asym platform-operator engineering bot and resolve actor identity and scope solely from verified platform-operator or app-owned internal service boundaries (`ADR-0241`).
 
-Every clause in `openspec/contracts/eve-autonomous-operations.md#contract-06bb2efd038b6b933ddf` MUST apply without exception.
+Every clause in `openspec/contracts/eve-autonomous-operations.md#contract-67bb138609797c062fba` MUST apply without exception.
 
-#### Scenario: A signed-in admin requests an Eve action
+#### Scenario: A verified platform operator requests an Eve action
 
-- WHEN a verified admin invokes Eve through Mission Control
-- THEN Eve derives user, tenant, role, and permission scope from the verified
-  server-side session
-- AND supplied prompt or tool identifiers are never authority
+- WHEN a verified `authz.platform_operators` user with MFA invokes Eve on Asym's
+  internal operations host
+- THEN Eve derives operator identity, role, and permission scope exclusively
+  from the verified server-side session
+- AND customer `tenantAdministrator` callers and tenant domains receive fail-closed
+  denial across all Eve UI and `/api/admin/eve/*` endpoints (including
+  `governance`, `model-policy`, and `emergency_off`)
 
 #### Scenario: A scheduled job invokes Eve
 

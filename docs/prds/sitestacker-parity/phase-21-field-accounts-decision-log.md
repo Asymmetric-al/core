@@ -14,7 +14,9 @@ they must not silently weaken an earlier ruling.
 
 ## D1 — Finance-closed support cycles and independent financial truth
 
-**Founder ruling:** ratified on 2026-07-28.
+**Founder ruling:** ratified on 2026-07-28; **balance-timing split superseded on 2026-11-30 ([PR #2904](https://github.com/Asymmetric-al/core/pull/2904), [AL-2888](https://github.com/Asymmetric-al/core/issues/2888))**.
+
+> **2026-11-30 Founder Supersession Amendment (governs all D1 / Planning Coverage / Missionary Dashboard balance calculations):** Core maintains **one live Field Account Balance** — approved gifts credit the live balance immediately and gift reversals (refunds, returns, chargebacks, NSF, voids) debit it immediately, with **no provisional-vs-Finance-confirmed balance split** and no separate _"Support recorded since close"_ provisional bucket. **Support Cycle Close** remains the accounting, reporting, and reconciliation period boundary, but it does not hold back approved gifts from the live Field Account balance or Balance Coverage base. The dated 2026-07-28 prose below is retained for provenance only; where it says "Finance-confirmed" or "provisional support recorded since close", the 2026-11-30 live-balance ruling supersedes it across D1–D28, [phase-21-field-accounts.md](./phase-21-field-accounts.md), and [roadmap.md](./roadmap.md).
 
 Phase 21 adopts:
 
@@ -346,19 +348,26 @@ Phase 14 remains the supporter-roster authority. Phase 28 later owns permitted
 contact methods, notes, tasks, appeals, newsletters, coaching, and relationship
 workflow. One integrated interface must not imply duplicate authority.
 
-**Default dashboard**
+**Default dashboard** _(amended 2026-11-30 by founder rulings on one live support balance, clear Gift reversals, missionary gift/reversal notifications, and default missionary micro-CRM visibility)_
 
-- Show the **Finance-confirmed support balance** with its through date.
-- Show **Support recorded since close** as separate activity, not as an
-  available or withdrawable amount.
+- Show **one live support account balance** per currency (when published) with
+  its as-of timestamp—no provisional-vs-Finance-confirmed balance split.
 - Show recent gift activity with amount/currency, effective date, safe
-  designation alias, and permitted supporter display from the Phase 14
-  projection. Recognition paths remain visibly distinct from legal gift money.
-- The Phase 14 consumer-specific safety floor wins over broader CRM access:
-  display name, coarse city/state, safe support paths/dates, alias-governed
-  fund, recency, and typed commitment context may appear; email, phone, home
-  address, notes, spouse/household internals, tasks, scores, private provenance,
-  and staff notes do not.
+  designation alias, and permitted supporter display. Recognition paths remain
+  visibly distinct from legal gift money.
+- For **direct, non-anonymous supporters** of the missionary's assigned fund(s)
+  or project(s), normal micro-CRM supporter details (name, email, phone, mailing
+  address, fund giving history, recurring schedule, next giving date, end date)
+  are visible by default and basic contact fields are editable by default,
+  subject to granular per-tenant field toggles (Phase 3 / `REQ28-R08`). Indirect
+  church-remittance members who never gave directly remain visible-not-
+  contactable (display name + coarse city/state + via-chips only; no contact
+  fields). Other missionaries' donors/split lines, anonymous donor identities,
+  payment credentials / processor IDs / raw bank decline codes, staff notes,
+  scores, member-care notes, and private provenance remain permanently excluded.
+  _(Dated history, superseded 2026-11-30: earlier D2 wording held open-cycle
+  support separate from a Finance-confirmed balance and barred email/phone/home
+  address for all supporters on the roster.)_
 - The presence of an ordinary positive row means it was recorded. Do not add a
   repetitive success badge to every row.
 - A material source exception—such as `Not received`, `Returned`, `Refunded`,

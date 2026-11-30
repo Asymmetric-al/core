@@ -13,7 +13,7 @@ The founder authorized `/to-spec` synthesis/publication on October 18, 2026 and 
 
 ## Coding-agent handoff
 
-1. Start with the formal specification's Problem, Solution and Implementation/Testing Decisions. Read all five canonical volumes, including common safeguards, before selecting a delivery slice. The trace contains 205 stories/requirements and 768 acceptance criteria across D1–D50 and C01–C20.
+1. Start with the formal specification's Problem, Solution and Implementation/Testing Decisions. Read all five canonical volumes, including common safeguards, before selecting a delivery slice. The [current trace](../../prds/sitestacker-parity/phase-28-missionary-workspace-depth/traceability.json) indexes the stories, requirements and acceptance criteria across D1–D50, C01–C20 and subsequent amendments.
 2. Read the exact owner amendments and the applicable current ADRs, glossary and source contracts. A consumer screen does not acquire another domain's write authority. Distinguish selected policy from actual source implementation and release proof.
 3. Use the active OpenSpec design and unchecked delivery checklist for the acceptance sequence. Preserve existing implementation-issue ownership; the specification issue is not a completed feature or a substitute implementation backlog. Missing producers are required delivery work, not permission to omit a specified journey or reopen a settled product choice.
 4. Implement through the confirmed existing Playwright, canonical API, real PostgreSQL/RLS/concurrency and provider-contract seams. Attach actual test/release evidence to the relevant US/REQ/AC identifiers; documentation checks and historical probes do not pass feature acceptance.

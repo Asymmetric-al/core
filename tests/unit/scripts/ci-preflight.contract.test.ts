@@ -1,4 +1,6 @@
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +13,7 @@ import {
   getPreflightStages,
   parsePreflightArgs,
   rerunCommand,
+  runTeed,
   selectStages,
   stagePassLine,
   touchesInputs,
@@ -688,5 +691,164 @@ describe("preflight arguments and output", () => {
       /verify-phase25-spec did not run \(no change to its inputs; .*\)/,
     );
     expect(lines.join("\n")).toContain("bun run verify:phase25-spec");
+  });
+});
+
+function createFakeChild() {
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+  return child;
+}
+
+function createSink() {
+  const chunks: string[] = [];
+  return {
+    chunks,
+    write(chunk: Uint8Array | string) {
+      chunks.push(chunk.toString());
+      return true;
+    },
+  };
+}
+
+describe("runTeed child completion", () => {
+  it("resolves on close and forwards stdout and stderr into the tail", async () => {
+    const child = createFakeChild();
+    const out = createSink();
+    const err = createSink();
+
+    const pending = runTeed(
+      ["run", "lint"],
+      {},
+      {
+        spawnProcess: () => child,
+        stdout: out,
+        stderr: err,
+      },
+    );
+
+    child.stdout.write("hello ");
+    child.stderr.write("warn\n");
+    child.stdout.end("world\n");
+    child.stderr.end();
+    child.emit("exit", 0, null);
+    child.emit("close", 0, null);
+
+    await expect(pending).resolves.toEqual({
+      status: 0,
+      tail: "hello warn\nworld\n",
+    });
+    expect(out.chunks.join("")).toBe("hello world\n");
+    expect(err.chunks.join("")).toBe("warn\n");
+  });
+
+  it("resolves after exit when detached descendants keep stdio pipes open", async () => {
+    const child = createFakeChild();
+    const out = createSink();
+    const err = createSink();
+
+    const pending = runTeed(
+      ["run", "turbo", "run", "lint"],
+      {},
+      {
+        spawnProcess: () => child,
+        stdout: out,
+        stderr: err,
+        exitDrainIdleMs: 15,
+        exitDrainMaxMs: 100,
+      },
+    );
+
+    child.stdout.write("Tasks: 0 successful, 0 total\n");
+    child.emit("exit", 0, null);
+    child.stderr.write("trailing flush\n");
+
+    const result = await pending;
+    expect(result).toEqual({
+      status: 0,
+      tail: "Tasks: 0 successful, 0 total\ntrailing flush\n",
+    });
+    expect(child.stdout.destroyed).toBe(true);
+    expect(child.stderr.destroyed).toBe(true);
+  });
+
+  it("preserves non-zero exit codes when pipes stay open after exit", async () => {
+    const child = createFakeChild();
+    const out = createSink();
+    const err = createSink();
+
+    const pending = runTeed(
+      ["run", "turbo", "run", "typecheck"],
+      {},
+      {
+        spawnProcess: () => child,
+        stdout: out,
+        stderr: err,
+        exitDrainIdleMs: 15,
+        exitDrainMaxMs: 100,
+      },
+    );
+
+    child.stderr.write("TS2322: type error\n");
+    child.emit("exit", 1, null);
+
+    const result = await pending;
+    expect(result).toEqual({
+      status: 1,
+      tail: "TS2322: type error\n",
+    });
+    expect(child.stdout.destroyed).toBe(true);
+    expect(child.stderr.destroyed).toBe(true);
+  });
+
+  it("bounds pipe draining when a descendant keeps writing after exit", async () => {
+    const child = createFakeChild();
+    const out = createSink();
+    const err = createSink();
+
+    const pending = runTeed(
+      ["run", "turbo", "run", "lint"],
+      {},
+      {
+        spawnProcess: () => child,
+        stdout: out,
+        stderr: err,
+        exitDrainIdleMs: 30,
+        exitDrainMaxMs: 60,
+      },
+    );
+
+    child.emit("exit", 0, null);
+    const noise = setInterval(() => {
+      if (!child.stdout.destroyed) child.stdout.write("tick\n");
+    }, 10);
+
+    try {
+      const result = await pending;
+      expect(result.status).toBe(0);
+      expect(child.stdout.destroyed).toBe(true);
+      expect(child.stderr.destroyed).toBe(true);
+    } finally {
+      clearInterval(noise);
+    }
+  });
+
+  it("returns an error result when spawning fails", async () => {
+    const result = await runTeed(
+      ["run", "lint"],
+      {},
+      {
+        spawnProcess: () => {
+          throw new Error("spawn ENOENT");
+        },
+      },
+    );
+    expect(result).toEqual({
+      status: null,
+      error: "spawn ENOENT",
+      tail: "",
+    });
   });
 });

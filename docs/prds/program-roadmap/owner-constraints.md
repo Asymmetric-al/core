@@ -105,11 +105,12 @@ wealth screening and autonomous next-best-action are outside this phase.
   Balance Coverage, and Reserve Position remain independent. A tenant that
   does not use commitments or publish balances sees no empty or zero-valued
   cards. When the balance family is enabled, every authorized parallel
-  Finance-confirmed Field Account Balance is simultaneously discoverable,
+  live Field Account Balance (2026-11-30 founder ruling: approved gifts credit
+  the live balance immediately and gift reversals debit immediately, with no
+  provisional-vs-Finance-confirmed balance split) is simultaneously discoverable,
   separately ISO-labelled, and independently through-dated; there is no
   authoritative converted aggregate or selector-only discovery. The projection
-  may also show provisional support recorded since close,
-  next-compensation date/status/tenant-visible amount only from the exact
+  may also show next-compensation date/status/tenant-visible amount only from the exact
   Compensation Funding Plan Version, Compensation Funding Decision, External
   Compensation Result, and External Payment Occurrence safe projection,
   optional policy-derived ministry-expense capacity, and expense/reimbursement
@@ -357,12 +358,12 @@ define domain truth.
   Dromo): CSV/XLSX upload, deterministic mapping suggestions with
   tenant-confirmed remembered mappings, template generation from the live
   field catalog, in-grid validation with bulk fix-up, annotated error
-  downloads. A later AI enhancement must use Phase 40's suggestion ledger,
-  classification, evidence, and human-commit contract; imported PII never
-  leaves its governed boundary merely to improve mapping. Build-vs-embed is
-  settled by Phase 30 Q11: files are read inside Asym, with no hosted or
-  embedded importer service and no AI in v1 (Phase 30 Implementation
-  Decision 22; updated 2026-11-10).
+  downloads. A later AI enhancement must use Phase 40's `ADR-0240`
+  risk-tiered autonomy, dry-run/idempotency, classification, evidence, and
+  human-confirmation contract; imported PII never leaves its governed boundary
+  merely to improve mapping. Build-vs-embed is settled by Phase 30 Q11: files
+  are read inside Asym, with no hosted or embedded importer service and no AI
+  in v1 (Phase 30 Implementation Decision 22; updated 2026-11-10).
 - **Dry-run/preview**: exactly what would be created/updated/skipped/merged,
   per-row detail, before anything commits.
 - **Dedupe everywhere, consistently**: matching rules (exact/fuzzy per
@@ -478,6 +479,23 @@ meaning.
   model — additive changes safe, per-request override header, isolated
   downgrade transforms), OpenAPI spec + generated docs from day one,
   published deprecation policy.
+- **Remote Multi-Tenant MCP Server & Agent-Native CLI (`asym`) (`ADR-0240`,
+  amended 2026-11-30)**: expose the same canonical typed command and
+  projection registry to AI agents as first-class users alongside REST.
+  Deliver a hosted Remote Multi-Tenant MCP Server over **Streamable HTTP**
+  with `OAuth 2.1 + PKCE + RFC 9728 / RFC 8707 / CIMD` (plus rate-limited
+  `RFC 7591` DCR and Enterprise-Managed Authorization readiness), incremental
+  step-up authorization, `ToolAnnotations`, `outputSchema`/`structuredContent`,
+  progressive tool discovery (`tools/search`), field masks, clamped keyset
+  pagination, MCP Elicitation for confirmation, and durable tenant-bound MCP
+  Tasks; plus the official non-interactive `asym` CLI (`--json`/NDJSON,
+  `--fields`, `--dry-run` impact diffs, mandatory `--idempotency-key`,
+  structured `stderr` errors with suggestions, reserved exit codes, OAuth
+  device/PKCE login) and official `SKILL.md` / `llms.txt` discovery pack.
+  Enables outside-in bring-your-own-subscription agent access (zero
+  server-side consumer-OAuth proxying); tenant/Legal-Entity scope is derived
+  strictly from verified credentials, never model arguments, and every write
+  records dual `subject` + `act` audit provenance.
 - **AuthN/Z**: OAuth2 client-credentials for org integrations +
   fine-grained expiring PATs (GitHub model: resource- and
   permission-scoped, last-used tracking, org policy controls); everything
@@ -543,8 +561,10 @@ references; it does not create another contribution ledger, Field Account
 subledger, accounting release, or final reconciliation. A reset or resnapshot
 can replace only disposable Phase 31 projection/delivery state; it cannot write
 an owning source, erase provider-owned records, or claim downstream deletion.
-The external Phase 31 contract is REST/webhooks; existing authorized
-first-party GraphQL adapters remain valid. Tenant-authored server-side
+The external Phase 31 contract is REST, signed webhooks, Remote MCP
+(Streamable HTTP), and the `asym` CLI over one canonical typed command and
+projection registry (`ADR-0240`); existing authorized first-party GraphQL
+adapters remain valid. Tenant-authored server-side
 scripting and a third-party app marketplace remain outside this phase. Don't hand-roll the importer grid, webhook delivery, and
 connector OAuth simultaneously (each is a whole company's product — the
 build-vs-buy triage is a grooming deliverable).
@@ -1090,8 +1110,10 @@ only history.
 D45's initial-email family plan is not inherited. Local reminder presentation
 is required; every external reminder channel remains absent/not-applicable until
 separately admitted. D54 changes no runtime, key, manifest/census count, profile,
-plan, step, schema/RLS, OpenSpec, route, worker, telemetry, or UI now. Current
-counts remain 20 Target Live candidates and 20 Reserved keys.
+plan, step, schema/RLS, OpenSpec, route, worker, telemetry, or UI now. _(At D54
+adoption, counts were 20 Target Live candidates and 20 Reserved keys; the
+2026-11-30 two-tier missionary support-event amendment later expanded Reserved
+keys to 24, `KEY-R01`–`KEY-R24`.)_
 
 Phase 24 D55 preserves Tenant intent while making one unsafe timing-profile
 revision terminally non-executable. One append-only, irreversible, exact-profile
@@ -1127,7 +1149,9 @@ actor/evidence detail.
 
 D55 adds no runtime, key, profile, withdrawal row, manifest/census entry,
 plan/step, schema/RLS, OpenSpec, UI, flag, worker, telemetry, or automatic
-trigger. Current counts remain 20 Target Live candidates and 20 Reserved keys.
+trigger. _(At D55 adoption, counts were 20 Target Live candidates and 20
+Reserved keys; the 2026-11-30 two-tier missionary support-event amendment later
+expanded Reserved keys to 24, `KEY-R01`–`KEY-R24`.)_
 
 D25 ships complete without Phase 34. A later workflow may subscribe to an exact
 D25 occurrence, mirror a follow-up task, and invoke only an already permitted
@@ -1269,10 +1293,17 @@ generalized geography).
 
 ## Phase 38 — member-care-ops
 
-- **Confidential case module**: care records sealed by default
-  (named-participant grants — the Salesforce Compliant-Data-Sharing
-  analog); care notes are **never** ordinary CRM notes; per-case
-  participant lists with roles.
+- **Confidential case module (`2026-11-30` founder ruling)**: care records
+  sealed by default (named-participant grants — the Salesforce
+  Compliant-Data-Sharing analog); care notes are **never** ordinary CRM notes;
+  per-case participant lists with roles. `tenant_admin` does **not** hold
+  `care.access` automatically by default; small-org admins who serve in Member
+  Care explicitly assign themselves `staff:member_care` via an audited,
+  self-explanatory permissions surface showing a live _"N people have Member
+  Care access"_ breadth count. Inside a sealed case, counselor/care notes are
+  readable **only by named case participants** (never auto-readable via
+  `tenant_admin` or general `care.access`), with time-bounded, justified,
+  loud-alerted break-glass as the sole emergency override.
 - **Provider-type modeling** (licensed counselor vs lay carer) and
   **limits-of-confidentiality acknowledgment** captured at intake (both
   parties know reporting limits before care starts); duty-to-warn/
@@ -1281,10 +1312,24 @@ generalized geography).
   Restricted-tier documents (29); emergency contact trees; **break-glass
   activation UI** (mandatory justification, real-time alert, post-incident
   access review queue); crisis event logging and after-action records.
-- **Care-team assignment** (staff-assignment edges, role-qualified) and
-  care caseload views; care-sensitive indicators surfaced to general staff
-  only as the Phase 10-approved summary chip (structural member-care
-  exclusion from Phase 9 general surfaces carries through).
+- **Care-team assignment & zero care-case existence leakage (`2026-11-30`
+  founder ruling)**: use qualified staff-assignment edges and authorized care
+  caseload views. General CRM profiles, timelines, search, and counts show
+  **zero hint that a confidential care case exists** (no _"Active care case"_
+  or _"Care team engaged"_ summary chip — even existence leaks that someone is
+  in counseling; at most, an org may show a uniform, static non-clinical
+  _Care Coordinator_ contact across missionary profiles without signaling any
+  active case). Structural member-care exclusion from Phase 9 general surfaces
+  carries through unconditionally.
+- **Support Hub sealed handoff (`2026-11-30` founder ruling)**: pastoral and
+  clinical care is never operated out of an ordinary unsealed Support Hub
+  inbox. Because misdirected care emails into Support Hub are uncommon,
+  Support Hub places **Transfer to Member Care & Seal** cleanly in the
+  conversation's secondary `More actions` menu (never cluttering the primary
+  toolbar or reply composer), with a clear plain-language confirmation dialog
+  that creates a sealed Phase 38 care intake, immediately removes/seals the
+  sensitive message content out of Support Hub, and leaves only a neutral,
+  body-free handoff notice in Support Hub.
 - **Candidate-screening data** requested by Phase 41 applications or Phase 37
   registration remains in the qualified Phase 38 care source as Restricted
   with its own retention schedule. Phase 34 coordinates approved work only;
@@ -1316,12 +1361,10 @@ deletion or hold authority.
 
 ## Phase 39 — field-first-ux
 
-- **Qualified PWA shell**: installable workspace, app-shell precache,
-  runtime caching and offline detection for the supported Next.js/runtime.
-  Serwist remains an evaluation candidate, not an adopted dependency.
+- **Online-first mobile web (zero service workers) + thin native mobile app (`ADR-0244`, 2026-11-30 founder ruling):** Honoring `adopt-tenant-owned-domains` Ruling 1 Control `#4`, `ministry.org` web surfaces MUST remain strictly online-first with **zero browser service workers and zero persistent browser PWA caches** (superseding the earlier PWA shell / Serwist precache candidate). Web stays fast, low-bandwidth, and spotty-connection safe; true offline field work (durable queue, reconnect replay, OS hardware keychain / Secure Enclave storage, biometric lock, rapid remote wipe, immunity to iOS 7-day web storage eviction) moves to a **thin native mobile app (Expo / React Native)**.
 - **Read-path resilience** for the missionary's permitted slice (partners,
   tasks, commitments): server-authoritative, schema-version-controlled
-  re-sync. Qualify candidate TanStack DB persistence and SQLite-WASM adapters
+  re-sync on the native mobile client. Qualify native local storage adapters
   against the actual device/source contract before choosing storage. Before
   the device posture is certified, only non-sensitive projections may persist.
 - **Offline write queue for a small named set**: client-generated operation
@@ -1345,10 +1388,10 @@ deletion or hold authority.
 - **D26 offline boundary**: package request, scope preview, manifest seal,
   authorization reproof, external-copy assertion, verified transfer, hold, and
   disposition remain online and server-confirmed. A deliberate authenticated
-  download may create an external device copy that Asym cannot recall, but a
-  service worker or ordinary offline cache must never silently retain archive
-  bytes; offline UI cannot claim **Stored**, **Verified**, **Complete**, or
-  **Transferred**.
+  download may create an external device copy that Asym cannot recall, but no
+  browser service worker (prohibited on `ministry.org` per `ADR-0244`) or native
+  offline cache may silently retain archive bytes; offline UI cannot claim
+  **Stored**, **Verified**, **Complete**, or **Transferred**.
 - **Conflict policy per entity, decided up front** (TanStack DB explicitly
   does not solve conflicts): LWW-safe fields vs must-surface fields with
   human-readable choices — no silent merges.
@@ -1390,47 +1433,70 @@ plaintext convenience storage.
   duplicate suggestions (prevent-at-entry + real-time detect + small
   governed merges), completeness/staleness/consistency checks, growing the
   Phase 8 data-health foundation into a product.
-- **AI suggestion ledger** (the architecture keystone): every AI output is
-  a _suggestion record_ with provenance (model, prompt version, inputs),
-  confidence, and **evidence links back to source records**; a human commit
-  creates the actual audited mutation — **AI never writes canonical truth
-  directly**. Approval invokes the owning domain's existing typed command with
-  fresh authorization, current-version/CAS checks, validation, idempotency,
-  and append-only correction rules. A stale suggestion fails safely and must
-  be re-previewed; the suggestion itself grants no authority. Suggested vs
-  confirmed data is a first-class distinction.
-- **Shared AI control-plane continuation**: add generalized feature purposes
-  only through the D10 code-owned registry and current capability-certification
-  process. Reuse Provider Connections, Credential Revisions, Binding Versions,
-  Egress Manifests, Invocation Evidence, purpose budgets, health, revocation,
-  and kill switches. Feature domains still own suggestion interpretation and
-  acceptance commands; a Phase 40 workbench never gains generic write
+- **AI suggestion ledger & risk-tiered agent execution (`ADR-0240`, amended
+  2026-11-30)**: suggestion records retain provenance (model, prompt/policy
+  version, inputs), confidence, and **evidence links back to source records**
+  for drafts and human-reviewed proposals. Under `ADR-0240`, agent and AI
+  execution is governed by **risk-tiered configurable autonomy** over the
+  owning domain's canonical typed commands (never a parallel privileged lane,
+  `ADR-0238`): **Tier 1** reads and drafts execute immediately within caller
+  permissions; **Tier 2** scoped routine mutations execute directly with
+  mandatory dry-run preview, idempotency, and dual `subject` + `act` audit
+  when authorized; **Tier 3** high-impact actions (money movement,
+  refunds/voids, payroll/ledger finalization, role/permission grants, bulk
+  deletes/merges, mass external sends, public publishing, `restricted_worker`
+  data) require explicit human confirmation / MCP Elicitation by default and
+  may only execute autonomously when explicitly enabled via tenant- and
+  token-scoped policy grants bounded by dollar caps, rate limits, and instant
+  kill switches. Every executed mutation — human-confirmed or autonomously
+  authorized — invokes the owning domain's existing typed command with fresh
+  authorization, current-version/CAS checks, validation, idempotency, and
+  append-only correction rules. A stale suggestion fails safely and must be
+  re-previewed; a suggestion or model confidence score itself grants no
+  authority. Suggested vs confirmed data remains a first-class distinction.
+- **Shared AI control-plane & Dual AI Provisioning (`ADR-0099` + `ADR-0240`)**:
+  add generalized in-app feature purposes only through the D10 code-owned
+  registry and current capability-certification process using tenant BYOK API
+  credentials or officially provider-sanctioned commercial/enterprise OAuth
+  (never server-side proxying of consumer subscription OAuth logins). Reuse
+  Provider Connections, Credential Revisions, Binding Versions, Egress
+  Manifests, Invocation Evidence, purpose budgets, health, revocation, and
+  kill switches. External bring-your-own-subscription agents connect
+  outside-in through Phase 31's Remote MCP Server and `asym` CLI. Feature
+  domains still own command semantics, suggestion interpretation, and
+  acceptance; a Phase 40 workbench never gains generic raw-table write
   authority.
-- **Human-reviewed assistance**: retain corrections as evaluation feedback
-  and present proposed merge values with source-linked reasoning. Only a
-  current authorized human decision invokes the owning command. Any later
-  autonomy expansion requires an explicit policy and source decision; an
-  override-rate threshold cannot authorize it. The earlier <~30% benchmark
-  and vendor review-by-exception comparison remain research history, not a
-  current activation rule.
+- **Human-reviewed and policy-bounded assistance**: retain corrections as
+  evaluation feedback and present proposed merge values with source-linked
+  reasoning. Tier 3 autonomy expansion requires an explicit tenant- and
+  token-scoped policy grant with bounded caps and kill switches under
+  `ADR-0240`; a model confidence score or override-rate threshold alone never
+  authorizes it. The earlier <~30% benchmark and vendor review-by-exception
+  comparison remain research history, not an activation rule.
 - **Governed AI access to numbers**: any natural-language analytics speaks
   **only through the Phase 33 semantic layer** (tenant/role security
   compiled in — cross-tenant queries impossible to construct).
 - **Operator assists**: record summaries, donor briefs (27's generator,
   AI-drafted), next-action drafts, anomaly flags (giving-pattern changes) —
   all consent- and classification-aware (restricted/care data excluded from
-  AI features per the Phase 10 open-question ruling, resolved by then).
+  unapproved AI context per the Phase 10 safety contract).
 - **Governance rails** (EU AI Act Art. 12 / NIST AI RMF convergence):
-  append-only hash-chained audit of AI-driven decisions recording actor
-  type (human/AI/system); the four-element guardrail set — permission,
-  approval, audit trail, **kill switch**.
+  append-only hash-chained audit of AI-driven decisions recording dual
+  `subject` + `act` actor provenance (human, delegated agent, system); the
+  guardrail set — permission ceiling, risk tier / confirmation or scoped
+  autonomous policy grant, dollar/rate caps, dual-attributed audit trail, and
+  instant global/per-client/per-token **kill switches**.
 
-**Boundaries & guardrails.** AI suggests; an authorized human may invoke the
-owning domain command. No generic AI mutation path to party, gift, document,
-Field Account, or accounting truth exists—structurally, not by policy.
-Care/restricted data never enters model context. AI may summarize
-already-authorized finance evidence through Phase 33, but cannot approve an
-expense, create or change a Field Account entry, choose a Legal Entity or
-accounting destination, release or retry an Accounting Release, resolve an
-ambiguous Bank Match, reconnect a provider, select a posting period, or attest
-provider readback.
+**Boundaries & guardrails.** No separate privileged AI lane (`ADR-0238`), no
+raw SQL/database mutation path, and no server-side consumer-subscription OAuth
+proxying (`ADR-0240`). Permanent non-toggleable safety floors hold
+unconditionally: server-derived tenant and Legal Entity isolation (never
+trusting model-supplied `tenant_id`), Phase 3 permission ceilings, Phase 10
+restricted-worker and indirect church-member privacy floors, `ADR-0099`
+expense substantiation and claimant-confirmation floors, dual `subject` + `act`
+attribution, and Phase 33 semantic-layer mediation for analytics. Care and
+restricted data never enter unapproved model context. Tier 3 financial,
+permission, bulk, outbound, publication, and restricted-data actions remain
+human-confirmed / MCP-Elicited by default and cannot execute autonomously
+without explicit tenant- and token-scoped policy grants, dollar/rate caps, and
+kill-switch containment.

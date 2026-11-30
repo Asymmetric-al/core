@@ -1,6 +1,6 @@
 # ADR-0099: Claim-level expense truth and purpose-routed tenant AI
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D10)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D10; amended 2026-11-30 by [ADR-0240](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) to pair inside-out Tenant BYOK / provider-sanctioned OAuth with outside-in subscription-backed external agents via Core's Remote MCP Server and `asym` CLI)
 
 Phase 21 treats the **Expense Claim Version**, not an Expense Report, as the
 smallest claimant-authored and independently dispositioned source fact. An
@@ -130,3 +130,20 @@ successor and any required fresh claimant confirmation/submission. The D25
 Case, Occurrence, Projection, Downstream Impact Manifest, or **Complete** label
 is coordination truth only and cannot create or mutate claim, evidence,
 submission, approval, payment, Field Account, statement, or accounting truth.
+
+**Agent-first & Dual AI Provisioning amendment (2026-11-30; see
+[`ADR-0240`](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)).**
+This ADR remains the authoritative contract for **inside-out** in-app AI
+inference: tenant-scoped, purpose-routed BYOK API credentials — plus official
+provider-sanctioned commercial/enterprise OAuth connections where a model
+provider explicitly permits third-party SaaS hosting — and strictly prohibits
+server-side proxying of consumer subscription OAuth logins (such as consumer
+Claude Pro/Max or ChatGPT Plus/Pro sessions). In parallel, `ADR-0240` adds
+**outside-in** agent access so staff, missionaries, donors, and
+tenant-authorized automation can connect their own subscription-backed, local,
+or cloud AI agents to Core through Core's Remote Multi-Tenant MCP Server and
+Agent-Native CLI (`asym`) over the same server-owned domain commands. None of
+`ADR-0240`'s risk-tiered autonomy controls weaken this ADR's expense-claim
+substantiation, claimant-confirmation, secret-isolation, or manual-completion
+invariants: AI output never fabricates claimant confirmation or financial
+posting truth, and manual expense completion never depends on AI availability.

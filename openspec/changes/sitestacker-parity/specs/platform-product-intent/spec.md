@@ -423,9 +423,19 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-a80e1fa8
   designation, anonymity, restricted-worker, and freshness rules apply
 - AND they show schedule, payment, provider-control, fulfillment, and health as
   separate permitted facts
-- AND missionaries remain cash-first, automatic-recurring-first, view-only, and
-  free of payment credentials, provider identifiers, decline details,
-  authorization evidence, and pledge-reminder noise
+- AND missionaries have read-only access to permitted schedule and commitment
+  details without payment credentials, provider identifiers, decline details,
+  authorization evidence or pledge-reminder noise
+
+#### Scenario: A missionary checks what came in before their organization sends funds
+
+- GIVEN both online and offline gifts have posted to the missionary's ministry
+- WHEN the missionary opens the giving view
+- THEN gifts received this month so far lead, with last month and year to date clearly visible
+- AND opening a total shows its contributing gifts; the missionary can change the period, filter by origin or recurrence, and inspect larger gifts or first recorded support to the ministry
+- AND approved gifts credit the missionary's single live support account balance immediately (without a provisional-vs-confirmed balance split), any refund, return, or bounced check appears immediately as a clearly labeled Gift reversal, and authorized missionaries receive in-app and Resend email notifications across approved gifts, gift reversals, permanent recurring payment failures, and recurring pauses/cancellations governed by Core's two-tier model (organization ceiling per event category and channel → missionary per-event in-app and email frequency preferences, all defaulting ON for in-app + immediate email)
+- AND missed scheduled gifts and approaching end dates are available as schedule details
+- AND separate lines distinguish any admin fees, approved expenses, or organization payouts/transfers when used
 
 ### Requirement: Generated Documents Preserve Source Truth And Exact Artifact Authority
 

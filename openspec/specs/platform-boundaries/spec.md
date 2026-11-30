@@ -162,27 +162,41 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-e1b7d57df548
 
 ### Requirement: AI Assistant Authority Is Bounded By The Initiating User
 
-An AI assistant MUST act strictly within the authority of the human it serves.
+An AI assistant or external agent MUST act as a first-class attributed principal bounded strictly by the live authority intersection of its token scope, its delegating human owner's live permissions, and Core's permanent safety floors.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-413454f7996ee470b527` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-14a380147ae1607e3595` MUST apply without exception.
 
-#### Scenario: An assistant is asked to act beyond the user's scope
+#### Scenario: An agent is asked or prompt-injected to act beyond its live boundary
 
-- GIVEN an AI assistant serving a user is prompted to read or mutate records
-  outside that user's role scope or tenant
-- WHEN the assistant attempts the action
-- THEN the platform denies it exactly as it would deny the human user
-- AND the assistant does not gain broader visibility or authority by virtue of
-  being an assistant
+- GIVEN an AI assistant or external MCP/CLI agent reads untrusted donor email
+  or is prompted to read or mutate records outside its token scope, outside its
+  human owner's live permissions, or across a tenant, Legal Entity, or Phase 10
+  restricted-worker boundary
+- WHEN the agent invokes a tool or CLI command (even supplying forged
+  `tenant_id` or `legal_entity_id` arguments)
+- THEN the server derives scope exclusively from the validated token and live
+  PDP, denies the out-of-scope or restricted operation fail-closed, and records
+  the attributed attempt
+- AND untrusted content never confers authority or bypasses policy gates
 
-#### Scenario: An assistant reaches a gated effect
+#### Scenario: An agent hits a Tier 3 high-risk action or step-up boundary
 
-- GIVEN an AI assistant prepares a donor-facing send, money effect, operational
-  mutation, or publication on the user's behalf
-- WHEN the effect would take place
-- THEN it stops at an explicit human approval gate before taking effect
-- AND the resulting action is attributed to the approving user and audited like
-  any direct action
+- GIVEN an agent connected via MCP or `asym` CLI requests an operational Tier 3
+  action (such as a Stripe refund, posted-gift correction, or external donor
+  send) under default risk-tiered autonomy
+- WHEN the command evaluates the tenant and token autonomy policy
+- THEN the action stages safely as a resumable HITL approval / MCP Elicitation
+  handle (`approval_required` / exit code `15`) with an exact before/after diff
+  instead of executing silently
+- AND if an organization explicitly grants bounded autonomous execution for a
+  scoped agent token with Ruling 9 fresh human proof, caps, and expiry,
+  execution enforces those caps, mandatory idempotency, and dual `sub` +
+  `act` audit attribution — while revoking the human or triggering the token
+  kill switch stops execution immediately
+- AND security control-plane actions (payment-account changes, domain changes,
+  role/permission/agent-autonomy policy changes, and bulk PII exports) MUST
+  remain permanently human-fresh-proof-only and can never be granted unattended
+  autonomous execution
 
 ### Requirement: Tenant Isolation And Scope Integrity
 
@@ -229,9 +243,9 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-f95bdb79a8f1
 
 ### Requirement: Publication, Moderation, And Tenant-Controlled Release Boundaries
 
-Missionary-managed public content SHALL respect tenant-controlled publication boundaries even when it originates from the missionary surface or from Mission Control.
+Missionary-managed public and partner-scoped content SHALL respect tenant-controlled publication, privacy, and same-origin safety boundaries even when it originates from the missionary surface or from Mission Control.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-556df1b7b0fe901d47f2` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-b9a922aba1ecb5b99d0f` MUST apply without exception.
 
 #### Scenario: A missionary content change would skip tenant-chosen approval or moderation
 
@@ -459,3 +473,40 @@ developers.
 - THEN the registry marks it local-only
 - AND documents why it is not backed by Supabase yet or what must happen before
   it can be persisted
+
+### Requirement: Member Care Confidentiality And Support Hub Sealed Handoff
+
+Member Care records and counselor notes MUST remain sealed from ordinary staff and unconfigured tenant administrators, and Support Hub MUST transfer and seal misdirected care messages without cluttering ordinary support workflows. `tenant_admin` MUST NOT receive `care.access` automatically by default.
+
+Every clause in `openspec/contracts/platform-boundaries.md#contract-087d79aaa902dc37590d` MUST apply without exception.
+
+#### Scenario: Small-organization admin explicitly assigns Member Care access
+
+- GIVEN a tenant administrator in a small organization needs to perform Member
+  Care work
+- WHEN they open Mission Control permissions
+- THEN `care.access` is off by default for `tenant_admin` with a clear
+  explanation of why care access is separate
+- AND the administrator may explicitly assign themselves `staff:member_care`,
+  which records an audit event and updates the live "N people have Member Care
+  access" count
+- AND sealed care-case notes still remain readable only by named case
+  participants unless an emergency break-glass override is invoked
+
+#### Scenario: General staff views a missionary with an active sealed care case
+
+- GIVEN a missionary has an active sealed Member Care case
+- WHEN finance, development, or general operations staff open the missionary's
+  CRM profile or run global search
+- THEN no care notes, case counts, or "Active care case" / "Care team engaged"
+  badge appear anywhere on the general profile or in search results
+
+#### Scenario: Support staff transfers a misdirected pastoral message to Member Care
+
+- GIVEN a missionary emails a general Support Hub inbox with sensitive pastoral
+  or crisis content
+- WHEN an authorized Support staff member opens the conversation's secondary
+  `More actions` menu and confirms **Transfer to Member Care & Seal**
+- THEN a sealed Phase 38 Member Care intake is created for authorized carers
+- AND the sensitive content is immediately removed and sealed from Support Hub,
+  leaving only a neutral body-free handoff notice for Support staff

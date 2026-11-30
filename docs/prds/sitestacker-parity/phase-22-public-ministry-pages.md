@@ -378,13 +378,19 @@ owned, re-proved action.
   code-owned blocks and options certified for that family and profile version.
 - **D4:** One prospective versioned Review & Release Profile for each exact
   Tenant × Legal Entity × environment × Site × Page Family × publication
-  path chooses `Review before publishing` or `Publish after checks`. Setup starts with one disclosed
-  organization fallback of review-before-publishing until the tenant makes a
-  deliberate choice; progressive customization exposes only the Missionary Page,
-  Project/Campaign Page, and Ministry Update publication paths the tenant uses.
-  The selected exact-scope version is pinned when a candidate is submitted;
-  missing or unusable scope truth uses the disclosed review-required fallback
-  and never a tenant-global or sibling-scope profile. Later profile changes are
+  path chooses `Publish after checks` or `Review before publishing`. _(Amended
+  2026-11-30 by founder ruling:)_ For **non-restricted** missionaries, setup
+  starts with **`Publish after checks`** as the disclosed built-in default
+  across both Public Page revisions and Ministry Updates (once mandatory safety,
+  permission, media, and dependency checks pass), while organizations can switch
+  Missionary Pages, Project/Campaign Pages, Ministry Updates, or any combination
+  to **`Review before publishing`** through progressive customization.
+  Sensitive/restricted-country workers ALWAYS remain protected and staff-gated
+  by Phase 10 (`needs_review` / `blocked` can never auto-publish). The selected
+  exact-scope version is pinned when a candidate is submitted; an unreadable,
+  corrupted, stale, incompatible, or unauthorized exact-scope profile lookup
+  still fails closed to `Review before publishing` and never consults a
+  tenant-global or sibling-scope profile. Later profile changes are
   prospective: tightening stops queued automatic release at current-policy
   reproof, while loosening never publishes an existing review backlog. Staff may
   decide an already-waiting candidate under its pinned review profile, or the
@@ -506,21 +512,23 @@ owned, re-proved action.
 - Prior Asym wording `My Feed` survives only as a migration, search, and help
   alias for Ministry Updates. It never names a second feed, copied post model,
   route authority, or independently releasable content source.
-- **D12:** One prospective tenant Response Profile starts at `Responses off`
-  and chooses `Responses off`, `Like + I prayed`, or `Like + I prayed +
-comments`; guided setup recommends acknowledgement-only. It is a ceiling over
-  exact supporter-release Engagement Spaces: an Update may narrow or close its
-  space, and reopening preserves evidence and uses D4/D5 release authority.
-  Responses require authentication and current access to the exact supporter
-  release. Idempotency is scoped to the full Engagement Space: Tenant, Legal
-  Entity, environment, purpose, Update and revision, Supporter Release
-  Projection/version, audience, safety/auth epochs, Response Profile, and
-  operation generation.
-  Comments are bounded plain text with safe links and one reply level; enabling
-  them also chooses one `Right away, with reporting` or `After review` posture
-  and one existing authorized moderation group. Moderation is append-only and
-  current-source authorized. Anonymous public projections disclose no protected
-  counts, identities, or response corpus.
+- **D12:** One prospective tenant Response Profile defaults to **`Like + I
+prayed`** for logged-in, purpose-authorized supporters _(amended 2026-11-30 by
+  founder ruling; anonymous public pages remain strictly read-only)_ and
+  prospectively chooses `Responses off`, `Like + I prayed`, or `Like + I prayed
+  - comments`. It is a ceiling over
+exact supporter-release Engagement Spaces: an Update may narrow or close its
+space, and reopening preserves evidence and uses D4/D5 release authority.
+Responses require authentication and current access to the exact supporter
+release. Idempotency is scoped to the full Engagement Space: Tenant, Legal
+Entity, environment, purpose, Update and revision, Supporter Release
+Projection/version, audience, safety/auth epochs, Response Profile, and
+operation generation.
+Comments are bounded plain text with safe links and one reply level; enabling
+them also chooses one `Right away, with reporting`or`After review` posture
+    and one existing authorized moderation group. Moderation is append-only and
+    current-source authorized. Anonymous public projections disclose no protected
+    counts, identities, or response corpus.
 - **D13:** The Public Ministry Directory is one release-derived contract with
   one corpus per exact Tenant × Legal Entity × environment × Site × locale, whose
   presentation topology is either combined family sections or separate
@@ -692,8 +700,12 @@ direct`, or `Professional`, one length-bounded Page-Family-specific same-source
 - **D23:** Setup and settings store no duplicate settings object. First setup
   asks only `Who can find new Missionary pages?`, `Who can find new Project
 pages?`, and `Should staff review contributor changes?`, while clearly
-  distinguishing safe fallback from a tenant choice. Ongoing settings use the
-  exact four groups `Visibility and publishing`, `Page appearance and
+  distinguishing safe fallbacks (`Safe fallback — not yet chosen: Not public`
+  for unconfigured D2 reach) and built-in defaults (`Built-in default: Publish
+after checks` for uncustomized D4 non-restricted publishing; `Built-in
+default: Like + I prayed` for uncustomized D12 logged-in supporter responses)
+  from saved organization choices _(amended 2026-11-30)_. Ongoing settings use
+  the exact four groups `Visibility and publishing`, `Page appearance and
 discovery`, `Optional features`, and `Chosen on each page`, as calm derived
   summaries of current source-owned profile versions. D7, D8, D9, D14, D17,
   D18, D19, D21, and D22 remain per-item, automatic, or separately owned rather
