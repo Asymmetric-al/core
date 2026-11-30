@@ -1,4 +1,5 @@
 const PROFILE_CHANGE_FIELDS = [
+  "displayName",
   "firstName",
   "lastName",
   "email",
@@ -12,7 +13,6 @@ const PROFILE_CHANGE_FIELDS = [
   "youtube",
   "website",
   "avatarUrl",
-  "coverUrl",
 ] as const;
 
 type ProfileChangeField = (typeof PROFILE_CHANGE_FIELDS)[number];

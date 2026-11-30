@@ -385,14 +385,14 @@ export function useProfilePageView(): ProfilePageViewModel {
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
+            displayName: snapshot.displayName,
             firstName: snapshot.firstName,
             lastName: snapshot.lastName,
             bio: snapshot.bio,
             tagline: snapshot.ministryFocus,
             location: snapshot.location,
             phone: snapshot.phone,
-            ...(snapshot.coverUrl ? { coverUrl: snapshot.coverUrl } : {}),
-            ...(snapshot.avatarUrl ? { avatarUrl: snapshot.avatarUrl } : {}),
+            avatarUrl: snapshot.avatarUrl || null,
             socialLinks: {
               facebook: snapshot.facebook,
               instagram: snapshot.instagram,
@@ -444,8 +444,16 @@ export function useProfilePageView(): ProfilePageViewModel {
           break;
         }
 
-        queryClient.setQueryData<ProfileData | null>(["profile"], snapshot);
-        originalProfileRef.current = snapshot;
+        const body = asObject(await result.response.json().catch(() => null));
+        if (!save.isCurrent() || requestId !== saveRequestIdRef.current) {
+          finishSave(save, false);
+          break;
+        }
+        const saved = body?.profile
+          ? mapApiProfileToProfileData(body.profile)
+          : snapshot;
+        queryClient.setQueryData<ProfileData | null>(["profile"], saved);
+        originalProfileRef.current = saved;
         savedLatestRevision = finishSave(save, true);
 
         if (!saveQueuedRef.current) {

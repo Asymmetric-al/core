@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { motion } from "@asym/lib/motion";
 import { ImageUpload } from "@asym/ui/components/primitives/image-upload";
 import {
@@ -20,9 +21,9 @@ import {
   Youtube,
 } from "@asym/ui/components/shadcn/icons";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { Label } from "@asym/ui/components/shadcn/label";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { cn } from "@asym/ui/lib/utils";
+import { uploadUpdateImage } from "@asym/ui/ministry-image-upload";
 import {
   Globe,
   MapPin,
@@ -33,16 +34,17 @@ import {
   Link as LinkIcon,
   Info,
 } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import {
+  PROFILE_REVIEW_LABELS,
   BIO_MAX_CHARS,
   BIO_MAX_WORDS,
   BIO_MIN_WORDS,
   TAGLINE_MAX_LENGTH,
 } from "./profile-model";
 import { staggerContainer, fadeInUp } from "./profile-motion";
-import { CoverUploadArea, FormField, MotionCard } from "./profile-primitives";
+import { FormField, MotionCard } from "./profile-primitives";
 
 import type { ProfileData, ValidationErrors } from "./profile-model";
 
@@ -72,8 +74,6 @@ export function ProfileFormColumn({
   updateProfile,
   onSave,
 }: ProfileFormColumnProps) {
-  const coverLabelId = useId();
-  const coverHintId = useId();
   const readOnly = readOnlyNoticeId !== undefined;
   const columnRef = useRef<HTMLFormElement>(null);
   const focusedRejection = useRef(rejectedSaveCount);
@@ -113,6 +113,25 @@ export function ProfileFormColumn({
             initial="initial"
             animate="animate"
           >
+            {profile.reviewState && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Latest public profile revision:{" "}
+                {PROFILE_REVIEW_LABELS[profile.reviewState]}
+              </p>
+            )}
+            <FormField
+              label="Public display name"
+              helperText="Your public name, story and photo are submitted together for publication."
+            >
+              <Input
+                value={profile.displayName}
+                maxLength={240}
+                readOnly={readOnly}
+                onChange={(event) =>
+                  updateProfile("displayName", event.target.value)
+                }
+              />
+            </FormField>
             <div className="grid sm:grid-cols-2 gap-4">
               <FormField label="First name" error={validationErrors.firstName}>
                 <Input
@@ -234,7 +253,7 @@ export function ProfileFormColumn({
           <CardTitle>
             <span className="flex items-center gap-2">
               <ImageIcon className="size-4" />
-              Profile photos
+              Profile photo
             </span>
           </CardTitle>
         </CardHeader>
@@ -245,7 +264,10 @@ export function ProfileFormColumn({
           >
             <Avatar className="size-24 sm:size-28">
               {profile.avatarUrl ? (
-                <AvatarImage src={profile.avatarUrl} alt="" />
+                <AvatarImage
+                  src={custodyImageSource(profile.avatarUrl) ?? undefined}
+                  alt=""
+                />
               ) : null}
               <AvatarFallback>{initials || "?"}</AvatarFallback>
             </Avatar>
@@ -254,8 +276,7 @@ export function ProfileFormColumn({
                 Profile picture
               </p>
               <p className="text-xs text-muted-foreground max-w-55">
-                Square JPG or PNG, at least 400 × 400 pixels. Cropped photo up
-                to 4 MB.
+                Choose a photo and crop it to a square before uploading.
               </p>
               <ImageUpload
                 value={profile.avatarUrl}
@@ -263,7 +284,7 @@ export function ProfileFormColumn({
                   updateProfile("avatarUrl", url);
                   onSave();
                 }}
-                path="avatars"
+                uploadFile={uploadUpdateImage}
                 aspect={1}
                 disabled={readOnly}
               >
@@ -281,34 +302,6 @@ export function ProfileFormColumn({
                 </Button>
               </ImageUpload>
             </div>
-          </motion.div>
-
-          <motion.div className="space-y-2" variants={fadeInUp}>
-            <Label id={coverLabelId}>Cover photo</Label>
-            <ImageUpload
-              value={profile.coverUrl}
-              onChange={(url) => {
-                updateProfile("coverUrl", url);
-                onSave();
-              }}
-              path="covers"
-              aspect={3 / 1}
-              triggerAriaLabel="Upload cover photo"
-              disabled={readOnly}
-            >
-              <CoverUploadArea
-                coverUrl={profile.coverUrl}
-                aria-labelledby={coverLabelId}
-                aria-describedby={
-                  readOnly ? `${coverHintId} ${readOnlyNoticeId}` : coverHintId
-                }
-                tabIndex={readOnly ? 0 : undefined}
-              />
-            </ImageUpload>
-            <p id={coverHintId} className="text-xs text-muted-foreground">
-              Shown across the top of your giving page. Cropped cover up to 4
-              MB.
-            </p>
           </motion.div>
         </CardContent>
       </MotionCard>

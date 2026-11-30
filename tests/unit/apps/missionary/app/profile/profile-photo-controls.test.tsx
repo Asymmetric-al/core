@@ -28,7 +28,10 @@ afterEach(() => {
   uploads.submitters = [];
 });
 
-function show(avatarUrl: string, reviewState = "") {
+function show(
+  avatarUrl: string,
+  reviewState: typeof initialProfile.reviewState = "",
+) {
   render(
     <ProfileFormColumn
       profile={{ ...initialProfile, avatarUrl, reviewState }}
@@ -60,7 +63,7 @@ it.each([
   ["approved", "Approved"],
   ["rejected", "Rejected"],
   ["withdrawn", "Withdrawn"],
-])("shows the latest %s revision state", (state, label) => {
+] as const)("shows the latest %s revision state", (state, label) => {
   show("", state);
   expect(screen.getByRole("status").textContent).toContain(label);
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import {
   Avatar,
@@ -13,7 +14,6 @@ import {
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
 import { Check, MapPin } from "lucide-react";
-import Image from "next/image";
 import * as React from "react";
 
 import {
@@ -55,19 +55,7 @@ function MobileProfilePreview({ profile, initials }: ProfilePreviewFrameProps) {
         }}
       >
         <div className="absolute top-0 left-0 right-0 h-30">
-          {profile.coverUrl ? (
-            <motion.img
-              key={profile.coverUrl}
-              src={profile.coverUrl}
-              alt="Cover"
-              className="size-full object-cover"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.25 }}
-            />
-          ) : (
-            <div aria-hidden className="size-full bg-muted" />
-          )}
+          <div aria-hidden className="size-full bg-muted" />
           <div className="absolute inset-0 bg-linear-to-t from-background/60 via-transparent to-transparent" />
         </div>
 
@@ -78,7 +66,9 @@ function MobileProfilePreview({ profile, initials }: ProfilePreviewFrameProps) {
             transition={springTransition}
           >
             <Avatar className="size-full">
-              <AvatarImage src={profile.avatarUrl || undefined} />
+              <AvatarImage
+                src={custodyImageSource(profile.avatarUrl) ?? undefined}
+              />
               <AvatarFallback>{initials || "U"}</AvatarFallback>
             </Avatar>
           </motion.div>
@@ -88,7 +78,7 @@ function MobileProfilePreview({ profile, initials }: ProfilePreviewFrameProps) {
           <div className="shrink-0">
             <div className="flex items-center justify-center gap-1.5">
               <h2 className="text-lg font-semibold text-foreground tracking-tight">
-                {profile.firstName || "First"} {profile.lastName || "Last"}
+                {profile.displayName || "Public display name"}
               </h2>
             </div>
             <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground mt-0.5">
@@ -232,31 +222,22 @@ function DesktopProfilePreview({
           style={{ height: DESKTOP_PREVIEW_HEIGHT - 24 }}
         >
           <div className="h-18">
-            {profile.coverUrl ? (
-              <Image
-                src={profile.coverUrl}
-                alt="Cover"
-                width={400}
-                height={72}
-                unoptimized
-                className="size-full object-cover"
-              />
-            ) : (
-              <div aria-hidden className="size-full bg-muted" />
-            )}
+            <div aria-hidden className="size-full bg-muted" />
             <div className="absolute inset-x-0 top-0 h-18 bg-linear-to-t from-background/40 via-transparent to-transparent" />
           </div>
 
           <div className="px-5 pb-4">
             <div className="flex items-end gap-3 -mt-6">
               <Avatar className="size-12">
-                <AvatarImage src={profile.avatarUrl || undefined} />
+                <AvatarImage
+                  src={custodyImageSource(profile.avatarUrl) ?? undefined}
+                />
                 <AvatarFallback>{initials || "U"}</AvatarFallback>
               </Avatar>
               <div className="flex-1 pb-0.5 min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <h2 className="text-base font-semibold text-foreground tracking-tight truncate">
-                    {profile.firstName || "First"} {profile.lastName || "Last"}
+                    {profile.displayName || "Public display name"}
                   </h2>
                   <div className="shrink-0 flex items-center gap-1 px-1 py-0.5 rounded-full bg-info/10 text-info border border-info/20 text-xs font-semibold uppercase tracking-wider">
                     <Check className="size-2" />

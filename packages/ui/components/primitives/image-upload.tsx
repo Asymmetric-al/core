@@ -44,6 +44,7 @@ export interface ImageUploadProps {
   className?: string;
   children?: React.ReactNode;
   disabled?: boolean;
+  uploadFile?: (file: File) => Promise<string>;
   useBackendProcessing?: boolean;
   triggerAriaLabel?: string;
 }
@@ -265,6 +266,7 @@ export function ImageUpload({
   className,
   children,
   disabled = false,
+  uploadFile,
   useBackendProcessing = true,
   triggerAriaLabel = "Upload image",
 }: ImageUploadProps) {
@@ -364,9 +366,16 @@ export function ImageUpload({
 
       setIsCropperOpen(false);
       setIsUploading(true);
-      const supabase = createBrowserClient();
-
       try {
+        if (uploadFile) {
+          const file = new File([croppedBlob], "photo.webp", {
+            type: croppedBlob.type,
+          });
+          onChange(await uploadFile(file));
+          toast.success("Image uploaded successfully");
+          return;
+        }
+        const supabase = createBrowserClient();
         const {
           data: { user },
         } = await supabase.auth.getUser();
@@ -440,7 +449,7 @@ export function ImageUpload({
         uploadInProgressRef.current = false;
       }
     },
-    [bucket, path, onChange, useBackendProcessing],
+    [bucket, path, onChange, uploadFile, useBackendProcessing],
   );
 
   const handleCancel = useCallback(() => {
