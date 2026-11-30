@@ -864,3 +864,21 @@ operator; `private.login_by_email` finds the login by its address for that
 check. The issuance lease functions keep one issuance per login at a time.
 `20261129050100_n4_2a_retry_answer_grant.sql` replaces
 `private.accepted_invitation_answer` with its owner and grantees unchanged.
+
+## Functions added or changed by AL-2681 (WP8c, pull request 1)
+
+| Function                                                    | Security | EXECUTE grantees (exact)               |
+| ----------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.compare_provider_payments(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.compare_provider_payments(uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261130020000_wp8c1_payment_comparison_and_drift.sql` adds the comparison:
+the guard function enters the account's organization first, locks the account,
+refuses a live account or payment (`22023 live_mode_refused`) and a malformed
+page, and stores at most one open reconciliation case and one task for each
+PaymentIntent and kind; it writes no money row. The wrapper answers
+`unknown_anchor` for an account it cannot find. The migration also replaces
+`tenant_guard.reconcile_payment_account` (an access-lost reading is drift; it
+answers the account's payments cursor) and `20261130020100_wp8c1_fourth_decline.sql`
+replaces `tenant_guard.money_apply_payment_event`, each with its owner,
+security and grantees unchanged.
