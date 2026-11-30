@@ -25,3 +25,7 @@ Reviewed `vercel-labs/agent-skills` at `063bee94c3f4df8453406c830b0a7df0f2860278
 The optional `metadata.json` is source-authoring catalog metadata and is not read by the installed workflow or references. It is not needed to execute the installed skill and does not replace the version-matched source references. The immutable source is documented separately from this Core adapter's original provenance pin.
 
 The upstream compiled guide concatenates topic files without rebasing their relative links. Core rebases those links in `AGENTS.md` to `references/<topic>.md` and `SKILL.md`; topic source files remain unchanged. Preserve this repair whenever the compiled guide is refreshed.
+
+## Reviewed refresh 2026-12-01
+
+Reviewed `vercel-labs/agent-skills` at `5a37a6329fbad3666c3207392a6a7c0110e92efb` (`skills_lock_hash`: `ead0425aadb0b73f1d11ef77204d0d12491a5d6c03debb52366e4c289f46a8e2`). Updated `SKILL.md`, `AGENTS.md` (preserving rebased `references/<topic>.md` and `SKILL.md` links), and topic references.

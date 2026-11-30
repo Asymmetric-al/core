@@ -5,9 +5,9 @@ source_path: skills/better-writing/
 source_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 upstream_skill_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
-skills_lock_hash: ef6843cbfcbafa62614b1a6e012c0b1ab6fd33eee0bdd84123cf49fe275c3a31
+last_reviewed: 2026-12-01
+reviewed_commit: 672ae44ace6aaed65b86cbb1e2fd6fbea0e79578
+skills_lock_hash: 4b022bcbeddcd9b6b86a7733ee217f93ff86408c306a8429741c39968538d9e4
 ---
 
 # Upstream: better-writing
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/better-writing/`, mirrored to
 
 - Source: `jakubkrehel/skills` at `4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63`.
 - Complete upstream skill tree: `skills/better-writing/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `ef6843cbfcbafa62614b1a6e012c0b1ab6fd33eee0bdd84123cf49fe275c3a31`.
+- Raw upstream `SKILL.md` SHA-256: `4e7f745ae1f6def19da579cbaa69f19d26ce7c5200d21e7bd14eb4e88fae51ce`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Brand Guidelines"
+  short_description: "Apply Anthropic brand colors and typography to artifacts"
+
+policy:
+  allow_implicit_invocation: false

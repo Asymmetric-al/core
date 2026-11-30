@@ -1,0 +1,6 @@
+interface:
+  display_name: "Diagram Design"
+  short_description: "Build custom HTML, SVG, and PNG technical diagrams"
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Design Review"
+  short_description: "Visual design QA audit and verified fix checklist"
+
+policy:
+  allow_implicit_invocation: false

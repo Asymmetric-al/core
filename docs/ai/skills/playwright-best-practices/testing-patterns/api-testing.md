@@ -46,7 +46,7 @@ export const test = base.extend<ApiFixtures>({
     const loginResp = await loginCtx.post("/auth/login", {
       data: {
         email: process.env.ADMIN_EMAIL,
-        password: process.env.ADMIN_PASSWORD, // pragma: allowlist secret
+        password: process.env.ADMIN_PASSWORD,
       },
     });
     expect(loginResp.ok()).toBeTruthy();
@@ -263,22 +263,22 @@ test("list response structure", async ({ request }) => {
 import { test as base, expect } from "@playwright/test";
 
 type SeedFixtures = {
-  seedAccount: { id: number; email: string; password: string }; // pragma: allowlist secret
+  seedAccount: { id: number; email: string; password: string };
   seedWorkspace: { id: number; name: string };
 };
 
 export const test = base.extend<SeedFixtures>({
   seedAccount: async ({ request }, use) => {
     const email = `account-${Date.now()}@test.io`;
-    const password = "SecurePass123!"; // pragma: allowlist secret
+    const password = "SecurePass123!";
 
     const resp = await request.post("/api/accounts", {
-      data: { name: "Test Account", email, password }, // pragma: allowlist secret
+      data: { name: "Test Account", email, password },
     });
     expect(resp.ok()).toBeTruthy();
     const account = await resp.json();
 
-    await use({ id: account.id, email, password }); // pragma: allowlist secret
+    await use({ id: account.id, email, password });
 
     // Cleanup
     await request.delete(`/api/accounts/${account.id}`);
@@ -311,12 +311,12 @@ test("user sees workspace on dashboard", async ({
 }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(seedAccount.email);
-  await page.getByLabel("Password").fill(seedAccount.password); // pragma: allowlist secret
+  await page.getByLabel("Password").fill(seedAccount.password);
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await page.waitForURL("/dashboard");
   await expect(
-    page.getByRole("heading", { name: seedWorkspace.name }),
+    page.getByRole("heading", { name: seedWorkspace.name })
   ).toBeVisible();
 });
 ```
@@ -350,7 +350,7 @@ test.describe("Error responses", () => {
           field: "price",
           message: expect.any(String),
         }),
-      ]),
+      ])
     );
   });
 
@@ -399,8 +399,8 @@ test.describe("Error responses", () => {
   test("429 — rate limiting", async ({ request }) => {
     const responses = await Promise.all(
       Array.from({ length: 50 }, () =>
-        request.get("/api/search", { params: { q: "test" } }),
-      ),
+        request.get("/api/search", { params: { q: "test" } })
+      )
     );
     const rateLimited = responses.filter((r) => r.status() === 429);
     expect(rateLimited.length).toBeGreaterThan(0);
@@ -537,7 +537,7 @@ test("state machine transitions — publish workflow", async ({ request }) => {
     `/api/articles/${article.id}/status`,
     {
       data: { status: "published" },
-    },
+    }
   );
   expect(approveResp.ok()).toBeTruthy();
   expect((await approveResp.json()).status).toBe("published");
@@ -613,7 +613,7 @@ test("GET /api/items matches schema", async ({ request }) => {
     throw new Error(
       `Schema validation failed:\n${result.error.issues
         .map((i) => `  ${i.path.join(".")}: ${i.message}`)
-        .join("\n")}`,
+        .join("\n")}`
     );
   }
 });

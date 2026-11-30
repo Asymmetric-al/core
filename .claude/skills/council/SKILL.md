@@ -36,6 +36,12 @@ them the request and relevant context. Every delegate stays read-only even
 when the coordinator is authorized to implement fixes. Collect their
 responses and summarize the findings, disagreements, and next steps.
 
+Do not wait idle. When a result arrives, check its findings against the code
+at once and decide what to fix while the other delegates run. Do not edit
+files while a delegate still reviews the same checkout. If the user's
+instructions mark a delegate as non-blocking, do not wait for it; treat a
+late result as feedback and do not record its score.
+
 Set a ten-minute deadline when dispatching each round. Cap it by any
 remaining time budget in the request. Use bounded waits or completion
 notifications with deadline support. At the deadline, stop waiting and

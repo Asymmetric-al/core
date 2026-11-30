@@ -291,7 +291,7 @@ test("validates required fields", async ({ page }) => {
 
   // Should show validation errors
   await expect(page.getByText("Email is required")).toBeVisible();
-  await expect(page.getByText("Password is required")).toBeVisible(); // pragma: allowlist secret
+  await expect(page.getByText("Password is required")).toBeVisible();
 
   // Form should not submit
   await expect(page).toHaveURL("/signup");
@@ -336,7 +336,7 @@ test("handles server validation errors", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Email").fill("taken@email.com");
   await page.getByLabel("Username").fill("takenuser");
-  await page.getByLabel("Password").fill("password123"); // pragma: allowlist secret
+  await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Sign Up" }).click();
 
   // Server errors should display

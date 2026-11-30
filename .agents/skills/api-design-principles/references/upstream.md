@@ -2,17 +2,17 @@
 source_url: https://github.com/wshobson/agents
 source_type: github
 upstream_path: plugins/backend-development/skills/api-design-principles
-reviewed_commit: 0874a27b17a22e2b7c2e2bcd725768e0803cad06
-skills_lock_hash: 1f6166c23c0a0f32d703c19d84b3c30c2873daefb9e8732339a009934fa17013
+reviewed_commit: c96b5f6552dba32e4492307493ee613581430715
+skills_lock_hash: 1dd2a1c2eb23b279f26375eb9244860c750fee49cfbe457cc07b3b658e75a475
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream source
 
-This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/0874a27b17a22e2b7c2e2bcd725768e0803cad06/plugins/backend-development/skills/api-design-principles) at the immutable reviewed commit above. The installed Core slug is `api-design-principles`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
+This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/c96b5f6552dba32e4492307493ee613581430715/plugins/backend-development/skills/api-design-principles) at the immutable reviewed commit above. The installed Core slug is `api-design-principles`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
 
 ## Core adaptations
 

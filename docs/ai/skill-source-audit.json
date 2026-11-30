@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-10-22",
+  "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 182,
-    "runtimePerClient": 233,
-    "lockEntries": 194,
+    "canonical": 192,
+    "runtimePerClient": 271,
+    "lockEntries": 231,
     "outcomes": {
-      "current": 85,
+      "current": 67,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
-      "updated": 135
+      "updated": 191
     }
   },
   "treeHashAlgorithm": "SHA-256 of sorted POSIX relative path, NUL, file bytes, NUL; symlinks rejected.",
@@ -29,6 +29,43 @@
     "lockHash": "Existing Skills CLI/tracked import hash; historical entries may describe adapted/formatted entrypoints."
   },
   "skills": [
+    {
+      "name": "accessibility-engineering",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "addyosmani/agent-skills",
+      "importedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "examinedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "sourcePath": "skills/accessibility-engineering/SKILL.md",
+      "rawSkillHash": "75890ff5b6ec110606d023905a2905294b5fd87de60ae7b5f675099ee24dcebe",
+      "lockHash": "6c9e5775e397995710f95131eda622d2ba79f7939cea10421aa0bd06c41b6a47",
+      "entrypointHash": "d3afe8f46440555549e26d4d8b5b82800a1306c2d64efc31c78f8ca7514e77b8",
+      "treeHash": "10332c6a3d117d8d62a865e414d7d9d3afaf7bc6b260d830e590508ec951bf15",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/accessibility-engineering/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+          "sourcePath": "skills/accessibility-engineering/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
     {
       "name": "accessibility-review",
       "status": "current",
@@ -72,17 +109,17 @@
     },
     {
       "name": "agent-browser",
-      "status": "current",
+      "status": "updated",
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel-labs/agent-browser",
-      "importedRef": null,
-      "examinedRef": "468c0526c884722afd9c10bcc0d5b09ed4c0c5d1",
+      "importedRef": "f70fe8d918b364ad735d5535c853893d15d32cdb",
+      "examinedRef": "f70fe8d918b364ad735d5535c853893d15d32cdb",
       "sourcePath": "skills/agent-browser/SKILL.md",
-      "rawSkillHash": "3a7520e64de2dfaa516b6721c001e84e06e3c06a187b82af029ae721540ebfac",
-      "lockHash": "228f87d57035100d9dc6efcfc05aafd4b6e3962adacaa04b8217ab2fadb15dc8",
-      "entrypointHash": "1d347c7b344056656e65783278a4a76a798abe014963f636d8777b418dff9328",
-      "treeHash": "d295f9a0fce705dbe42bdc83a638fcf17a0e12eceeaacd7c5e3349190206b1f0",
+      "rawSkillHash": "7d46deeb0101e84f8d70fd2e5cd18e3b6017edfb973607ff23e95e22c92ce73e",
+      "lockHash": "13d4c36e4147478e4749ece397f7a37c7ed04cd2697d81f37ba3c241431e085f",
+      "entrypointHash": "ea33f5469d41871d07e5c2dda45517a51acbfcc299df3f83849825c4c9e4cec5",
+      "treeHash": "9c45d254ced9cae71f449c878ff2ca8890c1cfcbb592debd1a01d205e09d321a",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -114,13 +151,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "resend/resend-skills",
-      "importedRef": "b2ae7b1798b70134faf679f35fc05b4331462988",
-      "examinedRef": "b2ae7b1798b70134faf679f35fc05b4331462988",
+      "importedRef": "7135798c12daeed1ac05b0f3be6377188b2f24bd",
+      "examinedRef": "7135798c12daeed1ac05b0f3be6377188b2f24bd",
       "sourcePath": "skills/agent-email-inbox",
-      "rawSkillHash": "b4aaeb24aeb4d34ccd48cdce0ab7f91a65aed60ced1704922c977d56add4ee93",
-      "lockHash": "b4aaeb24aeb4d34ccd48cdce0ab7f91a65aed60ced1704922c977d56add4ee93",
-      "entrypointHash": "b54aa4c6e6fe95d888b97a58e1e156a43015dfa8c3bcb45805decaa64011bde3",
-      "treeHash": "b3dc59e2ed67bc7bddb6acd68ca6957737228523be2cd591bfdf27a9d1205b0a",
+      "rawSkillHash": "8c24d49bec3ac23c3b51ec900a29fa5aeadb04b9b77009b09c2a9da29d26302b",
+      "lockHash": "4e2d8cfafdeacd8a7e4f27f0f1fbf676f3a73f63e688ed366bf7d7e068571680",
+      "entrypointHash": "e70b9b93a0d2623a9d3378a243e546672321b0198d4e4226fbd48d3f560342de",
+      "treeHash": "48d9369dfb423504d0f03add5bc82e1cef383a78e47b91707098b70c595d1cc0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -197,13 +234,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/animate/",
-      "rawSkillHash": "b8ede161270458e6ae2e45e8a1985373515d4c63de5568ddb0f9012d7634356c",
-      "lockHash": "b8ede161270458e6ae2e45e8a1985373515d4c63de5568ddb0f9012d7634356c",
-      "entrypointHash": "76521f6f42291f418e9d6dca4c01a06144283a23dda34ddaf344317366f71440",
-      "treeHash": "a78295a462654765f46ec5cfeb5deb5696c19e7de41c9672f838384b97b4598d",
+      "rawSkillHash": "4ce49ea635ec175b45552bae070ea07b2d6aa5367047994250c1c095b71c8585",
+      "lockHash": "4ce49ea635ec175b45552bae070ea07b2d6aa5367047994250c1c095b71c8585",
+      "entrypointHash": "c521047a37d24b11f166c9698bc0d0317093d4c60bc6761e8b055555169a4373",
+      "treeHash": "7d6225fa644cbbb65b05d1e255ae8ecd136c7e80a610e08e5e86a669725bc7a4",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -248,13 +285,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/animate-expo/",
-      "rawSkillHash": "9a01a91701e6563c67677dde6b66ab30f066a5341d42c21a90ba51d99679274a",
-      "lockHash": "9a01a91701e6563c67677dde6b66ab30f066a5341d42c21a90ba51d99679274a",
-      "entrypointHash": "685ad71bdbf03b723d296cb55b4387a23390aec9331001692ef50310659d08d3",
-      "treeHash": "dae314a7b48ca5d1216fe4d842789df83ee9e4bf82cd5ba12f5ec82c66a30f6a",
+      "rawSkillHash": "67e5d2ebe23b3edf52ce9d399532f2ead2bd7eff127919dd1c3bbe489b04dd4d",
+      "lockHash": "67e5d2ebe23b3edf52ce9d399532f2ead2bd7eff127919dd1c3bbe489b04dd4d",
+      "entrypointHash": "0cf4bfc8e3104d7f309d709f361d51453bd2e3a3c12a8b314d2e388f955a97e1",
+      "treeHash": "e01a7e9a6ecd72e2a81bcb30b8117eb2ae575cdaafe1611d7ad4f67856f9adc3",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -299,13 +336,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/animation-vocabulary/",
-      "rawSkillHash": "40d2b27adfdfeb0570a9f20e7d0255109d9233c50603878bcd0dcd04c923fd94",
-      "lockHash": "40d2b27adfdfeb0570a9f20e7d0255109d9233c50603878bcd0dcd04c923fd94",
-      "entrypointHash": "918574878ec11b972bed2b0589aad1d3fd6a9c284f781017a561b8b7ded21057",
-      "treeHash": "b40f946422e91ecf865eb1226557c54f0da5004d2e5f200ce1461998cd046957",
+      "rawSkillHash": "42df33f1583483cc441fcd76693b3399148602705d2e9b8a26665d6b1951cd0b",
+      "lockHash": "42df33f1583483cc441fcd76693b3399148602705d2e9b8a26665d6b1951cd0b",
+      "entrypointHash": "ba03b28616f67b44e5dbdd8a2d4957f0629b6f2e64d72146b29700ebbb3913a8",
+      "treeHash": "d1d4d3a04602cdfa3e35d482364fa3943d31d4d50f54523cf085d77dafb3dc5f",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -343,18 +380,55 @@
       ]
     },
     {
+      "name": "anti-ai-slop-writing",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "jalaalrd/anti-ai-slop-writing",
+      "importedRef": "63255f9bbb75a265dc5786a04535cd033f487756",
+      "examinedRef": "63255f9bbb75a265dc5786a04535cd033f487756",
+      "sourcePath": "skills/anti-ai-slop-writing/SKILL.md",
+      "rawSkillHash": "90d1ad351c51a033a079708a6ef2cfaea104c35806dd0dbfb46abe5836735211",
+      "lockHash": "9ce473319d8de19a601254f5408e1885fd1f04997df490c2671754a233a48a20",
+      "entrypointHash": "e7ab3d03be725bb1a87c68b571675c643c7315fbc1aefc23ac458d82203002d8",
+      "treeHash": "3759ff844110323729e054537933bd9a0d8bf68fc30d841a8eca7ef82f2149bc",
+      "license": {
+        "identifier": null,
+        "status": "upstream-repo-license-noted",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/anti-ai-slop-writing/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "63255f9bbb75a265dc5786a04535cd033f487756",
+          "sourcePath": "skills/anti-ai-slop-writing/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "api-design-principles",
       "status": "updated",
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "wshobson/agents",
-      "importedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
-      "examinedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
       "sourcePath": "plugins/backend-development/skills/api-design-principles",
       "rawSkillHash": "1f6166c23c0a0f32d703c19d84b3c30c2873daefb9e8732339a009934fa17013",
-      "lockHash": "1f6166c23c0a0f32d703c19d84b3c30c2873daefb9e8732339a009934fa17013",
+      "lockHash": "1dd2a1c2eb23b279f26375eb9244860c750fee49cfbe457cc07b3b658e75a475",
       "entrypointHash": "90d653a8083c4cc65c8d2edee268a249eea0415e7eeaa530cbc5e3d652b62551",
-      "treeHash": "f17f60cee030429cfa0ec955df5d3e631f672c424d2caae5fd84c89c100dd504",
+      "treeHash": "747ed1419d30f4ab1cd897aaa4fc66b2e5e4369cf67ad50221b0dffde248ba3a",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -407,13 +481,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/apple-design/",
-      "rawSkillHash": "77bb63b7043bb93aca2ff4ab040c249484eef35682bb6ff7163433c31d30adc7",
-      "lockHash": "77bb63b7043bb93aca2ff4ab040c249484eef35682bb6ff7163433c31d30adc7",
-      "entrypointHash": "9dded777dc3326667800c9e8341a06bbf2c3bcac515fdf6c4f8e33e83833d140",
-      "treeHash": "4f26dfdf4e4c02c4e4195c2accff43363cad94eb8eed9e1c0b4d0b9eb54ad8b6",
+      "rawSkillHash": "7fbacf928637e136da6d475358d0639667a3637ba772f03f8e815bb4c0b86946",
+      "lockHash": "7fbacf928637e136da6d475358d0639667a3637ba772f03f8e815bb4c0b86946",
+      "entrypointHash": "2806cbe0e9fa1354cd96b040c9afc715c9e2f6ea0d051d4d45a629de29606cfb",
+      "treeHash": "6721b717d5b2b06e72be07f6ea5df8cc0f97b67bdf3fa8639e5a74d30b9c5e1b",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -493,13 +567,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "wshobson/agents",
-      "importedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
-      "examinedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
       "sourcePath": "plugins/backend-development/skills/architecture-patterns",
       "rawSkillHash": "350caf22b856b7d2908a10a69a8cc13e743c757ba9838716051b4e29fc1d7595",
-      "lockHash": "350caf22b856b7d2908a10a69a8cc13e743c757ba9838716051b4e29fc1d7595",
+      "lockHash": "47bfefe7414168bd6a9132661c99614cf909374d8c15ae9cddeabb3b5a956567",
       "entrypointHash": "becef1cdd920463a790393254d57faf175e42539048fa7d435c3d0f2c60c9ce8",
-      "treeHash": "f8068192c80f116f0444e005e0aafa3fd1c33ca176a1a111c4070e5bd6c711de",
+      "treeHash": "48b83524abdd66bced0f32de2140ed9300196de6f9329facd3b09bebdcde262f",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -587,8 +661,8 @@
       "sourcePath": "skills/engineering/ask-matt/",
       "rawSkillHash": "1371f5ce005de0992a44b137748bfb960a56948aa9871b405fe9d90b24332e3c",
       "lockHash": "1371f5ce005de0992a44b137748bfb960a56948aa9871b405fe9d90b24332e3c",
-      "entrypointHash": "f5c8dee13ae6ed39b29716395b375e5f1640ef1fdf06256b0ce08f612e5864eb",
-      "treeHash": "d84015cf3231f9b09eeb8cbe3f43c09517d0d26553f6cee065103eb9c378ab8d",
+      "entrypointHash": "4e9cd596dc8ee25db14116c7acecd467207321ae230750bc5a711fb30c2e2054",
+      "treeHash": "42d6bda292af17d4c1fa3581b075a6058f8eb7cc5bf9bc424c1968ca3090bfd2",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -637,13 +711,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/ask-sonner/",
-      "rawSkillHash": "39f3ee185b3aa2cf70a689052ff078953ce7ba5915ed7a9391d232e9d4dcf57f",
-      "lockHash": "39f3ee185b3aa2cf70a689052ff078953ce7ba5915ed7a9391d232e9d4dcf57f",
-      "entrypointHash": "bb7e4bf4449633238b6789dd6216d67af116e9f6e7762ceb852d1b29dfa0f37f",
-      "treeHash": "7c4c9dad26e5f5b6e6090d125076ff4904d8a8f85ad02f04f2eb62195c54c173",
+      "rawSkillHash": "4350ebfef0437875de80cc989059900b21ad621ea09f4709cc2917e7dee82d46",
+      "lockHash": "4350ebfef0437875de80cc989059900b21ad621ea09f4709cc2917e7dee82d46",
+      "entrypointHash": "2a76967f0894491d3459aa7374a3b3ad29fa81b1aed0277d9d45f70798b24865",
+      "treeHash": "9dd47b80348b68d641afcb8b25d6b5e02a2be7c6b55c2e7e8a1d16a6c10f7688",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -925,13 +999,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-accessibility/",
-      "rawSkillHash": "df0cafe0e75a08548cf46a2a430f46c198e7e0ee9d46bdf7884c2afefb44b70e",
-      "lockHash": "df0cafe0e75a08548cf46a2a430f46c198e7e0ee9d46bdf7884c2afefb44b70e",
-      "entrypointHash": "6507e9a24143a9a480afdfc88e4aceedb47958826943067ed9e6fa367b7d85a4",
-      "treeHash": "86563b35923ccfc52f279e835c14c8c3dfcdd215da809eeb06243efbe298fb16",
+      "rawSkillHash": "7f943812c4f3e89372fc2b094f73148dc1eb424676e8532dd57730b89016e32a",
+      "lockHash": "c58a8f6204620abc02477d24aadcdee5814bee21c8a77f99e78791f239f20010",
+      "entrypointHash": "578606fc61373fbcbd710f8c90b06b7c60fefc5d2ecee70d3ef7ae76eb5fe877",
+      "treeHash": "53b1a9466a667f8dc5cf6acd262af6185091e5a5d86b56cc2111f6bf79e67798",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -986,13 +1060,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-colors/",
-      "rawSkillHash": "e74f1c413a4094dc2a73fb0baa0da2241465e01d593b0257ba995500df9b0068",
-      "lockHash": "e74f1c413a4094dc2a73fb0baa0da2241465e01d593b0257ba995500df9b0068",
-      "entrypointHash": "093e31831467964e03006bdeddaec9dbed15e936d2a970489f8441bdf7f2584d",
-      "treeHash": "19b9a50c7749b6c2e0dadf22ad4c8875e590e266f36165a4c066be4a863abdb3",
+      "rawSkillHash": "9337ae0216848e5fde233e6aa101c98286d8e70b967c5bd96bde08a29436b17e",
+      "lockHash": "5f4c4f67ccb94010522c97b8a6754f38c717c6f2ccf5cdf01a798a0ceda4888b",
+      "entrypointHash": "fe0c6614cbe93157e4b37913fc0f58bc33e7afe718884a57be6e91f4023c3ff6",
+      "treeHash": "547c554fdd3758897c8b67c1762039c9bd8b96fbb95f4c3fa24282d47238a0ef",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1047,13 +1121,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-interface/",
-      "rawSkillHash": "23416fef4d08e0417927b6eb6763b7b08ed832451abfb9e26ea699262a28abcb",
-      "lockHash": "23416fef4d08e0417927b6eb6763b7b08ed832451abfb9e26ea699262a28abcb",
-      "entrypointHash": "e6b42beeade1ac7baed90152fe12b46ad8c225f8f89cac73b446e36684d1064d",
-      "treeHash": "30fd8b988cd0ff5e9cb056e334237161bc6dddb50dce6af8e727d439d639d3d0",
+      "rawSkillHash": "e93f1b6e60337ccca0b7caaea9da7cc60ba9dd86b08f958e03b0d1defa23100c",
+      "lockHash": "f171c22072f6950897920c9bb65c2550073478baf66f19f8c9908c9340bda791",
+      "entrypointHash": "f843a6ab44056a90efb0ae266524cf553b67dcf762ce0db39578947c43d45f69",
+      "treeHash": "580064f84a929064cdb1488d8adb365a2f891283d569f30eaeb68d8f5f00d928",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1098,13 +1172,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-layout/",
-      "rawSkillHash": "8c5883ccb23c27c39b7c58d101154ff35e032410e0dc4794be9ab7fe070c2297",
-      "lockHash": "8c5883ccb23c27c39b7c58d101154ff35e032410e0dc4794be9ab7fe070c2297",
-      "entrypointHash": "b33ea8b1c95b5ec7e6d4839f87f7febc25af4a32952210f90b6fc416d7be8c7f",
-      "treeHash": "e931f3f2dddaa2f15f9c377e2cd891165e1e967266d9d1e8d3253df06cf99447",
+      "rawSkillHash": "59599cf3087df9c28a1ada41532274704d16b23a1486288609b8943516d5be31",
+      "lockHash": "32ab644a3565581c20ba90a64e3fe735913a56de385428ec336f98522806ee56",
+      "entrypointHash": "19531b6e586ce0a4090fa54e9b3f793b290efc249fe629b23591fd7a17092be1",
+      "treeHash": "cb5252f7e027f2cc4019ad1e1748bbccf20ed1ab2f462a7ed70f5c5b26d6dc12",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1151,13 +1225,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-typography/",
-      "rawSkillHash": "e60ca6467ba60e68f95ed2d2cfa35f2a850d96ef2a0c0d3fcfcfd9510e51f184",
-      "lockHash": "e60ca6467ba60e68f95ed2d2cfa35f2a850d96ef2a0c0d3fcfcfd9510e51f184",
-      "entrypointHash": "7f7b31ee538b8d53c94725260a88f394d9dff6d85e30857183fe5e2506bb5b48",
-      "treeHash": "2ca50f07139beb729b80996509ade3e6a577ffc6e749747013f08e9d40ad419d",
+      "rawSkillHash": "b3ce4facc8a774baa5b456d1f1958e91bf4b12e489789ea4308a25dcdc9bf2b4",
+      "lockHash": "74ee44f91f814dbf2caead88f5ada131dd4a8d55a41d72618e0f63d8c00d4231",
+      "entrypointHash": "6bea2e4104831476eb22d84b4d1ecad96d4da7fef5c8171ae0db42e86dcbb8f0",
+      "treeHash": "2499ca04e6bdc9e63135675cad16e50a6a80b370e22ee122b3d794291e1205fe",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1212,13 +1286,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-ui/",
-      "rawSkillHash": "fb9807bb5c59a3ca9d4a27b25f56b36e5596251d280fb30c4b7f2ff8b6f4fe2d",
-      "lockHash": "fb9807bb5c59a3ca9d4a27b25f56b36e5596251d280fb30c4b7f2ff8b6f4fe2d",
-      "entrypointHash": "9650b6521b2ee75e32656e29e5d099403be162005a97533ba347187b24b8f9e9",
-      "treeHash": "37190195a3b6d74f547a3b429d08a10810f3d354b8ce8978e7ce7ed1b7ebaf7b",
+      "rawSkillHash": "6e1d613ee9f8fd03cbfb9eb321252855779e88cff2c941e18f84b31f35faaff1",
+      "lockHash": "6927dbefbe570bfcd4214afe8b6ac63931640db1918bddbfb23363ddcd6c0517",
+      "entrypointHash": "cbc3b004a6d695c23c5fdcf6b411cf0811ddb0d016abb3fa8f469e3e5bfe0b73",
+      "treeHash": "8e9d77bbe638985fb82dae270340fef8892568b529202231e29fcdb589dada53",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1274,13 +1348,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/better-writing/",
-      "rawSkillHash": "ef6843cbfcbafa62614b1a6e012c0b1ab6fd33eee0bdd84123cf49fe275c3a31",
-      "lockHash": "ef6843cbfcbafa62614b1a6e012c0b1ab6fd33eee0bdd84123cf49fe275c3a31",
-      "entrypointHash": "744aa2be28d087f36032ee3d039eed02501b05beae11d7b2e7e356764ebba350",
-      "treeHash": "c6f075be74b9359f8bafa8ce250e79f35e44f1e9f33265a185194e0c8dc8fff4",
+      "rawSkillHash": "4e7f745ae1f6def19da579cbaa69f19d26ce7c5200d21e7bd14eb4e88fae51ce",
+      "lockHash": "4b022bcbeddcd9b6b86a7733ee217f93ff86408c306a8429741c39968538d9e4",
+      "entrypointHash": "475f5dd59828b215530c99f678240688339652ee23c5f7a30c3e4c7dce0be6c5",
+      "treeHash": "1462a2b140d017e98bb182596065650fce483ad8ed27e85dbeb40f388fbb683f",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1357,6 +1431,80 @@
       ]
     },
     {
+      "name": "brand-guidelines",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "anthropics/skills",
+      "importedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "examinedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "sourcePath": "skills/brand-guidelines/SKILL.md",
+      "rawSkillHash": "1120b3769e2985cefb3d25be981b1f914abeba57ae079b83c20c666c164fa9fe",
+      "lockHash": "e48840db6ea772ceecdb68b4e50f8cc77e2534b7580aeaf4a6fe6ee7bd845d7d",
+      "entrypointHash": "c6b018b4cf91b0106b247923e9c0ee1d091bc80590550771285c278f08347c54",
+      "treeHash": "5221ae3d69de413eb61b4e8dd1d3710de21e8082d4b588351782f3b15d16ca52",
+      "license": {
+        "identifier": null,
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE.txt"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/brand-guidelines/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+          "sourcePath": "skills/brand-guidelines/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "break-ui",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "emilkowalski/skills",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "sourcePath": "skills/break-ui/SKILL.md",
+      "rawSkillHash": "fb126d176f3b6bf7dfe71f2ae6620ab3dd81e6282c672a1801720055addfce18",
+      "lockHash": "fb126d176f3b6bf7dfe71f2ae6620ab3dd81e6282c672a1801720055addfce18",
+      "entrypointHash": "21a21b5116e729927e36480f93de661df5cad42affd41e7a776e31648d3458d1",
+      "treeHash": "2d0c94066f1f5acf4d6d099084073186464869593c565ccc716ad72c311380c3",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/break-ui/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+          "sourcePath": "skills/break-ui/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "bro",
       "status": "updated",
       "ownership": "canonical",
@@ -1390,6 +1538,43 @@
           "rawSkillSha256": "aa329d0ceeeecb6822a7174ad76bb07a7826a3c52ceb6a588dec4138815084bb",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "browser-testing-with-devtools",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "addyosmani/agent-skills",
+      "importedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "examinedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "sourcePath": "skills/browser-testing-with-devtools/SKILL.md",
+      "rawSkillHash": "e28dd45416e6df93f0db6fffeb3aa2477a0e48a22f8e05fd5bb1892484115bb6",
+      "lockHash": "4d2eceecc4549d78faa293a28c6a662d0c060dffbfa1b8805ee7572fffea1d9a",
+      "entrypointHash": "d01d29d237add6adb5ffc7be28558ddbd7f8ea4d6e62582f41dc942f515a5c66",
+      "treeHash": "cea2c0c7582b1695a4d9ea0fb5fd794d1e153e4eda2519e290f7037ea2f7de46",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/browser-testing-with-devtools/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+          "sourcePath": "skills/browser-testing-with-devtools/SKILL.md",
+          "upstreamFileCount": 3,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -1430,6 +1615,43 @@
       ]
     },
     {
+      "name": "canvas-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "anthropics/skills",
+      "importedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "examinedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "sourcePath": "skills/canvas-design/SKILL.md",
+      "rawSkillHash": "a1f288079624402f30682753c1d43920b6664785698d21d3e7aa197450a6448b",
+      "lockHash": "1f0341e58d0b1cfcd6b1bb86219ed6702027e6356aec952e6240b7bc85a1fe73",
+      "entrypointHash": "697bc24df394ddceb90063e44f313f16366b8db2134499ad718708b43f3d827d",
+      "treeHash": "b1d2879cc3c22a9b6bbb6e806a7d5081201b1fc83c303098971161b4907a66a7",
+      "license": {
+        "identifier": null,
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE.txt"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/canvas-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+          "sourcePath": "skills/canvas-design/SKILL.md",
+          "upstreamFileCount": 85,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "check-compiler-errors",
       "status": "current",
       "ownership": "canonical",
@@ -1463,6 +1685,43 @@
             "Complete installed payload matches reviewed source after repository formatting; local provenance or Core sync notes are retained."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "cinematic-shot",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "1weiho/cinematic-shot",
+      "importedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+      "examinedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+      "sourcePath": "skills/cinematic-shot/SKILL.md",
+      "rawSkillHash": "061794211a56b5e50e7abc1a55a21f26a99eb10ed32e3aa55e06e92829deecf2",
+      "lockHash": "3b73b6c53dccc3e0d1f4d7fd916bf09c7fa1f53d5d2943fc0797f8ced167eea8",
+      "entrypointHash": "2749d247847ff4dc91b64dc3d962e9fe14b423265a1bfebe3ade72e5569dc8c4",
+      "treeHash": "f6e997e719c6fdcc1648096fb1d373a683d80a430ce0134baaa75aab4c9ffffd",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/cinematic-shot/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+          "sourcePath": "skills/cinematic-shot/SKILL.md",
+          "upstreamFileCount": 6,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -1547,6 +1806,43 @@
       ]
     },
     {
+      "name": "clean-ui-shot",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "1weiho/cinematic-shot",
+      "importedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+      "examinedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+      "sourcePath": "skills/clean-ui-shot/SKILL.md",
+      "rawSkillHash": "6013a93a583f6a81bab900a85eaaf33930ec5ffdc70622789167072c753e2cc6",
+      "lockHash": "aa0ee0fac8c4ad7b71b316bc07229eda1d3d4b1d48c222420db3f828768fb76d",
+      "entrypointHash": "dc5f3a9194b186bc02eb8703ef846c0e01f74f2c848286a081680134e34f2471",
+      "treeHash": "9c6b1243c5e389776f5607d15617f33bb674caac26b1a72c8e17123604b1a298",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/clean-ui-shot/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "32d5067331dbbf43787406ac9b796388e1c78f71",
+          "sourcePath": "skills/clean-ui-shot/SKILL.md",
+          "upstreamFileCount": 8,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "cms-migration",
       "status": "current",
       "ownership": "canonical",
@@ -1592,13 +1888,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/code-review/",
-      "rawSkillHash": "09eb147f793e4647949edd32dbad278f0554dfb56e0d46b699cd4c2c55bf0357",
-      "lockHash": "09eb147f793e4647949edd32dbad278f0554dfb56e0d46b699cd4c2c55bf0357",
-      "entrypointHash": "96d42717b1519bbda17fdc45a42c153d492fa2b2ad974866243caba7c557088c",
-      "treeHash": "0691fb8a30361fe3c7c7f97f2a5b1cf3374d02c9d0484993d5f08468fddd6b46",
+      "rawSkillHash": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      "lockHash": "cf233fee7275f8d00b5d2f11da948738531eee9ae7cc8d5b13f815f39fef1c9f",
+      "entrypointHash": "ae1e447b2528010d59a7841881dd1ed0900d5f98313896bdbc8052291011a524",
+      "treeHash": "819f86848292809eecfe9c3bd454255bfdfd36c39b542c433db7fd51ce738b4e",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -1695,13 +1991,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/codebase-design/",
       "rawSkillHash": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2",
-      "lockHash": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2",
+      "lockHash": "667012327c54634ddc0fea22ccdf5d43c797b97038a6d4aadc09de29d50d0185",
       "entrypointHash": "5f0f9a507f74a9c709bd45f9034f64a46bc10395270bcc564b15dbf428bddf35",
-      "treeHash": "ec6b7f303f164cdca471818ec755ab03d6f91850a870dc22ab77fe4f4aab2e9f",
+      "treeHash": "215f3538fd5beb1edb483e7dc326a7c5c570bf7490a7cc9fb9deda9901f3aac3",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2068,13 +2364,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "t3dotgg/tstack",
-      "importedRef": "1085050f3baed1ac724caa4a8166145fb2ac88af",
-      "examinedRef": "1085050f3baed1ac724caa4a8166145fb2ac88af",
+      "importedRef": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
+      "examinedRef": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
       "sourcePath": "skills/council/SKILL.md",
-      "rawSkillHash": "598fb2c7cdd48ddd9643cb22999e1b624c357aa6579aa0af0e7268ae16a8a164",
-      "lockHash": "a1993f93b9157a8c73d4b8c16da267a3addd2bec94bcffb6b5f4caea23a8854b",
-      "entrypointHash": "e4cb2d138e4c5a2e04dca6b7cc3d0bc5a73fb313870e33cd71f8f264c8723a86",
-      "treeHash": "0eaae864f8302f1df0533823c05694a9d662efb9344d473d5603d1aa64708fa1",
+      "rawSkillHash": "91cab56e85ca2ce2920961b50931573890e0513adbc5a60b33969b1e2501251c",
+      "lockHash": "3a914b86431aa5ac8c0a57ef732a714ad3445a713fda96f4dd7c6f6625db4c3c",
+      "entrypointHash": "99503873a7f1600e0772c2eb484402cd9e7c2ac2bd873863e4d37c22969907fb",
+      "treeHash": "3ab11e25e3b199c929204f5f535bf901cadf2ab8a7660b39663368c2d2ed4b25",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2169,6 +2465,43 @@
       ]
     },
     {
+      "name": "creative-director",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "smixs/creative-director-skill",
+      "importedRef": "ac06eb255371da35d1db0a146dbfcca8c8857543",
+      "examinedRef": "ac06eb255371da35d1db0a146dbfcca8c8857543",
+      "sourcePath": "SKILL.md",
+      "rawSkillHash": "9c312234bf6ad35c61860a63f08724736ba66a7f96b653a1ac5210ae672eeac6",
+      "lockHash": "14acf7ee4c44313a1b6e6fbc05cd24ba3f9a96b0de9f7a50ad41dacbf1e7287e",
+      "entrypointHash": "abcfdfd656f57c86385c824f7703d1db171a5d1120047bcb144ff20069cd7f10",
+      "treeHash": "13d0261373ffc688b3f36dc34d1b2af99c572f0a6884dfd6adb127dac62c8f14",
+      "license": {
+        "identifier": "CC-BY-4.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/creative-director/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "ac06eb255371da35d1db0a146dbfcca8c8857543",
+          "sourcePath": "SKILL.md",
+          "upstreamFileCount": 597,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "delete-comment",
       "status": "current",
       "ownership": "canonical",
@@ -2210,13 +2543,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "wshobson/agents",
-      "importedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
-      "examinedRef": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
       "sourcePath": "plugins/cicd-automation/skills/deployment-pipeline-design",
       "rawSkillHash": "9a56bd9401c1dc8ef5a15758d7234f211193097ddb3895d46d1ddcd730687b18",
-      "lockHash": "9a56bd9401c1dc8ef5a15758d7234f211193097ddb3895d46d1ddcd730687b18",
+      "lockHash": "4b7898c826fc2247380b00a8c893c1af73ee465eb03afc7a84c9498577b34183",
       "entrypointHash": "299453e73fe14dbed89767eb9bce2d16ea70ef4fb3c674d0f225ce0071707abc",
-      "treeHash": "bd637c8b4870515d29ae6ae024801475df61586cdfc34d1e25fcb92f3be47a11",
+      "treeHash": "fd1db532b7f0c04e2e5fb4af5bd18f44789c5b01761155cef927ab809b5fdb15",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2254,6 +2587,43 @@
             "references/upstream.md": "e212765f72d553b3199cead89eb9a8921d05ec83e5a548be3c8451b3f0a8fc20"
           },
           "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+        }
+      ]
+    },
+    {
+      "name": "design-review",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "garrytan/gstack",
+      "importedRef": "dac70abdc0e1a7d0881642478c8e361d0f6a2fca",
+      "examinedRef": "dac70abdc0e1a7d0881642478c8e361d0f6a2fca",
+      "sourcePath": "design-review/SKILL.md",
+      "rawSkillHash": "9f2018c9ac8562f849cab33818d2f7c6705a7653060f7d25da4ee956fde3bf54",
+      "lockHash": "c4dcb099aa71128a3c3c1997a9bbbbc6b2995e53ab607d2a1968855066afe220",
+      "entrypointHash": "b9a90973b93dfdd72571f1b8affa5f94edd27bcb52911eb78df7a90c4cf0c8d2",
+      "treeHash": "c7182dfb6fd84d82357eccd46fb03af6d6c4a3e2bda42cd525c10827f4249ebe",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/design-review/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "dac70abdc0e1a7d0881642478c8e361d0f6a2fca",
+          "sourcePath": "design-review/SKILL.md",
+          "upstreamFileCount": 16,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -2529,6 +2899,43 @@
       ]
     },
     {
+      "name": "diagram-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "cathrynlavery/diagram-design",
+      "importedRef": "795eec47fd376e5dda0b9e056a49520060cd2f13",
+      "examinedRef": "795eec47fd376e5dda0b9e056a49520060cd2f13",
+      "sourcePath": "skills/diagram-design/SKILL.md",
+      "rawSkillHash": "1a197a0adf91872df000de734166fcfaefe31ae428811a970ea363efa99f4600",
+      "lockHash": "e5cc84e069dec306d80c4dcd15343573a33b72997e9877c98eb93ac516ed3051",
+      "entrypointHash": "759e79b01ae14460eb48636873f603f12fa708e9a8be770bc7acda95d355b9d2",
+      "treeHash": "6db8f3c55549aaa6b0c53218f756de24164a735bfcc621c933ec1bd1c360b227",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/diagram-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "795eec47fd376e5dda0b9e056a49520060cd2f13",
+          "sourcePath": "skills/diagram-design/SKILL.md",
+          "upstreamFileCount": 329,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "domain-model",
       "status": "current",
       "ownership": "canonical",
@@ -2575,13 +2982,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/domain-modeling/",
       "rawSkillHash": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3",
-      "lockHash": "7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3",
+      "lockHash": "0b5e9d4a5594195fa4cd5cde621e3b6dbbb3b9d43190d23933e612af3b8c4cd4",
       "entrypointHash": "703a801331782dbf388908e08e31f00aedd0126c8f1c800174b3728a316488bf",
-      "treeHash": "1da162453f337b06f955c075b001c63d7daf37afd99a9ad29291be5637187fc6",
+      "treeHash": "7d44dea752b84ced4b88163e4b2041f88d6d4a603733dcbe4c504a56e956e2f8",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2685,13 +3092,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/emil-design-eng/",
-      "rawSkillHash": "ffbe68e6007fb42cb8149f089b400a1ca007d59ba23e8948e2be4476f3175939",
-      "lockHash": "ffbe68e6007fb42cb8149f089b400a1ca007d59ba23e8948e2be4476f3175939",
-      "entrypointHash": "10a36c47e637b1506f5c6aebeeee1712f189257cbf1de1e27197a346ae2d0653",
-      "treeHash": "6416adabfa42d11d8f354e4ca405af3b55990da14d6f0270785b38cfb380c3d3",
+      "rawSkillHash": "cdbfe467e6c9a4940c3a19e795cecf1ba659378d7412e06c245c6ae49da47da6",
+      "lockHash": "cdbfe467e6c9a4940c3a19e795cecf1ba659378d7412e06c245c6ae49da47da6",
+      "entrypointHash": "b561dd43f2616e9da1e266a56dd0097eeb930aa37a66603ed07fa076469ccf66",
+      "treeHash": "8511bc22ef3005f29e105aa1943dc46fc6a965a1fbca5fff5216e287a963fbda",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2765,13 +3172,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/prototype/",
-      "rawSkillHash": "bba39c955eb1871c5a02733976ceec5d0324198e0812e667604756489c89f7b9",
-      "lockHash": "bba39c955eb1871c5a02733976ceec5d0324198e0812e667604756489c89f7b9",
-      "entrypointHash": "dde4f8e0f13ec9418cd52594c87841ef3d73fbe6c4f6ce3f2028febc74c789cd",
-      "treeHash": "b2d5d1c1aabb016cff56d667a183a272c239b16f9a00b436944665208f1e91b9",
+      "rawSkillHash": "30def86c5a5a0794a954b2a046d24c847c7129f316d79892abff73d54d79adc0",
+      "lockHash": "30def86c5a5a0794a954b2a046d24c847c7129f316d79892abff73d54d79adc0",
+      "entrypointHash": "419009f6e8ea253f47e2c79d2101d1ec491092165cf2fd04146371a12f55f081",
+      "treeHash": "2c5e0a2ba42b5c285e1a2c78b119788e616721bc4f653f8c252bba9d13a981a2",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2812,17 +3219,17 @@
     },
     {
       "name": "eve",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/eve",
-      "importedRef": null,
-      "examinedRef": "f5b36b3da5e84c233eccc2fa7151a4472cdd6934",
+      "importedRef": "859d6dbe2f7123403507d7590b19a5834ac7fcd4",
+      "examinedRef": "859d6dbe2f7123403507d7590b19a5834ac7fcd4",
       "sourcePath": "skills/eve/SKILL.md",
-      "rawSkillHash": "35a7c82f96e20871ff91e9a3a0054ac110f341d35050ed72cd79f441fb9be8a6",
-      "lockHash": "79a1e606ecf33eed33c1f3adc1cc266de391e19aa9237ca37e4f3aa3fba6b228",
-      "entrypointHash": "8fc30f6233940b843bfa1d27d2bf393622058368b88d4e3533acf4e74e46da6b",
-      "treeHash": "898858df51eacc4a812eb622c872dc174d13ba39b8c61d64ce62b2726947ac2b",
+      "rawSkillHash": "0630c116d455dec7842b6025734ebffd03bda2ad8b0e88d5dce05927b55678e7",
+      "lockHash": "d61bb9d3bedc5a49b97983157983d4169e80a0026e801cd145d59d5d6b0b5362",
+      "entrypointHash": "9ededb4eb66d9bda5940ee42bc39d81fbb6f78ff739523a59110b38b35a46b41",
+      "treeHash": "04e3712744a69e85f03c4d11331a9c20c95e8aaebc53a3d6c11429abdd6d4365",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -3485,13 +3892,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/productivity/grilling/",
-      "rawSkillHash": "befdff1e27a1dfe2a294d5871169ac1afe16d983911daa4f32627514a48c1e15",
-      "lockHash": "befdff1e27a1dfe2a294d5871169ac1afe16d983911daa4f32627514a48c1e15",
-      "entrypointHash": "befdff1e27a1dfe2a294d5871169ac1afe16d983911daa4f32627514a48c1e15",
-      "treeHash": "37d63f4baa564043012c2e9c20e628174ef7e97c4f0aa19c735aea177e0b8f55",
+      "rawSkillHash": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+      "lockHash": "823f08ad33368a9626991e6782f7ae14b958e39ef8503f6bdb3b98a58d237a58",
+      "entrypointHash": "a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+      "treeHash": "124b39e8b65d0c708f4a0327654aa44b2aca3fa7bf2c4b2fb3961ccc20c7750e",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -3582,6 +3989,43 @@
       ]
     },
     {
+      "name": "heydamir-unslop",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "heydamir/unslop",
+      "importedRef": "620163eedb3529d9cd23a3994ed8d287d06f760d",
+      "examinedRef": "620163eedb3529d9cd23a3994ed8d287d06f760d",
+      "sourcePath": "skills/unslop/SKILL.md",
+      "rawSkillHash": "54e74d73afedb70dd556495f03a13ab7a5724b948cad20c3c7452684f3cb65e9",
+      "lockHash": "8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386",
+      "entrypointHash": "6d78341924ab6d8b5cec7c0f021ef6681ea0502a1ee232b53bf5c0299ea0ed72",
+      "treeHash": "178698a46c7a978906529c50428ed6246132723e61c84e15d492bf109d5985e7",
+      "license": {
+        "identifier": "CC-BY-4.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/heydamir-unslop/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "620163eedb3529d9cd23a3994ed8d287d06f760d",
+          "sourcePath": "skills/unslop/SKILL.md",
+          "upstreamFileCount": 18,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "how",
       "status": "updated",
       "ownership": "canonical",
@@ -3615,6 +4059,43 @@
           "rawSkillSha256": "6cadb05df7d418ba7b0af1500d1b8847f928235cef9e10ec88e178108f036e8d",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "humanizer",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "Aboudjem/humanizer-skill",
+      "importedRef": "ae6ce56474cd68d1eb130f1a4c9984a7befcafc2",
+      "examinedRef": "ae6ce56474cd68d1eb130f1a4c9984a7befcafc2",
+      "sourcePath": "skills/humanizer/SKILL.md",
+      "rawSkillHash": "3ef16f1ed803ca8e07ec79aa4bf0344bc1d8eac8446bcd5db0229b716920cc78",
+      "lockHash": "edc9f8d8ca011a7baef2638c88e04c2e7803a596a1e6f4bab771ff211be97b5c",
+      "entrypointHash": "a56979ae4d11070bb1eea7e57b69b8ac1479c352ed10638d5ecc2c3e3bb9a630",
+      "treeHash": "5bc120754939b1bf2d85c7fb7bd2a6dd3e91eea7821a9d4ebc64998405089bca",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/humanizer/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "ae6ce56474cd68d1eb130f1a4c9984a7befcafc2",
+          "sourcePath": "skills/humanizer/SKILL.md",
+          "upstreamFileCount": 9,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -3709,13 +4190,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "pbakaus/impeccable",
-      "importedRef": "8644175285360c166e57b1e35ecadfbc85ff5209",
-      "examinedRef": "8644175285360c166e57b1e35ecadfbc85ff5209",
+      "importedRef": "e133001fee028d577d3640aecc107f4d6805cf34",
+      "examinedRef": "e133001fee028d577d3640aecc107f4d6805cf34",
       "sourcePath": ".agents/skills/impeccable",
-      "rawSkillHash": "88e9a46a91b6ddd1059f03f578bd0f9bbe6d212d6a395124379b9bb5c97c5cf2",
-      "lockHash": "88e9a46a91b6ddd1059f03f578bd0f9bbe6d212d6a395124379b9bb5c97c5cf2",
-      "entrypointHash": "9f9e86b7bfda7a223f7ba65e599af2374075b8f7c62cb26937ba084154b61e50",
-      "treeHash": "a4daa9b5418e27f1b044a6fe321a6624925e728933df83549d7e0394025b2a27",
+      "rawSkillHash": "fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d",
+      "lockHash": "fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d",
+      "entrypointHash": "ca3a3ab6f58e4623fc148027374d72ce5fe5b5418c4f435bcf002d577bc33d90",
+      "treeHash": "9615c2d122dd0f5cd8772bbba1b1f68c14d1bd0d0ff130585dbbe3d66cf9e2c2",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -3864,6 +4345,43 @@
       ]
     },
     {
+      "name": "implement-spec",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "mattpocock/skills",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "sourcePath": "skills/engineering/implement-spec/SKILL.md",
+      "rawSkillHash": "1993a473cec40ac85d081c112cdffdc63ec3267c2e412055ad09e013a2f623d1",
+      "lockHash": "5e643602870ecf6a47818ba468fff5d30fe4a1e660f3dec79346f6de85006d5b",
+      "entrypointHash": "8bc65ae2b53c4075f910a91b36dc04169fa3555c82f70c30d70ab63e4713dde8",
+      "treeHash": "4af3370194dee24c21f6c342b65c3837cd3a9c65eb7c7e1e78a87d5b4c027ba7",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/implement-spec/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+          "sourcePath": "skills/engineering/implement-spec/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "improve",
       "status": "current",
       "ownership": "canonical",
@@ -3937,13 +4455,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/improve-animations/",
-      "rawSkillHash": "73962447464433476343e2c12cd08ab39cc99a9e5f3c118c5fb54ed897574ef6",
-      "lockHash": "73962447464433476343e2c12cd08ab39cc99a9e5f3c118c5fb54ed897574ef6",
-      "entrypointHash": "3fa446aafb3f47848a30b9b07f518e2b0d3619802ee72e3869562c404a8a35bc",
-      "treeHash": "6ec506f2ee06ca88690cee75c8240c69c2a2ffb8b3b4f208ef3ed47fcacc1d92",
+      "rawSkillHash": "632be90e04261192112571b05abd5708fbb846808a4a7780717ee206daa6c6f6",
+      "lockHash": "632be90e04261192112571b05abd5708fbb846808a4a7780717ee206daa6c6f6",
+      "entrypointHash": "b144f988bbcca6dd2f3e4011ff6944ab9c724cc9c1477da3be2934771e9f5e88",
+      "treeHash": "7faf62f2ed180c2c6f009d21f8a653af62743792540cb8d267078dab86515660",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -3990,13 +4508,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/improve-codebase-architecture/",
-      "rawSkillHash": "552240a5ab5cec6b67c15dd1ad6e9f6962b1bca6ce870059a8c2713760c20392",
-      "lockHash": "552240a5ab5cec6b67c15dd1ad6e9f6962b1bca6ce870059a8c2713760c20392",
-      "entrypointHash": "18b4a3bab0b6e6c526f66bd4e24a7cd84ec5baafe31fa56ed7604297f263bf02",
-      "treeHash": "1523869d9ea09906a3c2a95818b86851e7bbbe25faa3f56e7c2dc5050e926668",
+      "rawSkillHash": "35b03a3db61e0f5aa333ea59b54963e45a3d2ace6649b2ef4f9576603e2582a6",
+      "lockHash": "499043a54914592b8d40160e0ecae3787452869aed4fce50c3e574c1926329d8",
+      "entrypointHash": "9237795dda474ccc1708d7394de937748fbcdf0af07841043a9702e3784958c0",
+      "treeHash": "d0332d7d1f4e276b957db70774615581092bc46e89aa05f1690d86d6db7888cd",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -4038,8 +4556,45 @@
       ]
     },
     {
+      "name": "improve-react",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "millionco/react-doctor",
+      "importedRef": "b6ba66ef427bf81995555e380eeba679f8b5d305",
+      "examinedRef": "b6ba66ef427bf81995555e380eeba679f8b5d305",
+      "sourcePath": "skills/improve-react/SKILL.md",
+      "rawSkillHash": "c50776c79e15f53dd7769b4a4d33c3d9f1723d7f23064201e37086d15910d9ac",
+      "lockHash": "ee6095448a511e2507528caae7ba91c5dc462464b603196c5b1931d4924a371a",
+      "entrypointHash": "18fc8aff26f9cb167d61e5a538b8780b3ac9fb55098b294a3e0ed466ce964dc4",
+      "treeHash": "0ca720bbcc8e7ae1491980d4875bcc8740a444c9394fa4c7f6dda07ad29a872d",
+      "license": {
+        "identifier": "NOASSERTION",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/improve-react/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "b6ba66ef427bf81995555e380eeba679f8b5d305",
+          "sourcePath": "skills/improve-react/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "inngest",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "Core-authored adapter or router",
       "source": "Asymmetric-al/core",
@@ -4049,7 +4604,7 @@
       "rawSkillHash": null,
       "lockHash": null,
       "entrypointHash": "dedcd86d195c4e5a054c7d03ca528a6ce07f28ab28beaa8f5d1f25eccebf2c9f",
-      "treeHash": "854704f9c41699b6703d7662ecae87948fab3182c7dcc8b84a419fe44d4c3b7e",
+      "treeHash": "0ded4e0faee4ceb57d11bef59814813191cfea9fe2171d3211220bc2d0d59801",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -4100,17 +4655,17 @@
     },
     {
       "name": "inngest-agents",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-codex-plugin",
-      "importedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
-      "examinedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
+      "importedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
+      "examinedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
       "sourcePath": "plugins/inngest/skills/inngest-agents/SKILL.md",
       "rawSkillHash": "d751c531e9d5c11716dc9fe2085dd9d7ff8f2700b72d20ac1ffd3d25dafc9643",
       "lockHash": null,
-      "entrypointHash": "df6827ce02d053d026ba217b7deadd01200cb6d07f508b89439af5a2a7f959fd",
-      "treeHash": "310ee1ca5329437acf9f348535a04d19a2572eb0621a86f9566c0451bc77e9c6",
+      "entrypointHash": "4a8f09e04584685aa846d297de6812fca1610dc615c8833a1046e10fcb76c676",
+      "treeHash": "d4e7b1741e899e7220dc19175806709972b390fe11c3cf1155b9e51101b2abd9",
       "license": {
         "identifier": "MIT",
         "status": "historical-attribution-only",
@@ -4132,12 +4687,12 @@
     },
     {
       "name": "inngest-api",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-codex-plugin",
-      "importedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
-      "examinedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
+      "importedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
+      "examinedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
       "sourcePath": "plugins/inngest/skills/inngest-api/SKILL.md",
       "rawSkillHash": "eb8d30d50992941fcea40259303f15facb2c1876d6a28a64e59c412793151ce0",
       "lockHash": null,
@@ -4165,12 +4720,12 @@
     },
     {
       "name": "inngest-api-cli",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-codex-plugin",
-      "importedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
-      "examinedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
+      "importedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
+      "examinedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
       "sourcePath": "plugins/inngest/skills/inngest-api-cli/SKILL.md",
       "rawSkillHash": "b30de2ed96222d6f9c65ee1ba804991f01a3f2edb5fe7a2129b3f28281721b17",
       "lockHash": null,
@@ -4197,17 +4752,17 @@
     },
     {
       "name": "inngest-brownfield-audit",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-codex-plugin",
-      "importedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
-      "examinedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
+      "importedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
+      "examinedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
       "sourcePath": "plugins/inngest/skills/inngest-brownfield-audit/SKILL.md",
       "rawSkillHash": "a7e5de8179d6b7cc496f838bfb9a62c42cde6d6a9db2545c9adf8bed0ab14cf3",
       "lockHash": null,
-      "entrypointHash": "051ce0d2bc82fc9b902e504a0c4cec2464639f341edc9953bfe736e4f9742d79",
-      "treeHash": "5b60f7e153a03d43505e5d9d9ff2d8f23b5a2a638a0556601e8ac577e9eaadd2",
+      "entrypointHash": "463291965ddc3676193b2511ef20bdcb5f2c0408ee6039685d4ea9d0e2d147f9",
+      "treeHash": "3b4abee44c71d22b7773f7cee47f74f6a42547fad71089387cb78cb5fadf39aa",
       "license": {
         "identifier": "MIT",
         "status": "historical-attribution-only",
@@ -4229,7 +4784,7 @@
     },
     {
       "name": "inngest-durable-functions",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4238,8 +4793,8 @@
       "sourcePath": "skills/inngest-durable-functions/SKILL.md",
       "rawSkillHash": "ed27ddd313a31a504d6852144888fdf965b25f9e9d1b5ff479bb7c4c8114eac3",
       "lockHash": null,
-      "entrypointHash": "d85ef2999fd64f05d8131effd147b7e1d1423cc81796af103c5fe4b6af25381d",
-      "treeHash": "00325925584f3074ea2845acdc3ff5673504e44fe2d12407ecd5250e68f751e2",
+      "entrypointHash": "a3309f427af261b5717a9c467aae29d0afe0126a72d0556813885c19c11ee59c",
+      "treeHash": "c2802b700d7de83a04e42dfadb228d1e4ce4a59a3be540e0ebee419975d6803a",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4261,7 +4816,7 @@
     },
     {
       "name": "inngest-events",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4270,8 +4825,8 @@
       "sourcePath": "skills/inngest-events/SKILL.md",
       "rawSkillHash": "3ae75749e8435c8bfa8e98d799dda13e25489d886c4da22f9dddd356c1da6224",
       "lockHash": null,
-      "entrypointHash": "696ae90cf8a4e78d23dca3082119d7400f0f01a00b093b97836a8566b6c92282",
-      "treeHash": "b5bbb18f67603b5e30f60b8a0e602113284843fef997c89ffbd4feb9daeb91f4",
+      "entrypointHash": "1bf45acdf15ae6d58871beb43df371632b4a6e530d5f2c7c5448bbf7bd682249",
+      "treeHash": "4de198b25c5cd4ab70b7d9a3f1247cc4dd7657c1cffb137d9bff3f969bf67d7d",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4293,7 +4848,7 @@
     },
     {
       "name": "inngest-flow-control",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4302,8 +4857,8 @@
       "sourcePath": "skills/inngest-flow-control/SKILL.md",
       "rawSkillHash": "be1891d43213ec8841155d15998472c77196e38645d6d82d40645033903429d4",
       "lockHash": null,
-      "entrypointHash": "7c50e9816e31a1e3c6520936c466aa262502112102b7542b7f75b836e553a14c",
-      "treeHash": "eaf3fd7c717f3a69e6a52aa54e25a77623ad9fdfef299d46e38908ec574fd128",
+      "entrypointHash": "2b0a664fe3714e24cf8aa9fc173991f79f2714c471eeb3ca0d8acf5494a8ad4f",
+      "treeHash": "3300039204b9b9c3bc47f85c6f932b32eadcbd34cf6bdbd42de8b1e534250d80",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4325,7 +4880,7 @@
     },
     {
       "name": "inngest-middleware",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4334,8 +4889,8 @@
       "sourcePath": "skills/inngest-middleware/SKILL.md",
       "rawSkillHash": "7870d820b8c98550addf0b7f241dc1864a813db5a9489671f6478676884807b5",
       "lockHash": null,
-      "entrypointHash": "e82edff0a100b4d6c6e54348fd07daaa14e76af953a24188d425b1d897a20a5c",
-      "treeHash": "87d2cbbf49d454fd221335300e04e799640d6c0e1c8d7453dbd33e60d93f87e7",
+      "entrypointHash": "f08603aafa9f2888511a25d4ec75eb50d4cd5bff210c27dcdac347c2675a1485",
+      "treeHash": "f49c9e3294d371bfd6cf9eb1cfd17013a7b8372b4ea6c5e40eeaf81903275cdc",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4357,7 +4912,7 @@
     },
     {
       "name": "inngest-realtime",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4366,8 +4921,8 @@
       "sourcePath": "skills/inngest-realtime/SKILL.md",
       "rawSkillHash": "06dafe6555074384a99a76dee615a1146a9f6290ac2f7ab03e1019570b788bb9",
       "lockHash": null,
-      "entrypointHash": "d4bc7998a0f856c9324ea2f3eba8885ae1cd811446f3cd99e4f76be61ab0bc60",
-      "treeHash": "006198e9f829bf0517847c9d8678490097a88bb949f6fd8a14ed95a8c3d0c935",
+      "entrypointHash": "50e18424c5def979b5710c2d8008ed89a3a4007e12568888bfad4a1453541a49",
+      "treeHash": "2ec6e5201b18e730c0a7d4a61d4cc6bdf1373e966680af5af06d51841dc468f0",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4389,7 +4944,7 @@
     },
     {
       "name": "inngest-setup",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4398,8 +4953,8 @@
       "sourcePath": "skills/inngest-setup/SKILL.md",
       "rawSkillHash": "5a505fe5bf2acc6a24c22b927064c7dd69f167872245440517a78e709b021860",
       "lockHash": null,
-      "entrypointHash": "b9b37cd3ce927e5fe149935573fcc9eaa9e1d0d3f45b4f513b8e1b0c5d942ee6",
-      "treeHash": "5f222c0276dfde8ddc18a6183c3cfcc550a839a4a5c838c155ef38450bea34a1",
+      "entrypointHash": "587092c5685397ed640e92f75789f9d0ff6770d61bcd699afb62987a3aa5062b",
+      "treeHash": "4751e654a246cbf014193f96c01d8abb51aa51074db2eea450ab9d1798d1050b",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4421,7 +4976,7 @@
     },
     {
       "name": "inngest-steps",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-skills",
@@ -4430,8 +4985,8 @@
       "sourcePath": "skills/inngest-steps/SKILL.md",
       "rawSkillHash": "8745ab2abccd73f23496a1d07518023ea36c970e472d3e8296126d816c9bd082",
       "lockHash": null,
-      "entrypointHash": "4ed1665d718b9b3a128ca966c078ba586353510408969ff558e59748dd4a9070",
-      "treeHash": "3054b19cecc9fc6186963b4deef2fa533ab2ee577964cff68c4b399636829343",
+      "entrypointHash": "5da4505f63336d4dc09a3917e235d7463823d52876778761bd5633a2b42eda8c",
+      "treeHash": "87724cc44b09f3b8ab567ee42f73fb2692e7957c97281095cf1241485ed81d72",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -4453,17 +5008,17 @@
     },
     {
       "name": "inngest-v3-v4-migration",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "inngest/inngest-codex-plugin",
-      "importedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
-      "examinedRef": "351e14c55a01f3924ab47f9feb69bae615b8bb52",
+      "importedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
+      "examinedRef": "c6fb94699c9ead893170cc510721fdcf3471460a",
       "sourcePath": "plugins/inngest/skills/inngest-v3-v4-migration/SKILL.md",
       "rawSkillHash": "cce619feff7299e68acf4a0fe47baea0a600c53715f0c19327b39752cbde7391",
       "lockHash": null,
-      "entrypointHash": "5297dcc1bfc350f3153fa13e2657a0772925f7f5e21f9746bb47e523d1a661d1",
-      "treeHash": "824b7b9b18ece119c501a153762779c5e836632fa53634259feb283c7b8b95e8",
+      "entrypointHash": "eb929e27fb5d19bdca3c6c2e28705763c1a3671108f960e37fc4b8e5314c62be",
+      "treeHash": "cb7a91669f1943f7b7c64b754eadf540999c01a7940529c9459464c212fa1875",
       "license": {
         "identifier": "MIT",
         "status": "historical-attribution-only",
@@ -4480,6 +5035,43 @@
           "url": "https://raw.githubusercontent.com/inngest/inngest-codex-plugin/351e14c55a01f3924ab47f9feb69bae615b8bb52/plugins/inngest/skills/inngest-v3-v4-migration/SKILL.md",
           "rawSha256": "cce619feff7299e68acf4a0fe47baea0a600c53715f0c19327b39752cbde7391",
           "claim": "Exact official pinned source reviewed by targeted refresh; Core overlays retain installed workflow compatibility."
+        }
+      ]
+    },
+    {
+      "name": "interaction-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "wshobson/agents",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourcePath": "plugins/ui-design/skills/interaction-design/SKILL.md",
+      "rawSkillHash": "87f2765ed1deeef3f1c06f9e4338ff103c391c6c4adcdffc885f3516b7c34ff2",
+      "lockHash": "7d680bfa634fee2b22de66a0d900f03d6f22c0d59969255e19f23f0c6d0d6b3b",
+      "entrypointHash": "84eb4fe26b19d1b6add23a2455af6c9372f82554ced6784a9701c2f37aea05bd",
+      "treeHash": "1c0f1d4716595f0a630f79ca60914642226e4a7bb5c35f61abe5131101c813f1",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/interaction-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+          "sourcePath": "plugins/ui-design/skills/interaction-design/SKILL.md",
+          "upstreamFileCount": 6,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -4539,13 +5131,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "jakubkrehel/skills",
-      "importedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-      "examinedRef": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
+      "importedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+      "examinedRef": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
       "sourcePath": "skills/interface-review/",
-      "rawSkillHash": "8977988d63d7c17b8b0cd334ebd722d4e2dff00af0f152de2bc6f100d13d59ce",
-      "lockHash": "8977988d63d7c17b8b0cd334ebd722d4e2dff00af0f152de2bc6f100d13d59ce",
-      "entrypointHash": "56dd905e6a97b22ef93970222817d985992a69529860a0252f136e3bdd8caf6c",
-      "treeHash": "a7b8c10417b8285b2473ce532dc56710203fd7437edf0ebc1fd1688695a32104",
+      "rawSkillHash": "57dbc1dae8b3386a4dbd8ff8b359af255af4b9d3abea905a8959544a10b8efea",
+      "lockHash": "650d268deeb5cef2bfe94f7fb22c0c3b0ec383fe2db8ecfa69b3897b0ca9afe6",
+      "entrypointHash": "d511978e8d0a285c0fbdef64ff5273d9d66f651c5ae1ea4ec490fd03293de50e",
+      "treeHash": "8cf6c116db46f19b861184abd51f849f622c2429260386b8bfde578b3666ebb5",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -4624,6 +5216,43 @@
       ]
     },
     {
+      "name": "learn-taste",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "emilkowalski/skills",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "sourcePath": "skills/learn-taste/SKILL.md",
+      "rawSkillHash": "d624b8cd475eec24c5dc3f49b0380b56c8dab8399df11b92d7c9685aa8d4d33e",
+      "lockHash": "d624b8cd475eec24c5dc3f49b0380b56c8dab8399df11b92d7c9685aa8d4d33e",
+      "entrypointHash": "98411b5f04e763aa028a667a39d0fd2f75f5684e65d1b264d82ab26288a65a48",
+      "treeHash": "6dc08fdfcc40db5fa162b4650adcf91242e65e96c790687e262271e5e81d25bc",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/learn-taste/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+          "sourcePath": "skills/learn-taste/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "lint-and-validate",
       "status": "current",
       "ownership": "ecosystem",
@@ -4673,6 +5302,43 @@
             "scripts/type_coverage.py": "e654d5eeae187976700da0739b4e62f35e2829d3c61b88cd08da19b99eb164f9"
           },
           "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+        }
+      ]
+    },
+    {
+      "name": "login-flow",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "nexu-io/openmotion",
+      "importedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "sourcePath": "library/design/skills/login-flow/SKILL.md",
+      "rawSkillHash": "e8a05879a495106374ccae4a686ed7e47dcabc61aa99db3e8f2984cc0ca9e069",
+      "lockHash": "5f2a74b781e734246c9193151abd7e26f839dd1956d5896690bbb84d1a37f022",
+      "entrypointHash": "1f1e6f36ef747f1a6f4d78e7475f0d7f2de65a78a31667bf96dffcc75363087f",
+      "treeHash": "a846cd5778de3a7dffa21a03e774b60ce80670e5110e7f9140e97604b7f95aba",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/login-flow/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+          "sourcePath": "library/design/skills/login-flow/SKILL.md",
+          "upstreamFileCount": 6,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -4883,6 +5549,43 @@
       ]
     },
     {
+      "name": "migrate-radix-to-base",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "shadcn-ui/ui",
+      "importedRef": "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
+      "examinedRef": "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
+      "sourcePath": "skills/migrate-radix-to-base/SKILL.md",
+      "rawSkillHash": "64c879f6f1eab0decc306ca52ad32d41327c05c4d2fb7e708335e956c61dadf8",
+      "lockHash": "f07414f6cc50ee9c7fd800e5749a026323e6028be8613089ba228a98351f1b86",
+      "entrypointHash": "4aed758dbae651c807f40a679e365489ff1af68d42a693fed45038ec037942d0",
+      "treeHash": "c028ad819920cfb8022921e29bf9eb9e702e616481774094d249251b372b98c7",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/migrate-radix-to-base/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
+          "sourcePath": "skills/migrate-radix-to-base/SKILL.md",
+          "upstreamFileCount": 13,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "migrate-to-shoehorn",
       "status": "current",
       "ownership": "canonical",
@@ -4941,6 +5644,43 @@
       ]
     },
     {
+      "name": "minimalist-ui",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "nexu-io/openmotion",
+      "importedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "sourcePath": "library/design/skills/minimalist-skill/SKILL.md",
+      "rawSkillHash": "3306126f0f15d8c9813e860d0e11793cc1c46b2e84275b1be95cabcc3e5a524e",
+      "lockHash": "8a365fff1bd8e54d5283c0dcf4d65e3be6c63e8b8c4596cab9d224f220377e3a",
+      "entrypointHash": "ffd30e85d65ed5bf4fafaa40b9ac69100a82c367ae1d36875f656e44c088e390",
+      "treeHash": "397b5d1c70cdb9e261ce273cb19798632cef4645b99835a66a8521952fa61f1a",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE", "references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/minimalist-ui/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+          "sourcePath": "library/design/skills/minimalist-skill/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "moai-library-shadcn",
       "status": "current",
       "ownership": "canonical",
@@ -4983,13 +5723,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/mobile-native/",
-      "rawSkillHash": "888b7651d66d66dbac4e72b7c554638eb19bd971d686d6cbdf030a5ef3788f55",
-      "lockHash": "888b7651d66d66dbac4e72b7c554638eb19bd971d686d6cbdf030a5ef3788f55",
-      "entrypointHash": "0d5240fa68fbb6b01e5f48e50076126c3ad3fad297b5d7bc6f016c2631e48bfa",
-      "treeHash": "eba9c768fd83a08b669517275f9ab76f6774ff5914ab3b9640d2e8b87833dcb4",
+      "rawSkillHash": "705e267bc47ea61e4c6f94d121efeebdb994055f482673b8a72f4a0dd62f1968",
+      "lockHash": "705e267bc47ea61e4c6f94d121efeebdb994055f482673b8a72f4a0dd62f1968",
+      "entrypointHash": "0f3e3a634d124c1b697e908d6c12b85e6532dd58a4d4aba2d4ddbff962a48728",
+      "treeHash": "9b794dbec649a899d0fd3c8c4421d038bc7393676202f9c9e0c74d4ebf10e0f0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -5023,6 +5763,43 @@
             "references/upstream.md": "42158122c1797ec187376d1841fc9f62b9ab16d72f9e029a00b540ec6c31b117"
           },
           "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+        }
+      ]
+    },
+    {
+      "name": "modern-web-guidance",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "GoogleChrome/modern-web-guidance",
+      "importedRef": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "examinedRef": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "sourcePath": "skills/modern-web-guidance/SKILL.md",
+      "rawSkillHash": "5c22f24b1d786f49f335606f7fcaa8dbb1fad73b15cc8f919e050601709ad1f9",
+      "lockHash": "ef232fe57a79d4319fee5c19e8b16d938a58e26f3cb998419c38d74638cde352",
+      "entrypointHash": "da894eec78def4620312bda6d9dab12774f20bba170f9868a23a256fbb969415",
+      "treeHash": "ff00412c9dfd003c438e44c6398aa9f2f51bdbf2550a12ab41ba7a4df14127ea",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/modern-web-guidance/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+          "sourcePath": "skills/modern-web-guidance/SKILL.md",
+          "upstreamFileCount": 217,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -6477,13 +7254,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/pick-ui-library/",
-      "rawSkillHash": "675fdce308683256ed617351a9b74d23457a5fbd0a562d9831b9c764b8c5e682",
-      "lockHash": "675fdce308683256ed617351a9b74d23457a5fbd0a562d9831b9c764b8c5e682",
-      "entrypointHash": "0023051f7a8346aaf3fa3a11f177035053dee92c63eeea7d6b75a1987f4804e3",
-      "treeHash": "d684a60f8e16bea332b27c97e630bcde5545ce1dccf92fac25421eae0e80b9de",
+      "rawSkillHash": "23dbdc242132eda133f2fc960267010b326de32351f2b571b8d7de98e396a60d",
+      "lockHash": "23dbdc242132eda133f2fc960267010b326de32351f2b571b8d7de98e396a60d",
+      "entrypointHash": "adaf6c4d3acaf94c84c0cddd06f6cb700deb69429ae19c031e2438a9fa707df3",
+      "treeHash": "c926a579af594493cf82f76ea24d48d8ac4255ffe61dab495d67596a9fc44136",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6522,17 +7299,17 @@
     },
     {
       "name": "playwright-best-practices",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "currents-dev/playwright-best-practices-skill",
-      "importedRef": null,
-      "examinedRef": "283d5cbc5d11aac1abda058b16ad22c317d54dc0",
+      "importedRef": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
+      "examinedRef": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
       "sourcePath": "playwright-best-practices/SKILL.md",
       "rawSkillHash": "42684b93abd595551d6f4b6949b951645503baa445aefa76aa2f0d52ddda2bf7",
-      "lockHash": "996c8cafaa0b6bcb1a6de785a63fb4a3dfe794f17584ff82daedec9e3eaacad3",
+      "lockHash": "307ddb94325cf1975583839d7c3f41916e9ddf95ee8ee31f8a19610532c02e2c",
       "entrypointHash": "42684b93abd595551d6f4b6949b951645503baa445aefa76aa2f0d52ddda2bf7",
-      "treeHash": "1f75f3b5203b9a0fe59a4f2cd4006d0c6372a618d82d1f91efa2686c5d59cc3b",
+      "treeHash": "1e1043e0e4b8ca485a9a8c21064b4646289d58951644289a1bdf8171a51f83a3",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6870,12 +7647,12 @@
       "authorship": "upstream with Core adaptations",
       "source": "microsoft/playwright-cli",
       "importedRef": "b1a5903c5b633b8c9f843ad7b629c2a78437040c",
-      "examinedRef": "b1a5903c5b633b8c9f843ad7b629c2a78437040c",
+      "examinedRef": "0083b63c37f4b2390b3388101c0280f685f10d30",
       "sourcePath": "skills/playwright-cli/SKILL.md",
       "rawSkillHash": "9bba755285a4c9ad72a4a41b9c7baef6fb516d329c0b44ed0573715f4479b906",
       "lockHash": null,
-      "entrypointHash": "bea22cd6f7e78a286911afbc5beb5f04bf5cbfcfec6930fcedb5812f88c01541",
-      "treeHash": "a97feab1e8932c0083d47605d112d6dcf11805b870f8b09f6e3d31a6b3a6a1c2",
+      "entrypointHash": "263571aa20e26251c4dd99044e0b6e1357ccfc8968dd943e91ea360484927390",
+      "treeHash": "71a2220fe572ffba0a5f5d18506b3f817bd497171a205cb6a6b8a957360bcede",
       "license": {
         "identifier": "Apache-2.0",
         "status": "historical-attribution-only",
@@ -6906,13 +7683,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "testdino-hq/playwright-skill",
-      "importedRef": "178d1cb537604279d7b54500c4823a6db42b9de6",
-      "examinedRef": "178d1cb537604279d7b54500c4823a6db42b9de6",
+      "importedRef": "301af1e4f068147251832e9c8c85935c1a23d46a",
+      "examinedRef": "301af1e4f068147251832e9c8c85935c1a23d46a",
       "sourcePath": "./SKILL.md",
-      "rawSkillHash": "2a1041c630dc58963aba6a76cd2b9a7533e49124dff39295f584605c4a2ec461",
-      "lockHash": "2a1041c630dc58963aba6a76cd2b9a7533e49124dff39295f584605c4a2ec461",
-      "entrypointHash": "1900d08d1e659c084ad543fbd18057bd73a775614977a54b4b6c4fa2900617f4",
-      "treeHash": "5b7604bdd5aae0f63861cea5db2c84e85030784c1c2b5094d58b0a12f02a55a1",
+      "rawSkillHash": "f1515186d2841278d133a1b923b8047e020e4320efeec309dfeb455d43adcf0b",
+      "lockHash": "7e40a345f1a9ade716d9930f9d75bc9230fadee8f5be6a2f5b035e6d8e19e9ed",
+      "entrypointHash": "64dee2cd1766e6a055b97ad1b42fc3b5fedfbbd7c4123733ce3a0d793d6b6123",
+      "treeHash": "763a9cc6e1c1c4d8318cc369a01e3f6c255e3a400aeb1bb7f790e7d45b45bd15",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -7033,6 +7810,43 @@
             "references/upstream.md": "56fdf1fac3ade976ca8b0a144b9d776424800c1e090e88d359ab03274fdd1fff"
           },
           "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+        }
+      ]
+    },
+    {
+      "name": "pr",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "mattpocock/skills",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "sourcePath": "skills/engineering/pr/SKILL.md",
+      "rawSkillHash": "ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd",
+      "lockHash": "e6edd6e5d192d995ed3dd25cd279efa6c8be860b3d24aa7f0c5d5e51a0cd2d52",
+      "entrypointHash": "6b123381ae7441cb9c9aba2cf4f0d1fb361f40d03b650f12405b814fda0fe419",
+      "treeHash": "de89451ded55d3c2a7e4b674127ca2d8e4f091a32b11ea07025f27d079010c0a",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/pr/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+          "sourcePath": "skills/engineering/pr/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -8117,6 +8931,43 @@
       ]
     },
     {
+      "name": "rad-spacing",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "nolanperk/rad-spacing",
+      "importedRef": "15e911236edca0d6c30d29a24581112ae7635a08",
+      "examinedRef": "15e911236edca0d6c30d29a24581112ae7635a08",
+      "sourcePath": "rad-spacing.md",
+      "rawSkillHash": "407a750f23bc654ccdfd59d2d6afa727e995afa3d983488d5147f0f69fcc0dcb",
+      "lockHash": "666f89751d53ada306a6590c62ff01ee4f2bee59b15c9c0df83e2678f372c468",
+      "entrypointHash": "b1cc9bbe64137fd47646b0b2ebb57ca1b670af69e8fb250504a5ed3c96d15a36",
+      "treeHash": "94ef239d4d0e2546b2d6cebcd948a3b506c5ef4fa5fc811c445c51b795ad909d",
+      "license": {
+        "identifier": null,
+        "status": "upstream-repo-license-noted",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/rad-spacing/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "15e911236edca0d6c30d29a24581112ae7635a08",
+          "sourcePath": "rad-spacing.md",
+          "upstreamFileCount": 3,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "react-component-dev",
       "status": "current",
       "ownership": "canonical",
@@ -8190,17 +9041,17 @@
     },
     {
       "name": "react-email",
-      "status": "current",
+      "status": "updated",
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "resend/react-email",
-      "importedRef": null,
-      "examinedRef": "e0561e164e9c28859d24373804e30b364931ee77",
+      "importedRef": "e1c0044ade09030902730f4bc504ad755fc68ad9",
+      "examinedRef": "e1c0044ade09030902730f4bc504ad755fc68ad9",
       "sourcePath": "skills/react-email/SKILL.md",
       "rawSkillHash": "6316bdbe822e49f93a709e81bc011569d1a1ea20f7de78cd33ea8a0501ad79b7",
-      "lockHash": "5d989d8109068b40bfc00111013d8488b577c21d8973013f0e810e946a670987",
+      "lockHash": "43a4cbdafb5f03d522f80fec28dce541167c03c0769fa2a94ba469d0179cfc06",
       "entrypointHash": "6934a290b3d5e4484acf36aa05e5fbfafe693d224ba65c6a36d461f2d7ca98ad",
-      "treeHash": "9f7498628dcdba38da95a03e4f1d02bf40256ae453050c3cdca126e666e24827",
+      "treeHash": "26091223c97061bf4872a0f8f9f21a95889a4f834f9485f58fc485f67889f1b7",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -8453,6 +9304,43 @@
       ]
     },
     {
+      "name": "reference-design-contract",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "nexu-io/openmotion",
+      "importedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+      "sourcePath": "library/design/skills/reference-design-contract/SKILL.md",
+      "rawSkillHash": "56d5e0c077263cd30f586ffa763fec5caebdee2821fa9653e86c3376b937e222",
+      "lockHash": "0c355ca7d6c05a2d17a2f11bdb4837c80b081389edbf535f8ad8968455648bc1",
+      "entrypointHash": "0b8915413307d928ae65b1f8fa5692d7b0a43cb20e903080e3c8ec54f3839778",
+      "treeHash": "b6527f12c036293e8f40445180dbaf831eb798e5ed6dcb6c3dae108ece9a8def",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/reference-design-contract/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "895ce6ba53627e11e3ecac4376ac0254051c3b8c",
+          "sourcePath": "library/design/skills/reference-design-contract/SKILL.md",
+          "upstreamFileCount": 6,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "reflect",
       "status": "updated",
       "ownership": "canonical",
@@ -8556,17 +9444,17 @@
     },
     {
       "name": "research",
-      "status": "current",
+      "status": "updated",
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": null,
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/research/SKILL.md",
-      "rawSkillHash": "985569f15739c713d6784887c3d186d4ef9ac85bec5ad9c068d25bf0739928e4",
-      "lockHash": "88d5ba783b781d7dab941524e629cb2483d7f65ec79ef8d47a55ea9f6f3ee75b",
-      "entrypointHash": "985569f15739c713d6784887c3d186d4ef9ac85bec5ad9c068d25bf0739928e4",
-      "treeHash": "18dc8fccaa913073bbf671af627ff56d1eac855c35461bca5de82087018a2398",
+      "rawSkillHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
+      "lockHash": "34a7c3808288b05ea422affe978ee4d301239817d822f4f50687f1957c17cf9a",
+      "entrypointHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
+      "treeHash": "ea7c00a1774d14155e77e0cacebfa2a4a8d6074f7c2bcb74a23405b5dd9e4a5a",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -8618,13 +9506,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "resend/resend-skills",
-      "importedRef": "b2ae7b1798b70134faf679f35fc05b4331462988",
-      "examinedRef": "b2ae7b1798b70134faf679f35fc05b4331462988",
+      "importedRef": "7135798c12daeed1ac05b0f3be6377188b2f24bd",
+      "examinedRef": "7135798c12daeed1ac05b0f3be6377188b2f24bd",
       "sourcePath": "skills/resend",
-      "rawSkillHash": "56b5f80dc21a4ef7e7b92586d98af3e00dfdad802fc7be98fd143d95092cdfb3",
-      "lockHash": "56b5f80dc21a4ef7e7b92586d98af3e00dfdad802fc7be98fd143d95092cdfb3",
-      "entrypointHash": "494de93158362606a5c3447d0b69c7a3b3af7605452a50cb903538165c0416ea",
-      "treeHash": "819483fa54be312df90a446c92cee5c8043ef85ff4037d3dee224d6392907de9",
+      "rawSkillHash": "d7c1c0dc7867f2c6e405a936bbe909ef6a7a5732865028d91ce2e7ff3c19e636",
+      "lockHash": "206ee6f7a06d40f8eb31466c69775284c5e4b385a349e99a4c8cda02f2941609",
+      "entrypointHash": "9fd3c69bcaeda2f83c8bb27d3b0e7e53e12df04251f4711c230b2acd3a05eac1",
+      "treeHash": "6842d4b7fdd37906e57e937d1c0af20f0cb84edaf8fe9df2117c65d542231922",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -8684,13 +9572,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "resend/resend-cli",
-      "importedRef": "d4367e18c194f2bb555aad99bf8851f21e81606a",
-      "examinedRef": "d4367e18c194f2bb555aad99bf8851f21e81606a",
+      "importedRef": "198a52f10974ab7b45f58bde8a2c7bcaf993fce2",
+      "examinedRef": "198a52f10974ab7b45f58bde8a2c7bcaf993fce2",
       "sourcePath": "skills/resend-cli",
-      "rawSkillHash": "42e772737cf68ec85703c694b73edc2b9f87850bda1992bb77841a98b7610cd7",
-      "lockHash": "42e772737cf68ec85703c694b73edc2b9f87850bda1992bb77841a98b7610cd7",
-      "entrypointHash": "cec6c9cd7746e889854dbb41c31a3b7f7bf4cff3bf6413cd6115055789fb2595",
-      "treeHash": "783f5a30a6331050d989d4897d34d5330fbde3a9cc4d94a560958b524944cd77",
+      "rawSkillHash": "cf40d51f7d58096735beaa50a21b37528d83b593de51b24abcbd205268349646",
+      "lockHash": "cf40d51f7d58096735beaa50a21b37528d83b593de51b24abcbd205268349646",
+      "entrypointHash": "502e1e740c044f87abef670cf98325d5c8cc5e55fc9a7cb210bcd8402a70a487",
+      "treeHash": "ecfb810f8877744f5b8589ae413f7515b80aa7c2a1215cf8ccbe30f6704e38b9",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -8781,6 +9669,43 @@
           "historicalAttributedRef": null,
           "entrypointHash": "9d8114f8ef0b31f535a265fc05c364bd8cf2e2895a830040e06c22acb11f54b0",
           "claim": "Historical installed snapshot retained; raw upstream bytes were not revalidated in this review. Local provenance maintenance does not imply upstream freshness."
+        }
+      ]
+    },
+    {
+      "name": "retro",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "mattpocock/skills",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "sourcePath": "skills/engineering/retro/SKILL.md",
+      "rawSkillHash": "33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696",
+      "lockHash": "e13af4f6dfecd777815adde57811398dc59d0118692a70d996968b59e3d13db8",
+      "entrypointHash": "97510e3bef9eb3c889881caa802c2b4e3b64d13f68da1ad2333867fb51fc3b57",
+      "treeHash": "6ee7f9ec4d69d50230ba031a3f96808211bea21c7ce6825cfe9e1414a074d413",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/retro/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+          "sourcePath": "skills/engineering/retro/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -8910,13 +9835,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/review-animations/",
-      "rawSkillHash": "6ff590d29e436766135aa3d137be1fac2a867165c7257fc315b189361f1873af",
-      "lockHash": "6ff590d29e436766135aa3d137be1fac2a867165c7257fc315b189361f1873af",
-      "entrypointHash": "fabb992a2c689f69249d3690ba780ae2489ac867b823ec1f5163c8894c56c96a",
-      "treeHash": "d24bbefc8ddde8a95bc10a5498b6419eacd1be8e0f6457b182a72db5af16ed69",
+      "rawSkillHash": "9ceb5072ce5d5e51b07efa60817c66d06fc6492b7900b44dff5ff0f8f7bcf188",
+      "lockHash": "9ceb5072ce5d5e51b07efa60817c66d06fc6492b7900b44dff5ff0f8f7bcf188",
+      "entrypointHash": "4680549eaef11d2d776705fc1a46c45695b5b5440a8ad92ac6305a6e5a4f25ee",
+      "treeHash": "97a5b6570930e5b6bf4681a14f5ad85260f2c08a76520d7facdf52392c30bf9b",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -9066,6 +9991,80 @@
       ]
     },
     {
+      "name": "scandinavian-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "ericzakariasson/scandinavian-design",
+      "importedRef": "295742307b97fa0fb848f9be2d6e229ca517c736",
+      "examinedRef": "295742307b97fa0fb848f9be2d6e229ca517c736",
+      "sourcePath": "skills/scandinavian-design/SKILL.md",
+      "rawSkillHash": "4cba315cf70c3df3e622d4164565d8b0f28041e42fc21ae626688c3d1e73674a",
+      "lockHash": "3a2ffd5f18c19a7cb39443f800db71f57af06aa13d0bed80cc64053ded64ec9f",
+      "entrypointHash": "aa7433d4bd99af84a2c71bfc7aa952b663403997531a6f4bdcc6359740736f9c",
+      "treeHash": "f1ec93097f48b690995000030592d8381392ccbf0823540fd625faacc9eecf72",
+      "license": {
+        "identifier": null,
+        "status": "upstream-repo-license-noted",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/scandinavian-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "295742307b97fa0fb848f9be2d6e229ca517c736",
+          "sourcePath": "skills/scandinavian-design/SKILL.md",
+          "upstreamFileCount": 16,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "screen-reader-testing",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "wshobson/agents",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourcePath": "plugins/accessibility-compliance/skills/screen-reader-testing/SKILL.md",
+      "rawSkillHash": "d7a4190a8869fcd60e38e1dc0d92d62573d025e46afb3a03eba140e841d7185d",
+      "lockHash": "18aa9444cb8d92c07ec687ef89569ea8810b6d0a3fb8ba0a6a7f23a97ec7f6f1",
+      "entrypointHash": "b0d3b207a137ba0f0119f78844e538dc2e72ff45eb71656a29eb016c06772fd5",
+      "treeHash": "835101a4eeec472fcfd941a576cc278dc5fe848f5d0033d4b95d8343cb08f5d5",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/screen-reader-testing/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+          "sourcePath": "plugins/accessibility-compliance/skills/screen-reader-testing/SKILL.md",
+          "upstreamFileCount": 7,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "security-audit",
       "status": "updated",
       "ownership": "canonical",
@@ -9107,13 +10106,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/setup-matt-pocock-skills/",
-      "rawSkillHash": "f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4",
-      "lockHash": "f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4",
-      "entrypointHash": "e85c747f0ed0246a9d75f78785a37e919844429dfd6850f2a24125b48ba07a4b",
-      "treeHash": "a71743cbab04ae72b4563c74f069579969676d19b3724cb8b19382bd7fd1911a",
+      "rawSkillHash": "b01e05bfe8c323171275c6ceec78b12f1bd4c62dfd26c2cfe8be806d3883f1ed",
+      "lockHash": "1e8407ab295ef731364e81941a09437588c31620c17914ccb3abbcada3e8963b",
+      "entrypointHash": "44763a7c7457305c79a6cf57625a00830c245bfc8ff24888e91c58f8036507d7",
+      "treeHash": "96ee52de0a6cd56d41a68407572388f095b4fe152b5251707ade12032111d6f0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -9269,13 +10268,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "google-labs-code/stitch-skills",
-      "importedRef": "0337446dadde6f8c94210444e2aa9d546126480f",
-      "examinedRef": "0337446dadde6f8c94210444e2aa9d546126480f",
+      "importedRef": "39e9ba2941c68c8ec50c00543680137ff5bf2bea",
+      "examinedRef": "39e9ba2941c68c8ec50c00543680137ff5bf2bea",
       "sourcePath": "plugins/stitch-build/skills/shadcn-ui",
       "rawSkillHash": "2ddfe599ac2ba631ca019f7b6e37ee5df9cd34f83fc016f6ea9d4ba5bbfa0304",
-      "lockHash": "2ddfe599ac2ba631ca019f7b6e37ee5df9cd34f83fc016f6ea9d4ba5bbfa0304",
-      "entrypointHash": "cc1d247d62a4926cef16c2525ed85f5507b2bb0a4eb42f59f32386512e282255",
-      "treeHash": "813ad81b27a2fe9d70b2b66016123e5b5aea6f2f708da71820dad49a8ca8f9a6",
+      "lockHash": "2f8e612f38a240a5e5b0d5cb83afdec028ed44699c8450e310908f0c2471c2f2",
+      "entrypointHash": "375d82c3517843523109c8687c414f07f4ed76bb34972b62565e4149f0fd8640",
+      "treeHash": "1a3756f1c0ff71e1b0e79ebb2d2389ba91285dad2f5f66cdd3556595bbf7216c",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -9345,6 +10344,43 @@
           "rawSkillSha256": "884d7406bf94a1d158eaa8477d588eccdd63dda71e6576d1bc530a5a4aba951e",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "signup",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "coreyhaines31/marketingskills",
+      "importedRef": "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64",
+      "examinedRef": "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64",
+      "sourcePath": "skills/signup/SKILL.md",
+      "rawSkillHash": "5d54fb404a0eeb04043899230ad15a72b327a1075cc2c220838caf0cdf6ec3b7",
+      "lockHash": "08f4ef9615989e3f17d9ab8f88758c2c21d3540c8bdc888ac4f1335cc542cc3e",
+      "entrypointHash": "6e12f50582b113d66bffdcb27df8d7634343baffeb833c0720130016a1419915",
+      "treeHash": "87f90ebe306cc6d1e2c730be21cc5890a31dcfdb914c7221b8a4bd7b6493dba0",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/signup/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "2bf95edb4ebd37198ab7fd18b99ba95c2145ec64",
+          "sourcePath": "skills/signup/SKILL.md",
+          "upstreamFileCount": 5,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -9435,12 +10471,12 @@
       "authorship": "upstream with Core adaptations",
       "source": "https://docs.stripe.com/.well-known/skills/stripe-best-practices/",
       "importedRef": null,
-      "examinedRef": null,
+      "examinedRef": "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
       "sourcePath": null,
-      "rawSkillHash": "a240f40c84c43f8c216eb159ba427d2979a40038fc9eeeab15efc02ea7ae3a40",
-      "lockHash": "a240f40c84c43f8c216eb159ba427d2979a40038fc9eeeab15efc02ea7ae3a40",
-      "entrypointHash": "8c280c87abe8b4e057c2f9c45544eea7b2ef150d61e7199b1423ed556755bce4",
-      "treeHash": "48eaf2da8764b89171ad483ae3034e03068a2fa4c47aca09300d9d3a9b5e85af",
+      "rawSkillHash": "a0e6381030507318e4e7d8063b22209e4a91f14beef7128d7c7247f283c6b773",
+      "lockHash": "a0e6381030507318e4e7d8063b22209e4a91f14beef7128d7c7247f283c6b773",
+      "entrypointHash": "a6fddfc7cee95bbf8e500f23969503718f6a1dfe2ba0d84cb2e604903416cd69",
+      "treeHash": "a9a9db0319d7ed1b70577bf11905f99074ea47f1ac4ce37c15c035dba71a38be",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -9629,6 +10665,43 @@
           "rawSkillSha256": "d5401e191b19699680fe7e3101cbed75f93f316d3af89417a66393e315cd0dcb",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "swiss-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "zeke/swiss-design-skill",
+      "importedRef": "285009f3dc4ba311f59bb757973274de2c9446c3",
+      "examinedRef": "285009f3dc4ba311f59bb757973274de2c9446c3",
+      "sourcePath": "SKILL.md",
+      "rawSkillHash": "7b7b471950e66d68491c8320e1acaa781e6cefb32a3fe04dcefc650ed8ac4eb8",
+      "lockHash": "03ea8eef8fe9174eb8f093fd421569518f7ef3a399c5661eb08be93f7d54d98e",
+      "entrypointHash": "28c8002467829de169b24fd62635cbb26f301c6eb0b0fad40b8707bc6352a88c",
+      "treeHash": "be46712dbdc4f23c6bbc43dc2243e9fbce0acb11db3e9d786b0cd55f7f600b14",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/swiss-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "285009f3dc4ba311f59bb757973274de2c9446c3",
+          "sourcePath": "SKILL.md",
+          "upstreamFileCount": 8,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -10099,13 +11172,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/to-tickets/",
-      "rawSkillHash": "56ec23c5b2782785d4e65bff9e315b6d3aeb4ef977c174a219e99489fada1995",
-      "lockHash": "56ec23c5b2782785d4e65bff9e315b6d3aeb4ef977c174a219e99489fada1995",
-      "entrypointHash": "27f04206f1eb7e6ea176fabc26d4a72b55fd1ea33bae860138e38d76dad5d176",
-      "treeHash": "4a8664b37f48ce855ca1a02e8f75b10dcc664a4ea1dd5f178a58bb678ad94469",
+      "rawSkillHash": "d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1",
+      "lockHash": "f83c438df6a1bd955f0154ca741b772ca677e654e48fa4acd0fd10e2088caac0",
+      "entrypointHash": "d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1",
+      "treeHash": "72a0c5afd0a82331b529d3eb5146cdcd2c892004e334f83ca4026f6c2ae9c87a",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -10393,6 +11466,43 @@
       ]
     },
     {
+      "name": "ui-design",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "uxpilot-ai/frontend-design-skill",
+      "importedRef": "bb66c42c14385784d196b8b5c833946f082957f0",
+      "examinedRef": "bb66c42c14385784d196b8b5c833946f082957f0",
+      "sourcePath": "skills/ui-design/SKILL.md",
+      "rawSkillHash": "13357b06dc79eec9d2114cdcc77daaf3a397421608885fcfe7a23bfe0e64837f",
+      "lockHash": "57aa63ec536ab95e6f7ed7786c65d738a5d931f718cb7183466503e4688a0bfb",
+      "entrypointHash": "baee6d053919203f8adfccd95eaae9e6561a2d487b0fa31153fcb860842fe825",
+      "treeHash": "e464b078d0027160c2ae2cf06aba21fe679f4365bf0fd7b59b3aa55015d96b83",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE.txt"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/ui-design/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "bb66c42c14385784d196b8b5c833946f082957f0",
+          "sourcePath": "skills/ui-design/SKILL.md",
+          "upstreamFileCount": 6,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "ui-sdk",
       "status": "updated",
       "ownership": "canonical",
@@ -10430,6 +11540,154 @@
       ]
     },
     {
+      "name": "ui-sdk-expert-review",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "vercel-labs/ui",
+      "importedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "sourcePath": ".agents/skills/ui-sdk-expert-review/SKILL.md",
+      "rawSkillHash": "3b586db4364c380d74563b429978461b6e192660fa555b1e4edab32c63e9d7bf",
+      "lockHash": "d42e0e8219be008b7686ef9adca58238d102ba013568ec8ff5941655891b8943",
+      "entrypointHash": "c4c94dd47f66fd91e0f8f15cca786c8eeda01c1d909856889aad7158dddbd325",
+      "treeHash": "ff1281fdb7818c279e551712a6172f3b30597271ea88212e71b09b71ce63d2bc",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/ui-sdk-expert-review/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+          "sourcePath": ".agents/skills/ui-sdk-expert-review/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "ui-sdk-unslop",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "vercel-labs/ui",
+      "importedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "sourcePath": ".agents/skills/ui-sdk-unslop/SKILL.md",
+      "rawSkillHash": "cd9fb241823512ce5855df78569587df261fe30e7089a59e1d8092ade0af2a0f",
+      "lockHash": "ad996fe5bfbe928e2305cc7fd5bb901509a2ff1ae33dd68f7549261576897f6a",
+      "entrypointHash": "3317a46587da83dc05885b072d04ba45b8afab6ef4a036560d6e3633e3b2cfea",
+      "treeHash": "e8c8dc89e2a3b44614fe4a0a7a07747c1a2880877802c12d1e20ff8aa88185a4",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/ui-sdk-unslop/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+          "sourcePath": ".agents/skills/ui-sdk-unslop/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "ui-sdk-write-code",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "vercel-labs/ui",
+      "importedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "sourcePath": ".agents/skills/ui-sdk-write-code/SKILL.md",
+      "rawSkillHash": "d2b7fa7853f0bf810c33ccf3746d95d1dfdf89d2cd2d64a18013a8b44cf6605a",
+      "lockHash": "e930cd6b5afbd48f2bc31374fb2c172a5993849a8977a347d7f303905bc87ac5",
+      "entrypointHash": "1e77eff8aa82352c60ae7bc9c1e27f3f8df4d8fafa661c30fbc6847ec853bc5d",
+      "treeHash": "84ff4c40c5f9694f78e42417f71a5e4d2ce786d83368273479d11493633728d2",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/ui-sdk-write-code/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+          "sourcePath": ".agents/skills/ui-sdk-write-code/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "ui-sdk-write-docs",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "vercel-labs/ui",
+      "importedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+      "sourcePath": ".agents/skills/ui-sdk-write-docs/SKILL.md",
+      "rawSkillHash": "7fe0f40cb302fdbfe38d0cc89408c9394f83d8bf88e4fe0ecba00e7e73cf7b50",
+      "lockHash": "ce8f80a981524561d2b41ccf7150ff57dc290e1c4cdd04643b12d5e7c8d104ba",
+      "entrypointHash": "7e00721bd650397d5f323d048f978312a4e1e2b105d913377b95b5721f599af2",
+      "treeHash": "e90e804018adbb7691fefcd35ef7e9bb583519a5849b591d8a8d7315387202ff",
+      "license": {
+        "identifier": "Apache-2.0",
+        "status": "notice-preserved",
+        "noticeFiles": ["LICENSE"]
+      },
+      "adaptations": [
+        "Canonical copy in docs/ai/skills/ with marked Core overlay, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": "docs/ai/skills/ui-sdk-write-docs/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "9e68edf3d89722224cb721e284423fa553fec470",
+          "sourcePath": ".agents/skills/ui-sdk-write-docs/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "unslop",
       "status": "updated",
       "ownership": "canonical",
@@ -10463,6 +11721,43 @@
           "rawSkillSha256": "195411d320b5b328f9f642baf59757ed19aaf0931c0838740e0aca273d538dc1",
           "licenseSha256": "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2",
           "claim": "Complete reviewed source, root MIT notice, documented path and base-branch adaptations, and marked Core overlay; imported code was not executed by the import."
+        }
+      ]
+    },
+    {
+      "name": "unslop-ui",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "felipebasurto/unslop-ui",
+      "importedRef": "78cf65d311da128c7f0a9ea25f62731056834251",
+      "examinedRef": "78cf65d311da128c7f0a9ea25f62731056834251",
+      "sourcePath": "skills/unslop-ui/SKILL.md",
+      "rawSkillHash": "65718e0202be0247c2b145cd8954de0174a4b594f15f49f2af629214584dae51",
+      "lockHash": "85d4ffc98bd4b088a387d7fd6d8178fc674aff74db6cd9bea13e0a7187931d59",
+      "entrypointHash": "e8e3124cdc4ec7c8489cabdac301f2007558ae4e31f6a7ad7c327141a327f234",
+      "treeHash": "1f0cd50a44fed1e1a0730393f4d12c7ab08eca4329f51b9c2936945b7ad172ef",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/unslop-ui/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "78cf65d311da128c7f0a9ea25f62731056834251",
+          "sourcePath": "skills/unslop-ui/SKILL.md",
+          "upstreamFileCount": 7,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -10509,13 +11804,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "expo/skills",
-      "importedRef": "3d1ca4e2a3c5ffc14817a85dde0bf1b188e9753d",
-      "examinedRef": "3d1ca4e2a3c5ffc14817a85dde0bf1b188e9753d",
+      "importedRef": "a5c29057480a82ed62a83d3a4cf44218f5678ccb",
+      "examinedRef": "a5c29057480a82ed62a83d3a4cf44218f5678ccb",
       "sourcePath": "plugins/expo/skills/expo-dom",
-      "rawSkillHash": "b388777e22619b24bed4b0dc76afa52e1f8c0fe23cb1e90d869d0159ba5167dd",
-      "lockHash": "b388777e22619b24bed4b0dc76afa52e1f8c0fe23cb1e90d869d0159ba5167dd",
-      "entrypointHash": "aefea97c59e0f539e7012051e14cd370d235b3c07a677758e4b57db3886e2658",
-      "treeHash": "61701607af7b6c8bde8dda364c4a45dee04c35e9699ef8d702f51e06cd3f49a8",
+      "rawSkillHash": "6b507ca56853c709d0ecd9005aac01f32153d0f61bee9653e2c9d1fa72038a4a",
+      "lockHash": "f4532edf7c4dcbb8ab094070c93235c7435db5145ddcb08b3d867771ea1cc651",
+      "entrypointHash": "6c037730c59916ddb197af8305270fb545b4acb482f5fb07395089dd48cae0d3",
+      "treeHash": "5400cc09fd72b9bc6427d16db837f97f60888379661e59b9a71cea762289d2a0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -10707,13 +12002,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "vercel-labs/agent-skills",
-      "importedRef": "73140fc5b3a214ad3222bcf557b397b3c02d11c1",
-      "examinedRef": "063bee94c3f4df8453406c830b0a7df0f2860278",
+      "importedRef": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "examinedRef": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
       "sourcePath": "skills/react-view-transitions/SKILL.md",
-      "rawSkillHash": "1520343c8814c972fee001cac6d6185976d6eb3f4edcac33afe95c10f3b3228b",
-      "lockHash": "c8952fc9127fa0564d0cb71dccb4215a5608ac933b5831104f09173a97a46f85",
-      "entrypointHash": "3308f4e4b2265bab403e464fd2e11ec410bb383c870de5e543d4826d998857e9",
-      "treeHash": "ccdff4ed889c1fd5ee61b2ddf1ae93f6b50faafb8f5bc0fe1c2e78db55abb1db",
+      "rawSkillHash": "693acbddd1d2dcf774286867efbc9a5c09dce2da6f21f8e12618187a92f2106a",
+      "lockHash": "ead0425aadb0b73f1d11ef77204d0d12491a5d6c03debb52366e4c289f46a8e2",
+      "entrypointHash": "e94ad441d298d3b4e6c063c34e4bba0975754211249c3fe56bd3ebe22beff4db",
+      "treeHash": "33a8c1cb54fc3578ed2a0384820b4c39967db574b6d782d5255fc32b7bce9372",
       "license": {
         "identifier": "MIT",
         "status": "historical-attribution-only",
@@ -10782,12 +12077,12 @@
       "authorship": "Core adapter",
       "source": "antfu/skills",
       "importedRef": null,
-      "examinedRef": "feb0f3aba6566426f12230e7fc7a10d97c1293bb",
+      "examinedRef": "0ecc25a6",
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
       "entrypointHash": "218169a4c75ccdf9cc8885add4b140ef32a12209160b03628341c8c5555dbd70",
-      "treeHash": "25d446d58b0461e1ea153dc8fd80f41086154e2df26608de8961444bd17d099d",
+      "treeHash": "3dc9e3d84b04b20abd7cd6dae3104a94e837f2b707f72d7730257de19d8036be",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -10834,13 +12129,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "mattpocock/skills",
-      "importedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-      "examinedRef": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+      "importedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
+      "examinedRef": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
       "sourcePath": "skills/engineering/wayfinder/",
-      "rawSkillHash": "9be7b478c389605a24517d27752f278933588da97a1b5921b165f455edf4c5b7",
-      "lockHash": "9be7b478c389605a24517d27752f278933588da97a1b5921b165f455edf4c5b7",
-      "entrypointHash": "d06bf686d3f1f1d5a52ec0512f13d2777af7536ebb5cdb940b416d14a1ed8ec1",
-      "treeHash": "ad6dd6b663552c4f5dc862d387431fbe4c448516eec55e4a97803dae09e077d5",
+      "rawSkillHash": "0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f",
+      "lockHash": "eec9b3ec0cd815b708670bf163384d257c7d1350ccb823f66043cbe138794298",
+      "entrypointHash": "0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f",
+      "treeHash": "76ea631e267e213167fdd3a4a8611e7f086651c65d47b1296e65e19bbe2862fc",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -10880,18 +12175,55 @@
       ]
     },
     {
+      "name": "wcag-audit-patterns",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "wshobson/agents",
+      "importedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourcePath": "plugins/accessibility-compliance/skills/wcag-audit-patterns/SKILL.md",
+      "rawSkillHash": "db263a3405deb95a63175f33da4a9d82d8595599fbee4a81979059b35a7cec40",
+      "lockHash": "ecc7cdd80c5c982405328c2eee6c3c720a0d50c02f45361f6b7ad14c1dd5df32",
+      "entrypointHash": "375be9437d2f6510a0f95ed45de590751a6adfde6f6944776552f5d177b23411",
+      "treeHash": "55a5b5197d8b226f68141ea8c0dbb38a222b118a18b177346d90ea100802ae19",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/wcag-audit-patterns/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "c96b5f6552dba32e4492307493ee613581430715",
+          "sourcePath": "plugins/accessibility-compliance/skills/wcag-audit-patterns/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
       "name": "web-design-guidelines",
-      "status": "current",
+      "status": "updated",
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel-labs/agent-skills",
-      "importedRef": null,
-      "examinedRef": "063bee94c3f4df8453406c830b0a7df0f2860278",
+      "importedRef": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "examinedRef": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
       "sourcePath": "skills/web-design-guidelines/SKILL.md",
-      "rawSkillHash": "f4647ca866a3accf763777f83e7682954f0187cd6bea7eea0399796652414e8f",
-      "lockHash": "f3bc47f890f42a44db1007ab390709ec368e4b8c089baee6b0007182236ac474",
-      "entrypointHash": "dd7eda521d4b6971120fc6bd58e6346727540e652eab35f43351a9f1ebfad837",
-      "treeHash": "7a2b68cb17820bd222e65c8746670a257beff75488dca6f768e4f6bc96124b6a",
+      "rawSkillHash": "360b1240acfffa95e76373db9f837a1f28aba8f6d4c361e3d588be0eaefaa070",
+      "lockHash": "e00cb826cd805a59a39694dc005b3b1264dae306d62e1ddb9df37047e98dda78",
+      "entrypointHash": "ef3664f1835739cf16a8da00381998a855957082a529e944042fc5ff11743736",
+      "treeHash": "aa0832239b84b6c95212da4426bde32464a73ec08256fc2b6f886a55685208d9",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -10914,6 +12246,43 @@
             "Complete installed payload matches reviewed source after repository formatting; local provenance or Core sync notes are retained."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "web-quality-audit",
+      "status": "updated",
+      "ownership": "ecosystem",
+      "authorship": "upstream with Core adaptations",
+      "source": "addyosmani/web-quality-skills",
+      "importedRef": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
+      "examinedRef": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
+      "sourcePath": "skills/web-quality-audit/SKILL.md",
+      "rawSkillHash": "1903cfb4dcba987d50dc7a51f6c19ec43830ff924c2c8f78979d8775fbe20f91",
+      "lockHash": "660e02ead2a84a67c83be7ee98ee778f1ebd9fc25e77be812a1179fc10aadaeb",
+      "entrypointHash": "556c73f835fe33867e0e27bee10a6bee059479e8dccce86d4b93f5a14ecd953e",
+      "treeHash": "6a8a69808294eda2be471bdb0aabfa18012b55044c64693cbcbac66816d17c89",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": ["references/LICENSE.md"]
+      },
+      "adaptations": [
+        "Ecosystem copy in .agents/skills/ with marked Core overlay in ecosystem-core-overlays.json, provenance in references/upstream.md, and prompt-injection review (2026-12-01)."
+      ],
+      "evidence": ".agents/skills/web-quality-audit/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-reviewed-source-comparison",
+          "examinedRef": "afa8da942115f2961fdbfa80807ea0b232ff6c00",
+          "sourcePath": "skills/web-quality-audit/SKILL.md",
+          "upstreamFileCount": 4,
+          "normalizedDifferences": [],
+          "omittedOptionalFiles": [],
+          "proof": [
+            "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
+          ],
+          "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
         }
       ]
     },
@@ -11125,13 +12494,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "emilkowalski/skills",
-      "importedRef": "2d228630ba1446365f614a108cb8252f1feda202",
-      "examinedRef": "2d228630ba1446365f614a108cb8252f1feda202",
+      "importedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+      "examinedRef": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
       "sourcePath": "skills/write-swift/",
-      "rawSkillHash": "16a4b6adb74e338e55e704ce5753ad54d825438b8a63930eeaede9f3c04c9447",
-      "lockHash": "16a4b6adb74e338e55e704ce5753ad54d825438b8a63930eeaede9f3c04c9447",
-      "entrypointHash": "9b2c7aa330aa22b68e798ede3e13edf8b4979063ad88697aa9c07c527dfe733f",
-      "treeHash": "c3ae46c514a6f4806505ac9194461945e03f9805750f04eee43015569cf10316",
+      "rawSkillHash": "ad8f3af70b627c165ecd73ecdba49449e35301dd845c397cf813f06582bbdac2",
+      "lockHash": "ad8f3af70b627c165ecd73ecdba49449e35301dd845c397cf813f06582bbdac2",
+      "entrypointHash": "d4160d7e8617e4309ecc61ae157ec18d549c3ffcc49c0d48dd76821f5d153517",
+      "treeHash": "cb1ec85b2ebf6fb4b7af3caa28c199bc20a97bcc7f0df50d429c6e3671567656",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

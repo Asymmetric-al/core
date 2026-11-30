@@ -1,0 +1,6 @@
+interface:
+  display_name: "Migrate Radix to Base UI"
+  short_description: "Migrate Radix UI component patterns to Base UI"
+
+policy:
+  allow_implicit_invocation: false

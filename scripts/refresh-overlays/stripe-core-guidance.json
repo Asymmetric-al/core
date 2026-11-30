@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "reviewedAt": "2026-10-22",
-  "sourceIndexSha256": "05e1a41ba66b644ee5543c0fb8958e4bb3d41ab58aac12a2f8286438d975d406",
+  "reviewedAt": "2026-12-01",
+  "sourceIndexSha256": "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
   "overlays": [
     {
       "name": "stripe-best-practices",
@@ -15,8 +15,8 @@
   "replacements": [
     {
       "path": "stripe-best-practices/SKILL.md",
-      "upstream": "Latest Stripe API version: **2026-09-30.endive**. Always use the latest API version and SDK unless the user specifies otherwise.",
-      "core": "Upstream API reference snapshot: **2026-09-30.endive**. Core uses its approved API and SDK pins above."
+      "upstream": "Latest Stripe API version: **2026-11-18.endive**. Always use the latest API version and SDK unless the user specifies otherwise.",
+      "core": "Upstream API reference snapshot: **2026-11-18.endive**. Core uses its approved API and SDK pins above."
     },
     {
       "path": "stripe-best-practices/SKILL.md",

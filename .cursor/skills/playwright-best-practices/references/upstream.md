@@ -3,8 +3,8 @@ source_name: currents-dev/playwright-best-practices-skill
 source_url: https://github.com/currents-dev/playwright-best-practices-skill
 source_type: github
 upstream_path: playwright-best-practices/SKILL.md
-skills_lock_hash: 42684b93abd595551d6f4b6949b951645503baa445aefa76aa2f0d52ddda2bf7
-last_reviewed: 2026-09-16
+skills_lock_hash: 307ddb94325cf1975583839d7c3f41916e9ddf95ee8ee31f8a19610532c02e2c
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: playwright-best-practices

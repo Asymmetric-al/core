@@ -2,17 +2,17 @@
 source_url: https://github.com/wshobson/agents
 source_type: github
 upstream_path: plugins/backend-development/skills/architecture-patterns
-reviewed_commit: 0874a27b17a22e2b7c2e2bcd725768e0803cad06
-skills_lock_hash: 350caf22b856b7d2908a10a69a8cc13e743c757ba9838716051b4e29fc1d7595
+reviewed_commit: c96b5f6552dba32e4492307493ee613581430715
+skills_lock_hash: 47bfefe7414168bd6a9132661c99614cf909374d8c15ae9cddeabb3b5a956567
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream source
 
-This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/0874a27b17a22e2b7c2e2bcd725768e0803cad06/plugins/backend-development/skills/architecture-patterns) at the immutable reviewed commit above. The installed Core slug is `architecture-patterns`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
+This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/c96b5f6552dba32e4492307493ee613581430715/plugins/backend-development/skills/architecture-patterns) at the immutable reviewed commit above. The installed Core slug is `architecture-patterns`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
 
 ## Core adaptations
 

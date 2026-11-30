@@ -1,0 +1,6 @@
+interface:
+  display_name: "Humanizer"
+  short_description: "Detect AI writing tells and rewrite prose in natural voices"
+
+policy:
+  allow_implicit_invocation: false

@@ -3,10 +3,10 @@ source_name: mattpocock/skills
 source_url: https://github.com/mattpocock/skills
 source_type: github
 upstream_path: skills/engineering/codebase-design/SKILL.md
-skills_lock_hash: 2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2
-last_reviewed: 2026-10-22
+skills_lock_hash: 667012327c54634ddc0fea22ccdf5d43c797b97038a6d4aadc09de29d50d0185
+last_reviewed: 2026-12-01
 source_path: skills/engineering/codebase-design/
-reviewed_commit: 5beb35b040e3de97e54fa9e386d7e42d15c295c2
+reviewed_commit: adadb05629fd2a12717e1db6b4aa698116b6c3c9
 license: MIT
 ---
 

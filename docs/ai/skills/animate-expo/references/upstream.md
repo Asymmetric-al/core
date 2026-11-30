@@ -5,9 +5,9 @@ source_path: skills/animate-expo/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 9a01a91701e6563c67677dde6b66ab30f066a5341d42c21a90ba51d99679274a
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 67e5d2ebe23b3edf52ce9d399532f2ead2bd7eff127919dd1c3bbe489b04dd4d
 ---
 
 # Upstream: animate-expo
@@ -53,5 +53,5 @@ Canonical copy in this repo: `docs/ai/skills/animate-expo/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/animate-expo/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `9a01a91701e6563c67677dde6b66ab30f066a5341d42c21a90ba51d99679274a`.
+- Raw upstream `SKILL.md` SHA-256: `67e5d2ebe23b3edf52ce9d399532f2ead2bd7eff127919dd1c3bbe489b04dd4d`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

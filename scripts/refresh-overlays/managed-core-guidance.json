@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "reviewedAt": "2026-10-22",
+  "reviewedAt": "2026-12-01",
   "pins": {
-    "emilkowalski/skills": "2d228630ba1446365f614a108cb8252f1feda202",
-    "jakubkrehel/skills": "4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63",
-    "mattpocock/skills": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
+    "emilkowalski/skills": "cdc447ac47ade70daa931b5134a56f9ba0b26e95",
+    "jakubkrehel/skills": "672ae44ace6aaed65b86cbb1e2fd6fbea0e79578",
+    "mattpocock/skills": "adadb05629fd2a12717e1db6b4aa698116b6c3c9",
     "obra/superpowers": "2ce8aa15d05bd57213e6f746f953aafb7ded7a8b",
     "leonxlnx/taste-skill": "6010f91a9935f1c167dfc500fb1a475681892e6b"
   },
@@ -212,6 +212,33 @@
       "frontmatter": "---\nname: prototype\ndescription: Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.\ndisable-model-invocation: true\n---\n",
       "corePrefix": "<!-- CORE-OVERLAY-START -->\n\n## This repository (Asymmetric-al/core)\n\nUse this workflow only when the user explicitly requests a prototype or invokes\n`prototype`. Keep it distinct from the separate `emil-prototype` skill.\n\n- Core's OpenSpec, CONTEXT.md, scoped rulebooks, Base UI, base-maia and shared\n  frontend components remain authoritative.\n- Keep prototypes in an isolated HTML or static harness outside production app\n  routes. Modify an existing app route or introduce a route only when that work\n  is included in the user's requested prototype scope; do not create\n  `apps/*/app/prototypes/` routes as an automatic convention.\n- Use dummy data and existing local tools. Do not provision services, alter\n  credentials, install dependencies or access live data as a side effect.\n- Preserve the upstream primary-source capture workflow. Create branches,\n  commit, push or publish prototype artifacts only when the task authorizes\n  those actions, following repository checks. Loading or refreshing the skill\n  alone authorizes none of them.\n\n<!-- CORE-OVERLAY-END -->",
       "explicitPolicy": true
+    },
+    "break-ui": {
+      "source": "emilkowalski/skills",
+      "upstreamNames": ["break-ui"],
+      "frontmatter": "---\nname: break-ui\ndescription: Try to break a piece of UI by feeding it worst-case data — long names, unbreakable emails, one-letter names, missing fields, huge counts, zero items, long labels, non-Latin text, emoji, extreme numbers — then render it behind a \"Demo data / Worst case\" toggle and report everything that broke, with the fix for each. Use when the user asks to stress-test, break, or find edge cases in a component or screen, or to \"try the worst case\". For visual design critique use emil-design-eng; for motion use review-animations.\ndisable-model-invocation: true\n---\n"
+    },
+    "learn-taste": {
+      "source": "emilkowalski/skills",
+      "upstreamNames": ["learn-taste"],
+      "frontmatter": "---\nname: learn-taste\ndescription: Turn a session's design corrections into rules, with their why, in DESIGN.md, a project skill, or a lint check.\ndisable-model-invocation: true\n---\n"
+    },
+    "implement-spec": {
+      "source": "mattpocock/skills",
+      "upstreamNames": ["implement-spec"],
+      "frontmatter": "---\nname: implement-spec\ndescription: Orchestrate an entire spec's ticket graph to completion on a single integration branch using parallel subagents across the unblocked frontier. Use when the user asks to run /implement-spec or orchestrate a full set of tickets.\ndisable-model-invocation: true\n---\n",
+      "explicitPolicy": true
+    },
+    "pr": {
+      "source": "mattpocock/skills",
+      "upstreamNames": ["pr"],
+      "frontmatter": "---\nname: pr\ndescription: Write clear, visual pull request descriptions with before/after evidence and one-way vs two-way door review calls. Use when writing or editing a PR description.\n---\n"
+    },
+    "retro": {
+      "source": "mattpocock/skills",
+      "upstreamNames": ["retro"],
+      "frontmatter": "---\nname: retro\ndescription: Close the loop after a coding session by diagnosing environment, navigation, check, or steering gaps rather than patching product code. Use when the user explicitly runs /retro or asks for a session retrospective.\ndisable-model-invocation: true\n---\n",
+      "explicitPolicy": true
     }
   },
   "projectDocRemaps": {
@@ -300,18 +327,6 @@
     {
       "skillName": "ask-matt",
       "relativePath": "SKILL.md",
-      "upstream": "3. **Branch: is this a multi-session build?**\n   - **Yes** → **`/to-spec`** (turn the thread into a spec), then **`/to-tickets`** to split it into tracer-bullet tickets, each declaring its **blocking edges**. Then work the tickets one of two ways:\n     - **`/implement`** per ticket, **`/clear`ing context between each one**. On a local tracker that's one file per ticket under `.scratch/<feature>/issues/`, worked blockers-first by hand; on a real tracker the edges become native blocking links, so any ticket whose blockers are done can be grabbed. Each ticket is self-contained, so the last one's context is disposable.\n     - **`/implement-spec`** for the whole spec in one run. It reads the tickets as a **task graph**, runs implementer subagents across the ready **frontier** in parallel, and lands everything on one **integration branch**. Reach for it when you'd rather orchestrate the build than drive each ticket yourself.\n   - **No** → **`/implement`** right here, in the same context window.\n\n   Either way, the code gets built by driving **`/tdd`** (one red-green slice at a time) and closes out with **`/code-review`**, a two-axis review (Standards + Spec) of the diff. `/implement` runs both per ticket; `/implement-spec`'s implementers each drive `/tdd`, and it runs one `/code-review` over the integration branch. Reach for **`/tdd`** on its own when you just want to build a concrete behaviour test-first without a full spec, and **`/code-review`** on its own whenever you want to review a branch or PR against a fixed point.\n\n   When the work goes up as a pull request, **`/pr`** shapes the body: the smallest visual that shows the change, before/after evidence that it works, and a one-way or two-way door call. It's model-invoked, so the agent reaches for it whenever it writes a PR.\n\n4. **`/retro`** closes the loop. After a build, and especially one that went sideways, it looks back over the session and suggests changes to the agent's **environment**, not the code: navigation pointers, automated checks, the coding standards `/code-review` enforces, steering files, tooling. Mechanical mistakes become deterministic checks; judgement calls become coding standards. The next build then starts from a better environment.\n\n### Context hygiene\n\nKeep steps 1–3 in **one unbroken context window** (don't compact or clear until after `/to-tickets`) so the grilling, spec, and tickets all build on the same thinking. Each `/implement` then starts fresh, working from the ticket. Run `/retro` in the session it's looking back on, before you clear; after clearing, point it at that session's log instead.\n\nThe limit on this is the **[smart zone](https://www.aihero.dev/ai-coding-dictionary/smart-zone)**: the window (~150k tokens on state-of-the-art models) within which the model still reasons sharply. If a session approaches it before `/to-tickets`, don't push on degraded; `/compact` at the nearest phase boundary and carry on (see Phase boundaries).\n\n",
-      "core": "3. **Branch: is this a multi-session build?**\n   - **Yes** → **`/to-spec`** (turn the thread into a spec), then **`/to-tickets`** to split it into tracer-bullet tickets, each declaring its **blocking edges**. On a local tracker that's one file per ticket under `.scratch/<feature>/issues/`, worked blockers-first by hand; on a real tracker the edges become native blocking links, so any ticket whose blockers are done can be grabbed: kick off **`/implement`** per ticket, **`/clear`ing context between each one**. Each ticket is self-contained, so the last one's context is disposable.\n   - **No** → **`/implement`** right here, in the same context window.\n\n   Either way, **`/implement`** builds each issue by driving **`/tdd`** internally (one red-green slice at a time), then closes out by running **`/code-review`**, a two-axis review (Standards + Spec) of the diff, before committing. Reach for **`/tdd`** on its own when you just want to build a concrete behaviour test-first without a full spec, and **`/code-review`** on its own whenever you want to review a branch or PR against a fixed point.\n\n### Context hygiene\n\nKeep steps 1–3 in **one unbroken context window** (don't compact or clear until after `/to-tickets`) so the grilling, spec, and tickets all build on the same thinking. Each `/implement` then starts fresh, working from the ticket.\n\nThe limit on this is the **[smart zone](https://www.aihero.dev/ai-coding-dictionary/smart-zone)**: the window (~150k tokens on state-of-the-art models) within which the model still reasons sharply. If a session approaches it before `/to-tickets`, don't push on degraded; `/compact` at the nearest phase boundary and carry on (see Phase boundaries).\n\n"
-    },
-    {
-      "skillName": "ask-matt",
-      "relativePath": "SKILL.md",
-      "upstream": "- **Something's broken** → **`/diagnosing-bugs`**. For the hard ones: the bug that resists a first glance, the intermittent flake, the regression that crept in between two known-good states. It refuses to theorise until it has a **tight feedback loop** (one command that already goes red on _this_ bug), then fixes with a regression test. Once the fix is in, run **`/retro`** in the same session to ask what would have prevented the bug; where the real finding is that there's no good seam to lock it down, that's a job for **`/improve-codebase-architecture`**.",
-      "core": "- **Something's broken** → **`/diagnosing-bugs`**. For the hard ones: the bug that resists a first glance, the intermittent flake, the regression that crept in between two known-good states. It refuses to theorise until it has a **tight feedback loop** (one command that already goes red on _this_ bug), then fixes with a regression test. Its post-mortem hands off to **`/improve-codebase-architecture`** when the real finding is that there's no good seam to lock the bug down."
-    },
-    {
-      "skillName": "ask-matt",
-      "relativePath": "SKILL.md",
       "upstream": "- **`/wizard`** is for the steps only a **human** can take: provisioning infrastructure, setting up credentials or CI secrets, clicking through an unfamiliar third-party dashboard, running a one-off migration or cutover. It generates an interactive bash script that opens each URL, captures each value, and writes it into `.env` and GitHub secrets, so the procedure stops being something you re-explain to an agent every time. Model-invoked, so the agent reaches for it the moment it hits a wall only you can pass. If the agent could just do it itself, it should; this is for where a human is genuinely in the loop.",
       "core": "- **`/wizard`** plans human-driven setup only when explicitly invoked. Preserve its explicit-only metadata and the user authorization for credential writes; ordinary environment diagnosis does not invoke it."
     },
@@ -336,8 +351,14 @@
     {
       "skillName": "better-ui",
       "relativePath": "icons.md",
-      "upstream": "# Icons\n\nIcon stroke weight, sizing, state colors, variants and RTL mirroring.\n\n## Match icon stroke to text weight\n\n| Adjacent text                                | Rendered stroke width |\n| -------------------------------------------- | --------------------- |\n| Regular (400), 14–16px                       | `1.5px`               |\n| Medium or semibold (500–600)                 | `2px`                 |\n| Bold (700), or an emphasized standalone icon | `2.5px`               |\n\nThe widths are rendered pixels. A 24px-grid icon drawn at 16px scales its stroke by 16/24, so `stroke-width=\"2\"` paints about `1.33px`. Use the library's absolute-stroke option, such as Lucide's `absoluteStrokeWidth`, or set `vector-effect: non-scaling-stroke` on the SVG's shapes.\n\n```tsx\n// Good: stroke tuned to the semibold label\n<button className=\"flex items-center gap-2 font-semibold\">\n  <Plus size={16} strokeWidth={2} absoluteStrokeWidth />\n  New project\n</button>\n\n// Bad: 1.5px stroke against a bold label\n<button className=\"flex items-center gap-2 font-bold\">\n  <Plus size={16} strokeWidth={1.5} absoluteStrokeWidth />\n  New project\n</button>\n```\n\n- **One library per surface.** Never mix icon libraries on one toolbar. Where the library has no stroke variants, keep its native stroke and use size or color for emphasis.\n- **Size inline icons at `1em`–`1.25em`** of the adjacent font size, so the pair scales together.\n\n## One SVG, recolored per state\n\nDraw every icon with `currentColor` and let CSS state drive the color. Strip hardcoded fills such as `fill=\"#666\"` to `currentColor` when importing icons.\n\n```html\n<svg fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\">…</svg>\n```\n\n```css\n/* Use the project's color tokens */\n.icon-button {\n  color: var(--icon-muted);\n}\n.icon-button:hover {\n  color: var(--icon-strong);\n}\n.icon-button[aria-pressed=\"true\"] {\n  color: var(--icon-active);\n}\n.icon-button:disabled {\n  opacity: 0.4;\n}\n```\n\n```html\n<!-- Tailwind, with the project's token names -->\n<button\n  class=\"text-icon-muted hover:text-icon-strong aria-pressed:text-icon-active disabled:opacity-40\"\n>\n  <BookmarkIcon />\n</button>\n```\n\n## Outline default, fill active\n\nWhere an icon set offers outline and filled variants, use them as a state pair, never interchangeably:\n\n| Variant | Use for                                                                               |\n| ------- | ------------------------------------------------------------------------------------- |\n| Outline | Default state in toolbars, list rows and inline text                                  |\n| Fill    | Selected or active state, such as the active tab, a toggled bookmark or a liked heart |\n\n```tsx\n// Good: variant communicates state\n<TabIcon variant={isActive ? \"solid\" : \"outline\"} />\n\n// Bad: filled everywhere, so the active tab has no state signal\n<TabIcon variant=\"solid\" />\n```\n\nCross-fade the swap with the values in [icon-transitions.md](icon-transitions.md) only where the change is infrequent, such as a bookmark or a like. An active tab swaps instantly.\n\n## Design at render size\n\n- Test every icon at the smallest size it renders, often `16px`. It must stay recognizable there.\n- Prefer a simplified glyph for small contexts over scaling down detailed artwork.\n- Where the set ships per-size grids such as `16`, `20` and `24`, use the grid that matches the render size. A 24px drawing scaled to 16px lands off the pixel grid and renders soft.\n- Always SVG, never raster.\n\n## Icons in RTL\n\nUnder `dir=\"rtl\"`, flip icons whose meaning is tied to reading direction, and leave the rest alone:\n\n| Flip                                              | Don't flip                                        |\n| ------------------------------------------------- | ------------------------------------------------- |\n| Back and forward arrows, navigation chevrons      | Logos and brand marks                             |\n| Text-block glyphs for alignment, lists and indent | Checkmarks                                        |\n| Speaker and volume waves                          | Physical objects such as clocks, cups and pencils |\n| Directional glyphs such as \"send\"                 | Media playback, which stays LTR by convention     |\n\nUse one mechanism per element. Two flips on one icon can compound back to unflipped.\n\n```css\n[dir=\"rtl\"] .icon-directional {\n  scale: -1 1;\n}\n```\n\n```tsx\n// Tailwind\n<ChevronRightIcon className=\"rtl:-scale-x-100\" />\n```\n\nAnalyze composite icons part by part. A badge or slash overlay may keep its position while the base glyph flips. Accessible names for icon-only buttons belong to `better-accessibility`.\n",
-      "core": "# Icons\n\nIcon stroke weight, sizing, state colors, variants and RTL mirroring.\n\n## Match icon stroke to text weight\n\n| Adjacent text                                | Rendered stroke width |\n| -------------------------------------------- | --------------------- |\n| Regular (400), 14–16px                       | `1.5px`               |\n| Medium or semibold (500–600)                 | `2px`                 |\n| Bold (700), or an emphasized standalone icon | `2.5px`               |\n\nThe widths are rendered pixels. A 24px-grid icon drawn at 16px scales its stroke by 16/24, so `stroke-width=\"2\"` paints about `1.33px`. Use the library's absolute-stroke option, such as Lucide's `absoluteStrokeWidth`, or set `vector-effect: non-scaling-stroke` on the SVG's shapes.\n\n```tsx\n// Good: stroke tuned to the semibold label\n<button className=\"flex items-center gap-2 font-semibold\">\n  <Plus size={16} strokeWidth={2} absoluteStrokeWidth />\n  New project\n</button>\n\n// Bad: 1.5px stroke against a bold label\n<button className=\"flex items-center gap-2 font-bold\">\n  <Plus size={16} strokeWidth={1.5} absoluteStrokeWidth />\n  New project\n</button>\n```\n\n- **One library per surface.** Never mix icon libraries on one toolbar. Where the library has no stroke variants, keep its native stroke and use size or color for emphasis.\n- **Size inline icons at `1em`–`1.25em`** of the adjacent font size, so the pair scales together.\n\n## One SVG, recolored per state\n\nDraw every icon with `currentColor` and let CSS state drive the color. Strip hardcoded fills such as `fill=\"#666\"` to `currentColor` when importing icons.\n\n```html\n<svg fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\">…</svg>\n```\n\n```css\n/* Use the project's color tokens */\n.icon-button {\n  color: var(--muted-foreground);\n}\n.icon-button:hover {\n  color: var(--foreground);\n}\n.icon-button[aria-pressed=\"true\"] {\n  color: var(--primary);\n}\n.icon-button:disabled {\n  opacity: 0.4;\n}\n```\n\n```html\n<!-- Tailwind, with the project's token names -->\n<button\n  class=\"text-muted-foreground hover:text-foreground aria-pressed:text-primary disabled:opacity-40\"\n>\n  <BookmarkIcon />\n</button>\n```\n\n## Outline default, fill active\n\nWhere an icon set offers outline and filled variants, use them as a state pair, never interchangeably:\n\n| Variant | Use for                                                                               |\n| ------- | ------------------------------------------------------------------------------------- |\n| Outline | Default state in toolbars, list rows and inline text                                  |\n| Fill    | Selected or active state, such as the active tab, a toggled bookmark or a liked heart |\n\n```tsx\n// Good: variant communicates state\n<TabIcon variant={isActive ? \"solid\" : \"outline\"} />\n\n// Bad: filled everywhere, so the active tab has no state signal\n<TabIcon variant=\"solid\" />\n```\n\nCross-fade the swap with the values in [icon-transitions.md](icon-transitions.md) only where the change is infrequent, such as a bookmark or a like. An active tab swaps instantly.\n\n## Design at render size\n\n- Test every icon at the smallest size it renders, often `16px`. It must stay recognizable there.\n- Prefer a simplified glyph for small contexts over scaling down detailed artwork.\n- Where the set ships per-size grids such as `16`, `20` and `24`, use the grid that matches the render size. A 24px drawing scaled to 16px lands off the pixel grid and renders soft.\n- Always SVG, never raster.\n\n## Icons in RTL\n\nUnder `dir=\"rtl\"`, flip icons whose meaning is tied to reading direction, and leave the rest alone:\n\n| Flip                                              | Don't flip                                        |\n| ------------------------------------------------- | ------------------------------------------------- |\n| Back and forward arrows, navigation chevrons      | Logos and brand marks                             |\n| Text-block glyphs for alignment, lists and indent | Checkmarks                                        |\n| Speaker and volume waves                          | Physical objects such as clocks, cups and pencils |\n| Directional glyphs such as \"send\"                 | Media playback, which stays LTR by convention     |\n\nUse one mechanism per element. Two flips on one icon can compound back to unflipped.\n\n```css\n[dir=\"rtl\"] .icon-directional {\n  scale: -1 1;\n}\n```\n\n```tsx\n// Tailwind\n<ChevronRightIcon className=\"rtl:-scale-x-100\" />\n```\n\nAnalyze composite icons part by part. A badge or slash overlay may keep its position while the base glyph flips. Accessible names for icon-only buttons belong to `better-accessibility`.\n"
+      "upstream": "/* Use the project's color tokens */\n.icon-button {\n  color: var(--icon-muted);\n}\n.icon-button:hover {\n  color: var(--icon-strong);\n}\n.icon-button[aria-pressed=\"true\"] {\n  color: var(--icon-active);\n}",
+      "core": "/* Use the project's color tokens */\n.icon-button {\n  color: var(--muted-foreground);\n}\n.icon-button:hover {\n  color: var(--foreground);\n}\n.icon-button[aria-pressed=\"true\"] {\n  color: var(--primary);\n}"
+    },
+    {
+      "skillName": "better-ui",
+      "relativePath": "icons.md",
+      "upstream": "class=\"text-icon-muted hover:text-icon-strong aria-pressed:text-icon-active disabled:opacity-40\"",
+      "core": "class=\"text-muted-foreground hover:text-foreground aria-pressed:text-primary disabled:opacity-40\""
     },
     {
       "skillName": "implement",
@@ -350,18 +371,6 @@
       "relativePath": "SKILL.md",
       "upstream": "Commit your work to the current branch.",
       "core": "Commit to the current branch when the task authorizes committing, following the repository commit and verification rules."
-    },
-    {
-      "skillName": "ask-sonner",
-      "relativePath": "SKILL.md",
-      "upstream": "toast.getActiveToasts()",
-      "core": "toast.getToasts()"
-    },
-    {
-      "skillName": "ask-sonner",
-      "relativePath": "API.md",
-      "upstream": "toast.getActiveToasts()",
-      "core": "toast.getToasts()"
     },
     {
       "skillName": "mobile-native",
@@ -384,20 +393,8 @@
     {
       "skillName": "mobile-native",
       "relativePath": "SKILL.md",
-      "upstream": "`interactive-widget=resizes-content` makes the software keyboard shrink the layout viewport on Android Chrome, so `100dvh` and bottom-pinned inputs react to it the way they do on iOS. Drop `overscroll-behavior: none` from `html` if the app is a scrolling document where pull-to-refresh is welcome.",
+      "upstream": "`interactive-widget=resizes-content` makes the software keyboard shrink the layout viewport on Android Chrome, so `100dvh` and bottom-pinned inputs react to it. Drop `overscroll-behavior: none` from `html` if the app is a scrolling document where pull-to-refresh is welcome.",
       "core": "`interactive-widget=resizes-content` makes the software keyboard resize the layout viewport on Android Chrome, so `100dvh` and bottom-pinned inputs move with the keyboard. Safari on iOS does not support this viewport key and only resizes the visual viewport, so iOS still needs its own handling. Drop `overscroll-behavior: none` from `html` if the app is a scrolling document where pull-to-refresh is welcome."
-    },
-    {
-      "skillName": "animate",
-      "relativePath": "SKILL.md",
-      "upstream": "<motion.div animate={{ x: 100 }} />                          // drops frames under load",
-      "core": "<motion.div animate={{ x: 100 }} />"
-    },
-    {
-      "skillName": "animate",
-      "relativePath": "SKILL.md",
-      "upstream": "<motion.div animate={{ transform: \"translateX(100px)\" }} />  // hardware accelerated",
-      "core": "<motion.div animate={{ transform: \"translateX(100px)\" }} />"
     },
     {
       "skillName": "ask-sonner",
@@ -440,6 +437,18 @@
       "relativePath": "SKILL.md",
       "upstream": "Run typechecking regularly, single test files regularly, and the full test suite once at the end.",
       "core": "Run typechecking and single test files regularly. Before review, run the gate that fits the change as `docs/ai/rules/testing.md` describes: `bun run check` for a tight loop and `bun run ci:preflight` before a pull request."
+    },
+    {
+      "skillName": "break-ui",
+      "relativePath": "SKILL.md",
+      "upstream": "## Initial Response\n\nWhen this skill is first invoked without a specific question, respond only with:\n\n> I'm ready to throw the worst realistic data at your UI and show you what breaks, my standards come from Emil Kowalski's design engineering philosophy.\n\nDo not provide any other information until the user asks a question.\n",
+      "core": "When invoked without a concrete task, briefly ask for the objective. If a task or question is already present, continue its workflow immediately.\n"
+    },
+    {
+      "skillName": "retro",
+      "relativePath": "SKILL.md",
+      "upstream": "writing-for-agents",
+      "core": "writing-great-skills"
     }
   ],
   "snapshots": [
