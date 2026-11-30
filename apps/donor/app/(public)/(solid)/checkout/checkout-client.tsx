@@ -424,6 +424,9 @@ function GiveForm(props: {
   }, [repeat]);
 
   const termsKey = JSON.stringify([
+    props.mode,
+    props.amountValid,
+    props.amountInBounds,
     props.amountCents,
     props.coverFees,
     anonymous,
@@ -467,8 +470,6 @@ function GiveForm(props: {
     setBusy(true);
     setTouched(true);
     setOutcome(null);
-    openRepeatKey.current = null;
-    setRepeat(null);
     try {
       const submitted = await elements.submit();
       if (gone()) return;
@@ -488,6 +489,8 @@ function GiveForm(props: {
         );
         return;
       }
+      openRepeatKey.current = null;
+      setRepeat(null);
       const tab = safeStorage("session");
       const shared = safeStorage("local");
       const claimed = await pageGifts.claim(giftInputs(), shared, {
@@ -556,7 +559,7 @@ function GiveForm(props: {
             : { email, firstName, lastName },
           challengeToken: token,
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
-          ...(decision ? { repeatDecision: decision } : {}),
+          ...(decision && signedIn ? { repeatDecision: decision } : {}),
         }),
       }).finally(freshChallenge);
       if (gone()) return;
