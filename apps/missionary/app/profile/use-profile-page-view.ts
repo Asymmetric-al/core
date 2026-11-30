@@ -432,10 +432,17 @@ export function useProfilePageView(): ProfilePageViewModel {
           finishSave(save, false);
           if (result.error.kind === "http" && result.error.status === 401)
             revokeRead();
+          const errorCode =
+            result.error.kind === "http"
+              ? answeredCode(result.error.payload)
+              : null;
+          const isPublicProfileBlock =
+            errorCode === "PROFILE_RESTRICTED" ||
+            errorCode === "PROFILE_REVISION_PENDING_OTHER_AUTHOR";
           if (
             result.error.kind === "http" &&
             result.error.status === 403 &&
-            answeredCode(result.error.payload) !== "PROFILE_RESTRICTED"
+            !isPublicProfileBlock
           )
             revokeWrite();
           if (
@@ -460,6 +467,9 @@ export function useProfilePageView(): ProfilePageViewModel {
             (result.error.kind === "http" &&
               readErrorMessage(result.error.payload)) ||
             "Failed to save profile";
+          if (isPublicProfileBlock) {
+            setPublicProfileNotice(errorMessage);
+          }
           console.error("Failed to save profile:", result.error);
           toast.error(errorMessage);
           saveFailed = true;

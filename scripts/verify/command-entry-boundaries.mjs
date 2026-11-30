@@ -82,7 +82,7 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [submitProfileRevision]: Object.freeze({
     reason: submitProfileRevisionReason,
-    digest: "84c60e912a06b7513fc52664fdf16a3b686b274f21109437f109f72d2f115718",
+    digest: "6bda89acda68f4af0da021982261c489d3cdbcddf04fbe572920672183a1c903",
   }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,

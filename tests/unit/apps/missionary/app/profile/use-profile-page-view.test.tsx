@@ -1007,6 +1007,62 @@ describe("useProfilePageView", () => {
     expect(toast.error).toHaveBeenCalledWith(notice);
   });
 
+  it("A4: keeps write access and announces why the public profile was not changed when another sign-in has a waiting revision", async () => {
+    const partialNotice =
+      "Your personal details were saved, but your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+    const publicOnlyMessage =
+      "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+    const savedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          phone: "+1 555 0244",
+        },
+      },
+      code: "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+      public_profile_notice: partialNotice,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(jsonResponse(200, savedProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error: publicOnlyMessage,
+          code: "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+        }),
+      );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 0244");
+      result.current.updateProfile("bio", "Second login bio");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.profile.phone).toBe("+1 555 0244");
+    expect(result.current.publicProfileNotice).toBe(partialNotice);
+
+    act(() => {
+      result.current.updateProfile("bio", "Second login public only");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.publicProfileNotice).toBe(publicOnlyMessage);
+    expect(toast.error).toHaveBeenCalledWith(publicOnlyMessage);
+  });
+
   it("R10: reports a lost withdrawal answer as unconfirmed with a check-again action, never as a failure toast", async () => {
     const revisionId = "50000000-0000-4000-8000-000000000001";
     const submittedProfile = {

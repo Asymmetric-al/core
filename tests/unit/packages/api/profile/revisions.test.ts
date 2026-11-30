@@ -473,6 +473,56 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     expect(publicOnlyBody.error).toMatch(/public profile/i);
   });
 
+  it("A4: saves personal fields and reports why the public part was not changed when another sign-in has a waiting revision, never 403", async () => {
+    state.rpcError = {
+      code: "42501",
+      hint: "profile_revision_pending_other_author",
+      message: "Another sign-in has a profile revision waiting for review",
+    };
+
+    const mixed = await PATCH(
+      patchRequest({
+        displayName: "",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        bio: "Second login edited story",
+        tagline: "",
+        location: "Chiang Mai",
+        phone: "+15558887777",
+        avatarUrl: null,
+        socialLinks: {},
+      }),
+    );
+    expect(mixed.status).toBe(200);
+    expect(state.missionaryPatches).toEqual([
+      {
+        phone: "+15558887777",
+        location: "Chiang Mai",
+        social_links: {},
+      },
+    ]);
+    const mixedBody = (await mixed.json()) as {
+      profile: { missionary: { phone: string } };
+      public_profile_notice?: string;
+      code?: string;
+    };
+    expect(mixedBody.profile.missionary.phone).toBe("+15558887777");
+    expect(mixedBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
+    expect(mixedBody.public_profile_notice).toMatch(/personal details/i);
+    expect(mixedBody.public_profile_notice).toMatch(/another sign-in/i);
+
+    const publicOnly = await PATCH(
+      patchRequest({ bio: "Second login public-only change" }),
+    );
+    expect(publicOnly.status).toBe(409);
+    const publicOnlyBody = (await publicOnly.json()) as {
+      error: string;
+      code?: string;
+    };
+    expect(publicOnlyBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
+    expect(publicOnlyBody.error).toMatch(/another sign-in/i);
+  });
+
   it.each(["Profile text is too long", "Choose a ready photo you uploaded"])(
     "R9: maps database input refusal 22023 (%s) to HTTP 400 with the reason, never 500",
     async (reason) => {

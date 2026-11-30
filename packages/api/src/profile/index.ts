@@ -13,6 +13,7 @@ import { checkProfileImageUrl } from "./image-url";
 import { findFullProfileById } from "./queries";
 import {
   PROFILE_RESTRICTED,
+  PROFILE_REVISION_PENDING_OTHER_AUTHOR,
   readOwnProfileRevision,
   submitProfileChanges,
   type ProfileRevision,
@@ -288,7 +289,8 @@ export async function PATCH(request: NextRequest) {
     if (scope && !missionaryRow)
       throw new ApiHttpError(409, "The worker record is not set up.");
     let revision: ProfileRevision | null = null;
-    let profileRestricted = false;
+    let publicBlockedCode: string | null = null;
+    let publicProfileNotice: string | null = null;
     const hasPersonalWrites =
       Object.keys(missionaryUpdate).length > 0 ||
       Object.keys(profileUpdate).length > 0;
@@ -302,12 +304,18 @@ export async function PATCH(request: NextRequest) {
           { story: missionaryRow.bio, tagline: missionaryRow.tagline },
         );
       } catch (error) {
-        if (
-          hasPersonalWrites &&
-          error instanceof ApiHttpError &&
-          error.code === PROFILE_RESTRICTED
-        ) {
-          profileRestricted = true;
+        if (hasPersonalWrites && error instanceof ApiHttpError) {
+          if (error.code === PROFILE_RESTRICTED) {
+            publicBlockedCode = PROFILE_RESTRICTED;
+            publicProfileNotice =
+              "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.";
+          } else if (error.code === PROFILE_REVISION_PENDING_OTHER_AUTHOR) {
+            publicBlockedCode = PROFILE_REVISION_PENDING_OTHER_AUTHOR;
+            publicProfileNotice =
+              "Your personal details were saved, but your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+          }
+        }
+        if (publicBlockedCode) {
           revision = await readOwnProfileRevision(
             request,
             ctx,
@@ -357,11 +365,10 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(
       {
         profile: serializeProfileResponse(profile, missionaryRow, revision),
-        ...(profileRestricted
+        ...(publicBlockedCode && publicProfileNotice
           ? {
-              code: PROFILE_RESTRICTED,
-              public_profile_notice:
-                "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.",
+              code: publicBlockedCode,
+              public_profile_notice: publicProfileNotice,
             }
           : {}),
       },

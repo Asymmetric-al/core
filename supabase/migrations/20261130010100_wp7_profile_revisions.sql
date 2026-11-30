@@ -254,7 +254,7 @@ BEGIN
      WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry
        AND review_state='submitted' AND author_user_id <> v_ctx.actor_id
   ) THEN
-    RAISE EXCEPTION 'Another sign-in has a profile revision waiting for review' USING ERRCODE='42501';
+    RAISE EXCEPTION 'Another sign-in has a profile revision waiting for review' USING ERRCODE='42501', HINT='profile_revision_pending_other_author';
   END IF;
   UPDATE public.ministry_profile_revisions SET review_state='withdrawn'
    WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry

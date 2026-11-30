@@ -675,6 +675,24 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       submitSql("New login replaces old waiting"),
     );
     expect(relinkedSubmit.code).toBe("42501");
+    await db.query("savepoint a4_hint");
+    let relinkedHint: string | undefined;
+    try {
+      await db.query("set local role authenticated");
+      await db.query(
+        "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
+        [
+          JSON.stringify({ sub: id.UML, role: "authenticated" }),
+          JSON.stringify(secondLogin.headers),
+        ],
+      );
+      await db.query(submitSql("New login checks hint"));
+    } catch (e) {
+      relinkedHint = (e as { hint?: string }).hint;
+    } finally {
+      await db.query("rollback to savepoint a4_hint");
+    }
+    expect(relinkedHint).toBe("profile_revision_pending_other_author");
     expect(await rows(reviewer, waiting)).toEqual([
       { story: "First login waiting", review_state: "submitted" },
     ]);

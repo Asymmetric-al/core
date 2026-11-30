@@ -8,6 +8,10 @@ import { createRequestSessionClient } from "../shared/request-session-client";
 export const PROFILE_RESTRICTED = "PROFILE_RESTRICTED";
 export const PROFILE_RESTRICTED_MESSAGE =
   "Your public profile can’t be changed while a publication restriction is in place.";
+export const PROFILE_REVISION_PENDING_OTHER_AUTHOR =
+  "PROFILE_REVISION_PENDING_OTHER_AUTHOR";
+export const PROFILE_REVISION_PENDING_OTHER_AUTHOR_MESSAGE =
+  "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
 
 export type ProfileRevision = {
   id: string;
@@ -131,6 +135,18 @@ export async function submitProfileChanges(
         PROFILE_RESTRICTED_MESSAGE,
         undefined,
         PROFILE_RESTRICTED,
+      );
+    if (
+      error.code === "42501" &&
+      (error.hint === "profile_revision_pending_other_author" ||
+        error.message ===
+          "Another sign-in has a profile revision waiting for review")
+    )
+      throw new ApiHttpError(
+        409,
+        PROFILE_REVISION_PENDING_OTHER_AUTHOR_MESSAGE,
+        undefined,
+        PROFILE_REVISION_PENDING_OTHER_AUTHOR,
       );
     throw toApiHttpError(error, "Couldn’t submit this profile for review.");
   }
