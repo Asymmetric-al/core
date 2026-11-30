@@ -28,10 +28,10 @@ afterEach(() => {
   uploads.submitters = [];
 });
 
-function show(avatarUrl: string) {
+function show(avatarUrl: string, reviewState = "") {
   render(
     <ProfileFormColumn
-      profile={{ ...initialProfile, avatarUrl }}
+      profile={{ ...initialProfile, avatarUrl, reviewState }}
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
@@ -42,7 +42,7 @@ function show(avatarUrl: string) {
 }
 
 it("offers one clear way to change the profile picture", () => {
-  show("https://example.test/jordan.jpg");
+  show("/api/media/11111111-1111-4111-8111-111111111111");
   expect(uploads.submitters).toEqual([expect.any(Function)]);
   expect(
     screen.getByRole("textbox", { name: "Public display name" }),
@@ -53,4 +53,14 @@ it("offers one clear way to change the profile picture", () => {
 it("asks for a first photo when there is none", () => {
   show("");
   expect(screen.getByRole("button", { name: "Upload photo" })).toBeTruthy();
+});
+
+it.each([
+  ["submitted", "Waiting for review"],
+  ["approved", "Approved"],
+  ["rejected", "Rejected"],
+  ["withdrawn", "Withdrawn"],
+])("shows the latest %s revision state", (state, label) => {
+  show("", state);
+  expect(screen.getByRole("status").textContent).toContain(label);
 });

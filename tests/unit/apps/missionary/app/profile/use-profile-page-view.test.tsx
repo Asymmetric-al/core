@@ -37,28 +37,6 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-// profilePatchSchema treats avatarUrl/coverUrl as z.string().url().nullable().
-// Empty string is "Invalid URL"; omit or null are accepted.
-function isSchemaValidPhotoUrl(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value !== "string" || value.length === 0) return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function isSchemaValidPhotoPatch(body: unknown): boolean {
-  if (!body || typeof body !== "object") return false;
-  const record = body as Record<string, unknown>;
-  return (
-    isSchemaValidPhotoUrl(record.avatarUrl) &&
-    isSchemaValidPhotoUrl(record.coverUrl)
-  );
-}
-
 function patchInits(): RequestInit[] {
   return fetchMock.mock.calls.flatMap((call) => {
     const init = call[1];
@@ -335,7 +313,7 @@ describe("useProfilePageView", () => {
     expect(result.current.profile.location).toBe("Paris");
   });
 
-  it("persists a cover photo that is saved in the same tick as the upload", async () => {
+  it("persists a custody photo that is saved in the same tick as the upload", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, apiProfile));
 
     const { result } = renderHook(() => useProfilePageView(), {
@@ -343,23 +321,23 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
     // The photo uploader calls updateProfile(field, url); handleSave() in one
     // event. The save must read that pending edit, not the previous render.
     await act(async () => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("avatarUrl", avatarUrl);
       await result.current.handleSave();
     });
 
     const body = patchBodies().at(-1);
     expect(body).toMatchObject({
-      coverUrl,
+      avatarUrl,
       location: "London",
     });
-    expect(isSchemaValidPhotoPatch(body)).toBe(true);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(body).not.toHaveProperty("coverUrl");
+    expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.hasChanges).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Profile saved");
   });
@@ -372,7 +350,7 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
     await act(async () => {
@@ -382,29 +360,19 @@ describe("useProfilePageView", () => {
 
     const body = patchBodies().at(-1);
     expect(body).toMatchObject({ avatarUrl });
-    expect(
-      body &&
-        typeof body === "object" &&
-        "coverUrl" in body &&
-        (body as { coverUrl: unknown }).coverUrl === "",
-    ).toBe(false);
-    expect(isSchemaValidPhotoPatch(body)).toBe(true);
+    expect(body).not.toHaveProperty("coverUrl");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.hasChanges).toBe(false);
   });
 
   it("does not let an older overlapping photo save overwrite a newer one", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -414,8 +382,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -438,18 +406,15 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
-    // The older PATCH still includes the previous cover URL. If it were allowed
-    // to stay in flight, a slower first response would restore that cover on
-    // the server after the UI had already toasted the newer save.
     expect(patchResolvers).toHaveLength(1);
     expect(patchBodies()).toHaveLength(1);
     expect(patchBodies()[0]).toMatchObject({
       avatarUrl,
-      coverUrl: existingCover,
+      displayName: "Former name",
     });
 
     await act(async () => {
@@ -460,7 +425,7 @@ describe("useProfilePageView", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
-      coverUrl,
+      displayName,
     });
 
     await act(async () => {
@@ -470,9 +435,9 @@ describe("useProfilePageView", () => {
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
     expect(cached?.avatarUrl).toBe(avatarUrl);
-    expect(cached?.coverUrl).toBe(coverUrl);
+    expect(cached?.displayName).toBe(displayName);
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(result.current.profile.displayName).toBe(displayName);
     expect(result.current.hasChanges).toBe(false);
     expect(patchInits()[0]?.signal?.aborted).toBe(false);
     expect(patchInits()[1]?.signal?.aborted).toBe(false);
@@ -530,17 +495,13 @@ describe("useProfilePageView", () => {
   });
 
   it("does not toast Profile saved when discard aborts a queued follow-up PATCH", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -550,8 +511,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -574,7 +535,7 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
@@ -588,9 +549,8 @@ describe("useProfilePageView", () => {
     });
 
     expect(patchInits()[1]?.signal?.aborted).toBe(true);
-    // PATCH 1 already committed the avatar; discard only drops unsaved cover.
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(existingCover);
+    expect(result.current.profile.displayName).toBe("Former name");
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
@@ -600,16 +560,17 @@ describe("useProfilePageView", () => {
     expect(patchResolvers).toHaveLength(2);
     expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(existingCover);
+    expect(result.current.profile.displayName).toBe("Former name");
     expect(result.current.isSaving).toBe(false);
   });
 
   it("does not resume a discarded drain when a later save is queued during abort", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
         },
       }),
@@ -620,8 +581,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const firstAvatar = "https://cdn.example/first-avatar.jpg";
-    const secondAvatar = "https://cdn.example/second-avatar.jpg";
+    const firstAvatar = "/api/media/11111111-1111-4111-8111-111111111112";
+    const secondAvatar = "/api/media/11111111-1111-4111-8111-111111111113";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -670,17 +631,13 @@ describe("useProfilePageView", () => {
   });
 
   it("retries a queued photo save after the in-flight PATCH fails", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -690,8 +647,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -717,7 +674,7 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
@@ -731,7 +688,7 @@ describe("useProfilePageView", () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
-      coverUrl,
+      displayName,
     });
 
     await act(async () => {
@@ -741,8 +698,8 @@ describe("useProfilePageView", () => {
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
     expect(cached?.avatarUrl).toBe(avatarUrl);
-    expect(cached?.coverUrl).toBe(coverUrl);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(cached?.displayName).toBe(displayName);
+    expect(result.current.profile.displayName).toBe(displayName);
     expect(result.current.hasChanges).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Profile saved");
     expect(toast.error).not.toHaveBeenCalled();

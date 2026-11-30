@@ -128,7 +128,7 @@ it("makes every text field read-only once write access is revoked", async () => 
   const fields = within(form).getAllByRole<
     HTMLInputElement | HTMLTextAreaElement
   >("textbox");
-  expect(fields).toHaveLength(11);
+  expect(fields).toHaveLength(12);
   for (const field of fields) expect(field.readOnly).toBe(true);
   // The kept draft is still shown.
   expect(
