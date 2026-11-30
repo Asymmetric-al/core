@@ -1599,5 +1599,112 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(allowedIgnored.posted_gift_id).toBeTruthy();
       }));
+
+    it("T16: approve retry with the same expected_updated_at succeeds across session time zones, and review/relink log UTC-normalized digests", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const donor2 = await existingDonor(db, fx.A, {
+          name: "Timezone Relink Donor",
+          email: uniqueEmail("tzrelink"),
+        });
+
+        const intake = await giftIntake(db, fx.A, {
+          lines: [{ fund: fx.A.fund, amount: 3400 }],
+        });
+        await pay(db, intake);
+        const gift = (await giftOf(db, intake.donationId))!;
+        const rev0 = await stagedUpdatedAt(gift.id as string);
+        const plan = JSON.stringify([{ fund_id: fx.A.fund, amount: 3400 }]);
+
+        const digestInZone = async (
+          zone: string,
+          action: string,
+          sql: string,
+          params: unknown[],
+        ) => {
+          await role(db, null);
+          await db.query("SAVEPOINT tz_digest");
+          await db.query(`SET LOCAL TIME ZONE '${zone}'`);
+          outcomeOf(await asCaller(db, financeA, sql, params));
+          await role(db, null);
+          const sha = (
+            await db.query(
+              `SELECT command_payload->>'sha256' AS sha
+                 FROM public.crm_command_logs
+                WHERE tenant_id = $1 AND action = $2 AND resource_id = $3
+                ORDER BY created_at DESC LIMIT 1`,
+              [fx.A.tenant, action, gift.id],
+            )
+          ).rows[0]!.sha as string;
+          await db.query("ROLLBACK TO SAVEPOINT tz_digest");
+          return sha;
+        };
+
+        const reviewUtc = await digestInZone(
+          "UTC",
+          "contributions.staged_gift.review_allocations",
+          "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
+          [fx.A.tenant, gift.id, plan, rev0, "Review timezone check"],
+        );
+        const reviewNy = await digestInZone(
+          "America/New_York",
+          "contributions.staged_gift.review_allocations",
+          "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
+          [fx.A.tenant, gift.id, plan, rev0, "Review timezone check"],
+        );
+        expect(reviewNy).toBe(reviewUtc);
+
+        const relinkUtc = await digestInZone(
+          "UTC",
+          "contributions.staged_gift.relink_donor",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, gift.id, donor2, rev0, "Relink timezone check"],
+        );
+        const relinkNy = await digestInZone(
+          "America/New_York",
+          "contributions.staged_gift.relink_donor",
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, gift.id, donor2, rev0, "Relink timezone check"],
+        );
+        expect(relinkNy).toBe(relinkUtc);
+
+        const idemKey = randomUUID();
+        await role(db, null);
+        await db.query("SET LOCAL TIME ZONE 'UTC'");
+        const first = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [fx.A.tenant, gift.id, rev0, idemKey, "Approve in UTC"],
+          ),
+        );
+        expect(first.duplicate).toBe(false);
+
+        await role(db, null);
+        await db.query("SET LOCAL TIME ZONE 'America/New_York'");
+        const retryNy = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, gift.id, rev0, idemKey, "Approve in UTC"],
+        );
+        expect(retryNy.ok).toBe(true);
+        expect(outcomeOf(retryNy)).toMatchObject({
+          posted_gift_id: first.posted_gift_id,
+          duplicate: true,
+        });
+
+        const conflictNy = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, gift.id, rev0, idemKey, "Different payload in NY"],
+        );
+        expect(conflictNy.ok).toBe(false);
+        expect(conflictNy.code).toBe("23514");
+        expect(conflictNy.message).toBe("approve_idempotency_key_conflict");
+      }));
   },
 );

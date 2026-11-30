@@ -328,6 +328,25 @@ describe.skipIf(!ADMIN_URL)(
         expect(outsideNoBatch.ok).toBe(false);
         expect(outsideNoBatch.code).toBe("23514");
 
+        const missingIneligibilityReason = await attempt(
+          db,
+          `INSERT INTO public.posted_gifts
+             (tenant_id, source_occurrence_key, posting_kind,
+              donor_id, legal_entity_id, is_anonymous,
+              amount, fee_cover_amount_cents, currency, gift_date,
+              recorded_outside_asym, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
+           VALUES ($1, 'manual:missing-reason', 'manual',
+                   $2, $3, false,
+                   2500, 0, 'usd', CURRENT_DATE,
+                   false, 'issuer_tax_id_missing', NULL, 'human')`,
+          [seeded.fx.A.tenant, seeded.donorId, seeded.fx.A.entity],
+        );
+        expect(missingIneligibilityReason.ok).toBe(false);
+        expect(missingIneligibilityReason.code).toBe("23514");
+        expect(missingIneligibilityReason.constraint).toBe(
+          "posted_gifts_eligibility_reason_check",
+        );
+
         const heldEmail = uniqueEmail("held");
         await existingDonor(db, seeded.fx.A, {
           name: "Ann Lee",
@@ -447,6 +466,37 @@ describe.skipIf(!ADMIN_URL)(
 
         const cleanProbe = await attempt(db, probeBody);
         expect(cleanProbe.ok, cleanProbe.message ?? "").toBe(true);
+
+        await db.query("SAVEPOINT search_path_private");
+        await db.query("SET LOCAL search_path = private, public");
+        const privatePathSnap = await readSnapshot();
+        const privatePathTriggers = (
+          privatePathSnap.posted_triggers as Array<{
+            trigger: string;
+            function: string;
+          }>
+        )
+          .filter(
+            (t) =>
+              t.trigger.endsWith("_no_mutate") ||
+              t.trigger.endsWith("_no_truncate"),
+          )
+          .map((t) => t.function);
+        expect(privatePathTriggers.length).toBe(8);
+        for (const fn of privatePathTriggers) {
+          expect(fn).toBe("private.refuse_posted_fact_mutation()");
+        }
+        const privatePathVerdict = evaluateTenantRlsCatalog(
+          privatePathSnap,
+          { entries: [] },
+          { entries: [] },
+        );
+        expect(
+          privatePathVerdict.failures
+            .map((f: { code: string }) => f.code)
+            .filter((code: string) => code.startsWith("POSTED_IMMUTABILITY_")),
+        ).toEqual([]);
+        await db.query("ROLLBACK TO SAVEPOINT search_path_private");
 
         await db.query("SAVEPOINT narrowed_col");
         await db.query(

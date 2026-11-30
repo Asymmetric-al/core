@@ -3764,4 +3764,12 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       evalCodes(baseSnap([], 1), listed("contribution_refund_attempts")),
     ).toContain("STALE_HAS_POLICY contribution_refund_attempts");
   });
+
+  it("T6: posted_triggers renders trigger function identity schema-qualified regardless of search_path", () => {
+    expect(TENANT_RLS_CATALOG_SQL).not.toContain("tf.oid::regprocedure::text");
+    expect(TENANT_RLS_CATALOG_SQL).toContain(
+      "pg_get_function_identity_arguments(tf.oid)",
+    );
+    expect(TENANT_RLS_CATALOG_SQL).toMatch(/join pg_namespace\s+tfn\b/i);
+  });
 });
