@@ -154,7 +154,13 @@ export async function redeemProtectedLink(link: {
 }
 
 export type Press =
-  | { status: "sealable"; kind: string; surface: string; sealed: Buffer }
+  | {
+      status: "sealable";
+      kind: string;
+      surface: string;
+      sealed: Buffer;
+      recipientUserId: string | null;
+    }
   | {
       status: "redeemed";
       kind: string;
@@ -195,7 +201,13 @@ export async function pressProtectedLink(link: {
     const sealed = base64Bytes(answer.sealed_credential);
     if (!kind || !surface || !sealed)
       throw new ProtectedLinksUnavailableError();
-    return { status: "sealable", kind, surface, sealed };
+    return {
+      status: "sealable",
+      kind,
+      surface,
+      sealed,
+      recipientUserId: text(answer.recipient_user_id),
+    };
   }
   if (answer.status === "redeemed" || answer.status === "resumed") {
     if (!kind || !surface || landingSeconds === null)
@@ -353,6 +365,91 @@ export async function consumeProtectedLanding(
     p_recipient_user_id: recipientUserId,
   });
   return answer.status === "landed";
+}
+
+export interface AddressChangeLink {
+  selector: string;
+  verifierDigest: Buffer;
+  sealed: Buffer;
+}
+
+export async function issueAddressChange(request: {
+  nameGeneration: number;
+  surface: ProtectedSurface;
+  userId: string;
+  currentEmail: string;
+  newEmail: string;
+  current: AddressChangeLink;
+  fresh: AddressChangeLink;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_address_change", {
+    p_name_generation: request.nameGeneration,
+    p_surface: request.surface,
+    p_user_id: request.userId,
+    p_current_email: request.currentEmail,
+    p_new_email: request.newEmail,
+    p_current_selector: request.current.selector,
+    p_current_verifier_digest: bytea(request.current.verifierDigest),
+    p_current_sealed: bytea(request.current.sealed),
+    p_new_selector: request.fresh.selector,
+    p_new_verifier_digest: bytea(request.fresh.verifierDigest),
+    p_new_sealed: bytea(request.fresh.sealed),
+    p_lifetime_seconds: request.lifetimeSeconds,
+  });
+  if (answer.issued !== true) return null;
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+  return { host, expiresAt };
+}
+
+export type AddressChangeKind = "address_change_current" | "address_change_new";
+
+export type AddressChangeRecord =
+  | { status: "ready"; requestId: string; newEmail: string }
+  | { status: "waiting" }
+  | { status: "declined" }
+  | { status: "refused" };
+
+export async function recordAddressChange(
+  key: LandingKey,
+  kind: AddressChangeKind,
+  recipientUserId: string,
+): Promise<AddressChangeRecord> {
+  const answer = await answerOf("record_address_change", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+  });
+  if (answer.status === "ready") {
+    const requestId = text(answer.request_id);
+    const newEmail = text(answer.new_email);
+    if (!requestId || !newEmail) throw new ProtectedLinksUnavailableError();
+    return { status: "ready", requestId, newEmail };
+  }
+  if (answer.status === "waiting" || answer.status === "declined")
+    return { status: answer.status };
+  return { status: "refused" };
+}
+
+export async function finishAddressChange(
+  key: LandingKey,
+  kind: AddressChangeKind,
+  recipientUserId: string,
+  requestId: string,
+  applied: boolean,
+): Promise<"applied" | "declined" | "refused"> {
+  const answer = await answerOf("finish_address_change", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+    p_request_id: requestId,
+    p_applied: applied,
+  });
+  return answer.status === "applied" || answer.status === "declined"
+    ? answer.status
+    : "refused";
 }
 
 export async function admitRecoveryRecipient(

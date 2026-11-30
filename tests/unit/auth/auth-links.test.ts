@@ -371,6 +371,14 @@ const addressBody = z
   .strict();
 
 describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   it("sets a login's address by the provider's admin update with the secret key, confirmed so the provider sends no mail of its own, forwarding no visitor", async () => {
     const calls = stubProvider(() =>
       json(200, { id: USER_ID, email: "next@example.test" }),

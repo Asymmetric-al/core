@@ -378,7 +378,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       const response = await confirm();
       expect(response.status).toBe(200);
       const html = await response.text();
-      bodies.push(html.replace(/name="csrf" value="[^"]*"/, ""));
+      bodies.push(html.replace(/nonce="[^"]*"/g, ""));
       expect(html).toContain("Your sign-in e-mail wasn’t changed");
       expect(html).not.toContain(NEW);
       expect(landingCleared(response)).toBe(true);

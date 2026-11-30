@@ -153,6 +153,10 @@ export interface DoorwayContext {
 
 export interface DoorwayProducer {
   kind: string;
+  admit?(
+    recipientUserId: string | null,
+    recoveryPath: string,
+  ): Promise<Response | null>;
   landing(
     context: DoorwayContext,
     error?: string,

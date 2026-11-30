@@ -181,6 +181,11 @@ export async function POST(request: Request, route: Selector) {
       });
       if (answer.status === "sealable") {
         if (answer.surface !== surface) return refused();
+        const stop = await doorwayProducer(answer.kind)?.admit?.(
+          answer.recipientUserId,
+          recoveryPath,
+        );
+        if (stop) return stop;
         const link = {
           tenantId: name.tenantId,
           nameGeneration: name.nameGeneration,

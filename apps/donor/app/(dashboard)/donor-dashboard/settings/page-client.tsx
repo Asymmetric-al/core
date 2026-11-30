@@ -4,12 +4,14 @@ import {
   buildDonorProfileSettingsPatch,
   buildProfileFormState,
 } from "@asym/api/donor-portal/settings-patch";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
 } from "@asym/database/hooks";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
+import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
 import { ChangePasswordForm } from "@asym/ui/components/auth/change-password-form";
 import { SignOutOtherSessions } from "@asym/ui/components/auth/sign-out-other-sessions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -366,7 +368,11 @@ function DetailsCard({
             <ReadOnlyField
               label="Sign-in email"
               value={form.email}
-              description="Receipts go here. Your organization can change it."
+              description={
+                isServeUnderPathsEnabled()
+                  ? "Receipts go here. Change it under Security."
+                  : "Receipts go here. Your organization can change it."
+              }
             />
           </div>
         </FieldGroup>
@@ -655,6 +661,14 @@ function SecurityTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
+      {isServeUnderPathsEnabled() ? (
+        <SettingsCard
+          title="Sign-in e-mail"
+          description="Enter your current password to move your sign-in to another address."
+        >
+          <ChangeEmailForm />
+        </SettingsCard>
+      ) : null}
       <SettingsCard
         title="Password"
         description="Enter your current password to choose a new one."
