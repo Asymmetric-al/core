@@ -5,7 +5,7 @@ import {
   loadContributionRefundAttempt,
 } from "./store";
 import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { createStripeClient } from "../../stripe/client";
 import {
   applyRefundedChargeToDonation,
@@ -89,14 +89,16 @@ async function resolveTenantStripeSecretKey(input: {
 }): Promise<string> {
   const secretKey = await loadTenantStripeSecretKey(input);
 
-  if (!secretKey) {
-    throw new ApiHttpError(
-      503,
-      "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
-    );
-  }
+  if (!secretKey) refuseRefundWithoutConnectedAccount();
 
   return secretKey;
+}
+
+export function refuseRefundWithoutConnectedAccount(): never {
+  throw new ApiOperatorRefusal(
+    503,
+    "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
+  );
 }
 
 export async function refundContributionThroughStripe(
