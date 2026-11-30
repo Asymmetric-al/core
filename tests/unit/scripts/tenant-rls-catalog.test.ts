@@ -3197,9 +3197,10 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       listed(),
       allow(),
       { entries: [] },
-      undefined,
-      undefined,
       [],
+      { entries: [] },
+      [],
+      { entries: [], reviewed: {} },
     );
     expect(res.failures).toEqual([]);
   });
@@ -3238,9 +3239,10 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         listed(),
         allow(),
         { entries: [] },
-        undefined,
-        undefined,
         [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
       ).failures.map((f: { code: string; table?: string }) =>
         `${f.code} ${f.table ?? ""}`.trim(),
       );

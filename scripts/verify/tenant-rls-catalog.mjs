@@ -25,7 +25,7 @@
 // policy (the end state of 20261117034926, widened to views and columns);
 // service_role holds CREATE on no schema of the chain (issue 2841). Run by
 // supabase-migrations.mjs after the census; #516 reuses it. See tenant-guard.md.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -133,6 +133,12 @@ const WRITE_COMMANDS = ["INSERT", "UPDATE", "DELETE"];
  * reviewed pin, and none of them may be published.
  */
 export const PARENT_SCOPED_TABLES = [];
+export const POSTED_IMMUTABLE_TABLES = Object.freeze([
+  "posted_gifts",
+  "posted_gift_lines",
+  "posted_gift_entries",
+  "gift_receipt_facts",
+]);
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
@@ -475,7 +481,51 @@ select jsonb_build_object(
       'body', (f.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(f.oid), '')))
       order by f.oid::regprocedure::text)
     from pg_proc f
-    where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb)
+    where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb),
+  'posted_triggers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'table', c.relname,
+      'trigger', t.tgname,
+      'enabled', t.tgenabled::text,
+      'definition', pg_get_triggerdef(t.oid))
+      order by c.relname, t.tgname)
+    from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname in (${quoted(POSTED_IMMUTABLE_TABLES)})
+      and not t.tgisinternal), '[]'::jsonb),
+  'posted_mutation_grants', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'table', g.relname,
+      'column', g.attname,
+      'grantee', g.grantee,
+      'privilege', g.privilege)
+      order by g.relname, g.attname nulls first, g.grantee, g.privilege)
+    from (
+      select c.relname, null::text as attname,
+             case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee,
+             a.privilege_type as privilege
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+       where n.nspname = 'public'
+         and c.relname in (${quoted(POSTED_IMMUTABLE_TABLES)})
+         and a.grantee <> c.relowner
+         and a.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+      union all
+      select c.relname, att.attname::text,
+             case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end,
+             a.privilege_type
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        join pg_attribute att on att.attrelid = c.oid and att.attnum > 0 and not att.attisdropped
+        cross join lateral aclexplode(att.attacl) a
+       where n.nspname = 'public'
+         and c.relname in (${quoted(POSTED_IMMUTABLE_TABLES)})
+         and a.grantee <> c.relowner
+         and a.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+    ) g), '[]'::jsonb)
 )::text;`;
 
 /**
@@ -1700,6 +1750,46 @@ export function evaluateTenantRlsCatalog(
           : "a table that reaches its tenant through a parent is in a publication: a subscription would need a read policy that ignores the active tenant (plan 5.2; council R3)",
       );
 
+  const postedTriggersByTable = new Map();
+  for (const t of snapshot.posted_triggers ?? []) {
+    const list = postedTriggersByTable.get(t.table) ?? [];
+    list.push(t);
+    postedTriggersByTable.set(t.table, list);
+  }
+  for (const name of POSTED_IMMUTABLE_TABLES) {
+    if (!tables.has(name)) continue;
+    const list = postedTriggersByTable.get(name) ?? [];
+    const mutate = list.find((t) =>
+      /BEFORE\s+(?:UPDATE\s+OR\s+DELETE|DELETE\s+OR\s+UPDATE)\b/i.test(
+        String(t.definition ?? ""),
+      ),
+    );
+    const trunc = list.find((t) =>
+      /BEFORE\s+TRUNCATE\b/i.test(String(t.definition ?? "")),
+    );
+    if (!mutate || !trunc) {
+      fail(
+        "POSTED_IMMUTABILITY_TRIGGER_MISSING",
+        name,
+        "posted immutable table must have BEFORE UPDATE OR DELETE and BEFORE TRUNCATE triggers enabled ALWAYS",
+      );
+    } else if (mutate.enabled !== "A" || trunc.enabled !== "A") {
+      fail(
+        "POSTED_IMMUTABILITY_TRIGGER_NOT_ALWAYS",
+        name,
+        "posted immutable table triggers must have tgenabled = 'A' (ENABLE ALWAYS)",
+      );
+    }
+  }
+  for (const g of snapshot.posted_mutation_grants ?? []) {
+    const on = g.column ? ` on column ${g.column}` : "";
+    fail(
+      "POSTED_MUTATION_GRANT",
+      g.table,
+      `${g.grantee} holds ${g.privilege}${on}: posted immutable tables grant no UPDATE, DELETE or TRUNCATE`,
+    );
+  }
+
   const counts = {
     tenantPolicies,
     policyExceptions: policyExceptions.listed.size,
@@ -1753,6 +1843,8 @@ function assertSnapshotShape(snapshot) {
     "every_policy",
     "policy_functions",
     "anchor_functions",
+    "posted_triggers",
+    "posted_mutation_grants",
   ];
   if (!lists.every((k) => Array.isArray(snapshot?.[k])))
     throw new Error(
@@ -1831,13 +1923,47 @@ function assertSnapshotShape(snapshot) {
   for (const f of snapshot.policy_functions)
     if (![f?.function, f?.body].every(isText))
       throw incomplete("function a policy calls", f);
+  for (const t of snapshot.posted_triggers)
+    if (![t?.table, t?.trigger, t?.enabled, t?.definition].every(isText))
+      throw incomplete("posted trigger", { relation: t?.table });
+  for (const g of snapshot.posted_mutation_grants)
+    if (
+      ![g?.table, g?.grantee, g?.privilege].every(isText) ||
+      !(g.column === null || isText(g.column))
+    )
+      throw incomplete("posted mutation grant", { relation: g?.table });
 }
 
-/**
- * Runs the catalog query through psql (the census pattern) and evaluates it
- * against the exception list and the anon allowlist. Throws when psql fails
- * or prints no complete snapshot.
- */
+const POSTED_TABLE_PATTERN = POSTED_IMMUTABLE_TABLES.join("|");
+const DISABLE_POSTED_TRIGGER_RE = new RegExp(
+  `(?:ALTER\\s+TABLE\\s+(?:ONLY\\s+)?(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\s+(?:DISABLE\\s+TRIGGER|ENABLE\\s+(?:REPLICA\\s+)?TRIGGER)|DROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?[^;]+\\s+ON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?)`,
+  "i",
+);
+const REPLICATION_ROLE_RE =
+  /\b(?:SET\s+(?:LOCAL\s+|SESSION\s+)?session_replication_role\b|set_config\s*\(\s*'session_replication_role')/i;
+
+export function evaluatePostedMigrationSources(files) {
+  const failures = [];
+  for (const { file, sql } of files ?? []) {
+    const stripped = stripComments(String(sql ?? ""));
+    if (DISABLE_POSTED_TRIGGER_RE.test(stripped)) {
+      failures.push({
+        code: "MIGRATION_DISABLES_POSTED_IMMUTABILITY",
+        table: file,
+        detail: `migration ${file} disables, downgrades or drops an immutability trigger on a posted table`,
+      });
+    }
+    if (REPLICATION_ROLE_RE.test(stripped)) {
+      failures.push({
+        code: "MIGRATION_SETS_REPLICATION_ROLE",
+        table: file,
+        detail: `migration ${file} sets session_replication_role`,
+      });
+    }
+  }
+  return failures;
+}
+
 export function runTenantRlsCatalogGate({
   databaseUrl,
   psqlBin = "psql",
@@ -1862,10 +1988,33 @@ export function runTenantRlsCatalogGate({
     );
   }
   assertSnapshotShape(snapshot);
-  return evaluateTenantRlsCatalog(
+  const result = evaluateTenantRlsCatalog(
     snapshot,
     exceptions,
     anonAllowlist,
     policyExceptions,
   );
+  const migrationsDir = path.join(root, "supabase", "migrations");
+  if (existsSync(migrationsDir)) {
+    const migrationFiles = readdirSync(migrationsDir)
+      .filter((fileName) => /^\d{14}_.+\.sql$/.test(fileName))
+      .sort()
+      .map((file) => ({
+        file,
+        sql: readFileSync(path.join(migrationsDir, file), "utf8"),
+      }));
+    const migrationFailures = evaluatePostedMigrationSources(migrationFiles);
+    if (migrationFailures.length > 0) {
+      result.failures.push(...migrationFailures);
+      result.ok = false;
+    }
+  } else if (result.ok) {
+    result.failures.push({
+      code: "MIGRATIONS_DIR_MISSING",
+      table: "supabase/migrations",
+      detail: `migrations directory missing at ${migrationsDir}`,
+    });
+    result.ok = false;
+  }
+  return result;
 }

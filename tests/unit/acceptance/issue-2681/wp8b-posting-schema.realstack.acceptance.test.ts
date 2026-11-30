@@ -147,6 +147,9 @@ describe.skipIf(!ADMIN_URL)(
         [receiptFactId, fx.A.tenant, postedGiftId, fx.A.entity, donorId],
       );
 
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await db.query("SET CONSTRAINTS ALL DEFERRED");
+
       return {
         fx,
         donorId,
@@ -182,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows as Array<{ tgname: string; tgenabled: string; def: string }>;
 
           const mutate = triggers.find((t) =>
-            /BEFORE UPDATE OR DELETE/i.test(t.def),
+            /BEFORE (?:UPDATE OR DELETE|DELETE OR UPDATE)/i.test(t.def),
           );
           const trunc = triggers.find((t) => /BEFORE TRUNCATE/i.test(t.def));
           expect(mutate, `${table} row refusal trigger`).toBeDefined();
@@ -264,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(d.ok, `postgres ${mode} DELETE ${c.table}`).toBe(false);
             expect(d.code).toBe("23514");
-            const t = await attempt(db, `TRUNCATE TABLE ${c.table}`);
+            const t = await attempt(db, `TRUNCATE TABLE ${c.table} CASCADE`);
             expect(t.ok, `postgres ${mode} TRUNCATE ${c.table}`).toBe(false);
             expect(t.code).toBe("23514");
           }
@@ -389,6 +392,8 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(legacyReady.ok).toBe(true);
 
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await db.query("SET CONSTRAINTS ALL DEFERRED");
         await db.query(
           "ALTER TABLE public.staged_gifts DROP CONSTRAINT staged_gifts_line_based_no_ready_to_post",
         );
@@ -404,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "utf8",
         );
-        const gateBlock = /DO \$\$[\s\S]*?ready_to_post[\s\S]*?\$\$;/i.exec(
+        const gateBlock = /\nDO \$\$[\s\S]*?ready_to_post[\s\S]*?\$\$;/i.exec(
           migrationSql,
         );
         expect(

@@ -901,3 +901,23 @@ longer live, unless its recipient accepted it after the link was issued
 emailed membership invitation of the surface's role
 (`private.live_invitation_expiry`), a registration link only on the donor
 account surface for an address with no confirmed login.
+
+## Functions added by AL-2681 (WP8b PR 2a, posting core)
+
+| Function                                                       | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.refuse_posted_fact_mutation()` (trigger)              | INVOKER  | `postgres` (owner)                      |
+| `private.posted_gifts_insert_guard()` (trigger)                | DEFINER  | `postgres` (owner)                      |
+| `private.posted_gift_lines_balance_check()` (trigger)          | DEFINER  | `postgres` (owner)                      |
+| `private.receipt_sequence_monotonic()` (trigger)               | INVOKER  | `postgres` (owner)                      |
+| `private.gift_receipt_facts_insert_guard()` (trigger)          | DEFINER  | `postgres` (owner)                      |
+
+`20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql` and
+`20261130051100_wp8b_2a_receipt_facts_and_tax_id.sql` revoke `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting. `tenant_guard.set_legal_entity_tax_id`
+opens with `tenant_guard.begin_human_command(p_tenant_id, 'payments.manage_account')`,
+requires `READ COMMITTED`, trims issuer tax ID and reason in the kernel, updates
+`public.legal_entities.tax_id`, and writes a SHA-256 digest-only `crm_command_logs` row
+plus an audit row without storing raw tax ID values.
