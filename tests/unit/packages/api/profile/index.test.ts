@@ -7,6 +7,8 @@ import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
+  submit: vi.fn(),
+  readRevision: vi.fn(),
   profileSelects: [] as string[],
   missionarySelects: [] as string[],
   missionaryPatches: [] as Record<string, unknown>[],
@@ -14,6 +16,10 @@ const state = vi.hoisted(() => ({
   missionaryRow: null as Record<string, unknown> | null,
 }));
 
+vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
+  readOwnProfileRevision: state.readRevision,
+  submitProfileChanges: state.submit,
+}));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => state.auth,
@@ -118,6 +124,15 @@ function setActor(role: "missionary" | "donor") {
 
 describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
+    state.readRevision.mockResolvedValue(null);
+    state.submit.mockResolvedValue({
+      id: "revision",
+      review_state: "submitted",
+      display_name: "Field worker",
+      story: "Updated bio",
+      tagline: null,
+      photo_asset_id: null,
+    });
     state.profileSelects = [];
     state.missionarySelects = [];
     state.missionaryPatches = [];
@@ -185,10 +200,12 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     };
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
+      "display_name",
       "email",
       "first_name",
       "last_name",
       "missionary",
+      "public_revision",
     ]);
     const missionary = body.profile.missionary as Record<string, unknown>;
     expect(Object.keys(missionary).sort()).toEqual([
@@ -211,14 +228,16 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       first_name: "Ada",
       last_name: "Lovelace",
       email: "worker@example.test",
-      avatar_url: "https://example.test/avatar.webp",
+      avatar_url: null,
+      display_name: null,
+      public_revision: null,
       missionary: {
         id: MISSIONARY_ID,
         phone: "+15551112222",
         location: "Chiang Mai",
-        tagline: "Community education",
-        bio: "Serving families in northern Thailand.",
-        cover_url: "https://example.test/cover.webp",
+        tagline: null,
+        bio: null,
+        cover_url: null,
         social_links: {
           facebook: "https://facebook.com/ada",
           instagram: "https://instagram.com/ada",
@@ -270,7 +289,6 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(response.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
-        bio: "Updated bio",
         mission_field: "Central Asia",
         social_links: {
           website: "https://updated.example.test",
@@ -292,10 +310,12 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     };
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
+      "display_name",
       "email",
       "first_name",
       "last_name",
       "missionary",
+      "public_revision",
     ]);
     const missionary = body.profile.missionary as Record<string, unknown>;
     expect(Object.keys(missionary).sort()).toEqual([

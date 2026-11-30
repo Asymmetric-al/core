@@ -124,34 +124,14 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/profile image URLs (#2406)", () => {
-  it("passes ctx.tenantId, ctx.userId and the stored values to the validator", async () => {
-    await patch({ avatarUrl: own("avatars"), coverUrl: own("covers") });
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(own("avatars"), {
-      purpose: "avatars",
-      tenantId: T,
-      userId: U,
-      stored: [STORED_AVATAR],
-    });
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(own("covers"), {
-      purpose: "covers",
-      tenantId: T,
-      userId: U,
-      stored: [STORED_COVER],
-    });
-  });
-
-  it("writes new own-folder avatarUrl and coverUrl", async () => {
-    const r = await patch({
-      avatarUrl: own("avatars"),
-      coverUrl: own("covers"),
-    });
-    expect(r.status).toBe(200);
-    expect(written("profiles")[0]).toMatchObject({
-      avatar_url: own("avatars"),
-    });
-    expect(written("missionaries")[0]).toMatchObject({
-      cover_url: own("covers"),
-    });
+  it("refuses a missionary public-bucket photo or cover without writing personal or public fields", async () => {
+    for (const body of [
+      { avatarUrl: own("avatars") },
+      { coverUrl: own("covers") },
+    ]) {
+      expect((await patch({ ...body, firstName: "Changed" })).status).toBe(400);
+      expect(m.writes).toEqual([]);
+    }
   });
 
   it("rejects an invalid avatarUrl with 400 before writing other fields", async () => {
