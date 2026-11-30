@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { createClient as createSupabase } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -67,6 +67,7 @@ type Link = { selector: string; verifier: string };
 type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
 
 const ORIGIN = "http://localhost:3000";
+const REFUSED = `d4 ${"refused ".repeat(12)}`;
 const phrase = () => `d4 ${randomBytes(12).toString("base64url")} phrase`;
 const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
 const browser = (): Browser => ({ cookies: new Map(), jar: new Map() });
@@ -84,6 +85,8 @@ describe.skipIf(!READY)(
     let accountKey: (email: string) => string;
     let clientKey: (request: Request) => string | null;
     let csrfCookie = "";
+    let base = "";
+    let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -105,6 +108,12 @@ describe.skipIf(!READY)(
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ CSRF_COOKIE: csrfCookie } =
         await import("../../../../packages/api/src/auth/doorway-page"));
+      ({ mailInvitationLink: mailInvitation } =
+        (await import("../../../../packages/api/src/auth/invitation-link")) as unknown as {
+          mailInvitationLink: (
+            delivery: Record<string, unknown>,
+          ) => Promise<string>;
+        });
     });
 
     afterAll(async () => {
@@ -196,7 +205,7 @@ describe.skipIf(!READY)(
         keep(
           who,
           await doorwayGet(
-            new Request(`${ORIGIN}/auth/link/${link.selector}`, {
+            new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
               headers: names(),
             }),
             route(link),
@@ -204,7 +213,7 @@ describe.skipIf(!READY)(
         );
       h.jar = who.jar;
       const response = await doorwayPost(
-        new Request(`${ORIGIN}/auth/link/${link.selector}`, {
+        new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {
             ...names(),
@@ -212,6 +221,7 @@ describe.skipIf(!READY)(
             "sec-fetch-site": "same-origin",
             "content-type": "application/x-www-form-urlencoded",
             "x-forwarded-for": visitor(),
+            "x-asym-front-visitor": visitor(),
             cookie: [...who.cookies]
               .map(([name, value]) => `${name}=${value}`)
               .join("; "),
@@ -354,6 +364,161 @@ describe.skipIf(!READY)(
       expect(rows[0].n).toBe(0);
       expect(await login(email)).toEqual(before);
       expect(await signsIn(email, password)).toBe(true);
+    });
+
+    let lastRevoked = "";
+
+    async function squatted(email: string, password: string) {
+      const signUp = await createSupabase(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }).auth.signUp({ email, password });
+      expect(signUp.error).toBeNull();
+      expect(await login(email)).toMatchObject({ confirmed: false });
+    }
+
+    const authCookies = (who: Browser) =>
+      [...who.jar.keys()].filter((name) => /^sb-.+-auth-token/.test(name));
+
+    it("(F1, case 3) a registration landing whose password the provider refuses leaves no session in the browser, and a squatter's earlier password no longer signs in; a stronger password then lands", async () => {
+      const email = `d4-f1-${randomUUID()}@example.test`;
+      const squatter = phrase();
+      await squatted(email, squatter);
+      await ask(email);
+      const [link] = links(email);
+      const owner = browser();
+      expect((await press(owner, link!)).status).toBe(200);
+      const refused = await land(owner, link!, REFUSED);
+      expect(refused.status, "the provider refused the password").toBe(422);
+      expect(authCookies(owner)).toEqual([]);
+      expect(
+        refused.headers
+          .getSetCookie()
+          .filter((cookie) => /^sb-.+-auth-token/.test(cookie)),
+      ).toEqual([]);
+      expect(await signsIn(email, squatter)).toBe(false);
+      expect(await linkStatus(link!)).toBe("redeemed");
+      const chosen = phrase();
+      expect((await land(owner, link!, chosen)).status).toBe(303);
+      expect(authCookies(owner)).not.toEqual([]);
+      expect(await signsIn(email, squatter)).toBe(false);
+      expect(await signsIn(email, chosen)).toBe(true);
+    });
+
+    async function invited(
+      email: string,
+      options: { admin?: boolean } = {},
+    ): Promise<{ selector: string; link: () => Link }> {
+      const selector = randomBytes(24).toString("base64url");
+      const verifier = randomBytes(32).toString("base64url");
+      const digest = createHash("sha256")
+        .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
+        .digest();
+      const { rows } = await f.admin.query(
+        `insert into public.membership_invitations
+           (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
+            selector, verifier_digest, reason, expires_at)
+         values ($1, $2, 'staff', 'development', $3, 'member_invite', 'email', $4, $5,
+                 'n4 2b fix round', now() + interval '3 days')
+         returning expires_at`,
+        [f.tenantA, email, options.admin ?? false, selector, digest],
+      );
+      const outcome = await mailInvitation({
+        tenantId: f.tenantA,
+        email,
+        role: "staff",
+        invitation: {
+          selector,
+          verifier,
+          expiresAt: new Date(rows[0].expires_at).toISOString(),
+        },
+        visitor: null,
+        sender: {
+          apiKey: "re_never_used",
+          fromEmail: "accounts@d4.example.test",
+          fromName: "D4 Organization",
+          replyTo: null,
+        },
+        homeGeneration: f.g.A,
+      });
+      expect(outcome).toBe("sent");
+      await login(email);
+      return { selector, link: () => links(email).at(-1)! };
+    }
+
+    const membershipOf = async (email: string) =>
+      (
+        await f.admin.query(
+          `select count(*)::int as n from authz.memberships m join auth.users u on u.id = m.user_id
+            where u.email = $1 and m.tenant_id = $2 and m.role = 'staff' and m.revoked_at is null`,
+          [email, f.tenantA],
+        )
+      ).rows[0].n as number;
+    const invitationStatus = async (selector: string) =>
+      (
+        await f.admin.query(
+          "select status from public.membership_invitations where selector = $1",
+          [selector],
+        )
+      ).rows[0].status as string;
+
+    it("(F1, case 1) an administrator's invitation to a squatted address: a password the provider refuses grants no membership and leaves no session, the squatter's password no longer signs in, and a stronger password joins and signs in", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      try {
+        const email = `d4-inv-${randomUUID()}@example.test`;
+        const squatter = phrase();
+        await squatted(email, squatter);
+        const invitation = await invited(email, { admin: true });
+        const link = invitation.link();
+        const invitee = browser();
+        expect((await press(invitee, link)).status).toBe(200);
+        const refused = await land(invitee, link, REFUSED);
+        expect(refused.status).toBe(422);
+        expect(authCookies(invitee)).toEqual([]);
+        expect(await membershipOf(email)).toBe(0);
+        expect(await invitationStatus(invitation.selector)).toBe("issued");
+        expect(await signsIn(email, squatter)).toBe(false);
+        const chosen = phrase();
+        const joined = await land(invitee, link, chosen);
+        expect(joined.status).toBe(303);
+        expect(joined.headers.get("location")).toBe("/admin");
+        expect(await membershipOf(email)).toBe(1);
+        expect(await invitationStatus(invitation.selector)).toBe("accepted");
+        expect(await signsIn(email, chosen)).toBe(true);
+        expect(await signsIn(email, squatter)).toBe(false);
+      } finally {
+        base = "";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
+    });
+
+    it("(F2, case 1) a revoked invitation's link is refused at the press, before the provider confirms anything: the squatted login stays unconfirmed and the address can still register", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      const email = `d4-rev-${randomUUID()}@example.test`;
+      lastRevoked = email;
+      try {
+        await squatted(email, phrase());
+        const invitation = await invited(email);
+        await f.admin.query(
+          "update public.membership_invitations set status = 'revoked', revoked_at = now() where selector = $1",
+          [invitation.selector],
+        );
+        const invitee = browser();
+        const pressed = await press(invitee, invitation.link());
+        expect(pressed.status).toBe(410);
+        expect(authCookies(invitee)).toEqual([]);
+        expect(await login(email)).toMatchObject({ confirmed: false });
+        expect(await membershipOf(email)).toBe(0);
+      } finally {
+        base = "";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
+      const { rows } = await f.admin.query(
+        "select public.admit_link_recipient($1, 'donor_account', 'registration', $2) as r",
+        [f.g.A, lastRevoked],
+      );
+      expect(rows[0].r).toBe(true);
     });
   },
 );
