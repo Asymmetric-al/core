@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -1237,6 +1238,64 @@ describe.skipIf(!ADMIN_URL)(
             exportable: false,
           },
         ]);
+      }));
+
+    it("R6: service_role flipping auto_posting_enabled advances auto_posting_version, version cannot decrease, and Down is guarded", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        await role(db, "service_role");
+        await db.query(
+          "INSERT INTO public.contribution_approval_policies (tenant_id) VALUES ($1)",
+          [fx.A.tenant],
+        );
+
+        const flippedOn = (
+          await db.query(
+            `UPDATE public.contribution_approval_policies
+                SET auto_posting_enabled = true
+              WHERE tenant_id = $1
+          RETURNING auto_posting_enabled, auto_posting_version`,
+            [fx.A.tenant],
+          )
+        ).rows[0]!;
+        expect(flippedOn).toEqual({
+          auto_posting_enabled: true,
+          auto_posting_version: 2,
+        });
+
+        const flippedOffPinnedVersion = (
+          await db.query(
+            `UPDATE public.contribution_approval_policies
+                SET auto_posting_enabled = false,
+                    auto_posting_version = 2
+              WHERE tenant_id = $1
+          RETURNING auto_posting_enabled, auto_posting_version`,
+            [fx.A.tenant],
+          )
+        ).rows[0]!;
+        expect(flippedOffPinnedVersion).toEqual({
+          auto_posting_enabled: false,
+          auto_posting_version: 3,
+        });
+
+        const decrease = await attempt(
+          db,
+          `UPDATE public.contribution_approval_policies
+              SET auto_posting_version = 1
+            WHERE tenant_id = $1`,
+          [fx.A.tenant],
+        );
+        expect(decrease.ok).toBe(false);
+        expect(decrease.code).toBe("23514");
+
+        await role(db, null);
+        const mig = readFileSync(
+          "supabase/migrations/20261130051300_wp8b_2a_auto_posting_setting.sql",
+          "utf8",
+        );
+        const down = mig.slice(mig.indexOf("-- Down"), mig.indexOf("\nBEGIN;"));
+        expect(down).toMatch(/WHERE\s+auto_posting_enabled/i);
+        expect(down).toMatch(/55000/);
       }));
   },
 );
