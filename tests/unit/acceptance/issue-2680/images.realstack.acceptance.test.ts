@@ -438,6 +438,33 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("counts only image nodes and image attachments as custody images", async () => {
+      const path = (asset: string) => `/api/media/${asset}`;
+      const content = JSON.stringify({
+        type: "doc",
+        content: [
+          { type: "paragraph", attrs: { src: path(id.mB) } },
+          {
+            type: "blockquote",
+            content: [imageNode(id.mA)],
+          },
+        ],
+      });
+      const media = [
+        { type: "video", url: path(id.mR) },
+        { type: "image", url: path(id.mA) },
+      ];
+      const sql =
+        "select authz.ministry_update_asset_ids($1, $2::jsonb) as ids";
+      for (const [doc, attachments] of [
+        [content, "[]"],
+        ["", JSON.stringify(media)],
+      ]) {
+        const { rows } = await db.query(sql, [doc, attachments]);
+        expect.soft(rows[0].ids).toEqual([id.mA]);
+      }
+    });
+
     it("extracts decoded image addresses from stored content and attachments", async () => {
       const asset = id.mA;
       const variants = [
