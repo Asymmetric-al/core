@@ -4,12 +4,18 @@ import {
   requireAuth,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { checkProfileImageUrl } from "./image-url";
 import { findFullProfileById } from "./queries";
+import {
+  readOwnProfileRevision,
+  submitProfileChanges,
+  type ProfileRevision,
+} from "./revisions";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -29,7 +35,7 @@ const profilePatchSchema = z
     missionField: z.string().trim().max(240).nullable().optional(),
     location: z.string().trim().max(240).nullable().optional(),
     phone: z.string().trim().max(80).nullable().optional(),
-    avatarUrl: z.string().url().nullable().optional(),
+    avatarUrl: z.string().min(1).max(2048).nullable().optional(),
     coverUrl: z.string().url().nullable().optional(),
     socialLinks: z.record(z.string(), z.unknown()).optional(),
   })
@@ -85,6 +91,7 @@ function serializeSocialLinks(raw: unknown): OwnSocialLinks | null {
 function serializeProfileResponse(
   profile: OwnProfileRow,
   missionary: OwnMissionaryRow | null,
+  revision: ProfileRevision | null = null,
 ) {
   const base = {
     first_name: profile.first_name ?? null,
@@ -99,13 +106,20 @@ function serializeProfileResponse(
 
   return {
     ...base,
+    avatar_url: revision?.photo_asset_id
+      ? `/api/media/${revision.photo_asset_id}`
+      : null,
+    display_name: revision?.display_name ?? null,
+    public_revision: revision
+      ? { id: revision.id, state: revision.review_state }
+      : null,
     missionary: {
       id: missionary.id,
       phone: missionary.phone ?? null,
       location: missionary.location ?? null,
-      tagline: missionary.tagline ?? null,
-      bio: missionary.bio ?? null,
-      cover_url: missionary.cover_url ?? null,
+      tagline: revision?.tagline ?? null,
+      bio: revision?.story ?? null,
+      cover_url: null,
       social_links: serializeSocialLinks(missionary.social_links),
     },
   };
@@ -146,9 +160,18 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      profile: serializeProfileResponse(profile, missionaryRow),
-    });
+    return NextResponse.json(
+      {
+        profile: serializeProfileResponse(
+          profile,
+          missionaryRow,
+          missionaryRow
+            ? await readOwnProfileRevision(request, ctx, missionaryRow.id)
+            : null,
+        ),
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (e) {
     return toErrorResponse(e);
   }
@@ -174,8 +197,17 @@ export async function PATCH(request: NextRequest) {
       if (error) throw toApiHttpError(error, error.message);
       missionaryRow = data;
     }
+    if (
+      scope &&
+      (patch.coverUrl != null ||
+        (typeof patch.avatarUrl === "string" &&
+          (!custodyImagePath(patch.avatarUrl) ||
+            patch.avatarUrl.includes("?"))))
+    ) {
+      throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
+    }
     const storedAvatar =
-      typeof patch.avatarUrl === "string"
+      !scope && typeof patch.avatarUrl === "string"
         ? await supabaseAdmin
             .from("profiles")
             .select("avatar_url")
@@ -188,16 +220,20 @@ export async function PATCH(request: NextRequest) {
     // The avatar lookup is the caller's profile id. A tenant filter misses a
     // tenantless super_admin, whose auth tenant is the demo fallback.
     const owner = { tenantId: ctx.tenantId, userId: ctx.userId };
-    const writeAvatar = checkProfileImageUrl(patch.avatarUrl, {
-      ...owner,
-      purpose: "avatars",
-      stored: [storedAvatar?.data?.avatar_url],
-    });
-    const writeCover = checkProfileImageUrl(patch.coverUrl, {
-      ...owner,
-      purpose: "covers",
-      stored: [missionaryRow?.cover_url],
-    });
+    const writeAvatar =
+      !scope &&
+      checkProfileImageUrl(patch.avatarUrl, {
+        ...owner,
+        purpose: "avatars",
+        stored: [storedAvatar?.data?.avatar_url],
+      });
+    const writeCover =
+      !scope &&
+      checkProfileImageUrl(patch.coverUrl, {
+        ...owner,
+        purpose: "covers",
+        stored: [missionaryRow?.cover_url],
+      });
     const now = new Date().toISOString();
     const profileUpdate: Record<string, unknown> = {};
     const missionaryUpdate: Record<string, unknown> = {};
@@ -208,7 +244,7 @@ export async function PATCH(request: NextRequest) {
     if (patch.lastName !== undefined) {
       profileUpdate.last_name = patch.lastName || null;
     }
-    if (patch.displayName !== undefined) {
+    if (!scope && patch.displayName !== undefined) {
       profileUpdate.display_name = patch.displayName || null;
     }
     if (patch.phone !== undefined) {
@@ -219,13 +255,16 @@ export async function PATCH(request: NextRequest) {
       profileUpdate.avatar_url = patch.avatarUrl || null;
     }
 
-    const fullName = fullNameFromProfilePatch(patch);
+    const fullName = fullNameFromProfilePatch(
+      scope ? { firstName: patch.firstName, lastName: patch.lastName } : patch,
+    );
     if (fullName !== undefined) {
       profileUpdate.full_name = fullName;
     }
 
-    if (patch.bio !== undefined) missionaryUpdate.bio = patch.bio || null;
-    if (patch.tagline !== undefined) {
+    if (!scope && patch.bio !== undefined)
+      missionaryUpdate.bio = patch.bio || null;
+    if (!scope && patch.tagline !== undefined) {
       missionaryUpdate.tagline = patch.tagline || null;
     }
     if (patch.missionField !== undefined) {
@@ -241,6 +280,11 @@ export async function PATCH(request: NextRequest) {
       missionaryUpdate.social_links = patch.socialLinks;
     }
 
+    if (scope && !missionaryRow)
+      throw new ApiHttpError(409, "The worker record is not set up.");
+    const revision = missionaryRow
+      ? await submitProfileChanges(request, ctx, missionaryRow.id, patch)
+      : null;
     if (Object.keys(missionaryUpdate).length > 0) {
       if (!scope)
         throw new ApiHttpError(
@@ -277,9 +321,12 @@ export async function PATCH(request: NextRequest) {
 
     if (profileError) throw toApiHttpError(profileError, profileError.message);
 
-    return NextResponse.json({
-      profile: serializeProfileResponse(profile, missionaryRow),
-    });
+    return NextResponse.json(
+      {
+        profile: serializeProfileResponse(profile, missionaryRow, revision),
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (e) {
     return toErrorResponse(e);
   }

@@ -1,0 +1,109 @@
+import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { custodyImagePath } from "@asym/database/media-address";
+
+import { commandClient } from "../posts/command-client";
+import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
+import { createRequestSessionClient } from "../shared/request-session-client";
+
+export type ProfileRevision = {
+  id: string;
+  story: string | null;
+  tagline: string | null;
+  display_name: string | null;
+  photo_asset_id: string | null;
+  review_state: "submitted" | "approved" | "rejected" | "withdrawn";
+};
+
+type PublicPatch = {
+  bio?: string | null;
+  tagline?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+};
+
+export async function readOwnProfileRevision(
+  request: Request,
+  auth: AuthenticatedContext,
+  ministryId: string,
+) {
+  const session = await createRequestSessionClient(
+    request,
+    requestScopeOf(auth),
+  );
+  const { data, error } = await session
+    .from("ministry_profile_revisions")
+    .select("id, story, tagline, display_name, photo_asset_id, review_state")
+    .eq("tenant_id", auth.tenantId)
+    .eq("ministry_assignment_id", ministryId)
+    .order("submitted_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error)
+    throw toApiHttpError(error, "Couldn’t load this profile revision.");
+  return data as ProfileRevision | null;
+}
+
+export async function submitProfileChanges(
+  request: Request,
+  auth: AuthenticatedContext,
+  ministryId: string,
+  patch: PublicPatch,
+) {
+  const previous = await readOwnProfileRevision(request, auth, ministryId);
+  const assetId =
+    patch.avatarUrl === undefined
+      ? (previous?.photo_asset_id ?? null)
+      : patch.avatarUrl === null
+        ? null
+        : custodyImagePath(patch.avatarUrl)?.split("/").pop();
+  if (assetId === undefined || assetId?.includes("?"))
+    throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
+  const story =
+    patch.bio === undefined
+      ? (previous?.story ?? null)
+      : patch.bio?.trim() || null;
+  const tagline =
+    patch.tagline === undefined
+      ? (previous?.tagline ?? null)
+      : patch.tagline?.trim() || null;
+  const name =
+    patch.displayName === undefined
+      ? (previous?.display_name ?? null)
+      : patch.displayName?.trim() || null;
+  if (
+    story === (previous?.story ?? null) &&
+    tagline === (previous?.tagline ?? null) &&
+    name === (previous?.display_name ?? null) &&
+    assetId === (previous?.photo_asset_id ?? null)
+  )
+    return previous;
+  const session = await createRequestSessionClient(
+    request,
+    requestScopeOf(auth),
+  );
+  const { data, error } = await commandClient(session).rpc(
+    "submit_profile_revision",
+    {
+      p_tenant_id: auth.tenantId,
+      p_story: story,
+      p_tagline: tagline,
+      p_display_name: name,
+      p_photo_asset_id: assetId,
+    },
+  );
+  if (error)
+    throw toApiHttpError(error, "Couldn’t submit this profile for review.");
+  if (typeof data !== "string")
+    throw new ApiHttpError(
+      503,
+      "Reload your profile to check whether the revision was saved.",
+    );
+  const revision = await readOwnProfileRevision(request, auth, ministryId);
+  if (revision?.id !== data)
+    throw new ApiHttpError(
+      409,
+      "The public profile changed. Reload it to see the current revision.",
+    );
+  return revision;
+}
