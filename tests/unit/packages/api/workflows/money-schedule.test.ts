@@ -1628,3 +1628,62 @@ describe("AL-2681 WP8c third list A16: a page the comparison refuses is never si
     expect(page.payments[0]).toMatchObject({ created: null });
   });
 });
+
+describe("AL-2681 WP8c corrections 4 (1): a refused page is never overwritten by a later account's other failure", () => {
+  it("account 1's page is refused, account 2's list then throws: the part keeps the refusal and the run ends failed", async () => {
+    const second = "88888888-8888-4888-8888-888888888888";
+    const { rpc } = fakeRpc(
+      [
+        {
+          kind: "account",
+          id: ACCOUNT_ROW,
+          tenant_id: TENANT,
+          detail: "acct_alpha1",
+        },
+        {
+          kind: "account",
+          id: second,
+          tenant_id: TENANT,
+          detail: "acct_beta1",
+        },
+      ],
+      {
+        reconcile_payment_account: {
+          data: { outcome: "in_line", payments_cursor: null },
+          error: null,
+        },
+        compare_provider_payments: {
+          data: null,
+          error: { code: "22023", message: "comparison_page_malformed" },
+        },
+      },
+    );
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        payments: [
+          {
+            id: "pi_listed5",
+            object: "payment_intent" as const,
+            status: "succeeded",
+            amount: 2000,
+            amount_received: null,
+            currency: "usd",
+            livemode: false,
+            created: 1_895_000_000,
+          },
+        ],
+        hasMore: false,
+      })
+      .mockRejectedValueOnce(new Error("Stripe timed out"));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ failures: 2 });
+    expect(part.error).toMatch(/^comparison_refused 22023/);
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).rejects.toThrow(/comparison_page_malformed/);
+  });
+});

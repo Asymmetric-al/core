@@ -230,4 +230,36 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       ).toMatchObject(result);
     }
   });
+
+  it("corrections 4 (3): one fake across the tries: the retry of a cancel refused while an attempt is in flight reuses the request's key, the provider replays its first refusal, and the replay is unknown, so the cancel parks with its task after its tries", async () => {
+    const fake = createStripeProviderFake();
+    fake.script(
+      unexpectedState({
+        intent: {
+          id: PI,
+          object: "payment_intent",
+          livemode: false,
+          status: "processing",
+        },
+      }),
+    );
+    const results: unknown[] = [];
+    for (const attempt of [1, 2]) {
+      const { rpc, calls } = rpcFor(claimed({ attempt }));
+      await runProviderOperation({
+        rpc,
+        adapter: createStripePaymentAdapter({
+          secretKey: TEST_KEY,
+          transport: fake.transport,
+        }),
+        operationId: OPERATION,
+      });
+      results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
+    }
+    expect(results[0]).toMatchObject({
+      result: "not_performed",
+      error_code: "stripe_cancel_in_flight",
+    });
+    expect(results[1]).toMatchObject({ result: "unknown" });
+  });
 });
