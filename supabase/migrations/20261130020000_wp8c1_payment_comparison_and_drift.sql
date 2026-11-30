@@ -8,7 +8,7 @@
 -- 2. public.payment_event_cases keeps every row as it is and admits evidence
 --    the comparison found without an event: provenance 'reconciliation', no
 --    event_id, the account and mode compared, and the provider's PaymentIntent
---    as read (provider_object: its eight named fields and nothing else). Three kinds join for it: amount_mismatch,
+--    as read (provider_object: its nine named fields and nothing else). Three kinds join for it: amount_mismatch,
 --    effect_missing_in_core and effect_missing_at_provider; unmatched_payment
 --    serves both provenances. One open comparison case per account, mode,
 --    PaymentIntent and kind (a partial unique index); the rules trigger keeps

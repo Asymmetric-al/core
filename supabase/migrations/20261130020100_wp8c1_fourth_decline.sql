@@ -41,7 +41,8 @@
 -- Recovery. A run lost between its COMMIT and its ledger row reruns cleanly
 -- (two CREATE OR REPLACE, observed: a second run changes no function or grant). This file has committed when this read-only check
 -- is true (false, never an error, before it has):
---   SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0, false)
+--   SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0
+--      AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.begin_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid)')), 'unconfirmed') > 0, false)
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261130020100.

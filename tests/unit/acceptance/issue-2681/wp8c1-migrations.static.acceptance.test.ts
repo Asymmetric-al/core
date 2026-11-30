@@ -81,7 +81,10 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     const recovery = section(DECLINE, "Recovery");
     expect(recovery).toMatch(/reruns cleanly/);
     expect(recovery).toContain(
-      "SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0, false)",
+      "SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0",
+    );
+    expect(recovery).toContain(
+      "AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.begin_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid)')), 'unconfirmed') > 0, false)",
     );
     const down = section(DECLINE, "Down");
     for (const line of ["BEGIN;", "SET LOCAL lock_timeout = '5s';", "COMMIT;"])
