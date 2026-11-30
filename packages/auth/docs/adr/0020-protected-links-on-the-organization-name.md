@@ -197,8 +197,8 @@ person meets changes: the provider's mail, the browser's sign-up,
     new address and the current password, checked by sign-in's own
     current-password check with its limits. A change is asked and confirmed
     only on a surface the person may sign in to: an active membership whose
-    role is that surface's (staff, missionary or donor), and no platform
-    operator. Anyone else signed in is answered as that surface answers any
+    role is that surface's (staff, missionary or donor), in an active
+    organization, and no platform operator. Anyone else signed in is answered as that surface answers any
     signed-in person it does not admit (403), before the password is checked,
     and nothing is issued. After the password check the answer, its timing and
     the mail to the current address are the same whatever the new address is:
@@ -235,21 +235,29 @@ person meets changes: the provider's mail, the browser's sign-up,
     changes and the person reads one sentence. Once the provider has changed
     the address, the old address (the one the request's current link went to,
     whatever the session reads by then) gets one sentence from the
-    organization's sender, with no link. The sentence is sent under one key per
-    request, so every attempt that finishes the request sends the same message.
-    A test fails when the provider call that sets a login's address appears
-    anywhere but that one function, or is reached by any route but the
-    doorway's (`tests/unit/auth/login-address-gate.test.ts`; issue 2852's gate).
-    It reads each source file's syntax tree:
-    - every address update the gate cannot read;
-    - provider paths folded from literal pieces;
-    - SQL that writes `auth.users` email in any spelling;
-    - every import form of the modules on that route.
+    organization's sender, with no link. Each attempt in which the provider
+    changed the address sends it under one key for the request. A mail service
+    that honours the key delivers it once. One that does not (the local stub,
+    or a sender key changed between attempts) delivers it again. A send that
+    fails after the change is logged and not retried.
 
-    It cannot see a name built from strings while the program runs: a property,
-    export, module path or provider path joined at run time. A reviewer must
-    look for one. With the switch off the settings keep the read-only address
-    and their sentence.
+    A test, issue 2852's gate (`tests/unit/auth/login-address-gate.test.ts`),
+    is a tripwire for the ordinary spellings of a login's address update, not
+    a proof that none exists. It reads each source file's syntax tree and fails
+    when one of those spellings appears outside the one function or is reached
+    by a route other than the doorway's. It does not see:
+    - a module reached through `createRequire`, or a path with a query or hash suffix;
+    - a table handle kept in a variable before its update;
+    - a view or other relation over the users table;
+    - a name looked up through `Reflect.get` or joined with `.concat`;
+    - anything built while the program runs.
+
+    What holds the rule is custody. The provider's secret key is read in one
+    module (`auth-links.ts`, pinned by `tests/unit/auth/auth-links-custody.test.ts`),
+    and the service-role clients are frozen to the reviewed allowlist
+    (`docs/security/service-role-client-allowlist.json`). A reviewer of a
+    change that touches a login's address looks for the classes above. With
+    the switch off the settings keep the read-only address and their sentence.
 
 ## Consequences
 
@@ -266,9 +274,12 @@ the step is tried again or the link ends. Only a password write before the
 token is redeemed would close it, and ruling D2 names no such call.
 
 Asking to change the sign-in e-mail ends the login's other pending links too,
-since it advances the epoch. Two people of one organization cannot both have a
-live change to the same new address. The later request's own inbox reads the
-same, but its new address gets nothing, and that request never completes. An
+since it advances the epoch. While one member's request to a new address
+holds that address's link unconfirmed, a second member's request to the same
+address mails nothing there and never completes, and its own inbox reads the
+same. The hold ends once the first member confirms the new address's link,
+which only the address's owner can do. A second member may then ask again,
+and only one login can take the address: the other request declines. An
 abandoned request stops holding its address once it expires or its epoch ends.
 The provider must keep its own e-mail-change, changed-address and "Password
 changed" notices off, so the person meets only the organization's mail:
