@@ -226,6 +226,8 @@ export function ProfilePageClient() {
                 initials={vm.initials}
                 updateProfile={vm.updateProfile}
                 onSave={vm.handleSave}
+                onWithdraw={vm.handleWithdraw}
+                isWithdrawing={vm.isWithdrawing}
               />
 
               <ProfilePreviewColumn

@@ -51,9 +51,13 @@ export async function submitProfileChanges(
   patch: PublicPatch,
 ) {
   const previous = await readOwnProfileRevision(request, auth, ministryId);
+  const previousPhoto =
+    previous?.review_state === "withdrawn"
+      ? null
+      : (previous?.photo_asset_id ?? null);
   const assetId =
     patch.avatarUrl === undefined
-      ? (previous?.photo_asset_id ?? null)
+      ? previousPhoto
       : patch.avatarUrl === null
         ? null
         : custodyImagePath(patch.avatarUrl)?.split("/").pop();
@@ -71,11 +75,18 @@ export async function submitProfileChanges(
     patch.displayName === undefined
       ? (previous?.display_name ?? null)
       : patch.displayName?.trim() || null;
+  const hasPublicPatch =
+    patch.bio !== undefined ||
+    patch.tagline !== undefined ||
+    patch.displayName !== undefined ||
+    patch.avatarUrl !== undefined;
   if (
-    story === (previous?.story ?? null) &&
-    tagline === (previous?.tagline ?? null) &&
-    name === (previous?.display_name ?? null) &&
-    assetId === (previous?.photo_asset_id ?? null)
+    !hasPublicPatch ||
+    (previous?.review_state !== "withdrawn" &&
+      story === (previous?.story ?? null) &&
+      tagline === (previous?.tagline ?? null) &&
+      name === (previous?.display_name ?? null) &&
+      assetId === previousPhoto)
   )
     return previous;
   const session = await createRequestSessionClient(

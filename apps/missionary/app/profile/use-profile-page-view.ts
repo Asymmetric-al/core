@@ -120,11 +120,13 @@ type ProfilePageViewModel = {
   readRevoked: boolean;
   canWrite: boolean;
   isSaving: boolean;
+  isWithdrawing: boolean;
   saveSuccess: boolean;
   previewMode: PreviewMode;
   setPreviewMode: (value: React.SetStateAction<PreviewMode>) => void;
   updateProfile: (field: keyof ProfileData, value: string) => void;
   handleSave: () => Promise<void>;
+  handleWithdraw: () => Promise<void>;
   handleDiscard: () => void;
 };
 
@@ -252,6 +254,8 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveQueuedRef = useRef(false);
   const saveCancelledRef = useRef(false);
   const [notSetUpBySave, setNotSetUpBySave] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const withdrawInFlightRef = useRef(false);
   useLayoutEffect(() => {
     originalProfileRef.current = originalProfile;
     profileRef.current = profile;
@@ -491,6 +495,56 @@ export function useProfilePageView(): ProfilePageViewModel {
     ],
   );
 
+  const handleWithdraw = useCallback(async () => {
+    if (!canWrite || !isCurrent() || withdrawInFlightRef.current) return;
+    const current = originalProfileRef.current;
+    if (
+      !current.revisionId ||
+      (current.reviewState !== "submitted" &&
+        current.reviewState !== "approved")
+    )
+      return;
+    withdrawInFlightRef.current = true;
+    setIsWithdrawing(true);
+    const result = await fetchResult("/api/profile/withdraw", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revisionId: current.revisionId }),
+    });
+    withdrawInFlightRef.current = false;
+    setIsWithdrawing(false);
+    if (!isCurrent()) return;
+    if (!result.ok) {
+      if (result.error.kind === "http" && result.error.status === 401) {
+        revokeRead();
+        return;
+      }
+      if (result.error.kind === "http" && result.error.status === 403) {
+        revokeWrite();
+        return;
+      }
+      if (isWorkerRecordNotSetUpError(result.error)) {
+        setNotSetUpBySave(true);
+        return;
+      }
+      const errorMessage =
+        (result.error.kind === "http" &&
+          readErrorMessage(result.error.payload)) ||
+        "Couldn’t withdraw your profile revision.";
+      toast.error(errorMessage);
+      return;
+    }
+    const withdrawn: ProfileData = {
+      ...current,
+      reviewState: "withdrawn",
+      avatarUrl: "",
+    };
+    queryClient.setQueryData<ProfileData | null>(["profile"], withdrawn);
+    originalProfileRef.current = withdrawn;
+    toast.success("Profile revision withdrawn");
+    void profileQuery.refetch();
+  }, [canWrite, isCurrent, profileQuery, queryClient, revokeRead, revokeWrite]);
+
   const handleDiscard = useCallback(() => {
     saveCancelledRef.current = true;
     saveQueuedRef.current = false;
@@ -525,11 +579,13 @@ export function useProfilePageView(): ProfilePageViewModel {
     readRevoked: active && !canRead,
     canWrite,
     isSaving: isSaving || retainedSaving,
+    isWithdrawing,
     saveSuccess,
     previewMode,
     setPreviewMode,
     updateProfile,
     handleSave,
+    handleWithdraw,
     handleDiscard,
   };
 }

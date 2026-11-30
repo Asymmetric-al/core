@@ -49,6 +49,7 @@
     "./stripe/payment-events-webhook": "./src/stripe/payment-events-webhook.ts",
     "./admin/profile-revisions": "./src/admin/profile-revisions.ts",
     "./profile": "./src/profile/index.ts",
+    "./profile/withdraw": "./src/profile/withdraw.ts",
     "./upload/image": "./src/upload/image.ts",
     "./upload/editor-image": "./src/upload/editor-image.ts",
     "./public-giving": "./src/public-giving/index.ts",

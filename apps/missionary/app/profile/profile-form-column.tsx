@@ -61,6 +61,8 @@ export type ProfileFormColumnProps = {
   initials: string;
   updateProfile: (field: keyof ProfileData, value: string) => void;
   onSave: () => void | Promise<void>;
+  onWithdraw?: () => void | Promise<void>;
+  isWithdrawing?: boolean;
 };
 
 export function ProfileFormColumn({
@@ -73,6 +75,8 @@ export function ProfileFormColumn({
   initials,
   updateProfile,
   onSave,
+  onWithdraw,
+  isWithdrawing = false,
 }: ProfileFormColumnProps) {
   const readOnly = readOnlyNoticeId !== undefined;
   const columnRef = useRef<HTMLFormElement>(null);
@@ -114,10 +118,28 @@ export function ProfileFormColumn({
             animate="animate"
           >
             {profile.reviewState && (
-              <p role="status" className="text-sm text-muted-foreground">
-                Latest public profile revision:{" "}
-                {PROFILE_REVIEW_LABELS[profile.reviewState]}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="text-sm text-muted-foreground">
+                  Latest public profile revision:{" "}
+                  {PROFILE_REVIEW_LABELS[profile.reviewState]}
+                </p>
+                {onWithdraw &&
+                profile.revisionId &&
+                (profile.reviewState === "submitted" ||
+                  profile.reviewState === "approved") ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={readOnly || isWithdrawing}
+                    focusableWhenDisabled
+                    aria-describedby={readOnlyNoticeId}
+                    onClick={() => void onWithdraw()}
+                  >
+                    {isWithdrawing ? "Withdrawing…" : "Withdraw revision"}
+                  </Button>
+                ) : null}
+              </div>
             )}
             <FormField
               label="Public display name"

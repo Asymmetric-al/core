@@ -24,7 +24,10 @@ vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => ({ rpc: state.sessionRpc }),
   }),
 );

@@ -106,9 +106,10 @@ function serializeProfileResponse(
 
   return {
     ...base,
-    avatar_url: revision?.photo_asset_id
-      ? `/api/media/${revision.photo_asset_id}`
-      : null,
+    avatar_url:
+      revision?.photo_asset_id && revision.review_state !== "withdrawn"
+        ? `/api/media/${revision.photo_asset_id}`
+        : null,
     display_name: revision?.display_name ?? null,
     public_revision: revision
       ? { id: revision.id, state: revision.review_state }
