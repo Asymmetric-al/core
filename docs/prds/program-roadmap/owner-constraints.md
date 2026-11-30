@@ -1361,12 +1361,10 @@ deletion or hold authority.
 
 ## Phase 39 — field-first-ux
 
-- **Qualified PWA shell**: installable workspace, app-shell precache,
-  runtime caching and offline detection for the supported Next.js/runtime.
-  Serwist remains an evaluation candidate, not an adopted dependency.
+- **Online-first mobile web (zero service workers) + thin native mobile app (`ADR-0244`, 2026-11-30 founder ruling):** Honoring `adopt-tenant-owned-domains` Ruling 1 Control `#4`, `ministry.org` web surfaces MUST remain strictly online-first with **zero browser service workers and zero persistent browser PWA caches** (superseding the earlier PWA shell / Serwist precache candidate). Web stays fast, low-bandwidth, and spotty-connection safe; true offline field work (durable queue, reconnect replay, OS hardware keychain / Secure Enclave storage, biometric lock, rapid remote wipe, immunity to iOS 7-day web storage eviction) moves to a **thin native mobile app (Expo / React Native)**.
 - **Read-path resilience** for the missionary's permitted slice (partners,
   tasks, commitments): server-authoritative, schema-version-controlled
-  re-sync. Qualify candidate TanStack DB persistence and SQLite-WASM adapters
+  re-sync on the native mobile client. Qualify native local storage adapters
   against the actual device/source contract before choosing storage. Before
   the device posture is certified, only non-sensitive projections may persist.
 - **Offline write queue for a small named set**: client-generated operation
@@ -1390,10 +1388,10 @@ deletion or hold authority.
 - **D26 offline boundary**: package request, scope preview, manifest seal,
   authorization reproof, external-copy assertion, verified transfer, hold, and
   disposition remain online and server-confirmed. A deliberate authenticated
-  download may create an external device copy that Asym cannot recall, but a
-  service worker or ordinary offline cache must never silently retain archive
-  bytes; offline UI cannot claim **Stored**, **Verified**, **Complete**, or
-  **Transferred**.
+  download may create an external device copy that Asym cannot recall, but no
+  browser service worker (prohibited on `ministry.org` per `ADR-0244`) or native
+  offline cache may silently retain archive bytes; offline UI cannot claim
+  **Stored**, **Verified**, **Complete**, or **Transferred**.
 - **Conflict policy per entity, decided up front** (TanStack DB explicitly
   does not solve conflicts): LWW-safe fields vs must-surface fields with
   human-readable choices — no silent merges.

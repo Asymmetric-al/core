@@ -19,7 +19,10 @@ Two structural pressures collided after the 2026-11-24 `adopt-tenant-owned-domai
 
 ### 2. Unified Tenant Brand Theming across Donor Dashboard and Missionary Workspace
 
-Core extends [Phase 24's](../prds/sitestacker-parity/phase-24-multi-site-management.md) immutable, data-only **Brand Version** architecture from Public Sites and Donor Accounts into a **Unified Tenant Brand Token System** shared across **Public Giving**, **Donor Dashboard** (`/donor-dashboard` or `give.ministry.org`), and **Missionary Workspace** (`/missionary` or `my.ministry.org`):
+Core extends [Phase 24's](../prds/sitestacker-parity/phase-24-multi-site-management.md) immutable, data-only **Brand Version** architecture with a clear brand-resolution hierarchy across Public Sites and tenant-wide dashboards:
+
+- **Per-Site Public Websites & Site-Scoped Public Giving (Phase 24 D53/D54/D57 preserved):** Each public Site keeps its own immutable **Site Brand Version** (optionally initialized by one-time copy from the Tenant Brand Profile without live coupling), so a tenant operating two differently branded Sites serves each Site's exact brand on that Site's pages and public giving flows.
+- **Tenant-Wide Portals (not Site-scoped):** One **Unified Tenant Brand Profile** governs **Donor Dashboard** (`/donor-dashboard` or `give.ministry.org`) and **Missionary Workspace** (`/missionary` or `my.ministry.org`), and supplies the default fallback for home-domain public giving when no separate Site Brand Version overrides it:
 
 1. **Bounded, data-only Tenant Brand Profile (zero custom CSS):**
    - **Identity assets:** Light-mode logo, dark-mode logo (with safe fallback), compact square mark/favicon, and organization display name (stored via Core's private/sanitized media custody, `ADR-0231`).

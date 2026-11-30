@@ -164,7 +164,7 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-e1b7d57df548
 
 An AI assistant or external agent MUST act as a first-class attributed principal bounded strictly by the live authority intersection of its token scope, its delegating human owner's live permissions, and Core's permanent safety floors.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-b7ef8e70f66678909d78` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-14a380147ae1607e3595` MUST apply without exception.
 
 #### Scenario: An agent is asked or prompt-injected to act beyond its live boundary
 
@@ -181,18 +181,22 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-b7ef8e70f666
 
 #### Scenario: An agent hits a Tier 3 high-risk action or step-up boundary
 
-- GIVEN an agent connected via MCP or `asym` CLI requests a Tier 3 action
-  (such as a Stripe refund, posted-gift correction, external donor send, or
-  permission change) under default risk-tiered autonomy
+- GIVEN an agent connected via MCP or `asym` CLI requests an operational Tier 3
+  action (such as a Stripe refund, posted-gift correction, or external donor
+  send) under default risk-tiered autonomy
 - WHEN the command evaluates the tenant and token autonomy policy
 - THEN the action stages safely as a resumable HITL approval / MCP Elicitation
   handle (`approval_required` / exit code `15`) with an exact before/after diff
   instead of executing silently
 - AND if an organization explicitly grants bounded autonomous execution for a
-  scoped agent token with caps and expiry, execution enforces those caps,
-  mandatory idempotency, and dual `acted_by_agent` + `human_owner` audit
-  attribution — while revoking the human or triggering the token kill switch
-  stops execution immediately
+  scoped agent token with Ruling 9 fresh human proof, caps, and expiry,
+  execution enforces those caps, mandatory idempotency, and dual `sub` +
+  `act` audit attribution — while revoking the human or triggering the token
+  kill switch stops execution immediately
+- AND security control-plane actions (payment-account changes, domain changes,
+  role/permission/agent-autonomy policy changes, and bulk PII exports) MUST
+  remain permanently human-fresh-proof-only and can never be granted unattended
+  autonomous execution
 
 ### Requirement: Tenant Isolation And Scope Integrity
 

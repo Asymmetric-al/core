@@ -51,6 +51,24 @@ complexity.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-14a380147ae1607e3595"></a>
+
+## AI Assistant Authority Is Bounded By The Initiating User
+
+<!-- BEGIN CONTRACT {"id":"14a380147ae1607e3595","name":"AI Assistant Authority Is Bounded By The Initiating User"} -->
+
+An AI assistant or external agent MUST act as a first-class attributed principal bounded strictly by the live authority intersection of its token scope, its delegating human owner's live permissions, and Core's permanent safety floors.
+
+Whether running inside Core (Tenant BYOK / sanctioned provider connection per `ADR-0099`) or connecting externally via Core's Remote Multi-Tenant MCP Server (`https://<tenant-home-domain>/api/mcp`, zero `asymmetric.al` tenant hostnames) or Agent-Native CLI (`ADR-0240`), an AI agent MUST execute only through Core's canonical domain commands and role-scoped projections — never through raw database access, raw Payload CMS admin access, service-role bypasses, or a separate privileged assistant lane (`ADR-0238`). Product Eve (`ADR-0241`) is strictly an internal Asym platform-operator engineering bot on Asym's operations host and NEVER operates as a tenant-facing assistant. `tenant_id`, `legal_entity_id`, principal identity, and `EffectiveAccess` MUST be resolved strictly from the validated OAuth 2.1 / session token and Phase 12 PDP on every request, never from model-supplied arguments. Revoking or narrowing the delegating human owner's access MUST immediately cascade-revoke or narrow their delegated agents.
+
+Agent actions MUST enforce lean modern multi-tenant AI-agent security best practice: short-lived OAuth 2.1 access tokens (15–60 min) with rotating refresh tokens, standard `act` claim attribution (`sub` = delegating human owner, `act` = agent/token ID), `RFC 8707` audience binding locked to the tenant home endpoint, `RFC 9470` / MCP `insufficient_scope` (`403` + `WWW-Authenticate`) step-up challenges, Client ID Metadata Documents (CIMD), strict prompt-injection and confused-deputy boundaries treating inbound email/notes/forms/files/imports as untrusted data, mandatory `--dry-run` impact previews and idempotency keys on mutating commands and tools, and risk-tiered autonomy by default. Granting, widening, or manually re-issuing/rotating any Tier 3 autonomous agent grant or credential in Mission Control MUST require fresh human proof (`adopt-tenant-owned-domains` Ruling 9); automatic OAuth 2.1 access-token and refresh-token rotation within an already-active, unrevoked, non-expired grant's bounded TTL does NOT require repeated human sign-in. Once granted, execution enforces server-side dollar caps, rate limits, expiry, and instant kill-switch revocation in Postgres. Permanent non-negotiable safety floors — tenant and Legal Entity isolation, permanently human-fresh-proof-only security control-plane actions (payment-account changes, domain changes, role/permission/agent-autonomy policy changes, and bulk PII exports), Phase 3 permanent field-projection floors, Phase 10 restricted-worker and member-care egress firewalls, and platform-wide baseline widening review (`ADR-0211`) — MUST NEVER be weakened by any agent token or tenant autonomy setting.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-1bd49ad17d8f27c783dc"></a>
 
 ## CMS Row Isolation Is A Stated Application-Enforced Exception
@@ -653,24 +671,6 @@ same contract.
 
 When a change modifies structural or trust boundaries, the relevant OpenSpec
 delta and any boundary-restating repo docs SHALL be updated in the same effort.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-b7ef8e70f66678909d78"></a>
-
-## AI Assistant Authority Is Bounded By The Initiating User
-
-<!-- BEGIN CONTRACT {"id":"b7ef8e70f66678909d78","name":"AI Assistant Authority Is Bounded By The Initiating User"} -->
-
-An AI assistant or external agent MUST act as a first-class attributed principal bounded strictly by the live authority intersection of its token scope, its delegating human owner's live permissions, and Core's permanent safety floors.
-
-Whether running inside Core (Tenant BYOK / sanctioned provider connection per `ADR-0099`) or connecting externally via Core's Remote Multi-Tenant MCP Server (`https://<tenant-home-domain>/api/mcp`, zero `asymmetric.al` tenant hostnames) or Agent-Native CLI (`ADR-0240`), an AI agent MUST execute only through Core's canonical domain commands and role-scoped projections — never through raw database access, raw Payload CMS admin access, service-role bypasses, or a separate privileged assistant lane (`ADR-0238`). Product Eve (`ADR-0241`) is strictly an internal Asym platform-operator engineering bot on Asym's operations host and NEVER operates as a tenant-facing assistant. `tenant_id`, `legal_entity_id`, principal identity, and `EffectiveAccess` MUST be resolved strictly from the validated OAuth 2.1 / session token and Phase 12 PDP on every request, never from model-supplied arguments. Revoking or narrowing the delegating human owner's access MUST immediately cascade-revoke or narrow their delegated agents.
-
-Agent actions MUST enforce lean modern multi-tenant AI-agent security best practice: short-lived OAuth 2.1 access tokens (15–60 min) with rotating refresh tokens, standard `act` claim attribution (`sub` = delegating human owner, `act` = agent/token ID), `RFC 8707` audience binding locked to the tenant home endpoint, `RFC 9470` / MCP `insufficient_scope` (`403` + `WWW-Authenticate`) step-up challenges, Client ID Metadata Documents (CIMD), strict prompt-injection and confused-deputy boundaries treating inbound email/notes/forms/files/imports as untrusted data, mandatory `--dry-run` impact previews and idempotency keys on mutating commands and tools, and risk-tiered autonomy by default. Granting, widening, or rotating any Tier 3 autonomous agent token MUST require fresh human proof (`adopt-tenant-owned-domains` Ruling 9) in Mission Control; once granted, execution enforces server-side dollar caps, rate limits, expiry, and instant kill-switch revocation in Postgres. Permanent non-negotiable safety floors — tenant and Legal Entity isolation, permanently human-fresh-proof-only security control-plane actions (payment-account changes, domain changes, role/permission/agent-autonomy policy changes, and bulk PII exports), Phase 3 permanent field-projection floors, Phase 10 restricted-worker and member-care egress firewalls, and platform-wide baseline widening review (`ADR-0211`) — MUST NEVER be weakened by any agent token or tenant autonomy setting.
 
 <!-- END CONTRACT -->
 
