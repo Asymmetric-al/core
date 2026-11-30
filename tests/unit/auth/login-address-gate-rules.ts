@@ -13,7 +13,7 @@ export const LINK_ROUTES = [
 ];
 
 export const GATE_LIMIT =
-  "This gate reads each source file's syntax tree. It cannot see a name built from strings while the program runs (a property, an export, a module path or a provider path joined at run time), so a reviewer must look for one.";
+  "This gate is a tripwire for the ordinary spellings of a login's address update, not a proof that none exists. It does not see: a module reached through createRequire or a path with a query or hash suffix; a table handle kept in a variable before its update; a view or other relation over the users table; a name looked up through Reflect.get or joined with .concat; anything built while the program runs. What holds the rule is that the provider's secret key is read in one module (packages/api/src/auth/auth-links.ts, pinned by tests/unit/auth/auth-links-custody.test.ts) and every service-role client is frozen to the reviewed allowlist (docs/security/service-role-client-allowlist.json), and a reviewer of any change that touches a login's address looks for the classes above.";
 
 export interface PackageInfo {
   name: string;
@@ -69,7 +69,7 @@ const EXTENSIONS = [
 ];
 const HOLE = "\u0000";
 const ADDRESS_UPDATES = new Set(["updateUser", "updateUserById"]);
-const PROVIDER_USERS = /(?<!\/api)\/admin\/users\//;
+const PROVIDER_USERS = /(?<!api\/)(?<![^/\u0000])admin\/users\//;
 const PROVIDER_SELF = /\/auth\/v1\/user(?![A-Za-z0-9_])/;
 const PROTECTED = [AUTH_LINKS, ADDRESS_CHANGE, PRODUCERS];
 const SEED = "supabase/seed.sql";
@@ -176,7 +176,10 @@ function objectMayWriteAddress(object: ts.ObjectLiteralExpression): boolean {
     if (ts.isSpreadAssignment(property)) return true;
     const name = nameOf(property.name);
     if (name === null || name === "email") return true;
-    if (!ts.isPropertyAssignment(property)) continue;
+    if (!ts.isPropertyAssignment(property)) {
+      if (name === "body") return true;
+      continue;
+    }
     const value = property.initializer;
     if (ts.isObjectLiteralExpression(value)) {
       if (objectMayWriteAddress(value)) return true;
@@ -190,7 +193,12 @@ function objectMayWriteAddress(object: ts.ObjectLiteralExpression): boolean {
       } else if (!isLiteral(first)) return true;
       continue;
     }
-    if (name === "body" && !isLiteral(value)) return true;
+    if (
+      name === "body" &&
+      value.kind !== ts.SyntaxKind.NullKeyword &&
+      !(ts.isIdentifier(value) && value.text === "undefined")
+    )
+      return true;
   }
   return false;
 }
@@ -310,6 +318,50 @@ function scriptSites(file: string, source: ts.SourceFile): Site[] {
   return sites;
 }
 
+function statementEnd(sql: string, from: number): number {
+  let quoted = false;
+  for (let at = from; at < sql.length; at += 1) {
+    if (sql[at] === "'") quoted = !quoted;
+    else if (sql[at] === ";" && !quoted) return at;
+  }
+  return sql.length;
+}
+
+function assignsEmail(statement: string, keyword: RegExp): boolean {
+  const top: boolean[] = [];
+  let depth = 0;
+  let quoted = false;
+  for (let at = 0; at < statement.length; at += 1) {
+    const char = statement[at];
+    if (char === "'") quoted = !quoted;
+    if (!quoted && char === "(") depth += 1;
+    top.push(!quoted && char !== "'" && depth === 0);
+    if (!quoted && char === ")") depth -= 1;
+  }
+  const find = (pattern: RegExp, from: number) => {
+    pattern.lastIndex = from;
+    for (let hit = pattern.exec(statement); hit; hit = pattern.exec(statement))
+      if (top[hit.index]) return hit;
+    return null;
+  };
+  const set = find(keyword, 0);
+  if (!set) return false;
+  const begin = set.index + set[0].length;
+  const end =
+    find(/\b(?:where|from|returning)\b/g, begin)?.index ?? statement.length;
+  let item = begin;
+  for (let at = begin; at <= end; at += 1) {
+    if (at < end && !(top[at] && statement[at] === ",")) continue;
+    const part = statement.slice(item, at);
+    const equals = [...part].findIndex(
+      (char, index) => char === "=" && top[item + index],
+    );
+    if (equals > 0 && /\bemail\b/.test(part.slice(0, equals))) return true;
+    item = at + 1;
+  }
+  return false;
+}
+
 function sqlSites(file: string, text: string): string[] {
   const plain = (
     file.endsWith(".sql")
@@ -319,18 +371,13 @@ function sqlSites(file: string, text: string): string[] {
     .toLowerCase()
     .replace(/["`\\]/g, "");
   const found: string[] = [];
-  const statement = (from: number) => {
-    const end = plain.indexOf(";", from);
-    return plain.slice(from, end < 0 ? from + 4000 : end);
-  };
+  const statement = (from: number) =>
+    plain.slice(from, statementEnd(plain, from));
   const users = String.raw`(?:only\s+)?(?:auth\s*\.\s*)?users\b(?![.\w])`;
   for (const match of plain.matchAll(
     new RegExp(String.raw`\bupdate\s+${users}`, "g"),
   )) {
-    const set = /\bset\b([\s\S]*?)(?:\bwhere\b|\bfrom\b|\breturning\b|$)/.exec(
-      statement(match.index + match[0].length),
-    );
-    if (set && /\bemail\b/.test(set[1]!))
+    if (assignsEmail(statement(match.index + match[0].length), /\bset\b/g))
       found.push(`${file}: an address written to auth.users`);
   }
   for (const match of file === SEED
@@ -338,10 +385,12 @@ function sqlSites(file: string, text: string): string[] {
     : plain.matchAll(
         new RegExp(String.raw`\b(?:insert|merge)\s+into\s+${users}`, "g"),
       )) {
-    const set = /\bupdate\s+set\b([\s\S]*)/.exec(
-      statement(match.index + match[0].length),
-    );
-    if (set && /\bemail\b/.test(set[1]!))
+    if (
+      assignsEmail(
+        statement(match.index + match[0].length),
+        /\bdo\s+update\s+set\b/g,
+      )
+    )
       found.push(`${file}: an address written to auth.users`);
   }
   return found;
