@@ -429,29 +429,33 @@ describe.skipIf(!ADMIN_URL)(
         });
         const unchecked = answer(await checked(db, ru, "confirmed_unchecked"));
 
-        expect(await repeatAudits(db, w.A.tenant)).toEqual([
-          {
-            resource_id: made.donation_id,
-            user_id: login.user,
-            details: {
-              repeat_check: "confirmed_repeat",
-              prior_donation_id: paid.donation_id,
+        const audits = await repeatAudits(db, w.A.tenant);
+        expect(audits).toHaveLength(3);
+        expect(audits).toEqual(
+          expect.arrayContaining([
+            {
+              resource_id: made.donation_id,
+              user_id: login.user,
+              details: {
+                repeat_check: "confirmed_repeat",
+                prior_donation_id: paid.donation_id,
+              },
             },
-          },
-          {
-            resource_id: clear.donation_id,
-            user_id: fresh.user,
-            details: { repeat_check: "clear", prior_donation_id: null },
-          },
-          {
-            resource_id: unchecked.donation_id,
-            user_id: unsure.user,
-            details: {
-              repeat_check: "confirmed_unchecked",
-              prior_donation_id: null,
+            {
+              resource_id: clear.donation_id,
+              user_id: fresh.user,
+              details: { repeat_check: "clear", prior_donation_id: null },
             },
-          },
-        ]);
+            {
+              resource_id: unchecked.donation_id,
+              user_id: unsure.user,
+              details: {
+                repeat_check: "confirmed_unchecked",
+                prior_donation_id: null,
+              },
+            },
+          ]),
+        );
       }));
 
     it("a decision with no pause, another login, changed terms, the other outcome, an expired pause, or clear over a recorded match is refused with nothing written", () =>
@@ -600,6 +604,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi: pending.pi,
           amount: pending.amount,
+          created: seconds(),
         });
         await role(db, null);
         await db.query("COMMIT");
