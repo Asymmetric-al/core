@@ -430,15 +430,9 @@ function GiveForm(props: {
   }, [repeat]);
 
   const termsKey = JSON.stringify([
-    props.mode,
     props.amountValid,
     props.amountInBounds,
-    props.amountCents,
-    props.coverFees,
-    anonymous,
-    email,
-    firstName,
-    lastName,
+    giftInputs(),
   ]);
   const termsNow = useRef(termsKey);
   useEffect(() => {
