@@ -13,7 +13,9 @@
 -- recovered), queues one cancel_payment request (cancellation_reason
 -- abandoned, key gift:<intake>:cancel_payment, ON CONFLICT DO NOTHING), writes
 -- one audit row, and answers outcome abandoned with the cancel request's id.
--- The first three failures change nothing they did not change before. A
+-- An intake that is processing takes the move a decline makes (to failed)
+-- first, then the sweep's move (to abandoned): the status-move rule is
+-- unchanged. The first three failures change nothing they did not change before. A
 -- replay of the gift's key then answers 409 gift_closed. When the gift's
 -- binding is already disconnected the cancel cannot be sent: it is parked at
 -- once (last_error_code binding_disconnected) and linked to the binding's
@@ -727,6 +729,13 @@ BEGIN
               AND p.effect_kind IN ('succeeded', 'canceled')
          ) THEN
         v_abandon_at := pg_catalog.clock_timestamp();
+
+        IF v_intake.status = 'processing' THEN
+          UPDATE public.donations
+             SET status = 'failed',
+                 updated_at = v_abandon_at
+           WHERE id = v_intake.id;
+        END IF;
 
         UPDATE public.donations
            SET status = 'abandoned',

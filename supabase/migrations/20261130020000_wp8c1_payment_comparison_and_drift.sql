@@ -15,12 +15,14 @@
 --    the new columns fixed with the anchor.
 -- 3. tenant_guard.compare_provider_payments(tenant, account, page) and its
 --    worker wrapper public.compare_provider_payments(account, page) compare one
---    page of the provider's PaymentIntents of a test-mode account with the
+--    page of the provider's PaymentIntents of a test-mode account (with when it
+--    was listed) with the
 --    intakes of that account and mode in the entered tenant. It opens a case
 --    and one task for a succeeded payment Core has no intake for, a collected
 --    amount or currency that differs, a payment the provider reports succeeded
 --    that Core has not (after an hour), and a payment Core holds paid that the
---    provider does not; it writes no money row, refuses live mode (22023
+--    provider does not, unless Core recorded that success after the page was
+--    listed; it writes no money row, refuses live mode (22023
 --    live_mode_refused) and stores the page's cursor, or clears it and stamps
 --    payments_compared_at when the page completes the pass.
 -- 4. tenant_guard.reconcile_payment_account reads a snapshot with access_lost
@@ -33,7 +35,11 @@
 -- Locks: ACCESS EXCLUSIVE on public.payment_provider_accounts, then
 -- public.payment_event_cases, both taken first, once, at that strength and in
 -- that order, and held to COMMIT (their columns, constraints and index need
--- it; no lock is raised after another table is locked); ROW EXCLUSIVE on
+-- it; no lock is raised after another table is locked). Both are held across
+-- the constraint validation and the index build, which scan
+-- payment_event_cases, so the window is bounded by the two tables' row
+-- counts; the coordinator reads both row counts on each hosted database
+-- before the release that carries this file; ROW EXCLUSIVE on
 -- public.field_policies for its ten rows; CREATE OR REPLACE takes each
 -- replaced function's object lock. lock_timeout = '5s' stops a run rather than
 -- let it queue behind live traffic.
@@ -48,7 +54,10 @@
 -- 20261130020000.
 --
 -- Down, an operator's last resort, only after the build that calls these
--- functions is rolled back:
+-- functions is rolled back, and only before any reconciliation case exists:
+-- the cases cannot be deleted, so once one exists, rolling back means to
+-- stop the writer (the schedule's comparison) and
+-- keep the wider schema and the cases. The full Down:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   LOCK TABLE public.payment_provider_accounts IN ACCESS EXCLUSIVE MODE;
@@ -148,6 +157,9 @@ ALTER TABLE public.payment_event_cases
         AND kind IN ('unmatched_payment', 'paid_after_abandon', 'paid_while_parked'))
       OR (provenance = 'reconciliation'
         AND event_id IS NULL
+        AND provider_account_ref IS NOT NULL
+        AND livemode IS NOT NULL
+        AND provider_object IS NOT NULL
         AND provider_account_ref ~ '^acct_[A-Za-z0-9]+$'
         AND livemode = false
         AND pg_catalog.jsonb_typeof(provider_object) = 'object'
@@ -427,6 +439,7 @@ DECLARE
   v_complete BOOLEAN;
   v_cursor TEXT;
   v_now TIMESTAMPTZ;
+  v_paid_seen TIMESTAMPTZ;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -461,10 +474,11 @@ BEGIN
            OR (pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'string'
                AND (p_page ->> 'next_cursor') ~ '^pi_[A-Za-z0-9]+$'))
       AND ((p_page -> 'complete') = 'true'::JSONB
-           OR pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'string')) IS NOT TRUE THEN
+           OR pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'string')
+      AND pg_catalog.jsonb_typeof(p_page -> 'listed_at') = 'number') IS NOT TRUE THEN
     RAISE EXCEPTION 'comparison_page_malformed'
       USING ERRCODE = '22023',
-            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent; a page that is not complete names its cursor.';
+            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent; a page that is not complete names its cursor; every page says when it was listed.';
   END IF;
 
   v_opened := '[]'::JSONB;
@@ -546,7 +560,23 @@ BEGIN
         v_kind := 'effect_missing_in_core';
       END IF;
     ELSIF v_core_paid THEN
-      v_kind := 'effect_missing_at_provider';
+      SELECT LEAST(
+               (SELECT pg_catalog.min(p.created_at)
+                  FROM public.payment_observations AS p
+                 WHERE p.tenant_id = p_tenant_id
+                   AND p.donation_id = v_intake.id
+                   AND p.effect_kind = 'succeeded'),
+               (SELECT pg_catalog.min(c.created_at)
+                  FROM public.payment_event_cases AS c
+                 WHERE c.tenant_id = p_tenant_id
+                   AND c.donation_id = v_intake.id
+                   AND c.kind IN ('paid_after_abandon', 'paid_while_parked'))
+             )
+        INTO v_paid_seen;
+      IF v_paid_seen IS NULL
+         OR v_paid_seen < pg_catalog.to_timestamp((p_page ->> 'listed_at')::DOUBLE PRECISION) THEN
+        v_kind := 'effect_missing_at_provider';
+      END IF;
     END IF;
 
     CONTINUE WHEN v_kind IS NULL;
