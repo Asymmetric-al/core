@@ -9,6 +9,7 @@ import {
 } from "@playwright/test";
 
 import { NAME, P_EMAIL, TA, proofReady, signIn, sql } from "./helpers/n2-on";
+import { requestsOffName } from "./helpers/n2-on-hosts";
 import {
   SENDER,
   SENDER_NAME,
@@ -364,10 +365,8 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
       [...hosts].some((host) => new URL(`http://${host}`).hostname === NAME),
     ).toBe(true);
     expect(
-      [...elsewhere].filter(
-        (entry) => !/^\S+ fetch GET \/rest\/v1\/\S+ false$/.test(entry),
-      ),
-      "no page, redirect, mail link or Auth call leaves the organization's name; the only other request is the page's own Data API read",
+      requestsOffName(elsewhere, process.env.N2_ON_SUPABASE_URL),
+      "no page, redirect, mail link or Auth call leaves the organization's name; the only other request is the settings page's profile read through the Data API on the configured Supabase host (ADR 0019 decision 1)",
     ).toEqual([]);
   } finally {
     for (const context of contexts) await context.close();
