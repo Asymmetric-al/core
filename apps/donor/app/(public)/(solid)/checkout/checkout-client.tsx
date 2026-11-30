@@ -471,6 +471,20 @@ function GiveForm(props: {
     });
   };
 
+  useEffect(() => {
+    if (!repeat) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const root = document.querySelector("[data-checkout-gift]");
+      if (!root || !(event.target instanceof Node)) return;
+      if (!root.contains(event.target)) return;
+      event.preventDefault();
+      stopRepeat();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
   const give = async (decision?: RepeatDecision) => {
     if (giving.current || !stripe || !elements || !props.amountValid) return;
     if (!props.amountInBounds) {
@@ -708,11 +722,6 @@ function GiveForm(props: {
       onSubmit={(event) => {
         event.preventDefault();
         void give();
-      }}
-      onKeyDown={(event) => {
-        if (!repeat || event.key !== "Escape") return;
-        event.preventDefault();
-        stopRepeat();
       }}
     >
       {signedIn ? (
@@ -1058,7 +1067,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         : null;
 
   return (
-    <div className="min-h-dvh bg-background pb-24 pt-24 font-sans">
+    <div
+      data-checkout-gift=""
+      className="min-h-dvh bg-background pb-24 pt-24 font-sans"
+    >
       <div className="container mx-auto max-w-2xl px-4">
         <Card className="flex flex-col gap-6 p-6">
           <h1 className="text-2xl font-semibold tracking-tight">Give</h1>
