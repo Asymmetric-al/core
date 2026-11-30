@@ -851,6 +851,47 @@ describe.skipIf(!ADMIN_URL)(
         expect(studio.rows).toEqual([{ tenant_id: id.TA }]);
       }));
 
+    it("scopes the image and commenter helpers to the caller's organization and update audience", () =>
+      inSavepoint(async () => {
+        const asset = await ownImage();
+        const post = await submit("For partners", {
+          visibility: "partners_only",
+          content: [asset],
+        });
+        await approve(post);
+        await db.query(
+          "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
+          [post, id.UDA, id.TA],
+        );
+        const candidates = `select exists(select 1 from authz.media_asset_candidates(${lit(asset)})) as visible`;
+        const names = `select exists(select 1 from authz.post_comment_author_names(${lit(post)})) as visible`;
+        for (const [caller, sql, visible] of [
+          [follower, candidates, true],
+          [staffB, candidates, false],
+          [follower, names, true],
+          [nonFollower, names, false],
+        ] as const) {
+          const result = await read(caller, sql);
+          expect(result.code, result.message).toBeNull();
+          expect(result.rows).toEqual([{ visible }]);
+        }
+      }));
+
+    it("keeps a ministry asset ready when a Web Studio editor tries to delete it", () =>
+      inSavepoint(async () => {
+        const asset = await ownImage();
+        const result = await act(
+          who(id, "U_finance", "m_finance", "TA"),
+          `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset)})`,
+        );
+        expect(result.code).toBe("P0002");
+        const stored = await db.query(
+          "select status from public.media_assets where id = $1",
+          [asset],
+        );
+        expect(stored.rows).toEqual([{ status: "ready" }]);
+      }));
+
     const commentAuthors = (caller: Who | null, post: string) =>
       read(
         caller,
