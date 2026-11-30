@@ -921,6 +921,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome).toBe("dead_letter");
           if (!known) {
             await role(db, null);
+            await db.query("SET LOCAL session_replication_role = replica");
             const refused = await attempt(
               db,
               "UPDATE public.donation_saga_outbox SET outcome_unknown = true WHERE id = $1",
@@ -929,6 +930,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               refused.ok ? "allowed" : `${refused.code} ${refused.message}`,
             ).toMatch(/^23514 .*donation_saga_outbox_unknown_check/);
+            await db.query("SET LOCAL session_replication_role = origin");
             continue;
           }
           expect((await replay(db, request)).gift_state, String(known)).toBe(
