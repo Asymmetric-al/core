@@ -7,5 +7,6 @@ export const registrationProducer = passwordLandingProducer({
   message: "Choose the password you’ll use to sign in.",
   button: "Create account",
   passwordLabel: "Password",
+  replaceEarlierPassword: true,
   tokenOf: (credential) => credential,
 });

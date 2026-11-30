@@ -21,6 +21,7 @@ import {
   passwordLandingProducer,
   sharedOriginChanged,
   type Supabase,
+  type VerifiedClient,
 } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import {
@@ -53,7 +54,7 @@ function readInvitation(credential: string | null): Invitation | null {
 
 async function accept(
   context: DoorwayContext,
-  supabase: Supabase,
+  supabase: Supabase | VerifiedClient,
   invitation: Invitation | null,
 ): Promise<Response | null> {
   if (!invitation) return doorwayRefused(context);
@@ -63,7 +64,7 @@ async function accept(
     invitation.verifier,
     context.tenantId,
   );
-  if (outcome.ok || outcome.code === "ALREADY_MEMBER") return null;
+  if (outcome.ok) return null;
   if (outcome.code === "INVITATION_INVALID") return doorwayRefused(context);
   if (outcome.status >= 500) return doorwayUnavailable(context.recoveryPath);
   return doorwayResponse(
@@ -80,6 +81,7 @@ const newPerson = passwordLandingProducer({
     "Choose the password you’ll use to sign in, and you’ll join the organization.",
   button: "Accept invitation",
   passwordLabel: "Password",
+  replaceEarlierPassword: true,
   async tokenOf(credential, visitor) {
     const invitation = readInvitation(credential);
     if (!invitation) return null;
@@ -91,8 +93,8 @@ const newPerson = passwordLandingProducer({
     if (token === "unavailable") return "unavailable";
     return token?.tokenHash ?? null;
   },
-  beforeConfirm: (context, supabase, credential) =>
-    accept(context, supabase, readInvitation(credential)),
+  afterSave: (context, client, credential) =>
+    accept(context, client, readInvitation(credential)),
 });
 
 type Route =
