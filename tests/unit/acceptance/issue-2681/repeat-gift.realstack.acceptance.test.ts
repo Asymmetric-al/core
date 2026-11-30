@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { attempt, claim } from "./wp8a-p2r1a-harness";
+import { attempt, claim, report } from "./wp8a-p2r1a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -18,6 +18,8 @@ import {
   paymentIntent,
   person,
   pidOf,
+  staff,
+  asCaller,
   recordReference,
   rest2aWorld,
   role,
@@ -670,6 +672,437 @@ describe.skipIf(!ADMIN_URL)(
           "created",
         );
         expect(await repeatAudits(db, fx.A.tenant)).toHaveLength(1);
+      }));
+    async function staffAbandon(
+      client: pg.Client,
+      tenant: string,
+      donationId: string,
+    ) {
+      await role(client, null);
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE public.donations SET status = 'abandoned', abandoned_by = 'staff' WHERE id = $1",
+        [donationId],
+      );
+      await client.query("SET LOCAL session_replication_role = origin");
+      void tenant;
+    }
+
+    async function backdate(
+      client: pg.Client,
+      donationId: string,
+      minutes: number,
+    ) {
+      await role(client, null);
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE public.donations SET created_at = now() - make_interval(mins => $2) WHERE id = $1",
+        [donationId, minutes],
+      );
+      await client.query("SET LOCAL session_replication_role = origin");
+    }
+
+    async function caseKinds(client: pg.Client, donationId: string) {
+      await role(client, null);
+      return (
+        await client.query(
+          "SELECT kind FROM public.payment_event_cases WHERE donation_id = $1 ORDER BY kind",
+          [donationId],
+        )
+      ).rows.map((r) => r.kind as string);
+    }
+
+    it("fix round R2: a gift paid after staff abandoned it counts as paid from its payment, though it began 22 minutes ago", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        const g = begun(await begin(db, { ...r, key: randomUUID() }));
+        const pi = paymentIntent();
+        await recordReference(db, g.donation_id, pi);
+        await backdate(db, g.donation_id, 22);
+        await staffAbandon(db, w.A.tenant, g.donation_id);
+        await work(
+          db,
+          (
+            await storeEvent(db, w.A, {
+              type: "payment_intent.succeeded",
+              pi,
+              amount: g.amount,
+              created: seconds() - 120,
+            })
+          ).id,
+        );
+        expect(await caseKinds(db, g.donation_id)).toEqual([
+          "paid_after_abandon",
+        ]);
+        expect(await check(db, r)).toMatchObject({
+          outcome: "match_found",
+          prior_state: "paid",
+        });
+      }));
+
+    it("fix round R3: cancelled gifts are never read at the provider and never fill the cap", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        for (let n = 0; n < 4; n += 1) {
+          const g = await prior(db, w.A, r, null);
+          await work(
+            db,
+            (
+              await storeEvent(db, w.A, {
+                type: "payment_intent.canceled",
+                pi: g.pi,
+                amount: g.amount,
+                created: seconds() - 60,
+              })
+            ).id,
+          );
+        }
+        expect(await check(db, r)).toEqual({ state: "clear" });
+      }));
+
+    it("fix round R4 (ruling): a gift the login made unlinked is still its own after it links; the check asks, and clear over it is stale", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        await prior(db, w.A, r, "succeeded", 60);
+        await role(db, null);
+        const party = randomUUID();
+        await db.query(
+          "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Linked Later')",
+          [party, w.A.tenant],
+        );
+        await db.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+          [w.A.tenant, login.user, party],
+        );
+        expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
+          outcome: "match_found",
+        });
+        expect(
+          refusal(await checked(db, { ...r, key: randomUUID() }, "clear")),
+        ).toBe("22023 repeat_check_stale");
+      }));
+
+    it("fix round R9: fee cover aside, the same donor lines match and the earlier amount is the one charged; a processing gift that then failed is read and does not count", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        const withFee = { ...r, fee: 150 };
+        await prior(db, w.A, withFee, "succeeded", 60);
+        expect(await check(db, r)).toMatchObject({
+          prior_state: "paid",
+          prior_amount: AMOUNT + 150,
+        });
+
+        const other = await person(db, w.A);
+        const ro = signed(w.hostsA.home, w.A.fund, other);
+        const g = await prior(db, w.A, ro, "processing", 60);
+        await work(
+          db,
+          (
+            await storeEvent(db, w.A, {
+              type: "payment_intent.payment_failed",
+              pi: g.pi,
+              amount: g.amount,
+              created: seconds() - 30,
+            })
+          ).id,
+        );
+        expect(await check(db, ro)).toEqual({
+          state: "needs_provider",
+          reads: [{ payment_intent: g.pi, account: w.A.account }],
+        });
+      }));
+
+    it("fix round R9: the read names the gift's own frozen account after the binding's account changed; a gift past its cap or a time that cannot be placed is uncertain", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        const g = await prior(db, w.A, r, null);
+        await role(db, null);
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          "UPDATE public.payment_account_bindings SET provider_account_ref = 'acct_changedaccount1' WHERE id = $1",
+          [w.A.binding],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+        expect(await check(db, r)).toEqual({
+          state: "needs_provider",
+          reads: [{ payment_intent: g.pi, account: w.A.account }],
+        });
+
+        await backdate(db, g.donation_id, 20);
+        expect(
+          await check(db, r, {
+            [g.pi]: {
+              id: g.pi,
+              status: "succeeded",
+              amount: AMOUNT,
+              currency: "usd",
+              livemode: false,
+            },
+          }),
+        ).toMatchObject({
+          outcome: "check_unavailable",
+          reason: "time_unknown",
+        });
+
+        const many = await person(db, w.A);
+        const rm = signed(w.hostsA.home, w.A.fund, many);
+        for (let n = 0; n < 4; n += 1) await prior(db, w.A, rm, null);
+        expect(await check(db, rm)).toMatchObject({
+          outcome: "check_unavailable",
+          reason: "scan_past_cap",
+        });
+        const crowd = await person(db, w.A);
+        const rc = signed(w.hostsA.home, w.A.fund, crowd);
+        for (let n = 0; n < 21; n += 1)
+          begun(await begin(db, { ...rc, key: randomUUID() }));
+        expect(await check(db, rc)).toMatchObject({
+          outcome: "check_unavailable",
+          reason: "scan_past_cap",
+        });
+      }));
+
+    it("fix round R9: the key that was checked is still admitted by the limiter when Continue comes at its last slot", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const login = await person(db, w.A);
+        const take = async (key: string) =>
+          answer(
+            await asService(
+              db,
+              "SELECT public.take_intake_attempt($1, $2, $3, $4, $5::uuid) AS r",
+              [
+                w.hostsA.home,
+                "donor_account",
+                "198.51.100.61",
+                key,
+                login.user,
+              ],
+            ),
+          );
+        const kept = randomUUID();
+        expect(await take(kept)).toMatchObject({ admitted: true });
+        let refused = false;
+        for (let n = 0; n < 40 && !refused; n += 1)
+          refused = (await take(randomUUID())).admitted === false;
+        expect(refused).toBe(true);
+        expect(await take(kept)).toMatchObject({ admitted: true });
+      }));
+
+    it("fix round R9 and R10: no repeat column reaches donations; the audit row is staff's alone; terms that cannot be given are refused before any pause, also for a Party with two donors", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const columns = (
+          await db.query(
+            `SELECT column_name FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name IN ('donations', 'donation_intake_requests')
+                AND column_name ILIKE '%repeat%'`,
+          )
+        ).rows;
+        expect(columns).toEqual([]);
+
+        const login = await person(db, w.A, { link: true, donor: true });
+        const r = signed(w.hostsA.home, w.A.fund, login);
+        const made = answer(await checked(db, r, "clear"));
+        const admin = await staff(db, w.A, "admin");
+        const otherOrg = await staff(db, w.B, "admin");
+        const read =
+          "SELECT count(*)::int AS n FROM public.audit_logs WHERE action = 'gift_repeat_checked' AND resource_id = $1";
+        const seen = async (
+          who: Parameters<typeof asCaller>[1],
+          headers?: Record<string, string> | null,
+        ) => {
+          const a = await asCaller(db, who, read, [made.donation_id], headers);
+          return a.ok ? (a.rows[0]!.n as number) : a.code;
+        };
+        expect(await seen(admin)).toBe(1);
+        expect(await seen(otherOrg)).toBe(0);
+        expect(
+          await seen(
+            { user: login.user, assignment: randomUUID(), tenant: w.A.tenant },
+            null,
+          ),
+        ).toBe(0);
+
+        await role(db, null);
+        await db.query(
+          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Second Donor')",
+          [w.A.tenant, login.party],
+        );
+        for (const bad of [
+          { ...r, key: randomUUID(), lines: [{ fund: w.A.fund, amount: 10 }] },
+          {
+            ...r,
+            key: randomUUID(),
+            lines: [{ fund: randomUUID(), amount: AMOUNT }],
+          },
+        ]) {
+          const a = await asService(db, CHECK, checkArgs(bad));
+          expect(a.ok ? "answered" : a.code).toBe("22023");
+        }
+        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+      }));
+
+    it("fix round R2, two sessions, settlement first: a late payment settling while clear waits makes clear stale", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await db.query("BEGIN");
+        const login = await person(db, fx.A);
+        const r = signed(hosts.home, fx.A.fund, login);
+        const g = begun(await begin(db, { ...r, key: randomUUID() }));
+        const pi = paymentIntent();
+        await recordReference(db, g.donation_id, pi);
+        await staffAbandon(db, fx.A.tenant, g.donation_id);
+        const success = await storeEvent(db, fx.A, {
+          type: "payment_intent.succeeded",
+          pi,
+          amount: g.amount,
+          created: seconds(),
+        });
+        await role(db, null);
+        await db.query("COMMIT");
+
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE tenant_guard");
+        await s1.query("SELECT tenant_guard.enter($1::uuid)", [fx.A.tenant]);
+        const settling = await launch(
+          s1,
+          "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
+          [success.id],
+        );
+        const pid2 = await pidOf(s2);
+        const racing = continueIn(s2, { ...r, key: randomUUID() }, "clear");
+        const waited = await blockedBy(db, pid2);
+        await s1.query("COMMIT");
+        const answer2 = await racing;
+        await s2.query("ROLLBACK");
+        expect({ waited, settled: said(settling) }).toEqual({
+          waited: true,
+          settled: "committed",
+        });
+        expect(
+          answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
+        ).toBe("22023 repeat_check_stale");
+      }));
+
+    it("fix round R2, two sessions, clear first: clear holds the gift while the late payment waits; the payment then settles", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await db.query("BEGIN");
+        const login = await person(db, fx.A);
+        const r = signed(hosts.home, fx.A.fund, login);
+        const g = begun(await begin(db, { ...r, key: randomUUID() }));
+        const pi = paymentIntent();
+        await recordReference(db, g.donation_id, pi);
+        await staffAbandon(db, fx.A.tenant, g.donation_id);
+        const success = await storeEvent(db, fx.A, {
+          type: "payment_intent.succeeded",
+          pi,
+          amount: g.amount,
+          created: seconds(),
+        });
+        await role(db, null);
+        await db.query("COMMIT");
+
+        const first = await continueIn(
+          s1,
+          { ...r, key: randomUUID() },
+          "clear",
+        );
+        await s2.query("BEGIN");
+        await s2.query("SET LOCAL ROLE tenant_guard");
+        await s2.query("SELECT tenant_guard.enter($1::uuid)", [fx.A.tenant]);
+        const pid2 = await pidOf(s2);
+        const settling = launch(
+          s2,
+          "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
+          [success.id],
+        );
+        const waited = await blockedBy(db, pid2);
+        await s1.query("COMMIT");
+        const settled = await settling;
+        await s2.query("COMMIT");
+        expect({ waited, first: said(first), settled: said(settled) }).toEqual({
+          waited: true,
+          first: "committed",
+          settled: "committed",
+        });
+        expect(await caseKinds(db, g.donation_id)).toEqual([
+          "paid_after_abandon",
+        ]);
+      }));
+
+    it("fix round R8, two sessions: another key's request moving to sending while clear waits makes clear stale, and the check then answers uncertain", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await db.query("BEGIN");
+        const login = await person(db, fx.A);
+        const r = signed(hosts.home, fx.A.fund, login);
+        const g = begun(await begin(db, { ...r, key: randomUUID() }));
+        await role(db, null);
+        await db.query("COMMIT");
+        expect(await check(db, r)).toEqual({ state: "clear" });
+
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE service_role");
+        const claimed = await launch(
+          s1,
+          "SELECT public.claim_provider_operation($1::uuid, 300) AS r",
+          [g.operation_id],
+        );
+        const pid2 = await pidOf(s2);
+        const racing = continueIn(s2, r, "clear");
+        const waited = await blockedBy(db, pid2);
+        await s1.query("COMMIT");
+        const answer2 = await racing;
+        await s2.query("ROLLBACK");
+        expect({ waited, claimed: said(claimed) }).toEqual({
+          waited: true,
+          claimed: "committed",
+        });
+        expect(
+          answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
+        ).toBe("22023 repeat_check_stale");
+        expect(await check(db, r)).toMatchObject({
+          outcome: "check_unavailable",
+          reason: "send_unknown",
+        });
+      }));
+
+    it("fix round R8, two sessions: the pause expiring while Continue waits on it is refused as expired", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await db.query("BEGIN");
+        const login = await person(db, fx.A);
+        const r = signed(hosts.home, fx.A.fund, login);
+        await prior(db, fx.A, r, "succeeded", 60);
+        await check(db, r);
+        await role(db, null);
+        await db.query("COMMIT");
+
+        await s1.query("BEGIN");
+        await s1.query(
+          `UPDATE public.signed_in_repeat_checks
+              SET checked_at = now() - interval '20 minutes', expires_at = now() - interval '11 minutes'
+            WHERE tenant_id = $1`,
+          [fx.A.tenant],
+        );
+        const pid2 = await pidOf(s2);
+        const racing = continueIn(s2, r, "confirmed_repeat");
+        const waited = await blockedBy(db, pid2);
+        await s1.query("COMMIT");
+        const answer2 = await racing;
+        await s2.query("ROLLBACK");
+        expect(waited).toBe(true);
+        expect(
+          answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
+        ).toBe("22023 repeat_check_expired");
       }));
   },
 );
