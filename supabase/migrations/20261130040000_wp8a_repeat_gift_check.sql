@@ -238,6 +238,12 @@ BEGIN
             DETAIL = 'The repeat check runs only at READ COMMITTED.';
   END IF;
 
+  IF (private.share_lock_tenant(p_tenant_id) = 'active') IS NOT TRUE THEN
+    RAISE EXCEPTION 'organization_inactive'
+      USING ERRCODE = '55000',
+            DETAIL = 'The organization is not active.';
+  END IF;
+
   IF (p_user_id IS NOT NULL
       AND p_entry_surface IN ('website', 'donor_account')
       AND p_client_key IS NOT NULL
@@ -247,10 +253,11 @@ BEGIN
       AND pg_catalog.jsonb_array_length(p_lines) BETWEEN 1 AND 99
       AND p_fee_cover IS NOT NULL
       AND p_fee_cover >= 0
+      AND p_fee_cover <= 1000000000000
       AND (p_provider IS NULL OR pg_catalog.jsonb_typeof(p_provider) = 'object')) IS NOT TRUE THEN
     RAISE EXCEPTION 'repeat_check_input_invalid'
       USING ERRCODE = '22023',
-            DETAIL = 'A repeat check names a signed-in login, a client key, 1 to 99 lines and a fee cover.';
+            DETAIL = 'A repeat check names a signed-in login, a client key, 1 to 99 lines and a fee cover of 0 to 1,000,000,000,000 cents.';
   END IF;
 
   IF EXISTS (
