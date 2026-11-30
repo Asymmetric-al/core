@@ -39,7 +39,9 @@
 --   DELETE FROM public.field_policies
 --    WHERE record_type IN ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries');
 --   DROP TABLE public.posted_gift_entries, public.posted_gift_lines, public.posted_gifts;
---   DROP FUNCTION private.posted_gift_lines_balance_check(),
+--   DROP TRIGGER staged_gifts_line_based_posted_requires_row ON public.staged_gifts;
+--   DROP FUNCTION private.staged_gifts_line_based_posted_guard(),
+--                 private.posted_gift_lines_balance_check(),
 --                 private.posted_gifts_insert_guard(),
 --                 private.refuse_posted_fact_mutation();
 --   ALTER TABLE public.staged_gifts DROP CONSTRAINT staged_gifts_line_based_no_ready_to_post;
@@ -422,6 +424,39 @@ $$;
 ALTER FUNCTION private.posted_gift_lines_balance_check() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.posted_gift_lines_balance_check()
   FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.staged_gifts_line_based_posted_guard()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.intake_format = 'line_based' AND NEW.status = 'posted' THEN
+    IF NOT EXISTS (
+      SELECT 1
+        FROM public.posted_gifts AS pg
+       WHERE pg.tenant_id = NEW.tenant_id
+         AND pg.staged_gift_id = NEW.id
+    ) THEN
+      RAISE EXCEPTION 'staged_gift_posted_requires_posted_row'
+        USING ERRCODE = '23514',
+              DETAIL = 'A line-based staged gift cannot be marked posted without a matching posted_gifts row.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.staged_gifts_line_based_posted_guard() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.staged_gifts_line_based_posted_guard()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER staged_gifts_line_based_posted_requires_row
+  BEFORE INSERT OR UPDATE ON public.staged_gifts
+  FOR EACH ROW
+  EXECUTE FUNCTION private.staged_gifts_line_based_posted_guard();
 
 CREATE TRIGGER posted_gifts_insert_guard
   BEFORE INSERT ON public.posted_gifts

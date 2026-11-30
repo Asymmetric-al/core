@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -338,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
         }));
 
-      it("resolution: refused without contributions.apply_corrections, without x-asym-tenant, from organization B, with a reason blank after the trim or outside 3 to 500 characters; then the command clears it, audits it, records the re-check, and the gift may move on (D-18, AL-2681 WP8b PR 2a: ready_to_post is retired on line-based staged gifts, so the cleared gift moves directly to posted)", () =>
+      it("resolution: refused without contributions.apply_corrections, without x-asym-tenant, from organization B, with a reason blank after the trim or outside 3 to 500 characters; then the command clears it, audits it, records the re-check, and the gift may move on (D-18, AL-2681 WP8b PR 2a: ready_to_post is retired and line-based posted requires a posted_gifts row, so the cleared gift advances through approve_and_post_staged_gift)", () =>
         inTx(db, async () => {
           const { fx, gift, hold } = await heldGift();
           const resolve = (
@@ -416,17 +418,33 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
           ).toBe("23514");
           await role(db, null);
-          await grant(db, [
-            "GRANT UPDATE ON TABLE public.staged_gifts TO service_role",
-          ]);
-          await role(db, "service_role");
-          const promoted = await attempt(
-            db,
-            "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1 RETURNING status",
+          const rev = (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0]!.updated_at as string;
+          const approved = outcomeOf(
+            await asCaller(
+              db,
+              finance,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                rev,
+                randomUUID(),
+                "Approved after hold resolved",
+              ],
+            ),
+          );
+          expect(approved.posted_gift_id).toBeTruthy();
+          await role(db, null);
+          const promoted = await db.query(
+            "SELECT status FROM public.staged_gifts WHERE id = $1",
             [gift.id],
           );
           expect(promoted.rows).toEqual([{ status: "posted" }]);
-          await role(db, null);
         }));
 
       it("an attribution hold's resolution re-runs the predicate on the current rows and records it", () =>
