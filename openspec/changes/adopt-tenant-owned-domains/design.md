@@ -252,3 +252,13 @@ project, so it is no route to a domain per tenant.
   removes it and keeps `~<sub-role>`. No migration is in this change.
 - **Rollback.** This change is documentation; reverting its commits restores the
   earlier text. Each package states its own rollback.
+
+## Amendments (2026-11-30 Founder Rulings)
+
+The following accepted ADRs reconcile downstream product surfaces with Rulings 1–12 above without weakening tenant-owned domain isolation:
+
+- **Remote MCP & Platform API (`ADR-0240`, amended 2026-11-30):** Hosted 100% on each tenant's home domain (`https://ministry.org/api/mcp`, `https://ministry.org/api/v1`, `https://ministry.org/.well-known/oauth-protected-resource`) — zero `asymmetric.al` or `asymmetrical.org` tenant hostnames. Granting, widening, or rotating Tier-3 autonomous agent tokens requires Ruling 9 fresh human proof; payment-account changes, domain changes, role/permission/agent-autonomy changes, and bulk PII exports remain permanently human-fresh-proof-only.
+- **Product Eve (`ADR-0241`):** Strictly an internal Asym platform-operator engineering bot on Asym's internal operations host (Ruling 4 + `ADR-0228` `authz.platform_operators`); removed from tenant Mission Control and tenant domains.
+- **Declarative Web Studio & Unified Tenant Brand Theming (`ADR-0243`):** Web Studio stays 100% declarative and visual under Ruling 1 (no ministry-authored custom TSX compiled into Core's runtime, no isolated third-party Puck origin); custom-coded websites use Ruling 6 + API/MCP. Bounded, data-only, WCAG-AA-enforced Tenant Brand Versions theme both Donor Dashboard and Missionary Workspace via zero-FOUC SSR CSS variables with zero custom CSS and zero third-party font hosts (Ruling 7).
+- **Managed Verified-Domain Email & Native Mobile Field Offline (`ADR-0244`):** Adds an Asym-managed sending option on each tenant's own verified `ministry.org` domain alongside BYO-Resend (zero `asymmetric.al` sender). Preserves Ruling 1 Control #4 (**zero service workers on `ministry.org`**) by delivering true offline field capabilities in Phase 39 via a thin native mobile app (Expo / React Native).
+- **Commercial Production Readiness (`ADR-0245`, Phase 45):** Assigns explicit ownership for closing the open closed-tenant export download URL question (above, row `Offboard a tenant (WP10)`), automated domain detachment/fencing on offboarding, SaaS billing/non-payment safety, and per-tenant logical recovery + API/MCP/webhook rate-limiting & SSRF guards.

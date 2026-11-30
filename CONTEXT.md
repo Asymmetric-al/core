@@ -6160,12 +6160,16 @@ error class, and authorized usage/cost observations. It contains no credential,
 raw model reasoning, or unrestricted prompt/output log.
 _Avoid_: model output as audit truth, secret-bearing trace, retry without identity
 
-**AI Suggestion Version** (shared contract; accepted by the owning domain):
-A typed non-authoritative model result with source and invocation provenance,
-quality warnings, and an explicit accepted, rejected, or superseded outcome.
-Only the owning domain's authorized command may apply a confirmed suggestion
-to create ordinary source truth.
-_Avoid_: AI decision, automatic fact, cross-domain write authority
+**AI Suggestion Version** (shared contract; accepted by the owning domain, amended 2026-11-30 per `ADR-0240`):
+A typed model result or staged action proposal with source and invocation
+provenance, quality warnings, and an explicit accepted, rejected, or superseded
+outcome. Under `ADR-0240` risk-tiered autonomy, Tier 1 drafts/suggestions and
+Tier 2 scoped routine mutations execute via the owning domain's canonical
+idempotent commands (with `--dry-run` and dual `sub` + `act` audit), while
+Tier 3 high-impact actions stage for human confirmation / MCP Elicitation by
+default unless explicitly granted bounded autonomous caps with Ruling 9 fresh
+human proof (control-plane changes stay permanently human-only).
+_Avoid_: raw database write, unattributed AI action, ambient privileged AI lane
 
 **Reimbursement Obligation** (Phase 21):
 The exact remaining operational amount established and append-only succeeded or
@@ -6537,11 +6541,11 @@ check, mutable standing amount, overlapping Plan Version intervals, plan
 effective interval equals Compensation Funding Period, one ambiguous currency
 for cross-currency funding
 
-**Compensation Funding Proposal** (Phase 21):
+**Compensation Funding Proposal** (Phase 21; amended 2026-11-30):
 The disposable, cycle-specific preview calculated from one active plan,
-Finance-confirmed Field Account capacity, non-reusable prior coverage, and any
-configured support-balance floor. It has no financial, payroll, payment, or
-Field Account authority.
+current live Field Account balance capacity (no provisional-vs-Finance-confirmed
+split), non-reusable prior coverage, and any configured support-balance floor.
+It has no financial, payroll, payment, or Field Account authority.
 _Avoid_: proposed equals approved, proposal creates coverage, proposal as
 balance entry
 
@@ -6768,12 +6772,11 @@ releases the remainder.
 _Avoid_: worker-owned reserve, timer-expiring hold, approval equals debit,
 ambiguous failure releases capacity
 
-**Reallocation Eligibility Projection** (Phase 21):
-The disposable staff calculation of Finance-confirmed balance after every
-qualified negative open-cycle effect not yet in the close, active non-reusable
-coverage, and the policy floor. It is not cash, worker availability, authority,
-or a durable financial fact, and provisional positive support never increases
-it.
+**Reallocation Eligibility Projection** (Phase 21; amended 2026-11-30):
+The disposable staff calculation of live Field Account balance after every
+qualified open negative effect, active non-reusable coverage, and the policy
+floor. It is not cash, worker availability, authority, or a durable financial
+fact.
 _Avoid_: transferable balance, spendable funds, approved amount
 
 **Support Reallocation Decision** (Phase 21):
@@ -8049,3 +8052,57 @@ contact intake and a separately permitted one-time communication or export.
 Its absence does not change the information those independent purposes may use.
 _Avoid_: giving feed as address-book sync, contact editing as export permission,
 no contact feed as no external disclosure
+
+**Product Eve** (internal operations; `ADR-0241`, ratified 2026-11-30):
+Strictly an internal Asym platform-operator engineering bot hosted exclusively
+on Asym's internal operations host (`adopt-tenant-owned-domains` Ruling 4) and
+gated solely to verified `authz.platform_operators` with MFA (`ADR-0228`).
+Never tenant-facing, never mounted in tenant Mission Control, and never
+accessible to `tenantAdministrator`. All tenant-facing AI belongs exclusively
+to `ADR-0099` (Tenant BYOK) and `ADR-0240` (Agents as First-Class Users).
+_Avoid_: tenant-facing Eve panel, tenant admin Eve access, global kill-switch by tenant admin
+
+**Epistle-style Partner Access** (Ministry Updates; `ADR-0242`, ratified 2026-11-30):
+`Party`-keyed partner admission for `partners_only` Ministry Updates with zero
+financial-donor prerequisite: financial donors to that missionary are
+auto-approved, non-donor signups enter the missionary's approval queue, and
+missionaries/staff can directly invite supporters by email on `ministry.org`.
+Supports per-partner digest cadence, secure-email mode (notification-only email
+requiring login), and unlisted/private-only mode enforced by one shared read
+predicate across feeds and private media (`ADR-0231`).
+_Avoid_: fake donor row for non-financial prayer partners, unapproved signup reading private updates
+
+**Unified Tenant Brand Version** (Phase 24 & Phase 42; `ADR-0243`, ratified 2026-11-30):
+An immutable, data-only, WCAG-AA-enforced Tenant Brand Profile (logos, primary/
+secondary brand colors, curated self-hosted fonts, bounded corner radius; zero
+custom CSS) delivered server-side without FOUC across Public Giving, Donor
+Dashboard, and Missionary Workspace while locking Core layout, navigation,
+`base-maia` ergonomics, and semantic status/safety tokens. Web Studio stays
+100% declarative and visual (custom-coded websites use Ruling 6 + API/MCP).
+_Avoid_: arbitrary tenant CSS, ministry-authored TSX compiled into Core runtime, contrast-failing brand saves
+
+**Managed Verified-Domain Email** (Phase 6/17; `ADR-0244`, ratified 2026-11-30):
+An Asym-managed email sending option that auto-provisions each ministry's own
+verified `ministry.org` domain via Resend API (with per-tenant bounce/complaint
+circuit breakers and metering) so small ministries can send receipts, account
+links, and partner invites on Day 1 without opening a separate Resend vendor
+account, alongside optional BYO-Resend. Zero `asymmetric.al` sender fallback.
+_Avoid_: shared `asymmetric.al` tenant sender, unisolated shared tenant reputation
+
+**Unified Supporter Portal** (`apps/donor`; `ADR-0245`, ratified 2026-11-30):
+The single non-staff, non-appointed-missionary portal home with context-gated
+tabs shown only when relevant (**Giving & Receipts**, **Ministry Updates &
+Prayer**, **My Campaigns**, **My Trips & Events**, **My Journey / Application**).
+People graduate to `/missionary` only upon actual missionary appointment.
+_Avoid_: fourth product app, applicants inside `/missionary` before appointment
+
+**Commercial Production Readiness** (Phase 45; `ADR-0245`, ratified 2026-11-30):
+The explicit pre-launch commercial gate before onboarding paying external
+ministries: SaaS billing/plans/metering with non-payment dunning that never
+breaks active recurring donor gifts, tenant offboarding teardown and certified
+purge (closing custom-domain takeover and closed-tenant export download seams),
+and per-tenant logical recovery plus API/MCP/webhook rate-limiting and SSRF
+protection. Post-launch growth phases 46–48 cover self-serve signup/KYB/auto-
+domains, multi-currency missionary goals/expense FX, and UK Gift Aid/AU DGR/
+GDPR Art. 20 DSAR.
+_Avoid_: donation take-rate, silent recurring-gift breakage on billing dunning, dangling custom domains

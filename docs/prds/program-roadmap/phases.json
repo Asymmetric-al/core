@@ -230,8 +230,8 @@
       "phase": 32,
       "slug": "newsletter-sync",
       "name": "Mailchimp / Newsletter Sync with Suppression Handling",
-      "startingDependencies": "6, 3, 28, 4, 31",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "startingDependencies": "6, 3, 4, 9, 17 (native org campaigns); 28, 31 (optional Mailchimp external sync)",
+      "status": "roadmap scope adopted (decoupled 2026-11-30, ADR-0245); phase grooming/qualification required"
     },
     {
       "phase": 33,
@@ -258,15 +258,15 @@
       "phase": 36,
       "slug": "p2p-campaigns",
       "name": "Peer-to-Peer & Advocacy Campaigns",
-      "startingDependencies": "5, 13, 25, 3, 22",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "startingDependencies": "5, 9, 13, 25, 3, 22",
+      "status": "roadmap scope adopted (shared CRM groups & unified portal 2026-11-30, ADR-0245); phase grooming/qualification required"
     },
     {
       "phase": 37,
       "slug": "events-groups",
       "name": "Event / Opportunity Workflows & Group Management",
-      "startingDependencies": "5, 9, 13, 6, 29, 34, 36",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "startingDependencies": "5, 9, 13, 6, 29, 34 (plain registration); 36 (optional P2P trip fundraising)",
+      "status": "roadmap scope adopted (plain registration decoupled 2026-11-30, ADR-0245); phase grooming/qualification required"
     },
     {
       "phase": 38,
@@ -280,28 +280,28 @@
       "slug": "field-first-ux",
       "name": "Mobile, Low-Bandwidth & Conflict-Safe Field Experience",
       "startingDependencies": "3, 4, 9, 28",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "status": "roadmap scope adopted (native mobile for offline 2026-11-30, ADR-0244); phase grooming/qualification required"
     },
     {
       "phase": 40,
       "slug": "data-stewardship-ai",
       "name": "Data Stewardship, Global Search & AI Operator Workbench",
-      "startingDependencies": "3, 4, 8, 9, 13, 30, 33",
-      "status": "roadmap scope adopted; phase grooming/qualification required"
+      "startingDependencies": "3, 4, 8, 9, 13, 30, 31, 33",
+      "status": "roadmap scope adopted (amended 2026-11-30, ADR-0240/0241); phase grooming/qualification required"
     },
     {
       "phase": 41,
       "slug": "mobilization-onboarding",
       "name": "Mobilization, Applications & Onboarding",
       "startingDependencies": "34 CORE (inherits exact source floors)",
-      "status": "specification adopted; binding/qualification gates open"
+      "status": "specification adopted (unified portal 2026-11-30, ADR-0245); binding/qualification gates open"
     },
     {
       "phase": 42,
       "slug": "web-studio-hybrid-authoring",
       "name": "Web Studio Hybrid Authoring & Governed Web Development",
-      "startingDependencies": "12, 23",
-      "status": "specification adopted; binding/qualification gates open"
+      "startingDependencies": "12, 23, 24",
+      "status": "amended 2026-11-30 (ADR-0243: declarative visual only + Unified Tenant Brand Theming; custom TSX dropped); qualification gates open"
     },
     {
       "phase": 43,
@@ -316,6 +316,34 @@
       "name": "Enterprise Sign-In & Directory Integration",
       "startingDependencies": "4, 12, 31 (minimum)",
       "status": "specification adopted; binding/qualification gates open"
+    },
+    {
+      "phase": 45,
+      "slug": "commercial-production-readiness",
+      "name": "Commercial Billing, Tenant Lifecycle & Production Safety Foundation",
+      "startingDependencies": "2, 3, 4, 6, 13, 17, 29, 31",
+      "status": "founder-ratified 2026-11-30 (ADR-0245, #2914); pre-launch specification & implementation required"
+    },
+    {
+      "phase": 46,
+      "slug": "self-serve-onboarding-domains",
+      "name": "Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning",
+      "startingDependencies": "2, 4, 17, 24, 45",
+      "status": "founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope"
+    },
+    {
+      "phase": 47,
+      "slug": "multicurrency-field-fx",
+      "name": "Multi-Currency Missionary Goals & Local-Currency Field-Expense FX",
+      "startingDependencies": "2, 13, 20, 21, 28",
+      "status": "founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope"
+    },
+    {
+      "phase": 48,
+      "slug": "international-tax-dsar",
+      "name": "International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export",
+      "startingDependencies": "7, 18, 19, 29, 45",
+      "status": "founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope"
     }
   ]
 }

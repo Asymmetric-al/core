@@ -40,3 +40,9 @@ Future cutover must prove consumer census, exact mapping, writer fencing and rev
 - [Build pattern and complete owner/prerequisite links](../prds/sitestacker-parity/phase-06-communication-views-build-pattern.md)
 - [ADR registry](registry.md)
 - Primary grounding: [Parallel Change](https://martinfowler.com/bliki/ParallelChange.html). These sources support the pattern; the owner contract determines Core's accepted scope.
+
+## Amendments
+
+### 2026-11-30: Member Care confidentiality floor and sealed Support Hub handoff (AL-2899)
+
+Reconciled with the 2026-11-30 founder ruling on Member Care confidentiality (`openspec/specs/platform-boundaries/spec.md`, [AL-2899](https://github.com/Asymmetric-al/core/issues/2899)). Member Care (`member_care_activities`) is NOT broadly "staff-only" — it requires explicit `care.access` (off by default even for `tenant_admin`, with audited small-org opt-in showing live breadth count), sealed named-participant case notes with audited break-glass override, and **zero CRM care-case existence leakage**. Support Hub provides an uncommon secondary-menu **Transfer to Member Care & Seal** handoff that moves a sensitive thread out of ordinary `support_messages` visibility into the sealed Member Care domain rather than retaining general staff-readable care payloads in Support Hub.
