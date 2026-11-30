@@ -580,8 +580,21 @@ describe.skipIf(!ADMIN_URL)(
         }));
     }
 
-    for (const order of ["store_first", "approve_first"] as const) {
-      it(`R8: storing a reversing provider event vs. approval (${order}): stored received event stops approval, first commit wins`, () =>
+    for (const [order, label] of [
+      [
+        "store_commits_first",
+        "reversing event commits before approval reads -> approval refused 23514 staged_gift_deferred_event",
+      ],
+      [
+        "approve_commits_first",
+        "approval commits before reversing event is stored -> posting stands and event stays received for post-posting handling",
+      ],
+      [
+        "approve_reads_before_store",
+        "approval reads before reversing event commits (event commits first, approval commits second) -> approval's pre-commit read wins and event stays received",
+      ],
+    ] as const) {
+      it(`R8/A4: storing a reversing provider event vs. approval (${order}): ${label}`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const { paid, gift, rev } = await committedPaidGift(fx.A, {
@@ -621,7 +634,7 @@ describe.skipIf(!ADMIN_URL)(
             await client.query("COMMIT");
           };
 
-          if (order === "store_first") {
+          if (order === "store_commits_first") {
             await insertReceivedEvent(s1);
             await prepareCallerTx(s2, financeA);
             const res2 = await launch(
@@ -646,6 +659,36 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0]!.n;
             expect(postedCount).toBe(0);
+          } else if (order === "approve_commits_first") {
+            await prepareCallerTx(s1, financeA);
+            const leadRes = await s1.query(
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                gift.id,
+                rev,
+                randomUUID(),
+                "Approve and commit before reversing event stored",
+              ],
+            );
+            expect(leadRes.rows[0]!.r.posted_gift_id).toBeTruthy();
+            await s1.query("COMMIT");
+            await insertReceivedEvent(s2);
+
+            const postedCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+                [gift.id],
+              )
+            ).rows[0]!.n;
+            const storedCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.stripe_connect_events WHERE stripe_event_id = $1 AND processing_status = 'received'",
+                [eventId],
+              )
+            ).rows[0]!.n;
+            expect(postedCount).toBe(1);
+            expect(storedCount).toBe(1);
           } else {
             await prepareCallerTx(s1, financeA);
             const leadRes = await s1.query(
@@ -655,7 +698,7 @@ describe.skipIf(!ADMIN_URL)(
                 gift.id,
                 rev,
                 randomUUID(),
-                "Approve before reversing event stored",
+                "Approve reads before reversing event commits",
               ],
             );
             expect(leadRes.rows[0]!.r.posted_gift_id).toBeTruthy();
