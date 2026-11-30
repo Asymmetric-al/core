@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   serviceKeyUsed: vi.fn(),
   captureError: vi.fn(),
   auditLog: vi.fn(),
-  inviteSender: vi.fn(),
+  inviteReady: vi.fn(),
   inviteMail: vi.fn(),
 }));
 
@@ -54,7 +54,7 @@ vi.mock(
   "../../../../../packages/api/src/auth/invitation-link",
   async (importActual) => ({
     ...(await importActual<Record<string, unknown>>()),
-    readInvitationSender: h.inviteSender,
+    readyToInvite: h.inviteReady,
     mailInvitationLink: h.inviteMail,
   }),
 );
@@ -572,28 +572,54 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member i
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
-    h.inviteSender.mockReset().mockResolvedValue(SENDER);
+    h.inviteReady
+      .mockReset()
+      .mockResolvedValue({ sender: SENDER, homeGeneration: 7 });
     h.inviteMail.mockReset().mockResolvedValue("sent");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("creates no invitation while the organization cannot send email", async () => {
+  it("creates no invitation, before any command, while the organization cannot send email or its home name is not ready for the invited surface (fix round F5)", async () => {
     const rpc = vi.fn();
     h.session.mockResolvedValue({ rpc });
-    h.inviteSender.mockResolvedValue(null);
+    h.inviteReady.mockResolvedValue({
+      refusal: {
+        status: 503,
+        body: {
+          error:
+            "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
+          code: "INVITATION_MAIL_UNAVAILABLE",
+        },
+      },
+    });
     const refused = await invite();
     expect(refused.status).toBe(503);
     expect(await refused.json()).toMatchObject({
       code: "INVITATION_MAIL_UNAVAILABLE",
     });
-    h.inviteSender.mockResolvedValue("unavailable");
-    const down = await invite();
-    expect(down.status).toBe(503);
-    expect(await down.json()).toMatchObject({ code: "INVITATION_UNAVAILABLE" });
+    h.inviteReady.mockResolvedValue({
+      refusal: {
+        status: 409,
+        body: {
+          error: "not ready",
+          code: "INVITATION_HOME_NOT_READY",
+        },
+      },
+    });
+    const notReady = await invite();
+    expect(notReady.status).toBe(409);
+    expect(await notReady.json()).toMatchObject({
+      code: "INVITATION_HOME_NOT_READY",
+    });
     expect(rpc).not.toHaveBeenCalled();
     expect(h.inviteMail).not.toHaveBeenCalled();
+    expect(h.inviteReady).toHaveBeenCalledWith(
+      expect.any(Request),
+      TENANT,
+      "staff",
+    );
   });
 
   it("mails the invitation it created and answers with no selector, verifier or path", async () => {
@@ -613,7 +639,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member i
     expect(body.invitePath).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain(SELECTOR);
     expect(JSON.stringify(body)).not.toContain(VERIFIER);
-    expect(h.inviteSender).toHaveBeenCalledWith(TENANT);
+
     expect(h.inviteMail).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: TENANT,
@@ -625,6 +651,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member i
           expiresAt: "2026-12-07T00:00:00.000Z",
         },
         sender: SENDER,
+        homeGeneration: 7,
       }),
     );
   });

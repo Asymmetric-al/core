@@ -325,6 +325,26 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(h.consume).not.toHaveBeenCalled();
   });
 
+  it("answers a password the provider refuses with no session in the browser and the landing kept (fix round F1)", async () => {
+    provider({ saveRefusal: "weak_password" });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(422);
+    expect(authCookies()).toEqual([]);
+    expect(
+      response.headers
+        .getSetCookie()
+        .filter((cookie) => /^sb-.*auth-token/.test(cookie)),
+    ).toEqual([]);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+
   it("refuses a landing whose provider token is no longer good, that names someone else, or whose seal belongs to another link, and confirms nothing", async () => {
     provider();
     const landing = newLandingId();
@@ -447,11 +467,12 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
 });
 
 describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a refusal, and a confirmation outage can be tried again", () => {
-  it("ends the recovery session it just made when the landing cannot be confirmed, and answers 410", async () => {
+  it("ends the verified session it just made when the landing cannot be confirmed after the save, and answers 410 with no session in the browser (fix round F1: the save comes first; base: nothing was saved)", async () => {
     const calls = provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
-    h.redeem.mockResolvedValue(recoverySession());
+    const verified = recoverySession();
+    h.redeem.mockResolvedValue(verified);
     h.confirm.mockResolvedValue(false);
     const response = await recoveryProducer.act(
       context(landing),
@@ -460,34 +481,27 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(response.status).toBe(410);
     expect(landingCleared(response)).toBe(true);
     expect(authCookies()).toEqual([]);
-    expect(calls.some((c) => c.url.includes("/auth/v1/logout"))).toBe(true);
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(
+      calls.filter((c) => c.url.includes("/auth/v1/logout")).map((c) => c.auth),
+    ).toContain(`Bearer ${verified.accessToken}`);
+    expect(calls.some((c) => c.method === "PUT")).toBe(true);
   });
-
-  it("answers a confirmation outage with 503 and keeps the landing; the retry uses the recovery session it already holds, never the spent token, and finishes", async () => {
+  it("after the save, a confirmation outage ends the landing by the epoch and still signs the person in, saving once (fix round F1: the confirmation follows the save; base: 503 and a retry on the held session)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const calls = provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(recoverySession());
     h.confirm.mockRejectedValueOnce(new Error("store down"));
-    const down = await recoveryProducer.act(
+    const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
     );
-    expect(down.status).toBe(503);
-    expect(landingCleared(down)).toBe(false);
-    expect(authCookies()).not.toEqual([]);
-    h.confirm.mockResolvedValue(true);
-    const retried = await recoveryProducer.act(
-      context(landing),
-      form("a long new phrase"),
-    );
-    expect(retried.status).toBe(303);
-    expect(h.redeem).toHaveBeenCalledOnce();
-    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(response.status).toBe(303);
+    expect(landingCleared(response)).toBe(true);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
-
   it("never lets a session that is not a recovery session stand in for the link's token (guard)", async () => {
     provider();
     holdSession("password");
@@ -502,22 +516,23 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.redeem).toHaveBeenCalledOnce();
   });
 
-  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when the sign-out throws", async () => {
+  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when ending a recovery session the browser already held throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { AuthClient } = await import("@supabase/supabase-js");
     vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
       new Error("sign-out failed"),
     );
     provider();
+    holdSession("recovery");
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
-    h.redeem.mockResolvedValue(recoverySession());
     h.confirm.mockResolvedValue(false);
     const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
     );
     expect(response.status).toBe(410);
+    expect(h.redeem).not.toHaveBeenCalled();
     expect(h.sets).toContainEqual({
       name: "sb-doorway-fixture-auth-token",
       value: "",

@@ -506,6 +506,27 @@ describe("Members screen", () => {
     expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
   });
 
+  it("with CORE_SERVE_UNDER_PATHS on, the invite dialog never says the person must already have a Core account; with it off it still does (fix round F9)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    const onView = show();
+    await onView.findByText("No members found");
+    fireEvent.click(onView.getByRole("button", { name: /invite member/i }));
+    const onDialog = await onView.findByRole("dialog");
+    expect(onDialog.textContent).not.toContain("already has a Core account");
+    expect(onDialog.textContent).toContain(
+      "We’ll email them a link to accept.",
+    );
+    cleanup();
+    vi.unstubAllEnvs();
+    const offView = show();
+    await offView.findByText("No members found");
+    fireEvent.click(offView.getByRole("button", { name: /invite member/i }));
+    expect((await offView.findByRole("dialog")).textContent).toContain(
+      "Invite a staff member or missionary who already has a Core account.",
+    );
+  });
+
   it("keeps staff invitation copy unchanged with the switch off (AL-2671 N4 2b: with it on, the invitation is emailed and no link is shown)", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {

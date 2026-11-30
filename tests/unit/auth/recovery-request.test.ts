@@ -31,7 +31,7 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
-  admitRecoveryRecipient: h.admit,
+  admitLinkRecipient: h.admit,
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
@@ -228,7 +228,12 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     h.admit.mockResolvedValue(false);
     const refused = await ask("outsider@example.test");
     await settle();
-    expect(h.admit).toHaveBeenCalledWith(7, "outsider@example.test");
+    expect(h.admit).toHaveBeenCalledWith(
+      7,
+      "staff",
+      "recovery",
+      "outsider@example.test",
+    );
     expect(h.token).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();

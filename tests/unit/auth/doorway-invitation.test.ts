@@ -12,6 +12,13 @@ const h = vi.hoisted(() => ({
   accept: vi.fn(),
   clear: vi.fn(),
   user: { current: null as { id: string; email: string } | null },
+  order: [] as string[],
+  verified: {
+    setSession: vi.fn(),
+    getUser: vi.fn(),
+    updateUser: vi.fn(),
+    signOut: vi.fn(),
+  },
   auth: {
     setSession: vi.fn(),
     getUser: vi.fn(),
@@ -32,6 +39,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth: h.auth, rpc: vi.fn() }),
+  createAnonymousClient: () => ({ auth: h.verified, rpc: vi.fn() }),
 }));
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
@@ -126,8 +134,19 @@ beforeEach(() => {
     h.accept,
     h.clear,
     ...Object.values(h.auth),
+    ...Object.values(h.verified),
   ])
     fn.mockReset();
+  h.order.length = 0;
+  h.verified.setSession.mockResolvedValue({ error: null });
+  h.verified.getUser.mockResolvedValue({ data: { user: USER }, error: null });
+  h.verified.updateUser.mockImplementation(
+    async ({ password }: { password: string }) => {
+      h.order.push(password.length === 43 ? "save:unkept" : `save:${password}`);
+      return { data: { user: { id: USER.id } }, error: null };
+    },
+  );
+  h.verified.signOut.mockResolvedValue({ error: null });
   h.user.current = null;
   h.auth.getUser.mockImplementation(async () => ({
     data: { user: h.user.current },
@@ -144,8 +163,14 @@ beforeEach(() => {
   });
   h.auth.signOut.mockResolvedValue({ error: null });
   h.auth.signInWithPassword.mockResolvedValue({ error: null });
-  h.confirm.mockResolvedValue(true);
-  h.consume.mockResolvedValue(true);
+  h.confirm.mockImplementation(async () => {
+    h.order.push("confirm");
+    return true;
+  });
+  h.consume.mockImplementation(async () => {
+    h.order.push("use");
+    return true;
+  });
   h.stash.mockResolvedValue(undefined);
   h.clear.mockResolvedValue(undefined);
   h.token.mockResolvedValue({
@@ -158,7 +183,10 @@ beforeEach(() => {
     refreshToken: "refresh",
     userId: USER.id,
   });
-  h.accept.mockResolvedValue({ ok: true });
+  h.accept.mockImplementation(async () => {
+    h.order.push("accept");
+    return { ok: true };
+  });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -200,7 +228,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     }
   });
 
-  it("for a new person, mints the provider token only at the landing step, accepts the invitation as that login before the landing is confirmed, then saves the typed password and signs them in", async () => {
+  it("for a new person, mints the provider token only at the landing step and keeps the verified session out of the browser; the unkept password and then the typed one are saved before the invitation is accepted, and only then is the landing confirmed and used and the person signed in (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
     const response = await producer().act(
       context(),
@@ -208,45 +236,104 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     );
     expect(h.token).toHaveBeenCalledWith("signup", USER.email, "198.51.100.40");
     expect(h.redeem).toHaveBeenCalledWith("signup", HASH, "198.51.100.40");
+    expect(h.auth.setSession).not.toHaveBeenCalled();
     expect(h.accept).toHaveBeenCalledWith(
       expect.anything(),
       INVITATION.selector,
       INVITATION.verifier,
       TENANT,
     );
-    expect(h.accept.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.confirm.mock.invocationCallOrder[0]!,
-    );
-    expect(h.confirm.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.auth.updateUser.mock.invocationCallOrder[0]!,
-    );
-    expect(h.auth.updateUser).toHaveBeenCalledWith({
+    expect(h.order).toEqual([
+      "save:unkept",
+      "save:a long new phrase",
+      "accept",
+      "confirm",
+      "use",
+    ]);
+    expect(h.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: USER.email,
       password: "a long new phrase",
     });
-    expect(h.consume).toHaveBeenCalledWith(
-      expect.anything(),
-      "invitation",
-      USER.id,
-    );
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/admin");
   });
 
-  it("for a new person, a refused invitation stops before the landing is confirmed or any password is saved", async () => {
+  it("for a new person, a password the provider refuses accepts nothing and confirms nothing, signs no one in, and has already replaced any earlier password (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
-    h.accept.mockResolvedValue({
-      ok: false,
-      status: 403,
-      code: "INVITATION_INVALID",
-      error: "Invitation is invalid or no longer available",
-    });
+    h.verified.updateUser.mockImplementation(
+      async ({ password }: { password: string }) =>
+        password.length === 43
+          ? { data: { user: { id: USER.id } }, error: null }
+          : {
+              data: { user: null },
+              error: Object.assign(new Error("weak"), {
+                status: 422,
+                code: "weak_password",
+              }),
+            },
+    );
+    const response = await producer().act(
+      context(),
+      form({ step: "password", password: "a long new phrase" }),
+    );
+    expect(response.status).toBe(422);
+    expect(h.verified.updateUser).toHaveBeenCalledTimes(2);
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.auth.setSession).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("for a new person, a refusal of the invitation after the save is answered with no one signed in, the landing cleared and the verified session ended (fix round F2)", async () => {
+    h.open.mockResolvedValue(opening(true));
+    for (const [refusal, status] of [
+      [
+        {
+          ok: false,
+          status: 403,
+          code: "INVITATION_INVALID",
+          error: "Invitation is invalid or no longer available",
+        },
+        410,
+      ],
+      [
+        {
+          ok: false,
+          status: 409,
+          code: "LOGIN_TIED_ELSEWHERE",
+          error: "This account already belongs to another person.",
+        },
+        409,
+      ],
+    ] as const) {
+      h.accept.mockResolvedValueOnce(refusal);
+      const response = await producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
+      expect(response.status).toBe(status);
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((cookie) => cookie.startsWith("asym_landing=;")),
+      ).toBe(true);
+    }
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(h.verified.signOut).toHaveBeenCalled();
+  });
+
+  it("for a new person, a stash the records refuse stops before any session, save or acceptance (fix round F1)", async () => {
+    h.open.mockResolvedValue(opening(true));
+    h.stash.mockResolvedValue(false);
     const response = await producer().act(
       context(),
       form({ step: "password", password: "a long new phrase" }),
     );
     expect(response.status).toBe(410);
-    expect(h.confirm).not.toHaveBeenCalled();
-    expect(h.auth.updateUser).not.toHaveBeenCalled();
+    expect(h.verified.setSession).not.toHaveBeenCalled();
+    expect(h.verified.updateUser).not.toHaveBeenCalled();
+    expect(h.accept).not.toHaveBeenCalled();
   });
 
   it("for an existing login signed in here, accepts with no provider token and no password, confirms and uses the landing, and goes home", async () => {
@@ -279,18 +366,24 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     );
   });
 
-  it("reads an invitation already accepted by this login as accepted", async () => {
+  it("answers a membership this login already holds as a refusal: nothing confirmed or used, no epoch advanced, no way home (fix round F6)", async () => {
     h.open.mockResolvedValue(opening(false));
     h.user.current = USER;
     h.accept.mockResolvedValue({
       ok: false,
       status: 409,
       code: "ALREADY_MEMBER",
-      error: "already",
+      error: "You already hold this active membership in this organization",
     });
     const response = await producer().act(context(), form({ step: "accept" }));
-    expect(response.status).toBe(303);
-    expect(h.consume).toHaveBeenCalled();
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain(
+      "You already hold this active membership in this organization",
+    );
+    expect(response.headers.get("location")).toBeNull();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.advance).not.toHaveBeenCalled();
   });
 
   it("for an existing login, accepts nothing for a browser signed in as anyone else or not at all, and keeps the landing for after sign-in", async () => {

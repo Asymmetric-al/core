@@ -40,7 +40,7 @@ const h = vi.hoisted(() => ({
   captureError: vi.fn(),
   auditLog: vi.fn(),
   capabilities: null as string[] | null,
-  inviteSender: vi.fn(),
+  inviteReady: vi.fn(),
   inviteMail: vi.fn(),
 }));
 
@@ -48,7 +48,7 @@ vi.mock(
   "../../../../../packages/api/src/auth/invitation-link",
   async (importActual) => ({
     ...(await importActual<Record<string, unknown>>()),
-    readInvitationSender: h.inviteSender,
+    readyToInvite: h.inviteReady,
     mailInvitationLink: h.inviteMail,
   }),
 );
@@ -1230,7 +1230,16 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         replyTo: null,
       };
       h.auth.mockResolvedValue(makeAuth("admin"));
-      h.inviteSender.mockReset().mockResolvedValue(null);
+      h.inviteReady.mockReset().mockResolvedValue({
+        refusal: {
+          status: 503,
+          body: {
+            error:
+              "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
+            code: "INVITATION_MAIL_UNAVAILABLE",
+          },
+        },
+      });
       h.inviteMail.mockReset().mockResolvedValue("sent");
       const refusedRpc = stubSession({
         worker_records: { data: [row()] },
@@ -1251,8 +1260,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         "invite_worker",
         expect.anything(),
       );
+      expect(h.inviteReady).toHaveBeenCalledWith(
+        expect.any(Request),
+        TENANT,
+        "missionary",
+      );
 
-      h.inviteSender.mockResolvedValue(SENDER);
+      h.inviteReady.mockResolvedValue({ sender: SENDER, homeGeneration: 7 });
       stubSession({
         worker_records: { data: [row()] },
         invite_worker: { data: inviteAnswer() },
@@ -1285,6 +1299,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
             expiresAt: "2026-12-05T09:00:00+00:00",
           },
           sender: SENDER,
+          homeGeneration: 7,
         }),
       );
     } finally {
