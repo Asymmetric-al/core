@@ -638,3 +638,111 @@ describe("release job: Vercel steps", () => {
     }
   });
 });
+
+describe("AL-2671 release job: every route of a staged deployment is asked before promotion", () => {
+  const routes = (app: string) => [
+    { app, path: "/api/health", file: `apps/${app}/app/api/health/route.ts` },
+    { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
+  ];
+
+  function stagedAnswers(posts: number) {
+    return vi.fn(async (input: URL | string) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/api/health/migrations")) {
+        const deploymentId = url.host.startsWith("admin") ? "dpl_1" : "dpl_2";
+        return {
+          status: 200,
+          json: async () =>
+            healthy({ release: { commit: sha, deploymentId } }).body,
+        } as Response;
+      }
+      if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app"))
+        return new Response(null, { status: posts });
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    });
+  }
+
+  it("stops before any promotion when a route of a staged deployment answers an empty 500, and names the app and the route", async () => {
+    const { call, calls } = fakeVercel();
+    const logs: string[] = [];
+    await expect(
+      deployRelease({
+        apps: ["admin", "missionary"],
+        sha,
+        projectRef: ref,
+        env: {},
+        call,
+        request: stagedAnswers(500),
+        routes,
+        sleep: noSleep,
+        log: (line: string) => logs.push(line),
+      }),
+    ).rejects.toThrow(
+      /admin: the route probe stopped the promotion: \/api\/posts answered HTTP 500 with an empty body; not promoted\./,
+    );
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
+    expect(logs).toContain("admin: migration health check passed.");
+  });
+
+  it("asks each route of each staged deployment once, after its health check, and promotes when every route answers", async () => {
+    const { call, calls } = fakeVercel();
+    const request = stagedAnswers(401);
+    const logs: string[] = [];
+    await deployRelease({
+      apps: ["admin", "missionary"],
+      sha,
+      projectRef: ref,
+      env: { VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass" },
+      call,
+      request: request as unknown as typeof fetch,
+      routes,
+      sleep: noSleep,
+      log: (line: string) => logs.push(line),
+    });
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
+    const asked = request.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter(
+        (url) =>
+          url.host.endsWith(".vercel.app") &&
+          !url.pathname.includes("/health/migrations"),
+      )
+      .map((url) => `${url.host}${url.pathname}`);
+    expect(asked.sort()).toEqual([
+      "admin-1.vercel.app/api/health",
+      "admin-1.vercel.app/api/posts",
+      "missionary-2.vercel.app/api/health",
+      "missionary-2.vercel.app/api/posts",
+    ]);
+    expect(logs.indexOf("admin: migration health check passed.")).toBeLessThan(
+      logs.indexOf("admin: route probe passed (2 routes)."),
+    );
+    expect(
+      logs.indexOf("missionary: route probe passed (2 routes)."),
+    ).toBeLessThan(logs.findIndex((line) => line.includes("promoted")));
+  });
+
+  it("runs the same probe by hand against any deployment, with the project's protection header, and fails naming the routes", async () => {
+    const logs: string[] = [];
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+        { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
+        (line: string) => logs.push(line),
+        { request: stagedAnswers(500) as unknown as typeof fetch, routes },
+      ),
+    ).rejects.toThrow(
+      /donor: the route probe found .*\/api\/posts answered HTTP 500 with an empty body/,
+    );
+    await runCli(
+      ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+      {},
+      (line: string) => logs.push(line),
+      { request: stagedAnswers(405) as unknown as typeof fetch, routes },
+    );
+    expect(logs).toContain("donor: route probe passed (2 routes).");
+  });
+});

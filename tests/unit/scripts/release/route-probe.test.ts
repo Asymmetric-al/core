@@ -1,0 +1,365 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  CATCH_ALL_SEGMENT,
+  DYNAMIC_SEGMENT,
+  UNASKABLE,
+  probeRoutes,
+  releaseRoutes,
+  routeVerdict,
+  routesFromFiles,
+} from "../../../../scripts/release/route-probe.mjs";
+
+const ROOT = path.resolve(__dirname, "../../../..");
+const FIXTURES = path.join(ROOT, "tests/fixtures/release");
+const APPS = ["admin", "donor", "missionary"] as const;
+
+function fixtureTree(files: string[]): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), "route-probe-tree-"));
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), "export const GET = () => null;\n");
+  }
+  return root;
+}
+
+describe("AL-2671 route probe: the route list comes from the commit being released", () => {
+  it("lists every route handler under an app's app/ with route groups and slots dropped, a dynamic segment filled and a catch-all given one segment", () => {
+    const root = fixtureTree([
+      "apps/donor/app/route.ts",
+      "apps/donor/app/api/health/route.ts",
+      "apps/donor/app/(dashboard)/api/donations/route.ts",
+      "apps/donor/app/api/posts/[id]/like/route.ts",
+      "apps/donor/app/api/[...slug]/route.ts",
+      "apps/donor/app/web/[[...segments]]/route.js",
+      "apps/donor/app/@modal/api/pane/route.ts",
+      "apps/donor/app/_private/api/hidden/route.ts",
+      "apps/donor/app/api/health/page.tsx",
+      "apps/donor/app/api/notes/route.test.ts",
+      "apps/admin/app/api/other/route.ts",
+    ]);
+    try {
+      expect(releaseRoutes("donor", { root })).toEqual([
+        { app: "donor", path: "/", file: "apps/donor/app/route.ts" },
+        {
+          app: "donor",
+          path: "/api/donations",
+          file: "apps/donor/app/(dashboard)/api/donations/route.ts",
+        },
+        {
+          app: "donor",
+          path: "/api/health",
+          file: "apps/donor/app/api/health/route.ts",
+        },
+        {
+          app: "donor",
+          path: "/api/pane",
+          file: "apps/donor/app/@modal/api/pane/route.ts",
+        },
+        {
+          app: "donor",
+          path: `/api/posts/${DYNAMIC_SEGMENT}/like`,
+          file: "apps/donor/app/api/posts/[id]/like/route.ts",
+        },
+        {
+          app: "donor",
+          path: `/api/${CATCH_ALL_SEGMENT}`,
+          file: "apps/donor/app/api/[...slug]/route.ts",
+        },
+        {
+          app: "donor",
+          path: `/web/${CATCH_ALL_SEGMENT}`,
+          file: "apps/donor/app/web/[[...segments]]/route.js",
+        },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("derives from release 9's route files exactly the 230 routes the sweep of production asked", () => {
+    const files = readFileSync(
+      path.join(FIXTURES, "release9-route-files.txt"),
+      "utf8",
+    )
+      .split("\n")
+      .filter(Boolean);
+    const derived = routesFromFiles(files).map(
+      (route: { app: string; path: string }) => `${route.app} ${route.path}`,
+    );
+    const swept = sweepAnswers().map(({ app, path }) => `${app} ${path}`);
+    expect(derived).toHaveLength(230);
+    expect([...derived].sort()).toEqual([...swept].sort());
+  });
+
+  it("lists every route file of the three apps in this checkout, and names no route it cannot ask", () => {
+    const listed = APPS.flatMap((app) => releaseRoutes(app));
+    expect(listed.length).toBeGreaterThanOrEqual(231);
+    expect(new Set(listed.map((route) => route.file)).size).toBe(listed.length);
+    expect(UNASKABLE).toEqual({});
+    expect(Object.isFrozen(UNASKABLE)).toBe(true);
+  });
+});
+
+describe("AL-2671 route probe: what counts as a failure", () => {
+  const json = "application/json; charset=utf-8";
+
+  it("takes every answer below 500 as an answer, a redirect included", () => {
+    for (const status of [
+      200, 204, 301, 307, 308, 400, 401, 403, 404, 405, 409, 429,
+    ])
+      expect(
+        routeVerdict({ status, contentType: null, body: "" }),
+        String(status),
+      ).toBeNull();
+  });
+
+  it("fails no answer, every 500, 501, 502 and 504 whatever its body, and a 503 that is empty, not the route's own JSON, or Vercel's own", () => {
+    expect(routeVerdict({ status: null })).toMatch(/no answer/);
+    for (const status of [500, 501, 502, 504, 599]) {
+      expect(
+        routeVerdict({ status, contentType: null, body: "" }),
+        String(status),
+      ).toMatch(/empty/);
+      expect(
+        routeVerdict({
+          status,
+          contentType: json,
+          body: '{"error":"Internal error"}',
+        }),
+        String(status),
+      ).not.toBeNull();
+    }
+    expect(routeVerdict({ status: 503, contentType: null, body: "" })).toMatch(
+      /empty/,
+    );
+    expect(
+      routeVerdict({
+        status: 503,
+        contentType: "text/html",
+        body: "<html>down</html>",
+      }),
+    ).toMatch(/not the route's own/);
+    expect(
+      routeVerdict({ status: 503, contentType: json, body: "not json" }),
+    ).toMatch(/not the route's own/);
+    expect(
+      routeVerdict({ status: 503, contentType: json, body: "[1]" }),
+    ).toMatch(/not the route's own/);
+    expect(
+      routeVerdict({
+        status: 503,
+        contentType: json,
+        body: '{"error":"down"}',
+        vercelError: "DEPLOYMENT_PAUSED",
+      }),
+    ).toMatch(/not the route's own/);
+  });
+
+  it("takes a 503 whose body is the route's own JSON object as the route's answer (giving off, a webhook not configured, a database behind)", () => {
+    expect(
+      routeVerdict({
+        status: 503,
+        contentType: json,
+        body: '{"error":"giving_unavailable"}',
+      }),
+    ).toBeNull();
+    expect(
+      routeVerdict({
+        status: 503,
+        contentType: json,
+        body: '{"status":"behind"}',
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("AL-2671 route probe: it only asks", () => {
+  const routes = [
+    { app: "donor", path: "/api/a", file: "apps/donor/app/api/a/route.ts" },
+    { app: "donor", path: "/api/b", file: "apps/donor/app/api/b/route.ts" },
+    { app: "donor", path: "/api/c", file: "apps/donor/app/api/c/route.ts" },
+  ];
+
+  it("asks each route once with a bodiless GET on the staged deployment, under its prefix, with the protection header, following no redirect and within a timeout", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    const result = await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes,
+      pathPrefix: "/donor-prefix",
+      bypassSecret: "bypass",
+      request: request as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ asked: 3, failures: [] });
+    expect(request).toHaveBeenCalledTimes(3);
+    for (const [input, init] of request.mock.calls as unknown as Array<
+      [URL, RequestInit]
+    >) {
+      expect(String(input)).toMatch(
+        /^https:\/\/donor-1\.vercel\.app\/donor-prefix\/api\/[abc]$/,
+      );
+      expect(init.method).toBe("GET");
+      expect(init.body).toBeUndefined();
+      expect(init.redirect).toBe("manual");
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(init.headers).toEqual({ "x-vercel-protection-bypass": "bypass" });
+    }
+  });
+
+  it("keeps at most the bound of requests in flight", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const many = Array.from({ length: 20 }, (_, index) => ({
+      app: "admin",
+      path: `/api/r${index}`,
+      file: `apps/admin/app/api/r${index}/route.ts`,
+    }));
+    const request = vi.fn(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return new Response(null, { status: 405 });
+    });
+    const result = await probeRoutes({
+      url: "https://admin-1.vercel.app",
+      routes: many,
+      request: request as unknown as typeof fetch,
+      concurrency: 4,
+    });
+    expect(result.failures).toEqual([]);
+    expect(most).toBe(4);
+  });
+
+  it("asks again once after a network failure, never after an answer, and names each failing route with its status", async () => {
+    const seen: Record<string, number> = {};
+    const request = vi.fn(async (input: URL) => {
+      const route = new URL(String(input)).pathname;
+      seen[route] = (seen[route] ?? 0) + 1;
+      if (route === "/api/a" && seen[route] === 1)
+        throw new TypeError("fetch failed");
+      if (route === "/api/b") throw new TypeError("fetch failed");
+      return new Response(null, { status: 500 });
+    });
+    const result = await probeRoutes({
+      url: "https://donor-1.vercel.app",
+      routes,
+      request: request as unknown as typeof fetch,
+    });
+    expect(seen).toEqual({ "/api/a": 2, "/api/b": 2, "/api/c": 1 });
+    expect(result.failures).toEqual([
+      { path: "/api/a", status: 500, reason: "HTTP 500 with an empty body" },
+      { path: "/api/b", status: null, reason: "no answer" },
+      { path: "/api/c", status: 500, reason: "HTTP 500 with an empty body" },
+    ]);
+  });
+});
+
+type SweepAnswer = { status: number; app: string; path: string };
+
+function sweepAnswers(): SweepAnswer[] {
+  const text = readFileSync(
+    path.join(FIXTURES, "route-sweep-release9.txt"),
+    "utf8",
+  );
+  return text
+    .slice(text.indexOf("\nall:\n") + 6)
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [status, app, route] = line.split(" | ");
+      return { status: Number(status), app: app!, path: route! };
+    });
+}
+
+describe("AL-2671 route probe: release 9 is stopped, develop passes (a server answering as production answered)", () => {
+  let server: Server;
+  let origin = "";
+  const answers = new Map<string, number>();
+  const posts = new Set<string>();
+
+  beforeAll(async () => {
+    for (const { status, app, path: route } of sweepAnswers()) {
+      answers.set(`${app} ${route}`, status);
+      if (status === 500) posts.add(`${app} ${route}`);
+    }
+    server = createServer((incoming, outgoing) => {
+      const [, app, ...rest] = (incoming.url ?? "/").split("/");
+      const key = `${app} /${rest.join("/")}`;
+      const status =
+        incoming.headers["x-release"] === "9"
+          ? (answers.get(key) ?? 404)
+          : posts.has(key) || !answers.has(key)
+            ? 401
+            : answers.get(key)!;
+      if (status === 500) return outgoing.writeHead(500).end();
+      if (status === 307)
+        return outgoing.writeHead(307, { location: "/login" }).end();
+      outgoing
+        .writeHead(status, { "content-type": "application/json" })
+        .end(JSON.stringify({ error: "fixture" }));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const askAs = (
+    release: "9" | "develop",
+    app: string,
+    routes: Array<{ app: string; path: string; file: string }>,
+  ) =>
+    probeRoutes({
+      url: origin,
+      routes,
+      pathPrefix: `/${app}`,
+      request: ((input: URL, init: RequestInit) =>
+        fetch(input, {
+          ...init,
+          headers: {
+            ...(init.headers as Record<string, string>),
+            "x-release": release,
+          },
+        })) as typeof fetch,
+    });
+
+  it("stops release 9's commit with exactly the thirteen routes that answered an empty 500 on production", async () => {
+    const files = readFileSync(
+      path.join(FIXTURES, "release9-route-files.txt"),
+      "utf8",
+    )
+      .split("\n")
+      .filter(Boolean);
+    const failed: string[] = [];
+    for (const app of APPS) {
+      const result = await askAs("9", app, routesFromFiles(files, app));
+      for (const failure of result.failures) {
+        expect(failure.reason).toBe("HTTP 500 with an empty body");
+        failed.push(`${app} ${failure.path}`);
+      }
+    }
+    expect(failed.sort()).toEqual([...posts].sort());
+    expect(failed).toHaveLength(13);
+  });
+
+  it("passes this checkout's routes once the posts routes answer as the hotfix made them answer on hosting", async () => {
+    for (const app of APPS) {
+      const result = await askAs("develop", app, releaseRoutes(app));
+      expect(result.failures, app).toEqual([]);
+    }
+  });
+});
