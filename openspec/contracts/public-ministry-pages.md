@@ -597,6 +597,52 @@ and SHALL NOT block an independently eligible supporter projection.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-8694881122489e1723d7"></a>
+
+## D4 Review And Release Profiles Govern Final Intent
+
+<!-- BEGIN CONTRACT {"id":"8694881122489e1723d7","name":"D4 Review And Release Profiles Govern Final Intent"} -->
+
+The platform SHALL maintain one prospective, immutable Review and Release
+Profile lineage with at most one current head for each exact Tenant × Legal
+Entity × environment × Site × Page Family × publication-path scope. The current
+version SHALL select either `Publish after checks` or `Review before
+publishing`. Private autosave SHALL remain outside release state; a final intent
+SHALL freeze one exact candidate revision together with its complete dependency
+and public-egress manifest, and SHALL run the same safety, permission,
+dependency, and CAS checks in either mode.
+
+Under the 2026-11-30 founder amendment, a verified uncustomized scope — where a
+healthy exact-scope lookup confirms the organization has never saved a D4
+override lineage for that scope — SHALL resolve to the disclosed built-in
+default `Publish after checks` for non-restricted missionaries across both
+Public Page revisions and Ministry Updates, while organizations MAY switch
+Missionary Pages, Project/Campaign Pages, Ministry Updates, or any combination
+to `Review before publishing` through progressive customization. Sensitive or
+restricted-country workers (`Phase 10 needs_review` / `blocked`) SHALL ALWAYS
+remain protected and staff-gated regardless of default or tenant mode. Distinct
+from an uncustomized scope, any unexpectedly missing referenced profile head or
+an unreadable, stale, incompatible, ambiguous, or unauthorized exact-scope
+profile state SHALL fail closed to `Review before publishing` without consulting
+or inheriting a tenant-global or sibling Legal Entity, Site, Page Family, or
+publication path.
+
+A later Review and Release Profile successor SHALL apply prospectively. A more
+restrictive current posture SHALL stop queued automatic release at
+execution-time policy reproof. A less restrictive posture SHALL NOT publish or
+reinterpret an existing review backlog. Authorized staff MAY decide an already-
+waiting candidate under its pinned review profile, or the contributor MAY
+explicitly submit a new candidate under the new profile. A prospective profile
+successor alone SHALL NOT invalidate manual review; current authority, safety,
+expected heads, profile/renderer compatibility and required dependency proof
+SHALL still be re-proved.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-893c9d2924f630655111"></a>
 
 ## D22 Public Pages Operations Is Quiet Derived And Cause-Owned
@@ -627,49 +673,6 @@ routes, assignments, and selected and effective profile references. Export SHALL
 be privacy-filtered at request and execution time, SHALL NOT read raw owner
 tables, and SHALL NOT be represented as an infrastructure backup or proof that
 external custody, migration, or deletion completed.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-925f81d660e24bece80a"></a>
-
-## D4 Review And Release Profiles Govern Final Intent
-
-<!-- BEGIN CONTRACT {"id":"925f81d660e24bece80a","name":"D4 Review And Release Profiles Govern Final Intent"} -->
-
-The platform SHALL maintain one prospective, immutable Review and Release
-Profile lineage with at most one current head for each exact Tenant × Legal
-Entity × environment × Site × Page Family × publication-path scope. The current
-version SHALL select either `Publish after checks` or `Review before
-publishing`. Private autosave SHALL remain outside release state; a final intent
-SHALL freeze one exact candidate revision together with its complete dependency
-and public-egress manifest, and SHALL run the same safety, permission,
-dependency, and CAS checks in either mode.
-
-Under the 2026-11-30 founder amendment, absent an organization override
-switching to staff review, the disclosed built-in default SHALL be `Publish
-after checks` for non-restricted missionaries across both Public Page revisions
-and Ministry Updates, while organizations MAY switch Missionary Pages,
-Project/Campaign Pages, Ministry Updates, or any combination to `Review before
-publishing` through progressive customization. Sensitive or restricted-country
-workers (`Phase 10 needs_review` / `blocked`) SHALL ALWAYS remain protected and
-staff-gated regardless of default or tenant mode, and an unreadable, stale,
-incompatible, ambiguous, or unauthorized exact-scope profile lookup SHALL fail
-closed to `Review before publishing` without consulting or inheriting a
-tenant-global or sibling Legal Entity, Site, Page Family, or publication path.
-
-A later Review and Release Profile successor SHALL apply prospectively. A more
-restrictive current posture SHALL stop queued automatic release at
-execution-time policy reproof. A less restrictive posture SHALL NOT publish or
-reinterpret an existing review backlog. Authorized staff MAY decide an already-
-waiting candidate under its pinned review profile, or the contributor MAY
-explicitly submit a new candidate under the new profile. A prospective profile
-successor alone SHALL NOT invalidate manual review; current authority, safety,
-expected heads, profile/renderer compatibility and required dependency proof
-SHALL still be re-proved.
 
 <!-- END CONTRACT -->
 

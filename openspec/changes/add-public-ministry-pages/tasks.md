@@ -157,12 +157,14 @@ publicly and with authorized supporters` according to the exact requested
       non-restricted missionaries (amended 2026-11-30), including all
       release-time safety and dependency reproofs and an honest published outcome.
       Resolve and pin only the exact Tenant, Legal Entity, environment, Site, Page
-      Family, and publication-path D4 profile; uncustomized scopes use the
-      disclosed `Built-in default: Publish after checks` for non-restricted
-      missionaries (Phase 10 `needs_review` / `blocked` workers always remain
-      staff-gated/blocked), while unreadable, stale, incompatible, or
-      unauthorized exact-scope profile truth still fails closed to `Review before
-publishing` and never consults a sibling profile.
+      Family, and publication-path D4 profile: a verified uncustomized scope
+      (confirmed zero prior organization override lineage) uses the disclosed
+      `Built-in default: Publish after checks` for non-restricted missionaries
+      (Phase 10 `needs_review` / `blocked` workers always remain
+      staff-gated/blocked), while any unexpectedly missing referenced profile
+      head or unreadable, stale, incompatible, ambiguous, or unauthorized
+      exact-scope profile state fails closed to `Review before publishing` and
+      never consults a sibling profile.
       The common D4/D5 lane invokes D2's Page release command and Page Release
       Manifest for a Page, or D11's audience-scoped release command, Audience
       Release Manifest, and selected projection head for a Ministry Update; neither

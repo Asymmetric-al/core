@@ -144,7 +144,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-3ff708c901
 
 The platform SHALL maintain one prospective, immutable Review and Release Profile lineage with at most one current head for each exact Tenant × Legal Entity × environment × Site × Page Family × publication-path scope.
 
-Every clause in `openspec/contracts/public-ministry-pages.md#contract-925f81d660e24bece80a` MUST apply without exception.
+Every clause in `openspec/contracts/public-ministry-pages.md#contract-8694881122489e1723d7` MUST apply without exception.
 
 #### Scenario: Tightening stops a queued automatic release
 

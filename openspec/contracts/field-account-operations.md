@@ -886,6 +886,49 @@ policy findings and Reviewer Exceptions MUST NOT become extra dispositions.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-ae8417c1dbe9e75b09b9"></a>
+
+## D23 Expense Field Account Effects Use One Source-Family-Specific Prospective Recognition Profile
+
+<!-- BEGIN CONTRACT {"id":"ae8417c1dbe9e75b09b9","name":"D23 Expense Field Account Effects Use One Source-Family-Specific Prospective Recognition Profile"} -->
+
+`FieldAccountOperationsService` MUST resolve exactly one immutable, prospective
+**Expense Field Account Effect Recognition Profile** for each exact Tenant,
+Legal Entity, purpose, Field Account, ISO currency, and certified source family.
+The profile MUST govern only support-balance inclusion timing; it MUST NOT be
+presented as GAAP, tax, AP, payment, payroll, or QBO/Xero policy.
+
+Every admitted slice MUST derive from an Approved Expense Snapshot and the
+source-family-specific qualifying authority, freeze one PII-minimized **Expense
+Field Account Effect Basis**, and consume exact non-reusable **Effect Coverage**.
+Claimant-paid reimbursement, organization card, organization cash/direct pay,
+and certified organization-payable families MUST use their distinct evidence
+contracts. Approval alone, a card statement payment, claimant repayment,
+generic `paid`/`posted`, or QBO/Xero state MUST NOT qualify an effect. Under the
+2026-11-30 live-balance D1 amendment, each qualified expense slice updates the
+single live per-currency Field Account balance when its source-family-specific
+recognition profile and coverage authority below are satisfied (without altering
+immediate D2 gift-credit admission), while D1/D11 Support Cycle Close locks
+immutable period statements, assessments, and tie-out integrity rather than
+acting as the sole balance gate.
+
+Claimant-reimbursable families MUST use D10/D16 Field Account Funding Coverage.
+Organization-card, organization cash/debit/direct-payment, and certified-
+payable families MUST instead use D10/D13 approved coverage plus their certified
+source-owned actual coverage and MUST NOT require D16 settlement or
+reimbursement coverage.
+
+Ordinary positive or discretionary recognition MUST respect proved capacity.
+Refunds, returns, reclassifications, failures, and mandatory adverse corrections
+MUST use source- and cause-linked append-only deltas; the full correction MAY
+expose a visible deficit under D11 and MUST NOT be silently capped or dropped.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-c318a4ce4b8f374486ce"></a>
 
 ## D1 Finance-closed Support Cycles Preserve Independent Financial Truth

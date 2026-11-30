@@ -70,9 +70,10 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-81edd0f
 - **WHEN** `FieldAccountOperationsService` records the occurrence
 - **THEN** the Gross Support Allocation credits the single live Field Account
   balance immediately without waiting for Support Cycle Close
-- **AND** authorized missionaries receive an in-app notification and a Resend
-  email under their active timing preference (grouping gifts from one offline
-  batch into a single email) while preserving donor anonymity.
+- **AND** authorized missionaries receive notifications only on channels enabled
+  by both the tenant ceiling and their own per-event preference (in-app and/or
+  Resend email under their active cadence, grouping gifts from one offline batch
+  into a single email when email is enabled) while preserving donor anonymity.
 
 #### Scenario: A gift reversal reduces the live balance transparently and notifies the missionary
 
@@ -81,7 +82,8 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-81edd0f
 - **WHEN** the source-owned reversal occurrence commits
 - **THEN** the system preserves the original gift, immediately appends a clearly
   labeled **Gift reversal** occurrence reducing the live balance, and notifies
-  authorized missionaries in-app and by Resend email under their preference
+  authorized missionaries only on channels enabled by both the tenant ceiling
+  and their own per-event preference (in-app and/or Resend email)
 - **AND** raw bank or processor error details remain staff-only.
 
 #### Scenario: A positive source is still processing
@@ -1046,7 +1048,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-cd70027
 
 `FieldAccountOperationsService` MUST resolve exactly one immutable, prospective **Expense Field Account Effect Recognition Profile** for each exact Tenant, Legal Entity, purpose, Field Account, ISO currency, and certified source family.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-8273919f42cc28ecc1f4` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-ae8417c1dbe9e75b09b9` MUST apply without exception.
 
 #### Scenario: A claimant-paid obligation qualifies
 

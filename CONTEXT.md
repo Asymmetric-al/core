@@ -197,37 +197,33 @@ consumer-subscription OAuth proxying on hosted servers, human assistant job
 title
 
 **Remote MCP Server** (`ADR-0240`, Phase 31):
-Core's governed, stateless, multi-tenant Model Context Protocol server over
-**Streamable HTTP** with **OAuth 2.1 + PKCE** (`RFC 9728` / `RFC 8707` / CIMD /
-rate-limited DCR / step-up authorization), `ToolAnnotations`, `outputSchema` /
-`structuredContent`, progressive tool discovery, field masks, clamped keyset
-pagination, MCP Elicitation, and tenant-bound durable MCP Tasks. Lets staff,
-missionaries, and donors connect their own subscription-backed or enterprise
-agents directly to Core without ToS risk or platform inference pass-through.
-_Avoid_: legacy HTTP+SSE transport, static shared API keys, model-supplied
-`tenant_id`, dumping unbounded rows or full tool catalogs into context
+Core's governed, multi-tenant programmatic server interface enabling staff,
+missionaries, and donors to connect their own subscription-backed or enterprise
+AI agents directly to Core's canonical commands and role-scoped projections
+without consumer-subscription proxying or platform inference pass-through. See
+`ADR-0240` for transport, authorization, discovery, elicitation, and task
+protocol details.
+_Avoid_: shared ambient API keys, trusting model-supplied tenant scope,
+bypassing canonical domain commands or role-scoped projections
 
 **Agent-Native CLI (`asym`)** (`ADR-0240`, Phase 31):
-Core's official command-line interface and `SKILL.md` / `llms.txt` onboarding
-pack engineered for autonomous agent loops alongside human operators:
-non-interactive by default, `--json` / NDJSON output, `--fields` masks,
-clamped pagination, reserved deterministic exit codes (`0`, `2`, `10`, `12`,
-`15`, `20`, `30`, `40`), structured `stderr` errors with recovery suggestions,
-mandatory `--dry-run` impact previews, mandatory `--idempotency-key`
-deduplication on mutations, `asym schema` / `asym tools search`, and OAuth 2.1
-device/PKCE login (`asym auth login`).
-_Avoid_: interactive stdin prompts in agent mode, free-form text-only errors,
-unbounded list dumps, non-idempotent mutating commands
+Core's official command-line interface and agent discovery pack designed for
+autonomous agent loops alongside human operators, exposing the same canonical
+commands, dry-run previews, idempotent mutations, and scoped projections as the
+web surfaces and Remote MCP Server. See `ADR-0240` for output formats, flags,
+exit codes, and authentication mechanics.
+_Avoid_: interactive prompts in automated workflows, non-idempotent mutating
+commands, unbounded record dumps
 
 **Risk-Tiered Agent Autonomy** (`ADR-0240` — ratified 2026-11-30):
-Core's default, tenant- and agent-token-configurable autonomy model: **Tier 1**
-(reads, search, reporting, dry-runs, drafts) executes immediately; **Tier 2**
-(routine low-risk mutations within granted token scope) executes directly with
-`--dry-run`, idempotency keys, and dual audit attribution; **Tier 3**
+Core's default, tenant- and agent-grant-configurable autonomy model: **Tier 1**
+(reads, search, reporting, previews, drafts) executes immediately; **Tier 2**
+(routine low-risk mutations within granted scope) executes directly with
+dry-run previews, idempotency, and dual audit attribution; **Tier 3**
 (high-risk/irreversible actions: money movement, refunds, posted corrections,
 external donor sends, permission/policy changes, bulk PII export) stages for
-HITL confirmation / MCP Elicitation by default, while organizations may
-explicitly grant bounded autonomous execution on specific agent tokens with
+human confirmation by default, while organizations may explicitly grant bounded
+autonomous execution on specific agent grants with
 scopes, dollar caps, rate limits, expiry, and an instant kill switch — never
 weakening permanent tenant, Legal Entity, Phase 3, or Phase 10 safety floors.
 _Avoid_: unguarded ambient autonomy, weakening Phase 10 or Phase 3 floors,
@@ -5006,12 +5002,16 @@ exact Support Assignment, partitioned by Tenant, Legal Entity, and one immutable
 currency; sibling currencies are separate Field Accounts and never one aggregate
 balance. Its single **Live Field Account Balance** is established once by a
 Phase 21 D17 Field Account Operational Cutover and thereafter updated
-immediately by immutable approved gift allocations, clear **Gift reversal**
-occurrences, administrative assessments (when enabled), approved expenses,
-reallocations, and compensation/payout transfers—without a provisional-vs-confirmed
-balance split. Monthly or biweekly Support Cycle Closes lock immutable period
-statements and bookkeeping evidence rather than holding approved gifts out of
-the live balance. A Field Account is not a donor asset, bank account, general
+immediately by immutable approved gift allocations and clear **Gift reversal**
+occurrences, while expense effects adjust the live balance according to their
+source-family recognition profile (D23: D16 settlement/funding coverage for
+claimant-reimbursable expenses; certified source-owned actual coverage for
+organization-card, cash/direct-payment, and certified-payable expenses—never
+unconditional approval alone), alongside administrative assessments (when
+enabled), reallocations, and compensation/payout transfers—without a
+provisional-vs-confirmed balance split. Monthly or biweekly Support Cycle Closes
+lock immutable period statements, assessments, and bookkeeping tie-out evidence
+rather than holding approved gifts out of the live balance. A Field Account is not a donor asset, bank account, general
 ledger, payroll ledger, accounts-payable ledger, payment authority, or mirror of
 QBO/Xero.
 _Avoid_: one mutable support-balance column, summing gifts at read time,
