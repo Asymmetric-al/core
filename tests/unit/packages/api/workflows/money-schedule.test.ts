@@ -33,6 +33,7 @@ import {
   moneySchedule,
   moneyScheduleHandler,
   paymentReaderFor,
+  paymentStateFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
 const OP = "11111111-1111-4111-8111-111111111111";
@@ -1685,5 +1686,56 @@ describe("AL-2681 WP8c corrections 4 (1): a refused page is never overwritten by
     await expect(
       moneyScheduleHandler({ step: {} } as never, async () => result),
     ).rejects.toThrow(/comparison_page_malformed/);
+  });
+});
+
+describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () => {
+  it("reads one PaymentIntent on its own connected account in test mode, with a short deadline and no retry, and hands back five fields only", async () => {
+    createStripeClientMock.mockClear();
+    const retrieve = vi.fn(async () => ({
+      id: "pi_read1",
+      object: "payment_intent",
+      status: "requires_action",
+      amount: 6000,
+      currency: "usd",
+      livemode: false,
+      client_secret: "pi_read1_secret_never",
+      metadata: { asym_gift: "x" },
+      last_payment_error: null,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { retrieve },
+    } as never);
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_repeat_reader");
+    const reading = await paymentStateFor(
+      { account: "acct_alpha1", paymentIntentId: "pi_read1" },
+      "sk_test_repeat_reader",
+    );
+    expect(createStripeClientMock).toHaveBeenCalledWith(
+      "sk_test_repeat_reader",
+      { timeout: 5_000, maxNetworkRetries: 0 },
+    );
+    expect(retrieve).toHaveBeenCalledWith("pi_read1", undefined, {
+      stripeAccount: "acct_alpha1",
+    });
+    expect(reading).toEqual({
+      id: "pi_read1",
+      status: "requires_action",
+      amount: 6000,
+      currency: "usd",
+      livemode: false,
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it("a live key is refused before any client is made", async () => {
+    createStripeClientMock.mockClear();
+    await expect(
+      paymentStateFor(
+        { account: "acct_alpha1", paymentIntentId: "pi_read1" },
+        "sk_live_never",
+      ),
+    ).rejects.toThrow();
+    expect(createStripeClientMock).not.toHaveBeenCalled();
   });
 });
