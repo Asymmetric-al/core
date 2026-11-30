@@ -917,5 +917,7 @@ PaymentIntent and kind; it writes no money row. The wrapper answers
 `unknown_anchor` for an account it cannot find. The migration also replaces
 `tenant_guard.reconcile_payment_account` (an access-lost reading is drift; it
 answers the account's payments cursor) and `20261130020100_wp8c1_fourth_decline.sql`
-replaces `tenant_guard.money_apply_payment_event`, each with its owner,
-security and grantees unchanged.
+replaces `tenant_guard.money_apply_payment_event` and, as its owner,
+`tenant_guard.begin_line_gift` (a replay answers `unconfirmed` rather than
+`closed` while a closed gift's PaymentIntent may still be paid), each with its
+owner, security and grantees unchanged.
