@@ -378,6 +378,61 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(h.advance.mock.calls.length).toBe(2);
   });
 
+  it("stashes again before it answers 503 after a saved password when every first stash failed, so the retry lands in the same landing (R7, the review's case)", async () => {
+    let failures = 3;
+    let written: Buffer | null = null;
+    h.stash.mockImplementation(
+      async (_key: unknown, _kind: unknown, _user: unknown, sealed: Buffer) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("database");
+        }
+        written = sealed;
+        return true;
+      },
+    );
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.confirm.mockRejectedValue(new Error("down"));
+    h.advance.mockRejectedValue(new Error("down"));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.stash).toHaveBeenCalledTimes(4);
+    expect(
+      written,
+      "the verified session is kept for the retry",
+    ).not.toBeNull();
+
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: written!,
+    });
+    h.confirm.mockReset();
+    h.confirm.mockResolvedValue(true);
+    h.advance.mockReset();
+    h.advance.mockResolvedValue(undefined);
+    provider();
+    const retry = await producer().act(context(landing), form(STRONG));
+    expect(retry.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
+  it("counts a stash that did not happen as not done: while the records stay down it tries again with its own attempts before the 503, and keeps the landing (R7)", async () => {
+    h.stash.mockRejectedValue(new Error("database"));
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.confirm.mockRejectedValue(new Error("down"));
+    h.advance.mockRejectedValue(new Error("down"));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.stash).toHaveBeenCalledTimes(6);
+  });
+
   it("sends a person whose fresh sign-in fails after the save to sign in, with a sentence that the password was saved (item 39)", async () => {
     provider([], { signInDown: true });
     const landing = newLandingId();

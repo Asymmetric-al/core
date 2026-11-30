@@ -242,6 +242,39 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
     expect(landingCookie(response)).toMatch(/^asym_landing=[A-Za-z0-9_-]{43};/);
   });
 
+  for (const [who, setup, status] of [
+    ["signed out", () => (h.person = null), 401],
+    [
+      "signed in as another login",
+      () => (h.person = { id: OTHER, email: "other@example.test" }),
+      401,
+    ],
+    ["signed in as the link's login", () => undefined, 200],
+  ] as const)
+    it(`admits a press that resumes an earlier one again before it shows Confirm: ${who} (R6)`, async () => {
+      setup();
+      const { selector, verifier } = newLinkSecrets();
+      h.press.mockResolvedValue({
+        status: "resumed",
+        kind: "address_change_current",
+        surface: "staff",
+        landingSeconds: 600,
+        recipientUserId: USER,
+      });
+      const response = await post(
+        selector,
+        { step: "redeem", verifier },
+        { asym_doorway_csrf: CSRF, asym_landing: newLandingId() },
+      );
+      expect(response.status).toBe(status);
+      const html = await response.text();
+      if (status === 401) {
+        expect(html).toContain("Sign in to continue");
+        expect(html).not.toContain('name="step" value="confirm"');
+      } else expect(html).toContain('name="step" value="confirm"');
+      expect(h.press).toHaveBeenCalledOnce();
+    });
+
   it("records nothing for a confirmation made while signed out, and keeps the landing", async () => {
     h.person = null;
     const { confirm } = landed("address_change_current");
@@ -279,6 +312,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       status: "ready",
       requestId: REQUEST,
       newEmail: NEW,
+      oldEmail: OLD,
     });
     const { confirm } = landed("address_change_new");
     const response = await confirm();
@@ -316,6 +350,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       status: "ready",
       requestId: REQUEST,
       newEmail: NEW,
+      oldEmail: OLD,
     });
     h.setAddress.mockResolvedValueOnce("unavailable");
     const { confirm } = landed("address_change_new");
@@ -338,6 +373,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       status: "ready",
       requestId: REQUEST,
       newEmail: NEW,
+      oldEmail: OLD,
     });
     h.finish.mockRejectedValue(new Error("records down"));
     const { confirm } = landed("address_change_new");
@@ -351,6 +387,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       status: "ready",
       requestId: REQUEST,
       newEmail: NEW,
+      oldEmail: OLD,
     });
     h.finish.mockResolvedValue("refused");
     const { confirm } = landed("address_change_new");
@@ -370,6 +407,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
         status: "ready",
         requestId: REQUEST,
         newEmail: NEW,
+        oldEmail: OLD,
       });
       h.finish.mockClear();
       h.finish.mockResolvedValue("declined");
@@ -402,6 +440,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       status: "ready",
       requestId: REQUEST,
       newEmail: NEW,
+      oldEmail: OLD,
     });
     h.suppressed.mockResolvedValue(true);
     await (await landed("address_change_current")).confirm();
@@ -412,6 +451,29 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     await (await landed("address_change_current")).confirm();
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("tells the address the request's current link went to, never the address the session reads after the provider's change, under one key for the request whichever attempt finishes it (R4)", async () => {
+    h.record.mockResolvedValue({
+      status: "ready",
+      requestId: REQUEST,
+      newEmail: NEW,
+      oldEmail: OLD,
+    });
+    h.finish.mockRejectedValueOnce(new Error("records down"));
+    const { confirm } = landed("address_change_new");
+    const failed = await confirm();
+    expect(failed.status).toBe(503);
+    h.person = { id: USER, email: NEW };
+    const again = await confirm();
+    expect(again.status).toBe(200);
+    await runAfter();
+    expect(h.send).toHaveBeenCalled();
+    for (const [, to, mail, key] of h.send.mock.calls) {
+      expect(to).toBe(OLD);
+      expect(mail.subject).toBe("Your sign-in e-mail was changed");
+      expect(key).toBe(`address-changed:${REQUEST}`);
+    }
   });
 
   it("refuses a landing the records refuse, and answers unavailable while the session cannot be read", async () => {

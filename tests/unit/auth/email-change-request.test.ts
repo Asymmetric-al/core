@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   extend: vi.fn(),
   release: vi.fn(),
   issue: vi.fn(),
+  admit: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -48,6 +49,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   extendLinkIssuanceLease: h.extend,
   releaseLinkIssuanceLease: h.release,
   issueAddressChange: h.issue,
+  admitLinkRecipient: h.admit,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   hasHardSuppression: h.suppressed,
@@ -117,6 +119,7 @@ beforeEach(() => {
     h.extend,
     h.release,
     h.issue,
+    h.admit,
   ])
     fn.mockReset();
   h.check.mockResolvedValue(null);
@@ -127,7 +130,12 @@ beforeEach(() => {
   h.lease.mockResolvedValue(LEASE);
   h.extend.mockResolvedValue(true);
   h.release.mockResolvedValue(undefined);
-  h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
+  h.issue.mockResolvedValue({
+    host: "a.example.test",
+    expiresAt: "x",
+    deliverNew: true,
+  });
+  h.admit.mockResolvedValue(true);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -160,13 +168,28 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     expect(h.after).toEqual([]);
   });
 
-  it("refuses the person's own address, in any case, before any password is checked", async () => {
-    const response = await change(CURRENT.toUpperCase());
-    expect(response.status).toBe(400);
-    expect(((await response.json()) as { code: string }).code).toBe(
-      "EMAIL_CHANGE_SAME",
+  it("answers the person's own address, in any case, like any accepted request once the password is checked, and issues and mails nothing (R3)", async () => {
+    const accepted = await (await change()).text();
+    h.after.length = 0;
+    const own = await change(CURRENT.toUpperCase());
+    expect(own.status).toBe(200);
+    expect(await own.text()).toBe(accepted);
+    expect(h.check).toHaveBeenCalledTimes(2);
+    await runAfter();
+    expect(h.take).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+
+    h.check.mockResolvedValue({
+      status: 403,
+      code: "CURRENT_PASSWORD_REFUSED",
+      error: "That isn’t your current password.",
+    });
+    const wrong = await change(CURRENT);
+    expect(wrong.status).toBe(403);
+    expect(((await wrong.json()) as { code: string }).code).toBe(
+      "CURRENT_PASSWORD_REFUSED",
     );
-    expect(h.check).not.toHaveBeenCalled();
   });
 
   it("asks PR 1's current-password check and issues nothing when it refuses", async () => {
@@ -256,7 +279,7 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     expect(h.release).toHaveBeenCalledWith(CURRENT, LEASE);
   });
 
-  it("issues and mails nothing past the limits per login and per visitor address, to a suppressed address of either side, or while another issuance holds the lease", async () => {
+  it("issues and mails nothing past the limits per login and per visitor address, to a suppressed current address, or while another issuance holds the lease", async () => {
     for (const [setup, why] of [
       [() => h.take.mockResolvedValue(false), "limited"],
       [
@@ -265,14 +288,6 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
             async (_tenant: string, email: string) => email === CURRENT,
           ),
         "current address suppressed",
-      ],
-      [
-        () =>
-          h.suppressed.mockImplementation(
-            async (_tenant: string, email: string) =>
-              email === "next@example.test",
-          ),
-        "new address suppressed",
       ],
       [() => h.lease.mockResolvedValue(null), "leased"],
     ] as const) {
@@ -287,6 +302,91 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
       expect(h.issue, why).not.toHaveBeenCalled();
       expect(h.send, why).not.toHaveBeenCalled();
     }
+  });
+
+  it("mails the current address alike, and the new address nothing, when the new address is suppressed in the organization or another member's live request holds it; the request is issued so it can never complete (R3)", async () => {
+    const currentMails: string[] = [];
+    for (const [setup, why, deliverNew] of [
+      [() => undefined, "an address that can be changed to", true],
+      [
+        () =>
+          h.suppressed.mockImplementation(
+            async (_tenant: string, email: string) =>
+              email === "next@example.test",
+          ),
+        "suppressed",
+        false,
+      ],
+      [
+        () =>
+          h.issue.mockImplementation(async () => ({
+            host: "a.example.test",
+            expiresAt: "x",
+            deliverNew: false,
+          })),
+        "held by another member's live request",
+        true,
+      ],
+    ] as const) {
+      h.suppressed.mockResolvedValue(false);
+      h.issue.mockReset();
+      h.issue.mockResolvedValue({
+        host: "a.example.test",
+        expiresAt: "x",
+        deliverNew: true,
+      });
+      h.send.mockClear();
+      setup();
+      const response = await change();
+      expect(response.status, why).toBe(200);
+      await runAfter();
+      expect(h.issue, why).toHaveBeenCalledOnce();
+      expect(h.issue.mock.calls[0]![0], why).toMatchObject({ deliverNew });
+      const issued = h.issue.mock.calls[0]![0];
+      const sends = h.send.mock.calls;
+      const toCurrent = sends.filter(([, to]) => to === CURRENT);
+      expect(toCurrent, why).toHaveLength(1);
+      const mail = toCurrent[0]![2] as { subject: string; text: string };
+      currentMails.push(
+        `${mail.subject}|${mail.text
+          .replace(issued.current.selector, "S")
+          .replace(/#v1\.[A-Za-z0-9_-]{43}/, "#V")}`,
+      );
+      expect(
+        sends.filter(([, to]) => to === "next@example.test"),
+        why,
+      ).toHaveLength(why === "an address that can be changed to" ? 1 : 0);
+    }
+    expect(new Set(currentMails).size).toBe(1);
+  });
+
+  it("answers a signed-in person the surface does not admit as the surface answers any such person, before any password is checked, and issues and mails nothing (R9)", async () => {
+    for (const [base, surface, role] of [
+      ["/admin", "staff", "staff"],
+      ["/missionary", "missionary", "missionary"],
+      ["", "donor_account", "donor"],
+    ] as const) {
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      h.admit.mockReset();
+      h.admit.mockResolvedValue(false);
+      const response = await change();
+      expect(response.status, surface).toBe(403);
+      expect(await response.json(), surface).toEqual({
+        error: `Forbidden: requires a ${role} membership`,
+      });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(h.admit).toHaveBeenCalledWith(
+        7,
+        surface,
+        "address_change_current",
+        CURRENT,
+      );
+    }
+    expect(h.check).not.toHaveBeenCalled();
+    expect(h.after).toEqual([]);
+    h.admit.mockRejectedValue(new Error("records down"));
+    expect((await change()).status).toBe(503);
+    expect(h.after).toEqual([]);
   });
 
   it("never falls back to a platform sender: an organization without its own sender is told so and nothing is checked or issued", async () => {
