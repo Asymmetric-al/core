@@ -15,12 +15,12 @@
 --   ROW EXCLUSIVE on public.field_policies (baseline rows).
 -- lock_timeout = '5s' stops the run rather than queue behind live traffic.
 --
--- Pre-release check (read-only; go value: 0; stop and post or retire any
+-- Pre-release check (read-only; go value: 0; stop and reconcile or retire any
 -- matching rows before applying this migration):
---   SELECT count(*) AS line_based_ready_to_post
+--   SELECT count(*) AS line_based_ready_or_posted
 --     FROM public.staged_gifts
 --    WHERE intake_format = 'line_based'
---      AND status = 'ready_to_post';
+--      AND status IN ('ready_to_post', 'posted');
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
 -- ALTER TABLE public.staged_gifts ADD CONSTRAINT staged_gifts_line_based_no_ready_to_post
