@@ -31,6 +31,7 @@ import {
   accountReaderFor,
   moneySchedule,
   moneyScheduleHandler,
+  paymentReaderFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
 const OP = "11111111-1111-4111-8111-111111111111";
@@ -692,5 +693,396 @@ describe("AL-2681 part C item 55: a refusal is a deferral, never work done", () 
       failures: 0,
       deferred: 2,
     });
+  });
+});
+
+describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: the schedule compares payments, flags lost access, and spends nothing it should not", () => {
+  const accountDue = (id = ACCOUNT_ROW, detail = "acct_alpha1"): Due => ({
+    kind: "account",
+    id,
+    tenant_id: TENANT,
+    detail,
+  });
+
+  const accountRefusal = () =>
+    Object.assign(new Error("The account no longer grants access."), {
+      type: "StripePermissionError",
+      code: "account_invalid",
+      statusCode: 403,
+    });
+
+  const intent = (id: string, status = "succeeded") => ({
+    id,
+    object: "payment_intent" as const,
+    status,
+    amount: 2000,
+    amount_received: status === "succeeded" ? 2000 : 0,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  it("item 21: a read the provider refuses for the account itself is handed to reconcile as access lost and counts as handled", async () => {
+    const { rpc, calls } = fakeRpc([accountDue()]);
+    const retrieve = vi.fn(async () => {
+      throw accountRefusal();
+    });
+    const result = await runMoneySchedule(
+      deps({ accountReader: () => ({ retrieve }) }, rpc),
+    );
+    expect(
+      calls.find((c) => c.fn === "reconcile_payment_account")!.args,
+    ).toEqual({
+      p_account_id: ACCOUNT_ROW,
+      p_snapshot: { id: "acct_alpha1", livemode: false, access_lost: true },
+    });
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 1, failures: 0 },
+    );
+  });
+
+  it.each([
+    [
+      "a bad platform key (401)",
+      { type: "StripeAuthenticationError", statusCode: 401 },
+    ],
+    ["a generic 403", { type: "StripePermissionError", statusCode: 403 }],
+    ["a timeout", { type: "StripeConnectionError" }],
+    ["a 429", { type: "StripeRateLimitError", statusCode: 429 }],
+    ["a 5xx", { type: "StripeAPIError", statusCode: 503 }],
+  ])(
+    "item 21: %s is a failed read for every account that shares it, never access lost",
+    async (_label, shape) => {
+      const { rpc, calls } = fakeRpc([
+        accountDue(),
+        accountDue(OP2, "acct_beta2"),
+      ]);
+      const retrieve = vi.fn(async () => {
+        throw Object.assign(new Error("refused"), shape);
+      });
+      const result = await runMoneySchedule(
+        deps({ accountReader: () => ({ retrieve }) }, rpc),
+      );
+      const snapshots = calls
+        .filter((c) => c.fn === "reconcile_payment_account")
+        .map((c) => c.args.p_snapshot);
+      expect(snapshots).toEqual([
+        { id: "acct_alpha1", livemode: false, read_failed: true },
+        { id: "acct_beta2", livemode: false, read_failed: true },
+      ]);
+      expect(
+        result.parts.find((p) => p.part === "reconciliation"),
+      ).toMatchObject({ handled: 0, failures: 2 });
+    },
+  );
+
+  it("item 20: after a reconciliation the account's payments are compared page by page past has_more, from the cursor reconcile handed back, and the last page completes the pass", async () => {
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: { outcome: "in_line", payments_cursor: "pi_resume1" },
+        error: null,
+      },
+      compare_provider_payments: {
+        data: { outcome: "compared", opened: [] },
+        error: null,
+      },
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        payments: [intent("pi_page1a"), intent("pi_page1b")],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        payments: [intent("pi_page2a", "canceled")],
+        hasMore: false,
+      });
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list.mock.calls.map((c) => [c[0], c[1].startingAfter])).toEqual([
+      ["acct_alpha1", "pi_resume1"],
+      ["acct_alpha1", "pi_page1b"],
+    ]);
+    expect(
+      calls
+        .filter((c) => c.fn === "compare_provider_payments")
+        .map((c) => c.args),
+    ).toEqual([
+      {
+        p_account_id: ACCOUNT_ROW,
+        p_page: {
+          payments: [intent("pi_page1a"), intent("pi_page1b")],
+          complete: false,
+          next_cursor: "pi_page1b",
+        },
+      },
+      {
+        p_account_id: ACCOUNT_ROW,
+        p_page: {
+          payments: [intent("pi_page2a", "canceled")],
+          complete: true,
+          next_cursor: null,
+        },
+      },
+    ]);
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 1, failures: 0 },
+    );
+  });
+
+  it("item 20: a list interrupted by a failure keeps the cursor of the last compared page, and the next tick resumes there; a pass the budget cuts short does the same", async () => {
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: { outcome: "in_line", payments_cursor: null },
+        error: null,
+      },
+      compare_provider_payments: {
+        data: { outcome: "compared", opened: [] },
+        error: null,
+      },
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ payments: [intent("pi_one")], hasMore: true })
+      .mockRejectedValueOnce(new Error("socket hang up"));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    const compared = calls.filter((c) => c.fn === "compare_provider_payments");
+    expect(compared.map((c) => c.args.p_page)).toEqual([
+      { payments: [intent("pi_one")], complete: false, next_cursor: "pi_one" },
+    ]);
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 1 },
+    );
+
+    let now = 0;
+    const budgeted = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: { outcome: "in_line", payments_cursor: "pi_one" },
+        error: null,
+      },
+      compare_provider_payments: {
+        data: { outcome: "compared", opened: [] },
+        error: null,
+      },
+    });
+    const slowList = vi.fn(async () => {
+      now += 36_000;
+      return { payments: [intent("pi_two")], hasMore: true };
+    });
+    await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          paymentReader: () => ({ list: slowList }),
+        },
+        budgeted.rpc,
+      ),
+    );
+    expect(slowList).toHaveBeenCalledTimes(1);
+    expect(slowList.mock.calls[0]![1]).toMatchObject({
+      startingAfter: "pi_one",
+    });
+  });
+
+  it("item 20: no comparison when the account's read failed or its access was lost; a reconcile error compares nothing", async () => {
+    for (const retrieve of [
+      vi.fn(async () => {
+        throw new Error("Stripe timed out");
+      }),
+      vi.fn(async () => {
+        throw accountRefusal();
+      }),
+    ]) {
+      const list = vi.fn();
+      const { rpc } = fakeRpc([accountDue()]);
+      await runMoneySchedule(
+        deps(
+          {
+            accountReader: () => ({ retrieve }),
+            paymentReader: () => ({ list }),
+          },
+          rpc,
+        ),
+      );
+      expect(list).not.toHaveBeenCalled();
+    }
+    const list = vi.fn();
+    const { rpc } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: null,
+        error: { code: "22023", message: "snapshot_mismatch" },
+      },
+    });
+    await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("item 28: with 26 accounts listed and a budget that reads only some, the unread accounts are never reconciled, so they keep their place at the front; a failed read is reconciled and rotates behind", async () => {
+    const due = Array.from({ length: 26 }, (_, n) =>
+      accountDue(
+        `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+        `acct_n${n}`,
+      ),
+    );
+    const { rpc, calls } = fakeRpc(due);
+    let now = 0;
+    const retrieve = vi.fn(async (id: string) => {
+      now += 9_000;
+      if (id === "acct_n1") throw new Error("Stripe timed out");
+      return { id, livemode: false };
+    });
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          accountReader: () => ({ retrieve }),
+        },
+        rpc,
+      ),
+    );
+    const reconciled = calls
+      .filter((c) => c.fn === "reconcile_payment_account")
+      .map((c) => c.args.p_account_id);
+    expect(reconciled).toEqual(
+      due.slice(0, reconciled.length).map((d) => d.id),
+    );
+    expect(reconciled.length).toBeLessThan(26);
+    expect(
+      calls.find(
+        (c) =>
+          c.fn === "reconcile_payment_account" &&
+          c.args.p_account_id === due[1]!.id,
+      )!.args.p_snapshot,
+    ).toEqual({ id: "acct_n1", livemode: false, read_failed: true });
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { deferred: 26 - reconciled.length },
+    );
+  });
+
+  it("item 27: an event whose claim is neither taken nor final (a busy account) is deferred, not handled", async () => {
+    const { rpc } = fakeRpc(
+      [
+        {
+          kind: "payment_event",
+          id: EVENT,
+          tenant_id: TENANT,
+          detail: "payment_intent.succeeded",
+        },
+      ],
+      {},
+    );
+    const busy = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === "claim_provider_event"
+        ? {
+            data: {
+              claimed: false,
+              terminal: false,
+              outcome: "account_busy",
+            },
+            error: null,
+          }
+        : rpc(fn, args),
+    );
+    const result = await runMoneySchedule(deps({}, busy as never));
+    expect(result.parts.find((p) => p.part === "events")).toMatchObject({
+      handled: 0,
+      deferred: 1,
+      failures: 0,
+    });
+  });
+
+  it("item 27: a claim that answers a final state (already processed) is handled", async () => {
+    const { rpc } = fakeRpc([
+      {
+        kind: "payment_event",
+        id: EVENT,
+        tenant_id: TENANT,
+        detail: "payment_intent.succeeded",
+      },
+    ]);
+    const final = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === "claim_provider_event"
+        ? {
+            data: { claimed: false, terminal: true, outcome: "processed" },
+            error: null,
+          }
+        : rpc(fn, args),
+    );
+    const result = await runMoneySchedule(deps({}, final as never));
+    expect(result.parts.find((p) => p.part === "events")).toMatchObject({
+      handled: 1,
+      deferred: 0,
+    });
+  });
+
+  it("item 29: an account reader that cannot be built claims no account event and records no failure, so no attempt is spent", async () => {
+    const { rpc, calls } = fakeRpc([
+      {
+        kind: "account_event",
+        id: ACCOUNT_EVENT,
+        tenant_id: TENANT,
+        detail: "v2.core.account.updated|acct_alpha1",
+      },
+    ]);
+    const result = await runMoneySchedule(
+      deps(
+        {
+          accountReader: () => {
+            throw new Error("STRIPE_SECRET_KEY must be a test key");
+          },
+        },
+        rpc,
+      ),
+    );
+    expect(calls.map((c) => c.fn)).not.toContain("claim_provider_event");
+    expect(calls.map((c) => c.fn)).not.toContain(
+      "record_provider_event_failure",
+    );
+    expect(result.parts.find((p) => p.part === "events")).toMatchObject({
+      handled: 0,
+      failures: 1,
+    });
+  });
+
+  it("item 20: the schedule's payment reader is test-mode only, reads one account with a ten-second deadline and no automatic retry, and pages within the comparison window", async () => {
+    createStripeClientMock.mockClear();
+    const listMock = vi.fn(async () => ({
+      data: [
+        {
+          ...intent("pi_listed"),
+          metadata: { asym_gift: "x" },
+          client_secret: "pi_listed_secret_should_not_travel",
+        },
+      ],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const reader = paymentReaderFor("sk_test_schedule_reader");
+    expect(createStripeClientMock).toHaveBeenCalledWith(
+      "sk_test_schedule_reader",
+      { timeout: 10_000, maxNetworkRetries: 0 },
+    );
+    const page = await reader.list("acct_alpha1", {
+      startingAfter: "pi_after",
+      createdGte: 1_890_000_000,
+    });
+    expect(listMock).toHaveBeenCalledWith(
+      {
+        limit: 100,
+        starting_after: "pi_after",
+        created: { gte: 1_890_000_000 },
+      },
+      { stripeAccount: "acct_alpha1" },
+    );
+    expect(page).toEqual({ payments: [intent("pi_listed")], hasMore: false });
   });
 });
