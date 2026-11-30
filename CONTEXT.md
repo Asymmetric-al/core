@@ -180,19 +180,59 @@ returns; HTTP comments POST remains a read-only demo no-op.
 _Avoid_: folding GraphQL comments onto the HTTP demo no-op; GraphQL calling
 `atomic_add_post_comment` directly
 
-**Assistant**:
-An AI agent or assistant that helps a staff member, missionary, or donor
-complete a task inside the platform (drafting, suggesting, summarizing,
-routing, preparing work). An assistant acts within the authority of the human
-it serves — never a separate permission tier, never a way to widen role or
-tenant scope — and follows current AI-agent best practice: least privilege,
-human approval gates for donor-facing sends, money, operational-truth changes,
-and publication, plus full attribution and audit. Model output remains a
-suggestion until the owning domain's authorized command accepts it; possession
-of a model credential never widens human or data authority. It is not a human
-staff role.
-_Avoid_: assistant as a permission tier, autonomous money/donor/publish agent,
-human assistant job title
+**Assistant** / **AI Agent** (`ADR-0238`, `ADR-0240` — amended 2026-11-30):
+An in-app AI assistant (backed by Tenant BYOK API keys or officially sanctioned
+commercial provider connections under `ADR-0099`) or an external AI agent
+(including a user's own subscription-backed Claude, ChatGPT/Codex, T3 Code,
+Cursor, Gemini, or future autonomous agent connected via Core's **Remote MCP
+Server** or **`asym` CLI**) that acts as a **first-class attributed principal**
+for a staff member, missionary, or donor. Every agent executes exclusively
+through Core's canonical domain commands and role-scoped projections — never a
+separate privileged lane — bounded by the live intersection of its token scope,
+its delegating human owner's live permissions (`Phase 12 NHI`), `Phase 3`
+field-projection floors, and `Phase 10` restricted-worker/member-care
+firewalls, with dual `acted_by_agent` + `human_owner` audit attribution.
+_Avoid_: agent as a separate privileged lane, ambient super-admin API key,
+consumer-subscription OAuth proxying on hosted servers, human assistant job
+title
+
+**Remote MCP Server** (`ADR-0240`, Phase 31):
+Core's governed, stateless, multi-tenant Model Context Protocol server over
+**Streamable HTTP** with **OAuth 2.1 + PKCE** (`RFC 9728` / `RFC 8707` / CIMD /
+rate-limited DCR / step-up authorization), `ToolAnnotations`, `outputSchema` /
+`structuredContent`, progressive tool discovery, field masks, clamped keyset
+pagination, MCP Elicitation, and tenant-bound durable MCP Tasks. Lets staff,
+missionaries, and donors connect their own subscription-backed or enterprise
+agents directly to Core without ToS risk or platform inference pass-through.
+_Avoid_: legacy HTTP+SSE transport, static shared API keys, model-supplied
+`tenant_id`, dumping unbounded rows or full tool catalogs into context
+
+**Agent-Native CLI (`asym`)** (`ADR-0240`, Phase 31):
+Core's official command-line interface and `SKILL.md` / `llms.txt` onboarding
+pack engineered for autonomous agent loops alongside human operators:
+non-interactive by default, `--json` / NDJSON output, `--fields` masks,
+clamped pagination, reserved deterministic exit codes (`0`, `2`, `10`, `12`,
+`15`, `20`, `30`, `40`), structured `stderr` errors with recovery suggestions,
+mandatory `--dry-run` impact previews, mandatory `--idempotency-key`
+deduplication on mutations, `asym schema` / `asym tools search`, and OAuth 2.1
+device/PKCE login (`asym auth login`).
+_Avoid_: interactive stdin prompts in agent mode, free-form text-only errors,
+unbounded list dumps, non-idempotent mutating commands
+
+**Risk-Tiered Agent Autonomy** (`ADR-0240` — ratified 2026-11-30):
+Core's default, tenant- and agent-token-configurable autonomy model: **Tier 1**
+(reads, search, reporting, dry-runs, drafts) executes immediately; **Tier 2**
+(routine low-risk mutations within granted token scope) executes directly with
+`--dry-run`, idempotency keys, and dual audit attribution; **Tier 3**
+(high-risk/irreversible actions: money movement, refunds, posted corrections,
+external donor sends, permission/policy changes, bulk PII export) stages for
+HITL confirmation / MCP Elicitation by default, while organizations may
+explicitly grant bounded autonomous execution on specific agent tokens with
+scopes, dollar caps, rate limits, expiry, and an instant kill switch — never
+weakening permanent tenant, Legal Entity, Phase 3, or Phase 10 safety floors.
+_Avoid_: unguarded ambient autonomy, weakening Phase 10 or Phase 3 floors,
+conflating an organization's optional token autonomy grant with removal of
+audit or human-owner ceilings
 
 **Site**:
 A tenant-owned public presence — one website a tenant operates, with its own
@@ -4960,19 +5000,23 @@ inferred from Ministry Assignment Participant Membership.
 _Avoid_: spouse implies access, participant owns account, membership as role or
 balance allocation
 
-**Field Account** (Phase 21):
+**Field Account** (Phase 21; amended 2026-11-30):
 The organization-owned, append-only operational allocation subledger for one
 exact Support Assignment, partitioned by Tenant, Legal Entity, and one immutable
-currency; sibling currencies are
-separate Field Accounts and never one aggregate balance. Open-cycle entries
-remain activity; its Finance-confirmed Field Account Balance is established
-once by a Phase 21 D17 Field Account Operational Cutover and thereafter derived
-through immutable Support Cycle closes and append-only corrections, and is not
-a donor asset, bank account, general ledger, payroll ledger, accounts-payable
-ledger, payment authority, or mirror of QBO/Xero.
+currency; sibling currencies are separate Field Accounts and never one aggregate
+balance. Its single **Live Field Account Balance** is established once by a
+Phase 21 D17 Field Account Operational Cutover and thereafter updated
+immediately by immutable approved gift allocations, clear **Gift reversal**
+occurrences, administrative assessments (when enabled), approved expenses,
+reallocations, and compensation/payout transfers—without a provisional-vs-confirmed
+balance split. Monthly or biweekly Support Cycle Closes lock immutable period
+statements and bookkeeping evidence rather than holding approved gifts out of
+the live balance. A Field Account is not a donor asset, bank account, general
+ledger, payroll ledger, accounts-payable ledger, payment authority, or mirror of
+QBO/Xero.
 _Avoid_: one mutable support-balance column, summing gifts at read time,
-cross-currency balance, newly recorded gift as immediately available, treating
-an external accounting balance as source truth
+cross-currency balance, provisional-vs-confirmed balance split, worker-owned
+wallet, treating an external accounting balance as source truth
 
 **Opening Source Package** (Phase 21):
 The immutable, precedence-explicit finance-authorized source set used to
@@ -5177,29 +5221,28 @@ communication intent.
 _Avoid_: subscription implies access, queued means eligible, preference as
 delivery history, notification setting as financial truth
 
-**Finance-confirmed Planning Coverage Base** (Phase 21):
-The exact same-currency planning numerator derived conservatively from the
-Finance-confirmed Field Account Balance after qualified negative open-cycle
-effects and still-active non-reusable funding or reallocation coverage are
-subtracted once. Provisional positive support never increases it.
+**Planning Coverage Base** _(supersedes earlier "Finance-confirmed Planning Coverage Base", amended 2026-11-30)_ (Phase 21):
+The exact same-currency planning numerator derived from the Live Field Account
+Balance (which already includes approved gifts and immediate Gift reversals)
+after still-active non-reusable funding or reallocation coverage is subtracted
+once.
 _Avoid_: available balance, spendable cash, commitment-adjusted balance,
 double-subtracted reservation
 
 **Balance Coverage Projection** (Phase 21):
-The disposable same-currency comparison of a compatible Finance-confirmed
-Planning Coverage Base with the positive recurring need in an effective
-Approved Support Plan Version. It is absent or `Not calculated` when a required
-input is missing and never proves availability, compensation, payroll, or
-payment.
+The disposable same-currency comparison of a compatible Planning Coverage Base
+with the positive recurring need in an effective Approved Support Plan Version.
+It is absent or `Not calculated` when a required input is missing and never
+proves availability, compensation, payroll, or payment.
 _Avoid_: cash runway as a promise, infinity for zero need, cross-currency
 coverage, missing input as zero
 
 **Reserve Position Projection** (Phase 21):
-The disposable signed same-currency result of Finance-confirmed Planning
-Coverage Base minus the optional diagnostic reserve target in the effective
-Approved Support Plan Version. A positive result is above target; a negative
-result is a shortfall. It is not a donor restriction, accounting reserve,
-spending authorization, or retained-balance floor.
+The disposable signed same-currency result of Planning Coverage Base minus the
+optional diagnostic reserve target in the effective Approved Support Plan
+Version. A positive result is above target; a negative result is a shortfall. It
+is not a donor restriction, accounting reserve, spending authorization, or
+retained-balance floor.
 _Avoid_: reserved cash, legal restriction, cross-currency reserve, automatic
 reallocation trigger
 
@@ -5207,24 +5250,29 @@ reallocation trigger
 The optional purpose-scoped planning view of independently authoritative Phase
 16 commitment facts. It may appear alongside an Approved Support Plan or Phase
 28 goal only as a separately source-versioned comparison; neither is a
-prerequisite. It never becomes received support, Finance-confirmed balance, or
+prerequisite. It never becomes received support, Live Field Account Balance, or
 an input to Balance Coverage.
 _Avoid_: commitment as cash, inferred commitment zero, blended funded percent
 
-**Support Cycle** (Phase 21):
-A tenant-scheduled operational period whose finance close freezes the exact
-Field Account coverage and evidence used for a dated balance. It is not a
-payroll run, accounting period close, bank reconciliation, or promise to pay.
-_Avoid_: payout cycle, live balance window, QBO close, payroll period
+**Support Cycle** (Phase 21; amended 2026-11-30):
+A tenant-scheduled operational period (monthly by default, or biweekly) whose
+finance close freezes the exact Field Account coverage, assessment-period
+determination, and evidence used for immutable period statements and bookkeeping
+tie-out—without holding approved gifts out of the missionary's live balance. It
+is not a payroll run, accounting period close, bank reconciliation, or promise
+to pay.
+_Avoid_: payout cycle, balance-holding gate, QBO close, payroll period
 
-**Support Cycle Close** (Phase 21):
+**Support Cycle Close** (Phase 21; amended 2026-11-30):
 The immutable finance decision published only with a fresh Support Cycle
 Integrity Manifest proving the exact business boundary, captured ingestion
 boundary, continuity, independent control-side balance, unique source coverage,
-and complete required groups. It advances the dated Finance-confirmed Field
-Account Balance but does not close the books, run payroll, or prove payment.
+and complete required groups. It locks immutable period statements, assessment
+determinations, and finance bookkeeping evidence without holding approved gifts
+out of the single live Field Account balance, and does not close the books, run
+payroll, or prove payment.
 _Avoid_: editable close, timestamp-only close, capped scan as proof, close
-equals paid, QBO period close, balance refresh
+equals paid, QBO period close, holding approved gifts out of the live balance
 
 **Field Account Occurrence** (Phase 21):
 The immutable source-addressed semantic unit whose exact same-currency
@@ -5288,14 +5336,19 @@ followed by fresh complete proof.
 _Avoid_: generic balance problem, Mission Control task as financial truth,
 task complete equals cleared, force balance, generic mark fixed
 
-**Finance-confirmed Field Account Balance** (Phase 21):
-The derived per-currency Field Account balance initially established through a
-reconciled Field Account Operational Cutover and thereafter advanced through
-closed Support Cycles and append-only corrections, presented with its exact
-through/as-of date. Sibling currency balances remain independent and are never
-added or converted into this authority. Newer provisional activity remains
-separate until admitted by a later close or correction.
-_Avoid_: available funds, current cash, withdrawable balance, donation total
+**Live Field Account Balance** _(supersedes earlier "Finance-confirmed Field Account Balance" split, amended 2026-11-30)_ (Phase 21):
+The single derived per-currency organization-controlled Field Account balance
+initially established through a reconciled Field Account Operational Cutover and
+thereafter updated immediately by immutable approved gift allocations (card
+succeeded, ACH cleared, Finance-posted offline gift, or finalized D21 noncash
+proceeds), immediate clearly labeled **Gift reversal** occurrences, assessments
+(when enabled), approved expenses, reallocations, and compensation/payout
+transfers, presented with its exact as-of timestamp. Sibling currency balances
+remain independent and are never added or converted into one total. There is no
+separate provisional-vs-confirmed balance split; Support Cycle Close locks
+immutable historical statements and bookkeeping tie-out.
+_Avoid_: available funds, withdrawable balance, worker wallet, provisional vs.
+Finance-confirmed balance split, bare donation sum
 
 **Gross Support Allocation** (Phase 21):
 An immutable Field Account credit derived either from exact eligible Phase 13
@@ -5325,15 +5378,15 @@ Gross Support Allocations.
 _Avoid_: inferred exchange rate, mutable conversion, cross-currency balance,
 accounting translation, donor-amount rewrite
 
-**Support Allocation Candidate** (Phase 21):
-The provisional current-cycle activity derived from one exact eligible Phase 13
-posted money-designation occurrence or one exact source-final D21 Noncash
-Support Realization before a Support Cycle close covers it. The original
-noncash posting and its valuation are structurally ineligible. A candidate may
-be evaluated for a future close but has no confirmed-balance, compensation,
-reimbursement, ownership, or availability authority.
-_Avoid_: pending balance, available support, mutable candidate amount,
-candidate equals confirmed Field Account credit, noncash FMV as cash
+**Support Allocation Candidate** _(dated Phase 21 term; superseded for live balance gating 2026-11-30)_ (Phase 21):
+Under the 2026-11-30 founder amendment, exact approved Phase 13 money-designation
+postings (card succeeded, ACH cleared, Finance-posted offline gift) and finalized
+D21 Noncash Support Realization Manifests credit the Live Field Account Balance
+immediately as Gross Support Allocations rather than sitting in a provisional
+candidate bucket until Support Cycle Close. Unposted or `processing` payments
+and original noncash valuations remain excluded from monetary balance credit.
+_Avoid_: pending balance, available support, holding approved gifts until month-end
+close, noncash FMV as cash
 
 **Noncash Support Realization** (Phase 21):
 The immutable source-mode-honest derivative that connects exact Phase 15
@@ -5390,18 +5443,18 @@ the pinned readiness policy and current source evidence. Its outcomes are
 _Avoid_: available, settled, cleared, paid, reconciled, synced, immutable
 evaluation history, projection as close coverage
 
-**Support Cycle Admission Coverage** (Phase 21):
+**Support Cycle Admission Coverage** (Phase 21; amended 2026-11-30):
 The immutable coverage of exact Field Account entries, policy versions, source
 evidence, and any required Support Currency Allocation Manifest or D21 Noncash
-Support Realization Manifest accepted by one Support Cycle Close. A D21 positive
-entry is coverable only from the manifest's exact Realized Support Basis; the
-original noncash Contribution or valuation can never share or substitute for
-that coverage. After the one-time Field Account Operational Cutover has
-established the opening authority, this coverage alone advances ordinary
-positive activity into the Finance-confirmed Field Account Balance; mandatory
-append-only adverse corrections remain continuous.
+Support Realization Manifest locked into one Support Cycle Close for period
+statements, bookkeeping tie-outs, and monthly assessment determinations. Under
+the 2026-11-30 founder amendment, approved gifts already credit the Live Field
+Account Balance immediately upon approval/posting, and mandatory append-only
+**Gift reversals** reduce it immediately; Support Cycle Admission Coverage locks
+those occurrences into immutable closed-period statements and finance records
+rather than withholding approved gifts from the live balance.
 _Avoid_: mutable included flag, preview as close authority, partial pair
-admission, recalculating a prior close
+admission, recalculating a prior close, holding approved gifts out of live balance
 
 **Missionary Support Activity Projection** (Phase 21):
 The exact Tenant-, Legal-Entity-, Support-Assignment-, and purpose-scoped,

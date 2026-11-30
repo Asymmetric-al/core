@@ -95,8 +95,10 @@ unchanged and outside the implementation hierarchy.
       coverage, group, policy, reservation, account-fence, and cursor reproof.
 - [ ] 3.9 Add smallest-scope cause-owned Integrity Cases, containment, guided
       source-owned repair, correction continuity, and fresh-proof clearing.
-- [ ] 3.10 Add Finance-confirmed Field Account Balance and Missionary Support
-      Activity/Support Balances projections with exact currency and through-date.
+- [ ] 3.10 Add the single Live Field Account Balance and Missionary Support
+      Activity/Support Balances projections with exact currency, as-of
+      timestamp, immediate approved-gift crediting, clear Gift reversals, and
+      default in-app + Resend email missionary gift/reversal notifications.
 - [ ] 3.11 Add the deterministic post-close Approved Data View and Phase 18 facts
       package for `field_account.support_statement@1`.
 - [ ] 3.12 Add prospective publication profiles, automatic idempotent statement

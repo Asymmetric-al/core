@@ -69,7 +69,7 @@ Every clause in `openspec/contracts/contribution-operations.md#contract-22ea8499
 
 High-risk contribution actions MUST resolve the granular server-side capability for the action, a reason, and a clear confirmation prompt enforced server-side.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-1fc0537639c6eb62a033` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-91999e3807fb2bcaf580` MUST apply without exception.
 
 #### Scenario: Staff without the refund capability attempts a refund
 

@@ -830,7 +830,10 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   consequence review, not one collapsed authority or hidden email side effect.
   D12 adds one prospective immutable tenant Supporter Response Profile Version:
   **Responses off**, **Like + I prayed**, or **Like + I prayed + comments**,
-  initially off with acknowledgement-only recommended. Every response remains
+  defaulting to **Like + I prayed** for logged-in, purpose-authorized
+  supporters (amended 2026-11-30; anonymous public pages remain strictly
+  read-only, and tenants can enable comments or switch responses off at any
+  time). Every response remains
   inside one exact authenticated purpose-authorized Supporter Release
   Projection-bound Engagement Space; current authority and safety are re-proved
   on every operation, comments and moderation preserve append-only evidence,

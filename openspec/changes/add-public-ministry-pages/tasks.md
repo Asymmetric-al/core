@@ -153,11 +153,16 @@ publicly and with authorized supporters` according to the exact requested
       release later succeeds, D11's Audience Release Manifest pins that candidate,
       selection, and attestation. Upload, autosave, preview, and unchanged approval
       do not attest or pre-create release truth.
-- [ ] 3.3 Deliver the tenant-selected publish-after-checks path, including all
+- [ ] 3.3 Deliver the built-in default `Publish after checks` path for
+      non-restricted missionaries (amended 2026-11-30), including all
       release-time safety and dependency reproofs and an honest published outcome.
       Resolve and pin only the exact Tenant, Legal Entity, environment, Site, Page
-      Family, and publication-path D4 profile; an absent or unusable exact profile
-      uses the disclosed review-required fallback and never a sibling profile.
+      Family, and publication-path D4 profile; uncustomized scopes use the
+      disclosed `Built-in default: Publish after checks` for non-restricted
+      missionaries (Phase 10 `needs_review` / `blocked` workers always remain
+      staff-gated/blocked), while unreadable, stale, incompatible, or
+      unauthorized exact-scope profile truth still fails closed to `Review before
+publishing` and never consults a sibling profile.
       The common D4/D5 lane invokes D2's Page release command and Page Release
       Manifest for a Page, or D11's audience-scoped release command, Audience
       Release Manifest, and selected projection head for a Ministry Update; neither
@@ -341,8 +346,11 @@ publicly` action, which immediately invokes smallest-scope containment
       successful projection head and each failed audience's prior-good head, then
       retries only residual work without rolling back or replaying success.
 - [ ] 6.2 Deliver the prospective tenant response profile with persisted
-      `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`, starting
-      Off and recommending acknowledgement-only in guided setup. Bind each
+      `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`,
+      defaulting to `Built-in default: Like + I prayed` for logged-in,
+      purpose-authorized supporters (amended 2026-11-30; anonymous public pages
+      stay strictly read-only, comments remain Off until deliberately enabled).
+      Bind each
       Engagement Space to one exact current D11 supporter projection and complete
       source, purpose, audience, safety, authorization, profile, and operation
       generations; allow per-Update narrowing or immediate evidence-preserving
@@ -512,8 +520,13 @@ designation` while Page content remains independently public and no substitute
       or export does not satisfy the product capability.
 - [ ] 8.4 Deliver first setup with exactly three foreground choices: `Who can find
 new Missionary pages?`, `Who can find new Project pages?`, and `Should staff
-review contributor changes?`. Show missing reach as `Safe fallback — not yet
-chosen`/Not public and missing review as review-required, use the built-in D3
+review contributor changes?`. Show missing D2 reach as `Safe fallback — not yet
+chosen: Not public`, uncustomized D4 non-restricted publishing as `Built-in
+default: Publish after checks` (Phase 10 restricted workers always staff-gated;
+      unreadable/invalid profile lookup failing closed to `Review before publishing`),
+      and uncustomized D12 logged-in supporter responses as `Built-in default: Like +
+I prayed` (amended 2026-11-30; anonymous public pages strictly read-only,
+      comments Off until deliberately enabled), use the built-in D3
       family designs, and keep optional capabilities collapsed instead of forcing
       additional setup decisions. Operate within one visibly selected exact Legal
       Entity and Site and write exactly the two D2 family-policy heads for that

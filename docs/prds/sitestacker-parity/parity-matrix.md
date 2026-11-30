@@ -361,7 +361,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   authenticated exact-version preview with no bearer access, and canonical
   immutable Ministry Updates with independently governed public-page and
   purpose-authorized supporter projections plus separate notification truth.
-  D12 adds tenant-bounded **Responses off**, **Like + I prayed**, or **Like + I
+  D12 adds tenant-bounded **Responses off**, **Like + I prayed** (built-in
+  default for logged-in supporters, amended 2026-11-30), or **Like + I
   prayed + comments** over exact protected Engagement Spaces, with current
   authorization/safety reproof, append-only comment and moderation evidence,
   rebuildable audience-local counts, and no protected response data on the

@@ -49,8 +49,11 @@ or payment history.
 
 ## Consequences
 
-- Recurring giving can remain the flagship donor and missionary experience while
-  fixed-total pledges stay a quiet, complete secondary workflow.
+- Recurring giving can remain the flagship donor experience while fixed-total
+  pledges stay a quiet, complete secondary workflow. The 2026-11-29 founder
+  amendment to Phase 16 D13 supersedes the earlier missionary presentation:
+  missionaries start with gifts received across channels and can inspect the
+  underlying gifts and schedules.
 - Lifecycles, write APIs, health vocabulary, and fulfillment rules cannot leak
   from one product into the other.
 - Reports must label received cash, recurring expected support, and pledged
