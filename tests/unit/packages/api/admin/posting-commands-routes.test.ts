@@ -280,4 +280,54 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
     });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });
+
+  it("maps unparsable expectedUpdatedAt (SQLSTATE 22007) to 400 on review, relink and approve (R9b)", async () => {
+    h.auth.mockResolvedValue(makeAuth("finance", false));
+    for (const [call] of [
+      [
+        () =>
+          reviewPOST(
+            makeReq("POST", "/api/admin/contributions/review", {
+              stagedGiftId: GIFT,
+              allocations: [{ fund_id: FUND, amount: 5000 }],
+              expectedUpdatedAt: "not-a-timestamp",
+              reason: "Reviewing split",
+            }),
+          ),
+      ],
+      [
+        () =>
+          relinkPOST(
+            makeReq("POST", "/api/admin/contributions/relink", {
+              stagedGiftId: GIFT,
+              donorId: DONOR,
+              expectedUpdatedAt: "not-a-timestamp",
+              reason: "Relinking donor",
+            }),
+          ),
+      ],
+      [
+        () =>
+          approvePOST(
+            makeReq("POST", "/api/admin/contributions/approve", {
+              stagedGiftId: GIFT,
+              expectedUpdatedAt: "not-a-timestamp",
+              idempotencyKey: IDEM,
+              reason: "Approving gift",
+            }),
+          ),
+      ],
+    ] as const) {
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "22007",
+          message:
+            'invalid input syntax for type timestamp with time zone: "not-a-timestamp"',
+        },
+      });
+      const res = await call();
+      expect(res.status).toBe(400);
+    }
+  });
 });
