@@ -39,7 +39,7 @@
 -- running apply.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row reruns cleanly
--- (one CREATE OR REPLACE). This file has committed when this read-only check
+-- (two CREATE OR REPLACE, observed: a second run changes no function or grant). This file has committed when this read-only check
 -- is true (false, never an error, before it has):
 --   SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0, false)
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
