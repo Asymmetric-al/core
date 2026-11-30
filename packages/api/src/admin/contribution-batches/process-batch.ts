@@ -63,8 +63,15 @@ interface BatchItemSummary {
 export async function processContributionBatch(
   input: ProcessContributionBatchInput,
 ) {
-  if (input.actionType === "stripe_replay") {
-    const results = input.records.map((record) => ({
+  const retired = input.actionType === "stripe_replay";
+  const preview = createContributionBatchPreview({
+    actionType: input.actionType,
+    records: retired ? [] : input.records,
+  });
+  const results = [];
+
+  for (const record of retired ? input.records : []) {
+    results.push({
       batchItemId: record.batchItemId,
       contributionId: record.id,
       action: input.actionType,
@@ -72,17 +79,8 @@ export async function processContributionBatch(
       failureReason: STRIPE_REPLAY_RETIRED_REASON,
       taskId: null,
       timestamp: new Date().toISOString(),
-    }));
-    const { status, ...summaryCounts } =
-      summarizeContributionBatchResults(results);
-    return { results, summary: summaryCounts, status };
+    });
   }
-
-  const preview = createContributionBatchPreview({
-    actionType: input.actionType,
-    records: input.records,
-  });
-  const results = [];
 
   for (const skipped of preview.skippedRecords) {
     results.push({
