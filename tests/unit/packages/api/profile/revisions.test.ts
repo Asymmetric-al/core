@@ -403,4 +403,23 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     expect(publicOnlyBody.code).toBe("PROFILE_RESTRICTED");
     expect(publicOnlyBody.error).toMatch(/public profile/i);
   });
+
+  it.each(["Profile text is too long", "Choose a ready photo you uploaded"])(
+    "R9: maps database input refusal 22023 (%s) to HTTP 400 with the reason, never 500",
+    async (reason) => {
+      state.rpcError = { code: "22023", message: reason };
+
+      const response = await PATCH(
+        patchRequest({
+          bio: "Candidate story",
+          avatarUrl: `/api/media/${NEW_PHOTO_ID}`,
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: reason });
+      expect(state.missionaryPatches).toEqual([]);
+      expect(state.profileUpdates).toEqual([]);
+    },
+  );
 });

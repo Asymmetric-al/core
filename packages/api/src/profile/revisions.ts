@@ -110,6 +110,11 @@ export async function submitProfileChanges(
     },
   );
   if (error) {
+    if (error.code === "22023")
+      throw new ApiHttpError(
+        400,
+        error.message || "Check your profile details and try again.",
+      );
     if (
       error.code === "42501" &&
       (error.hint === "profile_restricted" ||
