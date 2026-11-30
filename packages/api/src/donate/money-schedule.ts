@@ -237,7 +237,10 @@ export async function runMoneySchedule(
           listed_at: listedAt,
         },
       });
-      if (compared.error) return false;
+      if (compared.error)
+        throw new Error(
+          `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
+        );
       if (complete) return true;
       cursor = last;
     }

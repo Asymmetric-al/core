@@ -136,7 +136,14 @@ export async function moneyScheduleHandler(
   _context: { step: unknown },
   run: () => Promise<unknown> = runWithAdminClient,
 ) {
-  return run();
+  const result = await run();
+  const parts =
+    typeof result === "object" && result !== null && "parts" in result
+      ? (result as { parts: Array<{ error?: string }> }).parts
+      : [];
+  const refused = parts.find((p) => p.error?.startsWith("comparison_refused"));
+  if (refused?.error) throw new Error(refused.error);
+  return result;
 }
 
 export const moneySchedule = inngest.createFunction(
