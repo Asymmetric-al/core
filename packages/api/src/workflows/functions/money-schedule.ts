@@ -42,12 +42,12 @@ type PaymentIntentLister = {
 function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   return {
     id: String(intent.id),
-    object: "payment_intent",
+    object: intent.object as ProviderPayment["object"],
     status: String(intent.status),
     amount: Number(intent.amount),
     amount_received: Number(intent.amount_received),
     currency: String(intent.currency),
-    livemode: intent.livemode === true,
+    livemode: intent.livemode as boolean,
     created: Number(intent.created),
   };
 }
