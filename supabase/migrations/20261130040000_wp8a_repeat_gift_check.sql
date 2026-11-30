@@ -33,9 +33,10 @@
 --    (host, ..., decision). Under the same lock: a key that already began a
 --    gift replays it; clear refuses repeat_check_stale when a recorded match,
 --    a late-payment case or a first send whose outcome is unknown now exists
---    for the login's own gifts (their requests and then the gifts locked FOR
---    SHARE: the request row first and the intake row second, the order every
---    writer of both keeps, docs/security/tenant-guard.md); confirmed_repeat and
+--    for the login's own gifts. Its locks keep the order every writer keeps
+--    (docs/security/tenant-guard.md): the new gift's payment-account binding
+--    FOR SHARE first, then the requests of the login's own gifts, then those
+--    gifts, FOR SHARE; begin_line_gift then re-reads the binding it holds; confirmed_repeat and
 --    confirmed_unchecked need the unexpired pause row of this key, login and
 --    terms with the matching outcome (repeat_check_missing, _expired,
 --    _mismatch otherwise, 22023, nothing written). It then begins the gift
@@ -675,6 +676,29 @@ BEGIN
   END IF;
 
   IF p_repeat_check = 'clear' THEN
+    PERFORM 1
+       FROM public.payment_account_bindings AS b
+      WHERE b.tenant_id = p_tenant_id
+        AND b.livemode = false
+        AND b.status IN ('pending', 'active', 'restricted')
+        AND b.legal_entity_id = (
+              SELECT COALESCE(f.legal_entity_id, m.legal_entity_id)
+                FROM (SELECT CASE WHEN pg_catalog.jsonb_typeof(p_lines) = 'array'
+                                  THEN p_lines -> 0 END AS line) AS l
+                LEFT JOIN public.funds AS f
+                  ON f.tenant_id = p_tenant_id
+                 AND f.id = CASE WHEN (l.line ->> 'fund_id')
+                                        ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                 THEN (l.line ->> 'fund_id')::UUID END
+                LEFT JOIN public.missionaries AS m
+                  ON m.tenant_id = p_tenant_id
+                 AND m.id = CASE WHEN (l.line ->> 'missionary_id')
+                                        ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                 THEN (l.line ->> 'missionary_id')::UUID END
+            )
+      ORDER BY b.id
+        FOR SHARE OF b;
+
     IF pg_catalog.jsonb_typeof(p_lines) = 'array' THEN
       v_want := (
         SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(x.fund, x.worker, x.amount)

@@ -1322,7 +1322,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(await pauseRow(db, w.A.tenant)).toEqual([]);
       }));
-    it("last list C4, two sessions: an account event that disconnects holds the binding first, clear holds its first lock before the event asks for the request; nothing is aborted as a deadlock and each answers its rule", () =>
+    it("last list C4, two sessions: an account event that disconnects holds the binding first, clear holds its first lock before the event asks for the request; nothing is aborted as a deadlock; the disconnect commits, and clear then answers stale (the disconnect parked the earlier gift's first send, inside the window)", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await db.query("BEGIN");
         const login = await person(db, fx.A);
@@ -1355,7 +1355,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(code(first)).toBe("ok");
         expect(
           second.ok ? "answered" : `${second.code} ${second.message}`,
-        ).toBe("55000 binding_unavailable");
+        ).toBe("22023 repeat_check_stale");
       }));
   },
 );
