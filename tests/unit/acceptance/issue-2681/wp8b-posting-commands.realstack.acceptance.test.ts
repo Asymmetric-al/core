@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { spawnPsql } from "../../../../scripts/lib/psql.mjs";
+
 import {
   ADMIN_URL,
   GUARD_TEST_GRANTS,
@@ -1296,6 +1298,120 @@ describe.skipIf(!ADMIN_URL)(
         const down = mig.slice(mig.indexOf("-- Down"), mig.indexOf("\nBEGIN;"));
         expect(down).toMatch(/WHERE\s+auto_posting_enabled/i);
         expect(down).toMatch(/55000/);
+      }));
+
+    it("A3: auto_posting_enabled cannot be created or replaced ON via INSERT, ON CONFLICT DO UPDATE, DELETE+INSERT, or COPY, while OFF insert and set_auto_posting_enabled succeed", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+
+        await role(db, "service_role");
+        const directInsertOn = await attempt(
+          db,
+          `INSERT INTO public.contribution_approval_policies (tenant_id, auto_posting_enabled)
+           VALUES ($1, true)`,
+          [fx.A.tenant],
+        );
+        expect(directInsertOn.ok).toBe(false);
+        expect(directInsertOn.code).toBe("23514");
+        expect(directInsertOn.message).toBe(
+          "auto_posting_insert_enabled_refused",
+        );
+
+        await db.query(
+          `INSERT INTO public.contribution_approval_policies (tenant_id)
+           VALUES ($1)`,
+          [fx.A.tenant],
+        );
+        const upsertOn = await attempt(
+          db,
+          `INSERT INTO public.contribution_approval_policies (tenant_id, auto_posting_enabled)
+           VALUES ($1, true)
+           ON CONFLICT (tenant_id) DO UPDATE
+             SET auto_posting_enabled = EXCLUDED.auto_posting_enabled`,
+          [fx.A.tenant],
+        );
+        expect(upsertOn.ok).toBe(false);
+        expect(upsertOn.code).toBe("23514");
+        expect(upsertOn.message).toBe("auto_posting_insert_enabled_refused");
+
+        await db.query(
+          `UPDATE public.contribution_approval_policies
+              SET auto_posting_enabled = true
+            WHERE tenant_id = $1`,
+          [fx.A.tenant],
+        );
+        await db.query(
+          `UPDATE public.contribution_approval_policies
+              SET auto_posting_enabled = false
+            WHERE tenant_id = $1`,
+          [fx.A.tenant],
+        );
+
+        await db.query(
+          "DELETE FROM public.contribution_approval_policies WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        const deleteThenInsertOn = await attempt(
+          db,
+          `INSERT INTO public.contribution_approval_policies (tenant_id, auto_posting_enabled)
+           VALUES ($1, true)`,
+          [fx.A.tenant],
+        );
+        expect(deleteThenInsertOn.ok).toBe(false);
+        expect(deleteThenInsertOn.code).toBe("23514");
+        expect(deleteThenInsertOn.message).toBe(
+          "auto_posting_insert_enabled_refused",
+        );
+
+        const deleteThenInsertOff = (
+          await db.query(
+            `INSERT INTO public.contribution_approval_policies (tenant_id)
+             VALUES ($1)
+             RETURNING auto_posting_enabled, auto_posting_version`,
+            [fx.A.tenant],
+          )
+        ).rows[0]!;
+        expect(deleteThenInsertOff).toEqual({
+          auto_posting_enabled: false,
+          auto_posting_version: 1,
+        });
+
+        await role(db, null);
+        const copyTenantId = randomUUID();
+        const copySql = [
+          "BEGIN;",
+          `INSERT INTO public.tenants (id, name, slug) VALUES ('${copyTenantId}', 'Copy Guard Probe', 'copy-guard-${copyTenantId}');`,
+          "SET LOCAL ROLE service_role;",
+          "COPY public.contribution_approval_policies (tenant_id, auto_posting_enabled) FROM STDIN;",
+          `${copyTenantId}\ttrue`,
+          "\\.",
+          "ROLLBACK;",
+        ].join("\n");
+        const copyRes = spawnPsql({
+          databaseUrl: ADMIN_URL,
+          args: ["-v", "ON_ERROR_STOP=1"],
+          input: copySql,
+          stdio: "pipe",
+        });
+        expect(copyRes.status).not.toBe(0);
+        expect(`${copyRes.stderr ?? ""}${copyRes.stdout ?? ""}`).toContain(
+          "auto_posting_insert_enabled_refused",
+        );
+
+        const enabledViaCommand = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.set_auto_posting_enabled($1, true, $2) AS r",
+            [fx.A.tenant, "Enabling auto-posting through the command path"],
+          ),
+        );
+        expect(enabledViaCommand).toMatchObject({
+          auto_posting_enabled: true,
+          auto_posting_version: 2,
+          changed: true,
+        });
       }));
 
     it("R7: no role can mark a line-based staged_gifts row posted without a posted_gifts row, while approve_and_post_staged_gift and legacy staged_gifts still succeed", () =>
