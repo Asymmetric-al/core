@@ -59,7 +59,7 @@ Every clause in `openspec/contracts/field-account-operations.md#contract-9eb6242
 
 ### Requirement: D2 Rail-qualified Admission Alone Advances Positive Support
 
-The system MUST credit a Field Account immediately upon an exact approved Phase 13 money-designation posting or finalized D21 Realized Support Basis, show reversals clearly as Gift reversals, and notify authorized missionaries in-app and by Resend email within tenant-permitted settings.
+The system MUST credit a Field Account immediately upon an exact approved Phase 13 money-designation posting or finalized D21 Realized Support Basis, show reversals clearly as Gift reversals, and notify authorized missionaries on channels enabled by both tenant settings and recipient preferences.
 
 Every clause in `openspec/contracts/field-account-operations.md#contract-81edd0f4b5ed42d73e7d` MUST apply without exception.
 

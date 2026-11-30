@@ -2052,7 +2052,7 @@ Destinations are typed product codes resolved server-side. Arbitrary URLs are re
 
 Create a group only for one genuine producer episode where multiple child items form one triage unit. Never group across tenant, role, privacy boundary, contract meaning or source episode. Presentation policy remains item-level. A group contributes one badge count while preserving child evidence and remains in **Needs attention** only while it has a current source-actionable child. A contract-defined new meaningful transition creates a new item and may reopen the group; it never mutates, revives, or extends an old child's presentation period.
 
-Phase 16 retry attempts never create missionary notification noise. Only the terminal `Missed` occurrence may create the required, privacy-safe missionary item; it says the donor was notified only if delivery evidence actually proves that fact, and otherwise uses truthful wording such as “The donor has been sent a notice” or “A donor notice could not be delivered” based on exact evidence. No automatic outreach task is created.
+Phase 16 retry attempts never create missionary notification noise. Only the terminal `Missed` occurrence may emit the privacy-safe missionary notification (in-product and/or Resend email, strictly on channels enabled by both the Tier 1 tenant ceiling and the missionary's Tier 2 per-event preference; amended 2026-11-30); it says the donor was notified only if delivery evidence actually proves that fact, and otherwise uses truthful wording such as “The donor has been sent a notice” or “A donor notice could not be delivered” based on exact evidence. No automatic outreach task is created.
 
 ### Launch surfaces
 

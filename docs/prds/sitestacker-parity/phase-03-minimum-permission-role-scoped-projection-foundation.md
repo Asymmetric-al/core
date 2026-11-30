@@ -249,7 +249,11 @@ The governing principle throughout is **least privilege / need-to-know**: restri
     baseFingerprint: string;
   }): Promise<
     | { applied: true; verdict: "narrow" | "neutral" | "tenant_toggle" }
-    | { applied: false; verdict: "widen"; changeRequestId: string }
+    | {
+        applied: false;
+        verdict: "widen" | "tenant_toggle";
+        changeRequestId: string;
+      }
   >;
   function decidePolicyChange(input: {
     tenantId;
