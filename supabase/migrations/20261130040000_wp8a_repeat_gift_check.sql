@@ -363,6 +363,13 @@ BEGIN
          AND d.intake_format = 'line_based'
          AND d.created_at >= v_now - INTERVAL '24 hours'
          AND private.is_own_line_gift(v_donor, p_user_id, d.donor_id, c.actor_user_id)
+         AND NOT EXISTS (
+               SELECT 1
+                 FROM public.payment_observations AS x
+                WHERE x.tenant_id = d.tenant_id
+                  AND x.donation_id = d.id
+                  AND x.effect_kind = 'canceled'
+             )
          AND (
                SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
                         pg_catalog.lower(i.fund_id::TEXT), pg_catalog.lower(i.missionary_id::TEXT), i.amount)
