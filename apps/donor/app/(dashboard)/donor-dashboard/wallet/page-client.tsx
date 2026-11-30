@@ -231,6 +231,14 @@ export default function WalletPage() {
         ) : null}
       </PageHeader>
 
+      <p
+        role="status"
+        aria-atomic="true"
+        className={unavailable ? "text-sm text-muted-foreground" : "sr-only"}
+      >
+        {unavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
+
       {portalError ? (
         <p role="alert" className="text-sm text-destructive">
           We couldn’t open Stripe just now. Try again.
@@ -271,16 +279,7 @@ export default function WalletPage() {
             </Button>
           </CardContent>
         </Card>
-      ) : unavailable ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <WalletCards aria-hidden />
-            </EmptyMedia>
-            <EmptyDescription>{BILLING_UNAVAILABLE_SENTENCE}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : data.methods.length === 0 ? (
+      ) : unavailable ? null : data.methods.length === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -335,14 +334,7 @@ export default function WalletPage() {
       {linked && data && data.methods.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Gift links reflect our records. Confirm or change which method will be
-          charged in Stripe, through{" "}
-          <Link
-            href="/donor-dashboard/pledges"
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            Recurring gifts
-          </Link>
-          .
+          charged with Manage payment methods.
         </p>
       ) : null}
     </div>
