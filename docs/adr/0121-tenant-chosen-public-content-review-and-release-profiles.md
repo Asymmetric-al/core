@@ -1,6 +1,6 @@
 # ADR-0121: Tenant-chosen Public Content Review & Release Profile Versions
 
-**Status:** Accepted (founder ruling, Phase 22 grill session - D4)
+**Status:** Accepted (founder ruling, Phase 22 grill session - D4; amended 2026-11-30 by founder ruling to make `Publish after checks` the built-in default for non-restricted missionaries)
 
 ## Context
 
@@ -15,10 +15,16 @@ make automatic release unsafe and unauditable.
 
 Phase 22 defines one prospective immutable Public Content Review & Release
 Profile Version for each exact Tenant, Legal Entity, Site, Page Family,
-environment, and publication path. The tenant selects either `Review before
-publishing` or `Publish after checks`, with a disclosed manual fallback until
-deliberate activation and progressive customization only for the page and
-Ministry Update paths it uses.
+environment, and publication path. The tenant selects either `Publish after
+checks` or `Review before publishing`, with **`Publish after checks`** as the
+disclosed built-in default for **non-restricted** missionaries across both
+Public Page revisions and Ministry Updates (while organizations can switch
+Missionary Pages, Project/Campaign Pages, Ministry Updates, or any combination
+to `Review before publishing` through progressive customization). Sensitive or
+restricted-country workers ALWAYS remain protected and staff-gated by Phase 10
+(`needs_review` / `blocked` can never auto-publish), and an unreadable,
+corrupted, stale, incompatible, or unauthorized profile lookup still fails
+closed to `Review before publishing` without consulting a sibling scope.
 
 Autosave remains private. `Submit for review` or `Publish changes` freezes one
 immutable Public Content Release Candidate pinned to the exact live base,

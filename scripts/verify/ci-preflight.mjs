@@ -503,36 +503,95 @@ export function stagePassLine(id, milliseconds) {
   return `==> PASS ${id} (${(milliseconds / 1000).toFixed(1)}s)`;
 }
 
-function runTeed(args, env) {
+export function runTeed(
+  args,
+  env,
+  {
+    spawnProcess = spawn,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    exitDrainIdleMs = 150,
+    exitDrainMaxMs = 1000,
+  } = {},
+) {
   return new Promise((resolve) => {
     let tail = "";
+    let settled = false;
+    let exited = false;
+    let exitStatus = null;
+    let idleTimer = null;
+    let maxTimer = null;
+
+    const clearTimers = () => {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      if (maxTimer !== null) {
+        clearTimeout(maxTimer);
+        maxTimer = null;
+      }
+    };
+
+    let child;
+    const finish = (result, destroyStreams = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      if (destroyStreams) {
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+      }
+      resolve(result);
+    };
+
+    const scheduleIdleDrain = () => {
+      if (settled || !exited) return;
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        finish({ status: exitStatus, tail }, true);
+      }, exitDrainIdleMs);
+    };
+
     const keep = (chunk) => {
       tail = (tail + chunk.toString()).slice(-64 * 1024);
+      scheduleIdleDrain();
     };
-    let child;
+
     try {
-      child = spawn("bun", args, {
+      child = spawnProcess("bun", args, {
         cwd: REPO_ROOT,
         env,
         stdio: ["inherit", "pipe", "pipe"],
         shell: false,
       });
     } catch (error) {
-      resolve({ status: null, error: error.message, tail });
+      finish({ status: null, error: error.message, tail });
       return;
     }
-    child.stdout.on("data", (chunk) => {
-      process.stdout.write(chunk);
+    child.stdout?.on("data", (chunk) => {
+      if (settled) return;
+      stdout.write(chunk);
       keep(chunk);
     });
-    child.stderr.on("data", (chunk) => {
-      process.stderr.write(chunk);
+    child.stderr?.on("data", (chunk) => {
+      if (settled) return;
+      stderr.write(chunk);
       keep(chunk);
     });
     child.on("error", (error) =>
-      resolve({ status: null, error: error.message, tail }),
+      finish({ status: null, error: error.message, tail }, true),
     );
-    child.on("close", (status) => resolve({ status, tail }));
+    child.on("exit", (status) => {
+      if (settled) return;
+      exited = true;
+      exitStatus = status;
+      scheduleIdleDrain();
+      maxTimer = setTimeout(() => {
+        finish({ status: exitStatus, tail }, true);
+      }, exitDrainMaxMs);
+    });
+    child.on("close", (status) => finish({ status, tail }));
   });
 }
 
