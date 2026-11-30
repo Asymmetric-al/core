@@ -1083,5 +1083,110 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusedOrgB.ok).toBe(false);
         expect(refusedOrgB.code).toBe("P0002");
       }));
+
+    it("R2: gift_receipt_facts.issuer_tax_id is withheld from staff SELECT and non-exportable in field_policies", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '98-7654321' WHERE id = $1",
+          [fx.A.entity],
+        );
+        const intake = await giftIntake(db, fx.A, {
+          lines: [{ amount: 4000 }],
+        });
+        await pay(db, intake);
+        const gift = (await giftOf(db, intake.donationId))!;
+        const posted = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              gift.id,
+              await stagedUpdatedAt(gift.id as string),
+              randomUUID(),
+              "Posting eligible gift for R2 check",
+            ],
+          ),
+        );
+        expect(posted.receipt_fact_id).toBeTruthy();
+
+        await role(db, null);
+        const privs = (
+          await db.query(
+            `SELECT has_column_privilege('authenticated', 'public.gift_receipt_facts', 'issuer_tax_id', 'SELECT') AS tax,
+                    has_column_privilege('authenticated', 'public.gift_receipt_facts', 'receipt_number', 'SELECT') AS num,
+                    has_table_privilege('authenticated', 'public.gift_receipt_facts', 'SELECT') AS whole`,
+          )
+        ).rows[0]!;
+        expect(privs).toEqual({ tax: false, num: true, whole: false });
+
+        const selectTaxId = await asCaller(
+          db,
+          financeA,
+          "SELECT issuer_tax_id FROM public.gift_receipt_facts WHERE id = $1",
+          [posted.receipt_fact_id],
+        );
+        expect(selectTaxId.ok).toBe(false);
+        expect(selectTaxId.code).toBe("42501");
+
+        const selectSafeCols = await asCaller(
+          db,
+          financeA,
+          `SELECT id, posted_gift_id, receipt_number, donor_legal_name, issuer_legal_name, total_amount_cents
+             FROM public.gift_receipt_facts
+            WHERE id = $1`,
+          [posted.receipt_fact_id],
+        );
+        expect(selectSafeCols.ok).toBe(true);
+        expect(selectSafeCols.rows).toHaveLength(1);
+        expect(Number(selectSafeCols.rows[0]!.receipt_number)).toBe(1);
+
+        await role(db, null);
+        const fpRows = (
+          await db.query(
+            `SELECT surface, visible, editable, exportable
+               FROM public.field_policies
+              WHERE record_type = 'gift_receipt_facts'
+                AND field_key = 'issuer_tax_id'
+                AND tenant_id IS NULL
+              ORDER BY surface`,
+          )
+        ).rows;
+        expect(fpRows).toEqual([
+          {
+            surface: "donor",
+            visible: true,
+            editable: false,
+            exportable: false,
+          },
+          {
+            surface: "export",
+            visible: false,
+            editable: false,
+            exportable: false,
+          },
+          {
+            surface: "mission_control",
+            visible: true,
+            editable: false,
+            exportable: false,
+          },
+          {
+            surface: "missionary",
+            visible: false,
+            editable: false,
+            exportable: false,
+          },
+          {
+            surface: "public",
+            visible: false,
+            editable: false,
+            exportable: false,
+          },
+        ]);
+      }));
   },
 );
