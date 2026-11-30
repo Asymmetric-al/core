@@ -232,6 +232,20 @@ self-service topology is replaced by this Phase 16 line/cohort command contract.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-4a40220f3346282bd83b"></a>
+
+## An Organization-Level Fund Locks Its Legal Entity
+
+<!-- BEGIN CONTRACT {"id":"4a40220f3346282bd83b","name":"An Organization-Level Fund Locks Its Legal Entity"} -->
+
+Each organization-level fund MUST belong to exactly one Legal Entity. Once any gift or money record names the fund, its Legal Entity MUST NOT change. Giving through another Legal Entity requires a separate fund belonging to that entity.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-5170e83fc2e201e1c064"></a>
 
 ## Guest Giving Cover-Fees Use Gift Processing-Fee Policy

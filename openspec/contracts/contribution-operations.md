@@ -646,3 +646,38 @@ behind server-side boundaries.
 <!-- END CONTRACT -->
 
 <!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-f01a9e0bebccd871d18a"></a>
+
+## Staff Contribution Search Supports Gift Operations
+
+<!-- BEGIN CONTRACT {"id":"f01a9e0bebccd871d18a","name":"Staff Contribution Search Supports Gift Operations"} -->
+
+The Contribution Hub MUST support gift-first contribution search and filtering
+for operational investigation. Search and filters SHOULD include donor name,
+donor address/location, phone, gift date range, payment method, payment type,
+safe last-four, status, derived receipt/document/delivery outcome, refund
+state, designation, fund, missionary, project, batch, and other contribution
+fields when available. Receipt filters MUST compile against the Phase 7 facts,
+Phase 18 artifact, and Phase 6 delivery projections and MUST NOT read a mutable
+receipt-status column on the contribution.
+
+Provider identifier search and filtering, including Stripe PaymentIntent,
+charge, refund, webhook, and replay identifiers, MUST require
+`contributions.use_provider_actions`. Staff without that permission MUST stay on
+safe payment summaries, including safe last-four, brand, bank, status, and
+contact-based search inputs.
+
+Fund filtering MUST support an organization-level funds filter and exact Fund ID
+filtering over the same effective allocation that Reports reads from WP8b's one
+SQL effective-amount view, and MUST NOT read the legacy header fund field. A
+posted gift matches a fund when its effective amount in that fund is non-zero
+after every appended correction; it no longer matches a fund its entire amount
+was moved out of, and a gift partly moved matches both funds, each with its own
+effective amount. Ordinary fund filters MUST exclude reserved `fee_cover` lines.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
