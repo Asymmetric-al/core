@@ -53,6 +53,7 @@ function ProfileCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const workerName = workerLabel(revision);
+  const revisionTarget = `${revision.review_state === "approved" ? "approved revision" : "waiting revision"} for ${workerName}`;
   const image = custodyImageSource(`/api/media/${revision.photo_asset_id}`);
   const approve = async () => {
     setPending(true);
@@ -147,15 +148,15 @@ function ProfileCard({
                 size="sm"
                 disabled={pending}
                 focusableWhenDisabled
-                aria-label={`Approve ${workerName}`}
+                aria-label={`Approve ${revisionTarget}`}
                 onClick={() => void approve()}
               >
                 Approve
               </Button>
               <ReasonDialog
                 trigger="Reject"
-                triggerLabel={`Reject ${workerName}`}
-                title={`Reject ${workerName}`}
+                triggerLabel={`Reject ${revisionTarget}`}
+                title={`Reject ${revisionTarget}`}
                 description="Give a reason for rejecting this revision."
                 submitLabel="Reject revision"
                 onSubmit={(reason) => decideProfile(revision, "reject", reason)}
@@ -166,9 +167,13 @@ function ProfileCard({
             revision.review_state === "approved") && (
             <ReasonDialog
               trigger="Withdraw"
-              triggerLabel={`Withdraw ${workerName}`}
-              title={`Withdraw ${workerName}`}
-              description="Withdrawing this revision removes it from public profile reads."
+              triggerLabel={`Withdraw ${revisionTarget}`}
+              title={`Withdraw ${revisionTarget}`}
+              description={
+                revision.review_state === "approved"
+                  ? "Withdrawing this approved revision removes it from public profile reads."
+                  : "Withdrawing this waiting revision removes it from the review queue."
+              }
               submitLabel="Withdraw revision"
               onSubmit={(reason) => decideProfile(revision, "withdraw", reason)}
             />

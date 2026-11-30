@@ -471,7 +471,9 @@ it("reviews the displayed profile revision and selects its own policy path", asy
   mount();
   fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
   await screen.findByText("Working with families");
-  fireEvent.click(screen.getByRole("button", { name: "Approve River" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Approve waiting revision for River" }),
+  );
   await waitFor(() =>
     expect(sent).toContainEqual({
       method: "POST",
@@ -562,20 +564,18 @@ describe("profile review card worker identity (R3)", () => {
     expect(screen.getByText("Proposed public name")).toBeTruthy();
     expect(screen.getByText("Jordan Hale")).toBeTruthy();
     const approveBtn = screen.getByRole("button", {
-      name: "Approve Sam Rivera",
+      name: "Approve waiting revision for Sam Rivera",
     });
     const rejectBtn = screen.getByRole("button", {
-      name: "Reject Sam Rivera",
+      name: "Reject waiting revision for Sam Rivera",
     });
     const withdrawBtn = screen.getByRole("button", {
-      name: "Withdraw Sam Rivera",
+      name: "Withdraw waiting revision for Sam Rivera",
     });
     const policyBtn = screen.getByRole("button", {
       name: "Profile publication policy for Sam Rivera",
     });
-    expect(
-      screen.queryByRole("button", { name: "Approve Jordan Hale" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Jordan Hale/ })).toBeNull();
     expect(
       approveBtn.compareDocumentPosition(rejectBtn) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -660,22 +660,34 @@ describe("profile review card worker identity (R3)", () => {
       screen.queryByRole("button", { name: /Unnamed profile/ }),
     ).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Approve Alex Rivera" }),
+      screen.getByRole("button", {
+        name: "Approve waiting revision for Alex Rivera",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Approve Priya Nair" }),
+      screen.getByRole("button", {
+        name: "Approve waiting revision for Priya Nair",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Reject Alex Rivera" }),
+      screen.getByRole("button", {
+        name: "Reject waiting revision for Alex Rivera",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Reject Priya Nair" }),
+      screen.getByRole("button", {
+        name: "Reject waiting revision for Priya Nair",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Withdraw Alex Rivera" }),
+      screen.getByRole("button", {
+        name: "Withdraw waiting revision for Alex Rivera",
+      }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Withdraw Priya Nair" }),
+      screen.getByRole("button", {
+        name: "Withdraw waiting revision for Priya Nair",
+      }),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", {
@@ -687,5 +699,97 @@ describe("profile review card worker identity (R3)", () => {
         name: "Profile publication policy for Priya Nair",
       }),
     ).toBeTruthy();
+  });
+
+  it("A6: distinguishes waiting and approved decision buttons for the same worker so each Withdraw button names its revision", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const waitingId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+    const approvedId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+    const { sent } = stubServer({
+      profiles: () =>
+        Response.json({
+          revisions: [
+            {
+              id: waitingId,
+              ministry_assignment_id: WORKER,
+              display_name: "Sam Field",
+              story: "Waiting story",
+              tagline: "Waiting tagline",
+              review_state: "submitted",
+              photo_asset_id: null,
+              worker: {
+                display_name: "Sam Rivera",
+                public_alias: "Cedar",
+                security_level: "standard",
+                security_level_source: "manual",
+                do_not_publish: false,
+              },
+            },
+            {
+              id: approvedId,
+              ministry_assignment_id: WORKER,
+              display_name: "Sam Field",
+              story: "Approved live story",
+              tagline: "Live tagline",
+              review_state: "approved",
+              photo_asset_id: null,
+              worker: {
+                display_name: "Sam Rivera",
+                public_alias: "Cedar",
+                security_level: "standard",
+                security_level_source: "manual",
+                do_not_publish: false,
+              },
+            },
+          ],
+          hasMore: false,
+        }),
+      profileDecision: () => Response.json({ success: true }),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    await screen.findByText("Approved live story");
+
+    expect(
+      screen.queryAllByRole("button", { name: "Withdraw Sam Rivera" }),
+    ).toHaveLength(0);
+    expect(
+      screen.getByRole("button", {
+        name: "Approve waiting revision for Sam Rivera",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Reject waiting revision for Sam Rivera",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Withdraw waiting revision for Sam Rivera",
+      }),
+    ).toBeTruthy();
+    const withdrawApproved = screen.getByRole("button", {
+      name: "Withdraw approved revision for Sam Rivera",
+    });
+
+    fireEvent.click(withdrawApproved);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Pause live profile" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Withdraw revision" }),
+    );
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "POST",
+        url: "/api/admin/profile-revisions",
+        body: {
+          revisionId: approvedId,
+          decision: "withdraw",
+          reason: "Pause live profile",
+        },
+      }),
+    );
   });
 });
