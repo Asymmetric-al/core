@@ -1,23 +1,93 @@
 -- WP7 Profile (AL-2680). A ministry's submitted and approved public profile.
--- Release 8 continues reading and writing its existing profile fields. Nothing
--- is copied from a login photo, legacy cover or biography. A revision is saved
--- only by the new own-ministry command. The two filtered unique indexes give
--- an assignment at most one candidate and one approval.
--- Locks: catalog and table locks have a five-second acquisition limit. A
--- command locks tenant and membership, the own-placement key if applicable,
--- the worker's Party, then revisions. A restriction already has the Party lock.
--- Recovery: a replay after COMMIT stops on the existing revisions table. Check
--- to_regclass('public.ministry_profile_revisions') and the three command
--- signatures before following the missing-ledger procedure in docs/ops/release-job.md.
--- Down after the calling build is rolled back: restore authz.media_asset_candidates,
--- public.resolve_signed_in_media_access and authz.post_comment_author_names from
--- 20261129070000 and private.worker_public_name_for from 20261126010000. Drop
--- the new command wrappers, commands, computed columns, private helpers, photo
--- candidate function, four-argument media_use_is_live and restriction trigger
--- and function. Delete profile-only uses, drop media_uses.profile_revision_id
--- and restore post_id and content_version to NOT NULL. Delete the new field
--- policy rows and drop ministry_profile_revisions. This removes its revisions
--- and their uses. Storage objects and the login and worker rows stay.
+-- Release 8 and release 9 continue reading and writing their existing profile
+-- fields. Nothing is copied from a login photo, legacy cover or biography. A
+-- revision is saved only by the new own-ministry command. The two filtered
+-- unique indexes give an assignment at most one candidate and one approval.
+--
+-- Field-policy rows inserted: 65 rows in public.field_policies (12 columns on
+-- ministry_profile_revisions and 1 column profile_revision_id on media_uses,
+-- across 5 surfaces: mission_control, donor, missionary, public, export).
+--
+-- Locks at migration time (observed on PostgreSQL 17, in acquisition order,
+-- bounded by SET LOCAL lock_timeout = '5s'; no table is rewritten):
+-- 1. CREATE TABLE public.ministry_profile_revisions + indexes + RLS + policies:
+--    ACCESS EXCLUSIVE on public.ministry_profile_revisions; SHARE ROW EXCLUSIVE
+--    (with ACCESS SHARE) on public.tenants, public.missionaries and
+--    public.media_assets for the three foreign keys.
+-- 2. ALTER TABLE public.media_uses: ACCESS EXCLUSIVE on public.media_uses
+--    (adds nullable profile_revision_id, drops NOT NULL on post_id and
+--    content_version, adds FK, check and unique constraints).
+-- 3. CREATE TRIGGER parties_withdraw_profile: SHARE ROW EXCLUSIVE on
+--    public.parties.
+-- 4. Function definitions and comments: ACCESS SHARE on tables referenced by
+--    SQL function bodies (public.account_links, public.donors,
+--    public.ministry_media_uploads, public.post_comments, public.posts,
+--    public.profiles, public.parties) plus catalog/function object locks.
+-- 5. INSERT INTO public.field_policies (65 rows): ROW EXCLUSIVE on
+--    public.field_policies.
+-- Runtime command lock order: tenant and membership, the own-placement key if
+-- applicable, the worker's Party, then revisions (a restriction already holds
+-- the Party lock).
+--
+-- Recovery. A run lost between COMMIT and its ledger row stops on the next
+-- run at CREATE TABLE public.ministry_profile_revisions (42P07), rolling back.
+-- This file has committed when this read-only check returns true (false before
+-- it, never an error):
+-- Check begins
+--   SELECT pg_catalog.to_regclass('public.ministry_profile_revisions') IS NOT NULL
+--     AND pg_catalog.to_regprocedure('public.submit_profile_revision(uuid,text,text,text,uuid)') IS NOT NULL
+--     AND pg_catalog.to_regprocedure('public.withdraw_own_profile_revision(uuid,uuid)') IS NOT NULL
+--     AND pg_catalog.to_regprocedure('public.review_profile_revision(uuid,uuid,text,text)') IS NOT NULL
+--     AS committed;
+-- Check ends
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20261130010100.
+--
+-- Down (only after the build that calls these commands and projections is
+-- rolled back; one transaction): removes profile revisions and profile-only
+-- media_uses rows; storage objects and login/worker rows stay.
+-- Down begins
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   -- Restore functions replaced in place (use CREATE OR REPLACE FUNCTION):
+--   --   authz.media_asset_candidates: lines 445-502 of 20261129070000_wp7_2a_images.sql
+--   --   public.resolve_signed_in_media_access: lines 546-579 of 20261129070000_wp7_2a_images.sql
+--   --   authz.post_comment_author_names: lines 1215-1318 of 20261129070000_wp7_2a_images.sql
+--   --   private.worker_public_name_for + comment: lines 197-217 of 20261126010000_wp5_2r1_worker_names.sql
+--   --   comments on public.worker_public_name and public.post_author_public_name:
+--   --     lines 231-232 and 249-250 of 20261126010000_wp5_2r1_worker_names.sql
+--   DROP TRIGGER parties_withdraw_profile ON public.parties;
+--   DROP FUNCTION
+--     public.submit_profile_revision(UUID, TEXT, TEXT, TEXT, UUID),
+--     public.withdraw_own_profile_revision(UUID, UUID),
+--     public.review_profile_revision(UUID, UUID, TEXT, TEXT),
+--     tenant_guard.submit_profile_revision(UUID, TEXT, TEXT, TEXT, UUID),
+--     tenant_guard.withdraw_own_profile_revision(UUID, UUID),
+--     tenant_guard.review_profile_revision(UUID, UUID, TEXT, TEXT),
+--     public.worker_public_profile(public.missionaries),
+--     public.post_author_photo(public.posts),
+--     authz.approved_profile_photo_uses(UUID),
+--     private.approved_worker_profile(UUID, UUID),
+--     private.approve_profile_revision(UUID, UUID, UUID, UUID),
+--     private.lock_profile_party(UUID, UUID),
+--     private.withdraw_restricted_profile_revisions();
+--   DELETE FROM public.media_uses WHERE profile_revision_id IS NOT NULL;
+--   ALTER TABLE public.media_uses
+--     DROP CONSTRAINT media_use_subject,
+--     DROP CONSTRAINT media_uses_tenant_id_profile_revision_id_asset_id_fkey,
+--     DROP CONSTRAINT media_uses_tenant_id_profile_revision_id_asset_id_key,
+--     DROP COLUMN profile_revision_id,
+--     ALTER COLUMN post_id SET NOT NULL,
+--     ALTER COLUMN content_version SET NOT NULL;
+--   DELETE FROM public.field_policies
+--    WHERE tenant_id IS NULL
+--      AND (record_type = 'ministry_profile_revisions'
+--        OR (record_type = 'media_uses' AND field_key = 'profile_revision_id'));
+--   DROP TABLE public.ministry_profile_revisions;
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
+-- Down ends
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

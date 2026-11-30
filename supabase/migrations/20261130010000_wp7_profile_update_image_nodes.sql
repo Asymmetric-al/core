@@ -1,13 +1,43 @@
--- WP7 Profile (AL-2680, issue 2850 item 41). Only image nodes and image
--- attachments identify a custody asset. Keep the signature, owner and grants
--- of 20261129070000. Release 8 writes the same update fields as before.
--- Locks: the function's object lock only, bounded to five seconds.
--- Recovery: replay is idempotent. If the ledger row is missing after COMMIT,
--- verify pg_get_functiondef('authz.ministry_update_asset_ids(text,jsonb)'::regprocedure)
--- contains the image-type predicates in both branches, then follow the
--- missing-ledger procedure in docs/ops/release-job.md.
--- Down: restore the function body from 20261129070000 in one transaction
--- using CREATE OR REPLACE. No data or privilege changes need reversing.
+-- WP7 Profile (AL-2680, issue #2850 item 41). Keep SQL image extraction aligned
+-- with the update renderer by walking only content arrays from a type='doc'
+-- root and stopping at leaf image nodes, ignoring image-shaped objects inside
+-- attrs, marks or other keys.
+--
+-- Field-policy rows inserted: 0 (no rows are added to public.field_policies).
+--
+-- Locks at migration time (observed on PostgreSQL 17, bounded by
+-- SET LOCAL lock_timeout = '5s'): no table locks (pg_locks holds no
+-- non-catalog relation locks); takes only the catalog/function object lock
+-- while replacing authz.ministry_update_asset_ids(text, jsonb).
+--
+-- Recovery. This file replaces one function in place, so a second run after
+-- COMMIT succeeds idempotently (CREATE OR REPLACE FUNCTION). This file has
+-- committed when this read-only check returns true (false before it, never an
+-- error):
+-- Check begins
+--   SELECT COALESCE(
+--     (SELECT pg_catalog.pg_get_functiondef(p) LIKE '%WITH RECURSIVE nodes%'
+--        FROM (SELECT pg_catalog.to_regprocedure('authz.ministry_update_asset_ids(text,jsonb)') AS p) AS s
+--       WHERE p IS NOT NULL),
+--     false
+--   ) AS committed;
+-- Check ends
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20261130010000.
+--
+-- Down (after the calling build is rolled back; one transaction): restore
+-- authz.ministry_update_asset_ids(text, jsonb) from
+-- 20261129070000_wp7_2a_images.sql (lines 229-256, with CREATE OR REPLACE
+-- FUNCTION in place of CREATE FUNCTION). No rows or grants change.
+-- Down begins
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   -- Replace CREATE FUNCTION with CREATE OR REPLACE FUNCTION:
+--   -- lines 229-256 of 20261129070000_wp7_2a_images.sql
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
+-- Down ends
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
