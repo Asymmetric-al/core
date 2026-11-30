@@ -1011,6 +1011,7 @@ owner, security and grantees unchanged.
 
 | Function                                                                                                                     | Security | EXECUTE grantees (exact)               |
 | ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.is_own_line_gift(uuid, uuid, uuid, uuid)`                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb)`                                           | INVOKER  | `postgres` (owner), `service_role`     |
 | `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
@@ -1019,8 +1020,11 @@ owner, security and grantees unchanged.
 `20261130040000_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
 takes its organization from the verified host as `public.begin_line_gift` does
 and refuses `42501 host_not_admitted` without one; each guard function enters
-that organization first and runs only at READ COMMITTED. The check reads only
-the login's own gifts and stores at most one pause row per key in
+that organization first and runs only at READ COMMITTED. Both commands use
+`private.is_own_line_gift` as the one rule for the login's own gift: its one
+linked donor's, or one whose sealed contact row names this login as its actor.
+The check refuses terms that could not be given before it writes anything,
+reads only the login's own gifts and stores at most one pause row per key in
 `public.signed_in_repeat_checks` (forced row security, the guard's isolation
 policy, no API grant); the checked intake verifies the decision against that
 row and begins the gift through the unchanged `tenant_guard.begin_line_gift`.

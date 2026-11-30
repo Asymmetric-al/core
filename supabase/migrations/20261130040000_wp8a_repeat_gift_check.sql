@@ -127,6 +127,24 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION private.is_own_line_gift(
+  p_one_donor UUID,
+  p_login UUID,
+  p_gift_donor UUID,
+  p_gift_actor UUID
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT COALESCE((p_one_donor IS NOT NULL AND p_gift_donor = p_one_donor) OR p_gift_actor = p_login, false)
+$$;
+
+REVOKE ALL ON FUNCTION private.is_own_line_gift(UUID, UUID, UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.is_own_line_gift(UUID, UUID, UUID, UUID) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -152,7 +170,6 @@ DECLARE
   v_terms TEXT;
   v_want JSONB;
   v_party UUID;
-  v_linked BOOLEAN;
   v_donor UUID;
   v_donors INTEGER;
   v_gift RECORD;
@@ -312,9 +329,8 @@ BEGIN
     FROM public.account_links AS k
    WHERE k.tenant_id = p_tenant_id
      AND k.user_id = p_user_id;
-  v_linked := v_party IS NOT NULL;
 
-  IF v_linked THEN
+  IF v_party IS NOT NULL THEN
     SELECT pg_catalog.count(*)::INTEGER, (pg_catalog.array_agg(d.id))[1]
       INTO v_donors, v_donor
       FROM (
@@ -326,6 +342,7 @@ BEGIN
       ) AS d;
     IF v_donors > 1 THEN
       v_uncertain := 'multiple_donors';
+      v_donor := NULL;
     ELSIF v_donors = 0 THEN
       v_donor := NULL;
     END IF;
@@ -345,11 +362,7 @@ BEGIN
        WHERE d.tenant_id = p_tenant_id
          AND d.intake_format = 'line_based'
          AND d.created_at >= v_now - INTERVAL '24 hours'
-         AND (
-               (v_linked AND v_donor IS NOT NULL AND d.donor_id = v_donor)
-            OR (v_linked AND d.donor_id IS NULL AND c.actor_user_id = p_user_id)
-            OR (NOT v_linked AND c.actor_user_id = p_user_id)
-             )
+         AND private.is_own_line_gift(v_donor, p_user_id, d.donor_id, c.actor_user_id)
          AND (
                SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
                         pg_catalog.lower(i.fund_id::TEXT), pg_catalog.lower(i.missionary_id::TEXT), i.amount)
@@ -558,6 +571,9 @@ DECLARE
   v_prior UUID;
   v_result JSONB;
   v_stale UUID;
+  v_party UUID;
+  v_donor UUID;
+  v_donors INTEGER;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -622,26 +638,35 @@ BEGIN
       );
     END IF;
 
+    SELECT k.party_id
+      INTO v_party
+      FROM public.account_links AS k
+     WHERE k.tenant_id = p_tenant_id
+       AND k.user_id = v_user;
+    IF v_party IS NOT NULL THEN
+      SELECT pg_catalog.count(*)::INTEGER, (pg_catalog.array_agg(d.id))[1]
+        INTO v_donors, v_donor
+        FROM (
+          SELECT o.id
+            FROM public.donors AS o
+           WHERE o.tenant_id = p_tenant_id
+             AND o.party_id = v_party
+           LIMIT 2
+        ) AS d;
+      IF v_donors <> 1 THEN
+        v_donor := NULL;
+      END IF;
+    END IF;
+
     PERFORM 1
        FROM public.donations AS d
        JOIN public.donation_intake_contacts AS c
          ON c.tenant_id = d.tenant_id
         AND c.donation_id = d.id
-       LEFT JOIN public.account_links AS k
-         ON k.tenant_id = d.tenant_id
-        AND k.user_id = v_user
       WHERE d.tenant_id = p_tenant_id
         AND d.intake_format = 'line_based'
         AND d.created_at >= v_now - INTERVAL '24 hours'
-        AND (
-              c.actor_user_id = v_user
-           OR d.donor_id IN (
-                SELECT o.id
-                  FROM public.donors AS o
-                 WHERE o.tenant_id = p_tenant_id
-                   AND o.party_id = k.party_id
-              )
-            )
+        AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
       ORDER BY d.id
         FOR SHARE OF d;
 
@@ -651,21 +676,10 @@ BEGIN
       JOIN public.donation_intake_contacts AS c
         ON c.tenant_id = d.tenant_id
        AND c.donation_id = d.id
-      LEFT JOIN public.account_links AS k
-        ON k.tenant_id = d.tenant_id
-       AND k.user_id = v_user
      WHERE d.tenant_id = p_tenant_id
        AND d.intake_format = 'line_based'
        AND d.created_at >= v_now - INTERVAL '24 hours'
-       AND (
-             c.actor_user_id = v_user
-          OR d.donor_id IN (
-               SELECT o.id
-                 FROM public.donors AS o
-                WHERE o.tenant_id = p_tenant_id
-                  AND o.party_id = k.party_id
-             )
-           )
+       AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
        AND (
              SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
                       pg_catalog.lower(i.fund_id::TEXT), pg_catalog.lower(i.missionary_id::TEXT), i.amount)
