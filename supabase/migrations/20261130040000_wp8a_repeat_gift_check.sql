@@ -17,11 +17,10 @@
 --    public.check_signed_in_repeat_gift(host, ...), which takes the
 --    organization from the verified host as public.begin_line_gift does. Under
 --    the intake key's lock it answers existing when the key already began a
---    gift. Otherwise it reads the login's own gifts of the last 24 hours with
---    the same lines: by its donor (the one account link, exactly one donor on
---    its Party; more than one donor is uncertain) or, with no link, or for a
---    gift with no donor yet, by the actor recorded on the gift's sealed
---    contact row. A gift paid or processing within 15 minutes is a match; a
+--    gift. It refuses terms that could not be given (as the intake does)
+--    before anything else. Otherwise it reads the login's own gifts (5) of
+--    the last 24 hours with the same lines, never a cancelled one; more than
+--    one donor on the login's Party is uncertain. A gift paid or processing within 15 minutes is a match; a
 --    send whose outcome is unknown, an unread or unclear provider reading, a
 --    scan past its cap or a time it cannot place is uncertain; a decline, a
 --    cancellation, an unpaid abandonment or a request never sent is not. When
@@ -32,8 +31,9 @@
 -- 3. tenant_guard.begin_checked_line_gift(tenant, the intake's eleven
 --    arguments, decision) and its worker wrapper public.begin_checked_line_gift
 --    (host, ..., decision). Under the same lock: a key that already began a
---    gift replays it; clear refuses repeat_check_stale when a recorded match
---    now exists (its candidates locked FOR SHARE); confirmed_repeat and
+--    gift replays it; clear refuses repeat_check_stale when a recorded match,
+--    a late-payment case or a first send whose outcome is unknown now exists
+--    for the login's own gifts (the gifts and their requests locked FOR SHARE); confirmed_repeat and
 --    confirmed_unchecked need the unexpired pause row of this key, login and
 --    terms with the matching outcome (repeat_check_missing, _expired,
 --    _mismatch otherwise, 22023, nothing written). It then begins the gift
@@ -43,16 +43,49 @@
 -- 4. public.purge_intake_attempts() replaced: as 20261129040000 wrote it, and
 --    it also removes expired pause rows; it answers the rows it removed.
 --
--- Down:
+-- 5. private.is_own_line_gift(one donor, login, gift's donor, gift's actor):
+--    the one definition of "the person's own gift" both commands use: it
+--    belongs to the login's one linked donor, or its sealed contact row names
+--    this login as its actor, whether or not the login is linked today.
+--
+-- Locks: CREATE TABLE takes SHARE ROW EXCLUSIVE on public.tenants, then
+-- public.donations, for its two foreign keys, in that order, held to COMMIT;
+-- CREATE OR REPLACE takes public.purge_intake_attempts's object lock; the
+-- schema grant on tenant_guard rewrites its catalog row. lock_timeout = '5s'
+-- stops a run rather than let it queue behind live traffic.
+--
+-- Recovery. A run lost between its COMMIT and its ledger row stops on the next
+-- run at its first statement, CREATE TABLE public.signed_in_repeat_checks
+-- (42P07, relation already exists), rolling back and changing nothing. This
+-- file has committed when this read-only check is true (false, never an
+-- error, before it has):
+--   SELECT to_regprocedure('public.begin_checked_line_gift(text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)') IS NOT NULL
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20261130040000.
+--
+-- Down, an operator's last resort, only after the build that calls these
+-- functions is rolled back (the audit rows gift_repeat_checked stay):
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   LOCK TABLE public.signed_in_repeat_checks IN ACCESS EXCLUSIVE MODE;
+--   DO $$ BEGIN
+--     IF EXISTS (SELECT 1 FROM public.signed_in_repeat_checks WHERE expires_at > now()) THEN
+--       RAISE EXCEPTION 'repeat_checks_waiting'
+--         USING DETAIL = 'A signed-in giver is being asked; wait ten minutes and run again.';
+--     END IF;
+--   END $$;
 --   DROP FUNCTION public.begin_checked_line_gift(text, text, text, jsonb, bigint, text,
 --     boolean, text, jsonb, jsonb, uuid, text);
 --   DROP FUNCTION tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint,
 --     text, boolean, text, jsonb, jsonb, uuid, text);
 --   DROP FUNCTION public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb);
---   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(uuid, text, text, text, jsonb, bigint,
---     uuid, jsonb);
+--   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb);
+--   DROP FUNCTION private.is_own_line_gift(uuid, uuid, uuid, uuid);
 --   re-run, verbatim, 20261129040000's CREATE OR REPLACE of public.purge_intake_attempts;
 --   DROP TABLE public.signed_in_repeat_checks;
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
