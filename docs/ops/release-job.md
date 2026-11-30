@@ -234,29 +234,53 @@ Release 9 passed every gate and its health check, and thirteen route handlers
 answered an empty `500` on hosting. So, between the health check and the first
 promotion, the job asks every route handler of each staged app once.
 
-**The routes** come from the commit being released: every `route.ts` (or
-`.js`) under `apps/<app>/app/`. Route groups and parallel slots are dropped,
+**The routes** come from the commit being released: every `route` file under
+`apps/<app>/app/` with one of the five extensions the code matches (`.ts`,
+`.tsx`, `.js`, `.jsx`, `.mjs`). Route groups and parallel slots are dropped,
 private folders (`_name`) are skipped, a dynamic segment becomes
 `00000000-0000-0000-0000-000000000000`, and a catch-all becomes one segment,
-`x`. A new route is asked the day it is added. The one reviewed list of routes
-the probe cannot ask is `UNASKABLE` in `scripts/release/route-probe.mjs`, each
-with its reason; it is empty.
+`x`. Two files that would be asked on one path stop the job with both named. A
+new route is asked the day it is added. The one reviewed list of routes the
+probe cannot ask is `UNASKABLE` in `scripts/release/route-probe.mjs`, each with
+its reason; it is empty.
+
+**What it does not ask:** pages and layouts; metadata files such as
+`apple-icon.tsx` and `manifest.ts`; and routes a build adds that are not files
+under `app/`, such as the `withEve` routes under `/eve/v1/`.
 
 **Each ask** is:
 
 - a `GET` with no body, no session and no redirect followed;
-- under the app's prefix, with the project's `x-vercel-protection-bypass` header;
-- six at a time, with a 20-second timeout, so that even if every route hung, one app would take at most about 26 minutes, inside the deploy job's 150;
-- repeated once after a network failure, never after an answer.
+- under the app's prefix, on the deployment's own origin only;
+- with the project's `x-vercel-protection-bypass` header, sent only over `https` to that origin (an address that resolves elsewhere fails, with nothing sent);
+- six at a time, with a 20-second timeout;
+- asked once more after a network failure, a `502`, a `504` or a `503` that is not the route's own, never after another answer.
+
+**One time budget:** the probe has six minutes for the whole release. Two
+hundred and thirty healthy routes answer in well under one, and a cold function
+gets its second ask. When the budget is spent, every route not yet asked fails
+the probe as not asked, and nothing is promoted. So, even if every route hung,
+the probe takes at most six minutes for one app or for three. The deploy job's
+worst case is then about 123 of its 150 minutes (the comment in
+`.github/workflows/release.yml`), and the live checks keep their headroom.
 
 **The verdict:**
 
+- A status outside `100` to `599` is no answer.
 - Below `500` is an answer: `200`, `307`, `401`, `403`, `404` and `405` alike.
-- A `503` whose body is the route's own JSON object (`application/json`, no `x-vercel-error` header) is the route saying it is not available.
+- A `503` whose body is the route's own JSON object (`application/json`, no `x-vercel-error` header), judged whatever its length, is the route saying it is not available.
 - Everything else of `500` or above fails: an empty body, a body that is not the route's own JSON, any `500`, `501`, `502` or `504`, and no answer.
 
 On production at release 9, 217 routes answered below `500` and the thirteen
 crashes answered an empty `500`; no route answered a designed `5xx`.
+
+**With `CORE_SERVE_UNDER_PATHS` on**, each app's proxy answers an unstamped
+request on the deployment's own address with an empty `403` or `404` before most
+handlers load. The probe still asks, and a `5xx` still stops the promotion, but
+it never says "passed". Its line reads
+`<app>: the route probe asked <n> routes; with CORE_SERVE_UNDER_PATHS on, the front answers before most handlers load, so this is not proof that they load.`
+Before the switch goes on, the probe needs a way through the front (issue
+2874; on gate 13's list). No new secret reaches the release job for it here.
 
 **Run it by hand** against any deployment, a development or preview one
 included:
@@ -266,8 +290,11 @@ node scripts/release/vercel-release.mjs probe --app <app> --url <deployment-url>
 ```
 
 Pass that project's bypass secret as `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET`
-and the release's `CORE_SERVE_UNDER_PATHS`. It exits `1` and names each route
-that failed.
+and the release's `CORE_SERVE_UNDER_PATHS`. It first proves that it reached the
+app (the migration health route answers with its detail, in the release's
+switch state, as the job's health check requires), and otherwise stops before
+asking any route. With the protection value set, it refuses a `--url` that is
+not `https`. It exits `1` and names each route that failed.
 
 The probe only reads the staged deployment and stops its own job. It never
 cancels, re-runs or starts a workflow run. A CI run cancelled on a commit
@@ -278,9 +305,16 @@ checks is green.
 ### If the route probe stops a promotion
 
 The job ends red with
-`<app>: the route probe stopped the promotion: <route> answered <why>, ...; not promoted.`
-before any app is promoted. That is the state a failed health check leaves
-(step 6: "A failed build or check promotes nothing."):
+`<app>: the route probe stopped the promotion: <route> <what happened>, ...; not promoted.`
+before any app is promoted. `<what happened>` is one of:
+
+- `answered HTTP <status> ...`;
+- `gave no answer`;
+- `was not asked: the probe's time budget was spent`;
+- `resolves outside the deployment's origin; nothing was sent`.
+
+That is the state a failed health check leaves (step 6: "A failed build or
+check promotes nothing."):
 
 - the database is migrated;
 - every production domain serves the build it served before;
@@ -292,14 +326,15 @@ before any app is promoted. That is the state a failed health check leaves
 2. **A route that crashes again** (an empty `500` most often) is a defect in the
    commit. Fix it on `develop` and release the fix. A dispatch of the same
    commit fails the same way.
-3. **A route that answers on the second ask** (a transient hosting failure, or
-   no answer) needs nothing fixed. Dispatch **Release** anew from branch
+3. **A route that answers by hand** (a transient hosting failure, no answer, or
+   a spent budget) needs nothing fixed. Dispatch **Release** anew from branch
    `production`, with operation `release` and the same `apps` value. Never
    **Re-run all jobs** or **Re-run failed jobs**, as in
    [If a promotion fails part way](#if-a-promotion-fails-part-way).
 4. **A route that answers a designed `5xx` without a session** and cannot answer
    its own `503` JSON goes into `UNASKABLE`, with its reason, in a reviewed pull
    request. Never add a route there to pass a release.
+5. **Two route files on one path** are fixed in the commit: rename one.
 
 ### If a promotion fails part way
 
