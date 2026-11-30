@@ -276,3 +276,100 @@ test("an existing login's invitation asks that login to sign in first in the sam
     for (const context of contexts) await context.close();
   }
 });
+
+test("change of sign-in e-mail on the organization's name: the settings ask for both links, a press signed out spends nothing, the address changes only after both are confirmed in the signed-in browser, the old address is told, and no request leaves the organization's name", async ({
+  browser,
+}) => {
+  const contexts: BrowserContext[] = [];
+  const hosts = new Set<string>();
+  const elsewhere = new Set<string>();
+  const open = opener(browser, contexts);
+  const fresh = async () => {
+    const context = await open();
+    context.on("request", (request) => {
+      const url = new URL(request.url());
+      hosts.add(url.host);
+      if (url.hostname !== NAME)
+        elsewhere.add(
+          `${url.host} ${request.resourceType()} ${request.method()} ${url.pathname} ${request.isNavigationRequest()}`,
+        );
+    });
+    return context;
+  };
+  try {
+    const email = `n2on-change-${tag()}@donors.test`;
+    const password = await register(fresh, email);
+    const userId = sql(
+      `SELECT id FROM auth.users WHERE email = ${quote(email)}`,
+    );
+    const newEmail = `n2on-changed-${tag()}@donors.test`;
+    created.push(newEmail);
+
+    const signedIn = await fresh();
+    const page = await signedIn.newPage();
+    await signInWith(page, "/login", email, password);
+    await page.goto("/donor-dashboard/settings");
+    await page.getByRole("tab", { name: /security/i }).click();
+    const form = page.getByRole("form", { name: "Change sign-in e-mail" });
+    await form.getByLabel("New sign-in e-mail").fill(newEmail);
+    await form.getByLabel("Current password").fill(password);
+    await form.getByRole("button", { name: "Send confirmation links" }).click();
+    await expect(form.getByRole("status")).toHaveText(
+      "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+    );
+
+    const toCurrent = await mailed(email, 2);
+    expect(toCurrent.body.subject).toBe(
+      "Confirm the change of your sign-in e-mail",
+    );
+    const toNew = await mailed(newEmail);
+    expect(toNew.body.subject).toBe("Confirm your new sign-in e-mail");
+    const current = linkIn(toCurrent, "");
+    const next = linkIn(toNew, "");
+
+    const outsider = await (await fresh()).newPage();
+    expect(await press(outsider, next.link, next.path)).toBe(401);
+    await expect(
+      outsider.getByRole("heading", { name: "Sign in to continue" }),
+    ).toBeVisible();
+
+    expect(await press(page, current.link, current.path)).toBe(200);
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(
+      page.getByRole("heading", { name: "One more step" }),
+    ).toBeVisible();
+    expect(
+      sql(`SELECT email FROM auth.users WHERE id = '${userId}'`),
+      "one link alone changes nothing",
+    ).toBe(email);
+
+    expect(await press(page, next.link, next.path)).toBe(200);
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Your sign-in e-mail is changed" }),
+    ).toBeVisible();
+    expect(sql(`SELECT email FROM auth.users WHERE id = '${userId}'`)).toBe(
+      newEmail,
+    );
+
+    const notice = await mailed(email, 3);
+    expect(notice.body.subject).toBe("Your sign-in e-mail was changed");
+    expect(notice.body.text).not.toMatch(/https?:\/\//);
+
+    const check = await (await fresh()).newPage();
+    expect(await signInWith(check, "/login", newEmail, password)).toMatch(
+      /^\/donor-dashboard(\/|$)/,
+    );
+    expect(
+      [...hosts].some((host) => new URL(`http://${host}`).hostname === NAME),
+    ).toBe(true);
+    expect(
+      [...elsewhere].filter(
+        (entry) => !/^\S+ fetch GET \/rest\/v1\/\S+ false$/.test(entry),
+      ),
+      "no page, redirect, mail link or Auth call leaves the organization's name; the only other request is the page's own Data API read",
+    ).toEqual([]);
+  } finally {
+    for (const context of contexts) await context.close();
+  }
+});
