@@ -1037,13 +1037,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("AL-2671 N4 1b fix round R8: with the switch on, the accept route sends the verified name's organization through the data API; on another organization's name the command refuses the invitation (403 INVITATION_INVALID) and nothing is written, and on its own name it accepts", async () => {
+    it("AL-2671 N4 1b fix round R8: with the switch on, the accept route sends the verified name's organization through the data API; on another organization's name the command refuses the invitation (403 INVITATION_INVALID) and nothing is written, and on its own name it accepts (N4 2b: the invitation is made with the switch off, since with it on the route mails the link and answers none)", async () => {
       const previous = process.env.CORE_SERVE_UNDER_PATHS;
-      process.env.CORE_SERVE_UNDER_PATHS = "1";
       try {
         const w = await newWorker("Worker Limpkin");
         const person = await freshLogin("limpkin");
         const { link } = await invited(w.worker, person.email);
+        process.env.CORE_SERVE_UNDER_PATHS = "1";
         const before = await ties(w.party, person.userId);
         const refused = await accept(person.bearer, link, TB);
         expect(refused.status).toBe(403);

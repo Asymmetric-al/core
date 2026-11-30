@@ -238,7 +238,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
                case when $4 = 'operator_handoff' then 'operator_admin_invite' else 'member_invite' end,
                $4, $5, $6, 'n4 2b fixture', now() - $7::interval, now() + $8::interval, $9,
                case when $9 = 'revoked' then now() end)
-       returning expires_at`,
+       returning selector`,
       [
         options.tenant ?? tenantA,
         email,
@@ -251,7 +251,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         options.status ?? "issued",
       ],
     );
-    return rows[0].expires_at as Date;
+    return rows[0].selector as string;
   }
 
   const trackWindowKey = (key: string) => windowKeys.add(key.trim());

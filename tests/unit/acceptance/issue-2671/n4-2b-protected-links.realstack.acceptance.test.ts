@@ -139,10 +139,29 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role
            from pg_proc p
           where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
-            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient', 'home_name_generation')
+            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient', 'home_name_generation', 'invitation_home_generation')
           order by 1`,
       );
       expect(calls.rows).toHaveLength(8);
+      expect(
+        calls.rows
+          .map((row) => row.signature)
+          .filter((signature) => /generation/.test(signature)),
+      ).toEqual([
+        "invitation_home_generation(text,text)",
+        "tenant_guard.home_name_generation(uuid,text)",
+      ]);
+      const columns = await admin.query(
+        `select c.column_name::text as name,
+                has_column_privilege('service_role', 'public.membership_invitations', c.column_name, 'SELECT') as readable
+           from information_schema.columns c
+          where c.table_schema = 'public' and c.table_name = 'membership_invitations'
+          order by 1`,
+      );
+      expect(
+        columns.rows.filter((row) => row.readable).map((row) => row.name),
+        "service_role reads an invitation's selector and organization alone",
+      ).toEqual(["selector", "tenant_id"]);
       for (const row of calls.rows)
         expect(row, row.signature).toMatchObject({
           anon: false,
@@ -604,23 +623,37 @@ describe.skipIf(!ADMIN_URL)(
       expect(await admit(g.A2, "staff", invited.email)).toBe(false);
     });
 
-    it("gives the generation of the organization's home name for a surface it serves in the state it needs, and none otherwise", async () => {
-      const home = (tenant: string, surface: string) =>
+    it("gives, for an invitation's selector, the generation of its organization's home name for a surface it serves in the state it needs, and none otherwise, taking no organization from its caller", async () => {
+      const home = (selector: string, surface: string) =>
         asService(
           async (c) =>
             (
-              await c.query("select public.home_name_generation($1, $2) as r", [
-                tenant,
-                surface,
-              ])
+              await c.query(
+                "select public.invitation_home_generation($1, $2) as r",
+                [selector, surface],
+              )
             ).rows[0].r as string | null,
         );
-      expect(Number(await home(f.tenantA, "staff"))).toBe(g.A);
-      expect(Number(await home(f.tenantA, "missionary"))).toBe(g.A);
-      expect(Number(await home(f.tenantC, "staff"))).toBe(g.C);
-      expect(await home(f.tenantC, "missionary")).toBeNull();
-      expect(await home(f.tenantB, "missionary")).toBeNull();
-      expect(await home(randomUUID(), "staff")).toBeNull();
+      const inA = await f.invitation(
+        `home-a-${randomUUID()}@example.test`,
+        "staff",
+      );
+      const inB = await f.invitation(
+        `home-b-${randomUUID()}@example.test`,
+        "staff",
+        { tenant: tenantB },
+      );
+      const inC = await f.invitation(
+        `home-c-${randomUUID()}@example.test`,
+        "staff",
+        { tenant: tenantC },
+      );
+      expect(Number(await home(inA, "staff"))).toBe(g.A);
+      expect(Number(await home(inA, "missionary"))).toBe(g.A);
+      expect(Number(await home(inC, "staff"))).toBe(g.C);
+      expect(await home(inC, "missionary")).toBeNull();
+      expect(await home(inB, "missionary")).toBeNull();
+      expect(await home("u".repeat(43), "staff")).toBeNull();
     });
 
     it("answers, when a sealed landing opens, whether its login still awaits confirmation", async () => {

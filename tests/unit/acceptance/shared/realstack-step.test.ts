@@ -319,6 +319,7 @@ const REAL_DATABASE_FILES = [
     // #2714 (AL-2671 stage 1): run by the program step's glob.
     "issue-2671/n4-1b-accept-on-name.realstack",
     "issue-2671/n4-2a-protected-links.realstack",
+    "issue-2671/n4-2b-protected-links.realstack",
     "issue-2671/n4-sign-in-limits.realstack",
     "issue-2672/role-change-command.realstack",
     "issue-2672/staged-gift-allocations.realstack",

@@ -23,7 +23,7 @@ import {
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
-  homeNameGeneration,
+  invitationHomeGeneration,
   issueProtectedLink,
   openProtectedLanding,
   pressProtectedLink,
@@ -418,22 +418,26 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
     });
   });
 
-  it("reads the generation of the organization's home name for a surface, or none", async () => {
+  it("reads, by an invitation's selector and never by an organization, the generation of the organization's home name for a surface, or none", async () => {
     admin.answer = 42;
-    expect(await homeNameGeneration("tenant-1", "missionary")).toBe(42);
+    expect(await invitationHomeGeneration("i".repeat(43), "missionary")).toBe(
+      42,
+    );
     expect(admin.calls[0]).toEqual([
-      "home_name_generation",
-      { p_tenant_id: "tenant-1", p_surface: "missionary" },
+      "invitation_home_generation",
+      { p_invitation_selector: "i".repeat(43), p_surface: "missionary" },
     ]);
     admin.answer = "43";
-    expect(await homeNameGeneration("tenant-1", "staff")).toBe(43);
+    expect(await invitationHomeGeneration("i".repeat(43), "staff")).toBe(43);
     for (const answer of [null, 0, -1, "x", 1.5]) {
       admin.answer = answer;
-      expect(await homeNameGeneration("tenant-1", "staff")).toBeNull();
+      expect(
+        await invitationHomeGeneration("i".repeat(43), "staff"),
+      ).toBeNull();
     }
     admin.error = { message: "down" };
     await expect(
-      homeNameGeneration("tenant-1", "staff"),
+      invitationHomeGeneration("i".repeat(43), "staff"),
     ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
   });
 });

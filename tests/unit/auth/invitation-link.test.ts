@@ -20,7 +20,7 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  homeNameGeneration: h.home,
+  invitationHomeGeneration: h.home,
   admitLinkRecipient: h.admit,
   issueProtectedLink: h.issue,
   takeLinkIssuanceLease: h.lease,
@@ -98,7 +98,7 @@ afterEach(() => {
 describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the organization's name", () => {
   it("admits the address on the stored home name of the invited surface before any provider call, and mails from the organization's sender a doorway link sealed to the invitation itself", async () => {
     expect(await deliver()).toBe("sent");
-    expect(h.home).toHaveBeenCalledWith(TENANT, "staff");
+    expect(h.home).toHaveBeenCalledWith(INVITATION.selector, "staff");
     expect(h.admit).toHaveBeenCalledWith(
       7,
       "staff",
@@ -157,7 +157,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
   it("sends a missionary's invitation to the missionary workspace, and an address whose login is confirmed to the login it has, naming no recipient", async () => {
     h.token.mockResolvedValue(null);
     expect(await deliver({ role: "missionary" })).toBe("sent");
-    expect(h.home).toHaveBeenCalledWith(TENANT, "missionary");
+    expect(h.home).toHaveBeenCalledWith(INVITATION.selector, "missionary");
     const issued = h.issue.mock.calls[0]![0];
     expect(issued).toMatchObject({
       surface: "missionary",
