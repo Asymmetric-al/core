@@ -84,9 +84,9 @@ MUST lead into this same hub.
 
 ### Requirement: Staff Contribution Search Supports Gift Operations
 
-The Contribution Hub MUST support gift-first contribution search and filtering for operational investigation. Fund filtering MUST support an organization-level funds filter and exact Fund ID filtering across posted allocation lines rather than legacy header fund fields, excluding reserved fee-cover lines from ordinary fund filters.
+The Contribution Hub MUST support gift-first search and filtering for operational investigation. Fund filtering MUST support organization-level funds and exact Fund ID filters over WP8b's one SQL effective-amount view (never legacy header fund fields), matching posted gifts with non-zero non-fee-cover effective amount after corrections.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-2683929f9007c62a7463` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-f01a9e0bebccd871d18a` MUST apply without exception.
 
 #### Scenario: Staff has incomplete donor information
 
@@ -102,8 +102,23 @@ Every clause in `openspec/contracts/contribution-operations.md#contract-2683929f
 
 - GIVEN posted gifts include single-line and split-line gifts allocated to organization-level funds with null legacy header `fund_id`
 - WHEN authorized staff apply the Organization funds filter chip or filter by `?fundId=<id>`
-- THEN Contribution Hub returns every matching gift based on its posted allocation lines
+- THEN Contribution Hub returns every posted gift whose non-fee-cover effective amount in the filtered fund scope is non-zero in WP8b's one SQL effective-amount view (never reading legacy header `fund_id`)
 - AND totals and counts match Reports for the same filter scope
+
+#### Scenario: A full reallocation removes a gift from the source fund filter and includes it in the destination
+
+- GIVEN a posted gift of 100 is allocated to fund A and an appended correction moves all 100 from fund A to fund B
+- WHEN authorized staff filter Contribution Hub by fund A and then by fund B and compare with Reports
+- THEN filtering for fund A does not return the gift and fund A's total excludes it
+- AND filtering for fund B returns the gift and fund B's total includes 100
+- AND the gift counts and totals in Contribution Hub equal those in Reports for both fund A and fund B
+
+#### Scenario: A partial reallocation matches both funds with each fund's effective amount
+
+- GIVEN a posted gift of 100 is allocated to fund A and an appended correction moves 40 to fund B while 60 remains in fund A
+- WHEN authorized staff filter Contribution Hub by fund A and then by fund B and compare with Reports
+- THEN filtering for fund A returns the gift with an effective amount of 60 for fund A and filtering for fund B returns the gift with an effective amount of 40 for fund B
+- AND the gift counts and totals in Contribution Hub equal those in Reports for both fund A and fund B
 
 #### Scenario: Reserved fee-cover lines stay excluded from ordinary fund filters
 

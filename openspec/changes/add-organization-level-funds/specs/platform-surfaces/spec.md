@@ -4,9 +4,9 @@
 
 ### Requirement: Mission Control As The Staff Operations Surface
 
-Mission Control SHALL be the main staff operations console and the most heavily used daily surface in the platform. It MUST show one curated set on Reports, Home and first in `Mod+K`. The set contains four to six funds unless the organization has fewer than four active organization-level funds.
+Mission Control SHALL be the main staff operations console and the most heavily used daily surface in the platform. It MUST show one curated set of at most six active organization-level funds on Reports, Home, and first in `Mod+K`, with no enforced minimum; closing a pinned fund MUST remove its pin atomically without auto-pinning another.
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-c6778c013983cbcf2566` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-15a417f5fe028fd996be` MUST apply without exception.
 
 #### Scenario: A new capability carries operational depth
 
@@ -20,7 +20,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-c6778c013983cb
 
 #### Scenario: Leadership and staff reach curated organization-level funds without sidebar clutter
 
-- GIVEN an organization has pinned a curated set of 4 to 6 organization-level funds
+- GIVEN an organization has pinned a curated set of one to six active organization-level funds
 - WHEN authorized staff with `admin.reports.view` open Reports, Home, or `Mod+K` search
 - THEN Reports displays the Organization funds strip above charts and the fund grid with an All / Organization funds filter
 - AND Home displays a compact Organization funds shortcut strip beside QuickActionsRow linking to Reports and filtered contributions
@@ -33,12 +33,20 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-c6778c013983cb
 - WHEN an authorized administrator tries to pin another
 - THEN the governed command refuses the seventh pin and keeps the existing six in order
 
-#### Scenario: Fewer than four funds are pinned
+#### Scenario: Fewer than four funds or zero funds are pinned
 
-- GIVEN an organization has three active organization-level funds
-- WHEN the administrator pins all three
-- THEN all three shortcuts are allowed
-- AND once a fourth fund is active, saving a set of only three is refused
+- GIVEN an organization has five active organization-level funds
+- WHEN an authorized administrator saves two pins, or removes all pins so zero remain
+- THEN the governed command accepts both sets with no enforced minimum
+- AND when zero funds are pinned, Reports omits the strip and shows its charts, `FundsGrid`, and the All / Organization funds filter, Home omits the strip beside `QuickActionsRow`, and `Mod+K` omits the curated strip while still searching all active organization-level funds
+
+#### Scenario: A pinned fund is closed
+
+- GIVEN an organization has five active organization-level funds with four pinned in a chosen order
+- WHEN an authorized administrator closes one of the pinned funds with a non-blank reason
+- THEN the governed close command closes the fund and removes its pin atomically in the same audit row
+- AND the remaining three pinned funds keep their relative order with no fund re-pinned automatically
+- AND Reports, Home, and `Mod+K` show those remaining three pinned funds in order
 
 #### Scenario: Organization-level fund cards remain accessible on keyboard and narrow screens
 

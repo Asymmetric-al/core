@@ -4,14 +4,21 @@
 
 ### Requirement: Organization-Level Funds Are Ordinary Funds With Explicit Visibility And Restriction Class
 
-Every organization-level fund MUST be an ordinary fund with its own Fund ID, an explicit organization-level kind distinct from missionary and reserved system funds, a three-state public visibility (`listed`, `direct_link_only`, or `hidden`) separate from active or closed status, and a restriction class (`unrestricted` by default, or `purpose_restricted`). Tenant provisioning and backfill MUST create one hidden starter organization-level fund per Legal Entity.
+Every organization-level fund MUST be an ordinary fund with its own Fund ID, explicit organization-level kind (distinct from missionary and reserved funds), three-state visibility (`listed`, `direct_link_only`, `hidden`) separate from status, and restriction class (`unrestricted` default, or `purpose_restricted`). Every creation of a Legal Entity MUST create its hidden starter fund in the same transaction via the one creation path; idempotent backfill MUST cover every existing Legal Entity.
 
-#### Scenario: A new organization is provisioned or an existing organization is backfilled
+#### Scenario: A new organization is provisioned or existing Legal Entities are backfilled
 
-- GIVEN an organization is provisioned with a Legal Entity or an existing organization has Legal Entities without a starter organization-level fund
-- WHEN provisioning or the backfill migration runs
-- THEN each Legal Entity receives one active starter organization-level fund with its own Fund ID, organization-level kind, `unrestricted` restriction class, and `hidden` public visibility
-- AND that starter fund does not appear on any public giving choice list until authorized staff name and list it
+- GIVEN an organization is provisioned with a Legal Entity or existing Legal Entities (including seeded local ones) lack a starter organization-level fund
+- WHEN provisioning or the idempotent backfill migration runs (including if re-run)
+- THEN each Legal Entity has one active starter organization-level fund with its own Fund ID, organization-level kind, `unrestricted` restriction class, and `hidden` public visibility created in the same transaction
+- AND a seeded local stack and a backfilled hosted database end in the same state, with the starter fund omitted from every public giving choice list until authorized staff name and list it
+
+#### Scenario: A Legal Entity is created through the single Legal Entity creation path
+
+- GIVEN any flow creates a Legal Entity, whether during tenant provisioning or when a later capability adds a Legal Entity to an existing organization
+- WHEN that Legal Entity is created through the shared Legal Entity creation function
+- THEN its active, `hidden`, `unrestricted` starter organization-level fund is created in the same database transaction with its own Fund ID
+- AND if starter-fund creation fails, the transaction rolls back so no Legal Entity exists without its starter organization-level fund
 
 #### Scenario: A donor gives to an explicitly chosen organization-level fund
 

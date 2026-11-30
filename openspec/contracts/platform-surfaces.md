@@ -123,6 +123,50 @@ engine, provider log, sent-mail archive, or business-record owner.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-15a417f5fe028fd996be"></a>
+
+## Mission Control As The Staff Operations Surface
+
+<!-- BEGIN CONTRACT {"id":"15a417f5fe028fd996be","name":"Mission Control As The Staff Operations Surface"} -->
+
+Mission Control SHALL be the main staff operations console and the most heavily
+used daily surface in the platform. It MUST serve as the control center for the
+organization's operations and the conceptual home of operational depth.
+Mission Control MUST NOT be modeled as a Site.
+
+Mission Control MUST carry the deepest staff capabilities across CRM,
+contributions, Support Hub, communications, reporting, content administration,
+documents, mobilization, automations, and tenant configuration. Support Hub
+SHALL be conceptually anchored in Mission Control as the staff home for
+support conversations and inbound email routing.
+
+Mission Control MUST NOT be treated as optional back-office overflow. When a
+capability carries organization-wide operational depth, staff control,
+exception-handling, or administrative truth, its first conceptual home SHALL be
+Mission Control.
+
+Mission Control MUST own organization-level fund setup and show the same
+organization-curated set of at most six active organization-level funds on
+Reports, Home, and first in `Mod+K`. Four to six funds is the size the surfaces
+are designed for, and it is not enforced as a minimum: zero to six pins are
+valid. With zero pins, Reports omits the strip and shows its charts,
+`FundsGrid`, and the All / Organization funds filter; Home omits the strip
+beside `QuickActionsRow`; and `Mod+K` omits the curated strip while still
+allowing staff to search all active organization-level funds by name or
+"general fund". The governed pin command MUST refuse a seventh pin. Only an
+active fund MAY hold a pin; closing a pinned fund MUST remove its pin in the
+same governed command and the same audit row, preserving the order of the
+remaining pins and auto-pinning no replacement. After any curated set, staff
+MAY search all active organization-level funds by name or "general fund" in
+`Mod+K`. The global sidebar MUST exclude individual fund entries, and the
+missionary workspace MUST exclude organization-level fund views and setup.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-1c179417981876bc378c"></a>
 
 ## Agent Programmatic Access Through Remote MCP And CLI Is First-Class
@@ -766,36 +810,6 @@ The Page editor SHALL organize only compatible tenant-enabled roles into the
 five quiet groups `Basics`, `Story`, `Media`, `Support & giving`, and `Updates`.
 It SHALL NOT expose generic layout, schema, permission, workflow, or publication
 controls to contributors.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-c6778c013983cbcf2566"></a>
-
-## Mission Control As The Staff Operations Surface
-
-<!-- BEGIN CONTRACT {"id":"c6778c013983cbcf2566","name":"Mission Control As The Staff Operations Surface"} -->
-
-Mission Control SHALL be the main staff operations console and the most heavily
-used daily surface in the platform. It MUST serve as the control center for the
-organization's operations and the conceptual home of operational depth.
-Mission Control MUST NOT be modeled as a Site.
-
-Mission Control MUST carry the deepest staff capabilities across CRM,
-contributions, Support Hub, communications, reporting, content administration,
-documents, mobilization, automations, and tenant configuration. Support Hub
-SHALL be conceptually anchored in Mission Control as the staff home for
-support conversations and inbound email routing.
-
-Mission Control MUST NOT be treated as optional back-office overflow. When a
-capability carries organization-wide operational depth, staff control,
-exception-handling, or administrative truth, its first conceptual home SHALL be
-Mission Control.
-
-Mission Control MUST own organization-level fund setup and show the same organization-curated set of four to six active organization-level funds on Reports, Home, and first in `Mod+K`. Fewer than four shortcuts are allowed only while the organization has fewer than four active organization-level funds. The governed pin command MUST refuse a seventh pin. After the curated set, staff MAY search all active organization-level funds by name or "general fund" in `Mod+K`. The global sidebar MUST exclude individual fund entries, and the missionary workspace MUST exclude organization-level fund views and setup.
 
 <!-- END CONTRACT -->
 
