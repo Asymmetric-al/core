@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeStoredPostContent } from "../../../../../packages/api/src/posts/content";
+import {
+  normalizeStoredPostContent,
+  postContentHasSubstance,
+} from "../../../../../packages/api/src/posts/content";
 import { forReader } from "../../../../../packages/api/src/posts/select";
 import {
   postUpdateSchema,
@@ -77,3 +80,24 @@ describe("WP7 2a: an update names custody images only, and readers are given not
     }
   });
 });
+
+it.each([
+  ["<p>&nbsp;<br></p>", false],
+  ["<picture><source></picture>", false],
+  ["<video></video><input type=image>", false],
+  ["<img alt=it's>", false],
+  ["<fo<fo<bar>o>o>", false],
+  ["News <img alt=it's>", true],
+  ["<strong>1 &lt; 2</strong>", true],
+])(
+  "uses the surviving visible text to validate a legacy update: %s",
+  (input, expected) => {
+    expect(postContentHasSubstance(String(input))).toBe(expected);
+    expect(postWriteSchema.safeParse({ content: input }).success).toBe(
+      expected,
+    );
+    expect(postUpdateSchema.safeParse({ content: input }).success).toBe(
+      expected,
+    );
+  },
+);

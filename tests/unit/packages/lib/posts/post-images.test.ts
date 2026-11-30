@@ -78,3 +78,43 @@ describe("WP7 2a: an update's images are custody images or none (never-item 7)",
     );
   });
 });
+
+describe("legacy post formatting", () => {
+  const formatted =
+    '<h2>Update</h2><p>Pray for <strong>us</strong><br>and <em>visit</em> <a href="https://example.org">our page</a>.</p><blockquote><ol><li>First</li></ol></blockquote>';
+
+  it.each([
+    [formatted, formatted],
+    ["News<img alt=it's>", "News"],
+    ['News<img alt="it\'s">', "News"],
+    [
+      "News <picture><source></picture><audio></audio><video></video><track><input>",
+      "News ",
+    ],
+    ['<p style="color:red" background="">hi</p>', "<p>hi</p>"],
+    ["<object></object><embed><iframe></iframe><svg></svg><math></math>", ""],
+    ["A <fo<bar>o> B", "A  B"],
+    ["A <fo<fo<bar>o>o> B", "A  B"],
+    ["A <fo<fo<fo<bar>o>o>o> B", "A  B"],
+  ])(
+    "keeps only text and supported markup across storage and projection: %s",
+    (input, expected) => {
+      for (const filter of [normalizeStoredPostContent, withholdPostImages]) {
+        const once = filter(input);
+        expect(once).toBe(expected);
+        expect(filter(once)).toBe(once);
+        expect(filter(filter(once))).toBe(once);
+      }
+      expect(withholdPostImages(normalizeStoredPostContent(input))).toBe(
+        expected,
+      );
+    },
+  );
+
+  it("keeps legacy text that resembles a document in the HTML renderer on subsequent reads", () => {
+    const original = '{"type":"doc","content":[]}';
+    const stored = normalizeStoredPostContent(original + "<img>");
+    expect(() => JSON.parse(stored)).toThrow();
+    expect(withholdPostImages(stored)).toBe(stored);
+  });
+});

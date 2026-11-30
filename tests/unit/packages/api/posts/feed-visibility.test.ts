@@ -293,3 +293,29 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
     expect(full.headers.get("cache-control")).toBe("private, no-store");
   });
 });
+
+it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
+  const content =
+    '<p style="color:red">News <strong>today</strong><video></video></p>';
+  const expected = "<p>News <strong>today</strong></p>";
+  s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+  const response = await POST(
+    new NextRequest("https://missionary.example.test/api/posts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content }),
+    }),
+  );
+  expect(response.status).toBe(201);
+  expect(s.sessionCalls).toContainEqual([
+    "rpc",
+    "save_ministry_update",
+    expect.objectContaining({ p_content: expected }),
+  ]);
+
+  s.sessionRows = [{ id: "post-1", content }];
+  const feed = await GET(request("?status=published"));
+  expect((await feed.json()).posts).toEqual([
+    expect.objectContaining({ content: expected }),
+  ]);
+});
