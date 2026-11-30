@@ -31,6 +31,7 @@ import {
   openProtectedLanding,
   pressProtectedLink,
   ProtectedLinksUnavailableError,
+  readLoginLinkEpoch,
   readProtectedLanding,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
@@ -460,6 +461,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       fresh: side(2),
       lifetimeSeconds: 3600,
       deliverNew,
+      expectedEpoch: 4,
     });
 
   it("issues one request of two links by the name's generation, the login and both addresses, saying whether the new address is to be mailed and reading whether it may be (R3)", async () => {
@@ -490,6 +492,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         p_new_sealed: hex(side(2).sealed),
         p_lifetime_seconds: 3600,
         p_deliver_new: true,
+        p_expected_epoch: 4,
       },
     ]);
     admin.answer = {
@@ -510,6 +513,22 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
     );
     admin.answer = { issued: false };
     expect(await change(true)).toBeNull();
+  });
+
+  it("reads a login's link epoch by its login, and takes nothing but a whole number for it (T5)", async () => {
+    admin.answer = 3;
+    expect(await readLoginLinkEpoch("user-1")).toBe(3);
+    expect(admin.calls[0]).toEqual([
+      "login_link_epoch",
+      { p_user_id: "user-1" },
+    ]);
+    for (const answer of [null, "3", -1, 1.5, { epoch: 3 }]) {
+      admin.answer = answer;
+      await expect(
+        readLoginLinkEpoch("user-1"),
+        JSON.stringify(answer),
+      ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    }
   });
 
   it("records a side by its landing and reads each answer; a ready answer carries its request, the request's new address and the address its current link went to (R4)", async () => {

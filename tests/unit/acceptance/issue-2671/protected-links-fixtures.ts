@@ -296,8 +296,18 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       lifetime?: number;
       current?: string;
       deliverNew?: boolean;
+      epoch?: number;
     } = {},
   ) {
+    const epoch =
+      options.epoch ??
+      Number(
+        (
+          await asService((c) =>
+            c.query("select public.login_link_epoch($1) as r", [who.user]),
+          )
+        ).rows[0].r,
+      );
     const surface = options.surface ?? "staff";
     const current: Link = {
       selector: newSelector(),
@@ -323,6 +333,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       randomBytes(60),
       options.lifetime ?? 3600,
       options.deliverNew ?? true,
+      epoch,
     ];
     const answer = await call(
       `select public.issue_address_change(${params.map((_, i) => `$${i + 1}`).join(", ")}) as r`,

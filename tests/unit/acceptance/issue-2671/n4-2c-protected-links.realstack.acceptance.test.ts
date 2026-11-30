@@ -94,9 +94,9 @@ describe.skipIf(!ADMIN_URL)(
         (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
       );
 
-    const issueIn = (c: pg.Client, who: Login, to: string) =>
+    const issueIn = (c: pg.Client, who: Login, to: string, epoch: number) =>
       c.query(
-        "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true) as r",
+        "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true, $11) as r",
         [
           g.A,
           who.user,
@@ -108,8 +108,32 @@ describe.skipIf(!ADMIN_URL)(
           newSelector(),
           randomBytes(32),
           randomBytes(60),
+          epoch,
         ],
       );
+
+    const epochRead = (who: Login) =>
+      f.asService(async (c) =>
+        Number(
+          (
+            await c.query<{ r: string }>(
+              "select public.login_link_epoch($1) as r",
+              [who.user],
+            )
+          ).rows[0]!.r,
+        ),
+      );
+
+    const changeRowsOf = async (who: Login) =>
+      (
+        await admin.query<{ links: number; requests: number }>(
+          `select (select count(*)::int from public.protected_action_links
+                    where recipient_user_id = $1
+                      and kind in ('address_change_current', 'address_change_new')) as links,
+                  (select count(*)::int from private.login_address_changes where user_id = $1) as requests`,
+          [who.user],
+        )
+      ).rows[0];
 
     const recordIn = (
       c: pg.Client,
@@ -548,10 +572,10 @@ describe.skipIf(!ADMIN_URL)(
                   has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role
              from pg_proc p
             where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
-              and p.proname in ('issue_invitation_link', 'issue_address_change', 'record_address_change', 'finish_address_change')
+              and p.proname in ('issue_invitation_link', 'issue_address_change', 'record_address_change', 'finish_address_change', 'login_link_epoch')
             order by 1`,
         );
-        expect(calls.rows).toHaveLength(8);
+        expect(calls.rows).toHaveLength(9);
         for (const row of calls.rows)
           expect(row, row.signature).toMatchObject({
             anon: false,
@@ -801,6 +825,87 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(refused);
       });
 
+      async function issuedOnceEnded(
+        who: Login,
+        complete: (c: pg.Client) => Promise<unknown>,
+      ) {
+        const epoch = await epochRead(who);
+        const completing = await session();
+        const issuing = await session();
+        const [completingPid, issuingPid] = [
+          await pidOf(completing),
+          await pidOf(issuing),
+        ];
+        await completing.query("begin");
+        await complete(completing);
+        const issued = settled(issueIn(issuing, who, newAddress(), epoch));
+        expect(
+          await waitsFor(issuingPid, completingPid),
+          "the issue waits for the epoch lock",
+        ).toBe(true);
+        await completing.query("commit");
+        return { epoch, issued: await issued };
+      }
+
+      it("issues nothing once a password change has completed since the request read the login's epoch, even one the issue waited for: no link, no request, no advance, and a link issued after the change stays live (rule 3, T5)", async () => {
+        const who = await staff();
+        const { epoch, issued } = await issuedOnceEnded(who, (c) =>
+          c.query("select public.advance_login_link_epoch($1)", [who.user]),
+        );
+        expect(issued).toEqual({ answer: { issued: false } });
+        expect(await changeRowsOf(who)).toEqual({ links: 0, requests: 0 });
+        expect(await epochOf(who)).toBe(epoch + 1);
+
+        const before = await epochRead(who);
+        await f.asService((c) =>
+          c.query("select public.advance_login_link_epoch($1)", [who.user]),
+        );
+        const later = await issue(who);
+        expect(later.answer).toMatchObject({ issued: true });
+        expect(
+          (await f.issueAddressChange(who, newAddress(), { epoch: before }))
+            .answer,
+        ).toEqual({ issued: false });
+        expect(await epochOf(who)).toBe(before + 1);
+        expect(await changeRowsOf(who)).toEqual({ links: 0, requests: 0 });
+        await pressed(later);
+
+        expect((await change(who)).answer).toMatchObject({ issued: true });
+      });
+
+      it("issues nothing once a recovery has completed since the request read the login's epoch, even one the issue waited for: no link, no request, no advance (rule 3, T5)", async () => {
+        const who = await staff();
+        const recovery = await issue(who);
+        const recoveryLanding = await pressed(recovery);
+        expect(
+          await open(recovery, recoveryLanding, g.A, ["recovery"]),
+        ).toMatchObject({ status: "sealed" });
+        expect(
+          await confirm(recovery, recoveryLanding, g.A, ["recovery", who.user]),
+        ).toEqual({ status: "opened" });
+        const { epoch, issued } = await issuedOnceEnded(who, async (c) =>
+          expect(
+            (
+              await c.query(
+                "select public.consume_protected_landing($1, $2, $3, $4, 'recovery', $5) as r",
+                [
+                  recovery.selector,
+                  recovery.surface,
+                  recoveryLanding,
+                  g.A,
+                  who.user,
+                ],
+              )
+            ).rows[0].r,
+          ).toEqual({ status: "landed" }),
+        );
+        expect(issued).toEqual({ answer: { issued: false } });
+        expect(await changeRowsOf(who)).toEqual({ links: 0, requests: 0 });
+        expect(await epochOf(who)).toBe(epoch + 1);
+
+        expect((await change(who)).answer).toMatchObject({ issued: true });
+      });
+
       it("issues alike whether or not the new address already has a login, and when it has one the second link declines and nothing changes (rule 4)", async () => {
         const who = await staff();
         const taken = await login();
@@ -962,6 +1067,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const who = await staff();
         const first = await recorded(who);
+        const epoch = await epochRead(who);
         const pressing = await session();
         const issuing = await session();
         try {
@@ -979,7 +1085,7 @@ describe.skipIf(!ADMIN_URL)(
               who,
             )
           ).rows[0].r;
-          const newer = settled(issueIn(issuing, who, newAddress()));
+          const newer = settled(issueIn(issuing, who, newAddress(), epoch));
           expect(await waitsFor(issuingPid, pressingPid)).toBe(true);
           await pressing.query("commit");
           expect(pressedAgain).toMatchObject({
@@ -1115,6 +1221,7 @@ describe.skipIf(!ADMIN_URL)(
         const who = await staff();
         const older = await change(who);
         const olderCurrent = await pressed(older.current);
+        const epoch = await epochRead(who);
         const pressing = await rawSession();
         const issuing = await session();
         try {
@@ -1127,7 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.protected_action_links where selector = $1 for update",
             [older.current.selector],
           );
-          const newer = settled(issueIn(issuing, who, newAddress()));
+          const newer = settled(issueIn(issuing, who, newAddress(), epoch));
           expect(
             await waitsFor(issuingPid, pressingPid),
             "the newer request waits for the press's row",
@@ -1160,6 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
         const who = await staff();
         const older = await change(who);
         const olderCurrent = await pressed(older.current);
+        const epoch = await epochRead(who);
         const issuing = await session();
         const pressing = await session();
         try {
@@ -1168,7 +1276,8 @@ describe.skipIf(!ADMIN_URL)(
             await pidOf(pressing),
           ];
           await issuing.query("begin");
-          const issued = (await issueIn(issuing, who, newAddress())).rows[0].r;
+          const issued = (await issueIn(issuing, who, newAddress(), epoch))
+            .rows[0].r;
           const recorded = settled(
             recordIn(
               pressing,

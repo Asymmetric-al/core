@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
   issue: vi.fn(),
   admit: vi.fn(),
+  epoch: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -50,6 +51,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
   issueAddressChange: h.issue,
   admitLinkRecipient: h.admit,
+  readLoginLinkEpoch: h.epoch,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   hasHardSuppression: h.suppressed,
@@ -120,6 +122,7 @@ beforeEach(() => {
     h.release,
     h.issue,
     h.admit,
+    h.epoch,
   ])
     fn.mockReset();
   h.check.mockResolvedValue(null);
@@ -136,6 +139,7 @@ beforeEach(() => {
     deliverNew: true,
   });
   h.admit.mockResolvedValue(true);
+  h.epoch.mockResolvedValue(0);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -209,6 +213,45 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
       CURRENT,
       "the current phrase",
     );
+    expect(h.after).toEqual([]);
+  });
+
+  it("carries the login's epoch as it was before the password check to the issuance, which then issues and mails nothing if a password change or a recovery moved it, and answers the one 200 (T5)", async () => {
+    const order: string[] = [];
+    h.epoch.mockImplementation(async () => {
+      order.push("epoch");
+      return 4;
+    });
+    h.check.mockImplementation(async () => {
+      order.push("check");
+      return null;
+    });
+    const response = await change();
+    expect(response.status).toBe(200);
+    const accepted = await response.text();
+    expect(order).toEqual(["epoch", "check"]);
+    expect(h.epoch).toHaveBeenCalledWith(USER);
+    await runAfter();
+    expect(h.issue.mock.calls[0]![0]).toMatchObject({ expectedEpoch: 4 });
+    expect(h.send).toHaveBeenCalledTimes(2);
+
+    h.issue.mockResolvedValue(null);
+    h.send.mockClear();
+    const moved = await change();
+    expect(moved.status).toBe(200);
+    expect(await moved.text()).toBe(accepted);
+    await runAfter();
+    expect(h.issue).toHaveBeenCalledTimes(2);
+    expect(h.send).not.toHaveBeenCalled();
+
+    h.epoch.mockRejectedValue(new Error("records down"));
+    h.check.mockClear();
+    const unread = await change();
+    expect(unread.status).toBe(503);
+    expect(((await unread.json()) as { code: string }).code).toBe(
+      "EMAIL_CHANGE_UNAVAILABLE",
+    );
+    expect(h.check).not.toHaveBeenCalled();
     expect(h.after).toEqual([]);
   });
 
