@@ -80,7 +80,8 @@ export async function readMediaCustody(
 ): Promise<MediaCustodyRead> {
   const { data, error } = await session.client
     .from("media_assets")
-    .select("id, tenant_id, status")
+    .select("id, tenant_id, status, ministry_media_uploads()")
+    .is("ministry_media_uploads", null)
     .eq("id", assetId)
     .eq("tenant_id", session.tenantId)
     .maybeSingle();

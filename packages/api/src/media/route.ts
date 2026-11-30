@@ -1,8 +1,13 @@
 import {
   getAuthContext,
+  requestScopeOf,
   requireCapability,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import {
+  ASSIGNMENT_HEADER,
+  ROLE_CLASS_HEADER,
+} from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { captureError } from "@asym/lib/monitoring/sentry";
@@ -112,6 +117,114 @@ function parseMediaAccessRow(data: unknown): {
   return { tenantId, assignmentId };
 }
 
+function parseTenantRow(data: unknown): string | null {
+  const row = Array.isArray(data) ? data[0] : data;
+  return row &&
+    typeof row === "object" &&
+    "tenant_id" in row &&
+    typeof row.tenant_id === "string"
+    ? row.tenant_id
+    : null;
+}
+
+async function serveVariant(
+  request: NextRequest,
+  auth: AuthenticatedContext,
+  assetId: string,
+  variant: string | null,
+): Promise<NextResponse> {
+  try {
+    const result = await readMediaVariant(auth, {
+      assetId,
+      variant,
+      ifNoneMatch: request.headers.get("if-none-match"),
+    });
+    if (result.notModified) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: { ...PRIVATE_NO_CACHE_HEADERS, ETag: result.etag },
+      });
+    }
+    return new NextResponse(result.stream, {
+      status: 200,
+      headers: {
+        ...PRIVATE_NO_CACHE_HEADERS,
+        "Content-Type": result.mimeType,
+        "Content-Length": String(result.byteSize),
+        ETag: result.etag,
+      },
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiHttpError && error.status === 404) {
+      return emptyResponse(404);
+    }
+    if (error instanceof ApiHttpError && error.status === 401) {
+      return emptyResponse(401);
+    }
+    throw error;
+  }
+}
+
+async function serveSignedIn(
+  request: NextRequest,
+  sessionClient: RequestSessionClient,
+  assetId: string,
+  variant: string | null,
+): Promise<NextResponse> {
+  const { data: tenantRows, error: tenantError } = await sessionClient.rpc(
+    "resolve_signed_in_media_tenant",
+    { p_asset_id: assetId },
+  );
+  if (tenantError) {
+    reportMediaFailure(tenantError, "access");
+    return emptyResponse(503);
+  }
+  const tenantId = parseTenantRow(tenantRows);
+  if (!tenantId) {
+    return emptyResponse(404);
+  }
+
+  const row = Array.isArray(tenantRows) ? tenantRows[0] : tenantRows;
+  const reviewer = row?.reviewer_assignment_id;
+  const useReviewer =
+    typeof reviewer === "string" &&
+    request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
+    !request.headers.has(ASSIGNMENT_HEADER);
+  const authContext = await getAuthContext(request, {
+    ...(useReviewer ? { proposedAssignmentId: reviewer } : {}),
+    expectedTenantId: tenantId,
+    ...(isServeUnderPathsEnabled()
+      ? { allowAbsentScopeGeneration: true as const }
+      : {}),
+  });
+  const scope = authContext.isAuthenticated
+    ? requestScopeOf(authContext)
+    : null;
+  if (!scope || scope.tenantId !== tenantId) {
+    return emptyResponse(404);
+  }
+
+  const scopedClient = await createRequestSessionClient(request, scope);
+  const { data: readable, error: accessError } = await scopedClient.rpc(
+    "resolve_signed_in_media_access",
+    { p_asset_id: assetId },
+  );
+  if (accessError) {
+    reportMediaFailure(accessError, "access");
+    return emptyResponse(503);
+  }
+  if (readable !== true) {
+    return emptyResponse(404);
+  }
+  return serveVariant(
+    request,
+    authContext as AuthenticatedContext,
+    assetId,
+    variant,
+  );
+}
+
 export interface MediaRouteContext {
   params: Promise<{ assetId: string }>;
 }
@@ -170,7 +283,7 @@ export async function GET(
 
   const access = parseMediaAccessRow(accessRows);
   if (!access) {
-    return emptyResponse(404);
+    return serveSignedIn(request, sessionClient, assetId, rawVariant);
   }
 
   const authContext = await getAuthContext(request, {
@@ -195,42 +308,5 @@ export async function GET(
     return emptyResponse(404);
   }
 
-  const admittedAuth: AuthenticatedContext = authContext;
-
-  try {
-    const result = await readMediaVariant(admittedAuth, {
-      assetId,
-      variant: rawVariant,
-      ifNoneMatch: request.headers.get("if-none-match"),
-    });
-
-    if (result.notModified) {
-      return new NextResponse(null, {
-        status: 304,
-        headers: {
-          ...PRIVATE_NO_CACHE_HEADERS,
-          ETag: result.etag,
-        },
-      });
-    }
-
-    return new NextResponse(result.stream, {
-      status: 200,
-      headers: {
-        ...PRIVATE_NO_CACHE_HEADERS,
-        "Content-Type": result.mimeType,
-        "Content-Length": String(result.byteSize),
-        ETag: result.etag,
-      },
-    });
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof ApiHttpError && error.status === 404) {
-      return emptyResponse(404);
-    }
-    if (error instanceof ApiHttpError && error.status === 401) {
-      return emptyResponse(401);
-    }
-    throw error;
-  }
+  return serveVariant(request, authContext, assetId, rawVariant);
 }

@@ -12,7 +12,7 @@ const UUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
 describe("#2407a editor image key (B)", () => {
-  it.each(["feed", "care-thread", "care-note"])("accepts purpose %s", (p) => {
+  it.each(["care-thread", "care-note"])("accepts purpose %s", (p) => {
     expect(isEditorImagePurpose(p)).toBe(true);
   });
 
@@ -20,6 +20,7 @@ describe("#2407a editor image key (B)", () => {
     null,
     undefined,
     "",
+    "feed",
     "FEED",
     " feed",
     "editor",

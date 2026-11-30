@@ -4,6 +4,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { custodyImagePath } from "../media-address";
+
 import type { PostWithAuthor } from "../types/database";
 
 /**
@@ -347,11 +349,11 @@ export function postReadTime(post: PostWithAuthor): string {
   return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
-/** Image URLs from the post's media (videos excluded). */
 export function postImages(post: PostWithAuthor): string[] {
-  return post.media.flatMap((item) =>
-    item.type === "image" ? [item.url] : [],
-  );
+  return post.media.flatMap((item) => {
+    const path = item.type === "image" ? custodyImagePath(item.url) : null;
+    return path ? [path] : [];
+  });
 }
 
 /**

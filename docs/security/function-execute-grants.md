@@ -31,13 +31,13 @@ not call the function) by name, then grant the exact list.
 
 After the migration, on any database whatever its default privileges:
 
-| Function                                               | Security | EXECUTE grantees (exact)                                            |
-| ------------------------------------------------------ | -------- | ------------------------------------------------------------------- |
-| `public.current_user_memberships(uuid)`                | DEFINER  | `postgres` (owner), `authenticated`                                 |
-| `public.current_user_organizations()`                  | DEFINER  | `postgres` (owner), `authenticated`                                 |
-| `public.post_comment_authors(uuid)`                    | DEFINER  | `postgres` (owner), `authenticated`                                 |
-| `authz.has_membership(uuid, authz.membership_role[])`  | DEFINER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
-| `authz.has_staff_membership(uuid, authz.staff_role[])` | DEFINER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
+| Function                                                                | Security | EXECUTE grantees (exact)                                            |
+| ----------------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |
+| `public.current_user_memberships(uuid)`                                 | DEFINER  | `postgres` (owner), `authenticated`                                 |
+| `public.current_user_organizations()`                                   | DEFINER  | `postgres` (owner), `authenticated`                                 |
+| `public.post_comment_authors(uuid)` (INVOKER since WP7 pull request 2a) | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `authz.has_membership(uuid, authz.membership_role[])`                   | DEFINER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
+| `authz.has_staff_membership(uuid, authz.staff_role[])`                  | DEFINER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
 
 - No row has a `PUBLIC` or an `anon` entry.
 - `authz.is_super_admin()`, a DEFINER with the same grants as the membership
@@ -597,6 +597,27 @@ security and grantees unchanged.
 | `public.submit_ministry_update`, `public.withdraw_own_ministry_update`, `public.approve_ministry_update`, `public.reject_ministry_update`, `public.withdraw_ministry_update`, `public.set_publication_policy` | INVOKER  | `postgres` (owner), `authenticated`     |
 | `private.posts_review_on_write()`, `private.parties_withhold_posts()`, `private.post_child_tenant()` (triggers)                                                                                               | DEFINER  | `postgres` (owner)                      |
 | `private.ministry_update_mode(uuid, uuid)`, `private.ministry_assignment_withheld(uuid, uuid)`                                                                                                                | INVOKER  | `postgres` (owner)                      |
+
+## Functions added by AL-2680 (WP7 pull request 2a, images)
+
+`20261129070000_wp7_2a_images.sql`. The helpers a signed-in caller reaches live in `authz`, where `authenticated` holds USAGE and PostgREST serves nothing; `private` stays the command role's.
+
+| Function                                                                                                                           | Security | EXECUTE grantees (exact)                            |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------- |
+| `tenant_guard.start_own_media_upload(uuid, bigint, text)`, `tenant_guard.admit_own_media_finalize(uuid, uuid)` (own-ministry lane) | DEFINER  | `tenant_guard` (owner), `authenticated`             |
+| `public.start_own_media_upload(uuid, bigint, text)`, `public.admit_own_media_finalize(uuid, uuid)` (wrappers)                      | INVOKER  | `postgres` (owner), `authenticated`                 |
+| `public.resolve_signed_in_media_tenant(uuid)`                                                                                      | DEFINER  | `postgres` (owner), `authenticated`                 |
+| `public.resolve_signed_in_media_access(uuid)`                                                                                      | INVOKER  | `postgres` (owner), `authenticated`                 |
+| `authz.media_asset_candidates(uuid)`, `authz.post_comment_author_names(uuid)`                                                      | DEFINER  | `postgres` (owner), `authenticated`                 |
+| `authz.media_use_is_live(uuid, uuid, integer)`, `authz.media_in_readable_update(uuid, uuid, uuid)`                                 | INVOKER  | `postgres` (owner), `authenticated`                 |
+| `authz.ministry_update_asset_ids(text, jsonb)`                                                                                     | INVOKER  | `postgres` (owner), `authenticated`, `tenant_guard` |
+| `private.require_own_update_media(uuid, uuid, uuid, text, jsonb)`, `private.record_media_uses(uuid, uuid, uuid)`                   | INVOKER  | `postgres` (owner), `tenant_guard`                  |
+| `private.retained_update_media(uuid, uuid, uuid, uuid)`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`                  |
+| `private.approved_update_audience(public.posts)`                                                                                   | INVOKER  | `postgres` (owner)                                  |
+
+The privileged readers check the request tenant and the approved update’s audience before returning candidate uses or commenter identities. The tenant resolver also returns the caller’s live reviewer assignment for cookie-only Mission Control requests.
+
+Changed in place, with owner and grantees unchanged: `tenant_guard.delete_media_asset` (Web Studio assets only), `tenant_guard.save_ministry_update` and `tenant_guard.submit_ministry_update` (refuses an update naming an image that is not the caller's own ready upload; under the automatic policy writes the media uses of what it approved), `tenant_guard.review_ministry_update` (an approval writes the media uses), `public.resolve_staff_media_access(uuid)` (no ministry upload), and `public.post_comment_authors(uuid)`, now INVOKER over `authz.post_comment_author_names` (issue 2850 item 12).
 
 Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
 before granting (`20261127070000_wp7_1_review.sql`,

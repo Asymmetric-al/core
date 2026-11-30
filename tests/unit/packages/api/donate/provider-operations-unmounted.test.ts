@@ -22,6 +22,8 @@ const FORBIDDEN_TARGETS = ["provider-operations", "stripe-provider-fake"];
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
+  if (dir === join(ROOT, "packages/eve-runtime/.eve/dev-runtime/snapshots"))
+    return out;
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {

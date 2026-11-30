@@ -56,6 +56,12 @@ function publishedFeedErrorMessage(failure: FetchFailure): string {
   return failure.message;
 }
 
+function fetchFollowerRequests() {
+  return fetchJsonResult<{ requests?: FollowerRequest[] }>(
+    "/api/follower-requests?status=pending",
+  );
+}
+
 type WorkerFeedPageViewModel = {
   canRead: boolean;
   canWrite: boolean;
@@ -463,7 +469,13 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         .reduce((list, move) => move.apply(list), rows),
     [],
   );
-  const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedError, setFeedErrorState] = useState<string | null>(null);
+  const feedErrorRef = useRef<string | null>(null);
+  const setFeedError = useCallback((error: string | null) => {
+    feedErrorRef.current = error;
+    setFeedErrorState(error);
+  }, []);
+  const followerRequestSequence = useRef(0);
   const [draftsError, setDraftsError] = useState(false);
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
   const [requestsError, setRequestsError] = useState(false);
@@ -570,6 +582,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       receiveDrafts,
       revokeRead,
       setIsLoading,
+      setFeedError,
     ],
   );
 
@@ -619,10 +632,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       placeDraft({ id: postId } as Post, false);
       const current = readDraft();
       if (current?.editingPostId !== postId) return;
+      setLastSaved(null);
       retainDraft({ ...current, editingPostId: null }, { dirty: true });
       toast.info(GONE_NOTICE);
     },
-    [forget, placeDraft, readDraft, retainDraft],
+    [forget, placeDraft, readDraft, retainDraft, setLastSaved],
   );
 
   const confirmSaved = useCallback(
@@ -636,7 +650,12 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       const fresh = () => sequence === publishedRequestSequenceRef.current;
       const generation = generationOf(postId);
       const stored = await findStored(postId, saved.status);
-      if (!isCurrent() || generationOf(postId) !== generation || isGone(postId))
+      if (
+        !isCurrent() ||
+        generationOf(postId) !== generation ||
+        isGone(postId) ||
+        (refresh && readDraft()?.editingPostId !== postId)
+      )
         return undefined;
       const earlier = holdOf(postId);
       if (!stored.ok && refusedAsNotSetUp(stored.error)) {
@@ -695,17 +714,21 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       markComposerUnsaved,
       moveDraft,
       placeDraft,
+      readDraft,
       refusedWrite,
       setHold,
     ],
   );
 
-  const loadFollowerRequests = useCallback(
-    async (takesFocus = true): Promise<boolean> => {
-      const result = await fetchJsonResult<{ requests?: FollowerRequest[] }>(
-        "/api/follower-requests?status=pending",
-      );
-      if (!isCurrent()) return false;
+  const receiveFollowerRequests = useCallback(
+    (
+      sequence: number,
+      result: Awaited<ReturnType<typeof fetchFollowerRequests>>,
+      source: "initial" | "manual" | "recovery",
+    ): boolean => {
+      if (!isCurrent() || sequence !== followerRequestSequence.current)
+        return false;
+      setIsLoadingRequests(false);
       if (result.ok) {
         setFollowerRequests(result.data.requests || []);
         setRequestsError(false);
@@ -714,34 +737,56 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           "Failed to fetch follower requests:",
           toError(result.error),
         );
-        if (refusedAsNotSetUp(result.error)) markNotSetUp(takesFocus);
+        if (refusedAsNotSetUp(result.error)) markNotSetUp(source === "manual");
+        else if (source === "initial")
+          toast.error("Could not load follower requests", {
+            id: "worker-feed-follower-requests-load-error",
+          });
         setRequestsError(true);
       }
       return result.ok;
     },
-    [isCurrent, markNotSetUp],
+    [isCurrent, markNotSetUp, setIsLoadingRequests],
+  );
+
+  const loadFollowerRequests = useCallback(
+    async (source: "manual" | "recovery" = "manual") => {
+      const sequence = ++followerRequestSequence.current;
+      return receiveFollowerRequests(
+        sequence,
+        await fetchFollowerRequests(),
+        source,
+      );
+    },
+    [receiveFollowerRequests],
   );
 
   const reloadRequests = useCallback(async () => {
     setIsLoadingRequests(true);
     await loadFollowerRequests();
-    setIsLoadingRequests(false);
   }, [loadFollowerRequests, setIsLoadingRequests]);
 
   const askWhileNotSetUp = useCallback(async () => {
     const asked = askedAfterRefusal();
+    const requests = loadFollowerRequests("recovery");
+    const sequence = followerRequestSequence.current;
     const [requestsRead, draftsRead] = await Promise.all([
-      loadFollowerRequests(false),
+      requests,
       loadPosts("draft", false),
     ]);
-    if (!requestsRead || !draftsRead || !isCurrent()) return;
+    if (
+      !requestsRead ||
+      !draftsRead ||
+      !isCurrent() ||
+      sequence !== followerRequestSequence.current
+    )
+      return;
     answeredAfterRefusal(asked);
-    if (!notSetUpRef.current && feedError !== null)
+    if (!notSetUpRef.current && feedErrorRef.current !== null)
       await loadPosts("published", false);
   }, [
     answeredAfterRefusal,
     askedAfterRefusal,
-    feedError,
     isCurrent,
     loadFollowerRequests,
     loadPosts,
@@ -804,25 +849,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     };
 
     const loadInitialFollowerRequests = async () => {
-      const result = await fetchJsonResult<{ requests?: FollowerRequest[] }>(
-        "/api/follower-requests?status=pending",
-      );
-      if (cancelled) return;
-      if (result.ok) {
-        setFollowerRequests(result.data.requests || []);
-      } else {
-        console.error(
-          "Failed to fetch follower requests:",
-          toError(result.error),
-        );
-        setRequestsError(true);
-        if (refusedAsNotSetUp(result.error)) markNotSetUp(false);
-        else
-          toast.error("Could not load follower requests", {
-            id: "worker-feed-follower-requests-load-error",
-          });
-      }
-      setIsLoadingRequests(false);
+      const sequence = ++followerRequestSequence.current;
+      const result = await fetchFollowerRequests();
+      if (!cancelled) receiveFollowerRequests(sequence, result, "initial");
     };
 
     void loadInitialPosts("published");
@@ -831,6 +860,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
     return () => {
       cancelled = true;
+      followerRequestSequence.current += 1;
       publishedRequestSequenceRef.current += 1;
       draftReadRef.current += 1;
     };
@@ -842,7 +872,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     receiveDrafts,
     revokeRead,
     setIsLoading,
-    setIsLoadingRequests,
+    receiveFollowerRequests,
+    setFeedError,
   ]);
 
   const resetComposer = useCallback(() => {
@@ -955,19 +986,22 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           placeDraft(post, !published);
         }
 
-        if (held || notSetUpRef.current) {
-          setLastSaved(null);
-        } else if (published && !confirmed) {
-          toast.success("Update saved");
-        } else if (published && post.review_state === "submitted") {
-          toast.success(
-            wasPublished ? "Changes sent for review" : "Update sent for review",
-          );
-        } else if (published) {
-          toast.success(wasPublished ? "Changes saved" : "Update published");
-        } else {
-          setLastSaved(matched ? new Date() : null);
-          toast.success("Draft saved");
+        if (held || notSetUpRef.current || published) setLastSaved(null);
+        if (!held && !notSetUpRef.current) {
+          if (published && !confirmed) {
+            toast.success("Update saved");
+          } else if (published && post.review_state === "submitted") {
+            toast.success(
+              wasPublished
+                ? "Changes sent for review"
+                : "Update sent for review",
+            );
+          } else if (published) {
+            toast.success(wasPublished ? "Changes saved" : "Update published");
+          } else {
+            setLastSaved(matched ? new Date() : null);
+            toast.success("Draft saved");
+          }
         }
 
         if (matched && !held) resetComposer();
@@ -1154,6 +1188,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
   const handleEditDraft = (draft: Post) => {
     if (!canWrite || !isCurrent()) return;
+    const previous = readDraft()?.editingPostId;
+    if (previous && previous !== draft.id) bumpGeneration(previous);
     discardDraft();
     changeLedger((ledger) => boundLedger(ledger, draft.id));
     bumpGeneration(draft.id);
@@ -1212,7 +1248,12 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     const generation = generationOf(postId);
     const stored = await findStored(postId, hold.words.status);
     markRefreshing(postId, false);
-    if (!isCurrent() || generationOf(postId) !== generation || isGone(postId))
+    if (
+      !isCurrent() ||
+      generationOf(postId) !== generation ||
+      isGone(postId) ||
+      readDraft()?.editingPostId !== postId
+    )
       return;
     if (!stored.ok) {
       if (refusedAsNotSetUp(stored.error)) refusedWrite();

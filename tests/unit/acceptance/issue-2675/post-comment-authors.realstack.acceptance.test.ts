@@ -168,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await answer()).toEqual([]);
       }));
 
-    it("is refused to anon, and is a definer owned by postgres with an empty search path, executable by authenticated only", () =>
+    it("is refused to anon, and (since AL-2680 WP7 2a, issue 2850 item 12) is an invoker owned by postgres with an empty search path over the definer authz.post_comment_author_names, each executable by authenticated only", () =>
       tx(async () => {
         const anon = await as(
           "anon",
@@ -177,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(anon.code).toBe("42501");
         const { rows } = await db.query(
-          `select p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
+          `select p.oid::regprocedure::text as fn, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
                   array(
                     select case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end
                       from aclexplode(p.proacl) a
@@ -185,11 +185,21 @@ describe.skipIf(!ADMIN_URL)(
                      order by 1
                   ) as grantees
              from pg_proc p
-            where p.oid = 'public.post_comment_authors(uuid)'::regprocedure`,
+            where p.oid in ('public.post_comment_authors(uuid)'::regprocedure,
+                            'authz.post_comment_author_names(uuid)'::regprocedure)
+            order by 1`,
         );
         expect(rows).toEqual([
           {
+            fn: "authz.post_comment_author_names(uuid)",
             prosecdef: true,
+            proconfig: ['search_path=""'],
+            owner: "postgres",
+            grantees: ["authenticated"],
+          },
+          {
+            fn: "post_comment_authors(uuid)",
+            prosecdef: false,
             proconfig: ['search_path=""'],
             owner: "postgres",
             grantees: ["authenticated"],

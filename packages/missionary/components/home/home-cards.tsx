@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { custodyImageSource } from "@asym/database/media-address";
 import {
   Avatar,
   AvatarFallback,
@@ -37,18 +38,6 @@ import type { NeedsYouItem, RecentGift } from "./home-model";
 import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
 
 type FormatDay = (value: string) => string;
-
-/** Hosts the image optimizer is configured for (see next.config images). */
-const OPTIMIZED_IMAGE_HOST =
-  /(^|\.)(images\.unsplash\.com|res\.cloudinary\.com|supabase\.co)$/;
-
-function canOptimize(src: string) {
-  try {
-    return OPTIMIZED_IMAGE_HOST.test(new URL(src).hostname);
-  } catch {
-    return false;
-  }
-}
 
 function initials(name: string) {
   return (
@@ -438,53 +427,56 @@ export function LatestUpdatesCard({
         </p>
       ) : (
         <ul className="grid gap-6 md:grid-cols-3 md:gap-4">
-          {published.map((update) => (
-            <li key={update.id} className="flex min-w-0 flex-col gap-3">
-              <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">
-                {update.imageUrl ? (
-                  <Image
-                    src={update.imageUrl}
-                    alt=""
-                    fill
-                    sizes="(min-width: 768px) 30vw, 100vw"
-                    unoptimized={!canOptimize(update.imageUrl)}
-                    className="object-cover"
-                  />
-                ) : (
-                  // Text-only updates show their opening lines instead.
-                  <p
-                    aria-hidden
-                    className="line-clamp-4 p-4 text-sm text-muted-foreground"
-                  >
-                    {update.excerpt}
-                  </p>
-                )}
-              </div>
-              <div className="flex min-w-0 flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">
-                    {postTypeLabel(update.postType)}
-                  </Badge>
-                  {update.visibility === "partners_only" ? (
-                    <Badge variant="outline">Partners only</Badge>
-                  ) : null}
+          {published.map((update) => {
+            const image = custodyImageSource(update.imageUrl);
+            return (
+              <li key={update.id} className="flex min-w-0 flex-col gap-3">
+                <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">
+                  {image ? (
+                    <Image
+                      src={image}
+                      alt=""
+                      fill
+                      sizes="(min-width: 768px) 30vw, 100vw"
+                      unoptimized
+                      className="object-cover"
+                    />
+                  ) : (
+                    // Text-only updates show their opening lines instead.
+                    <p
+                      aria-hidden
+                      className="line-clamp-4 p-4 text-sm text-muted-foreground"
+                    >
+                      {update.excerpt}
+                    </p>
+                  )}
                 </div>
-                <p className="line-clamp-2 font-medium text-foreground">
-                  {update.title}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {[
-                    update.createdAt ? formatDay(update.createdAt) : null,
-                    update.engagementCount > 0
-                      ? responses(update.engagementCount)
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-            </li>
-          ))}
+                <div className="flex min-w-0 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary">
+                      {postTypeLabel(update.postType)}
+                    </Badge>
+                    {update.visibility === "partners_only" ? (
+                      <Badge variant="outline">Partners only</Badge>
+                    ) : null}
+                  </div>
+                  <p className="line-clamp-2 font-medium text-foreground">
+                    {update.title}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {[
+                      update.createdAt ? formatDay(update.createdAt) : null,
+                      update.engagementCount > 0
+                        ? responses(update.engagementCount)
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </RegionCard>

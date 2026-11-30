@@ -33,6 +33,8 @@ function sessionClient(
   const reads: Array<[string, ...unknown[]]> = [];
   const created = {
     id: "post-1",
+    media: [{ type: "image", url: "https://example.org/old.jpg" }],
+    image_url: "https://example.org/cover.jpg",
     title: "Clinic opens",
     content: doc("We opened."),
     status: "published",
@@ -156,6 +158,8 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       post: expect.objectContaining({
         id: "post-1",
         review_state: "submitted",
+        media: [],
+        image_url: null,
       }),
     });
   });

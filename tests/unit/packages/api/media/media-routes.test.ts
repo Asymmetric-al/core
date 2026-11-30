@@ -443,7 +443,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     expect(body.asset.status).toBe("ready");
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
-      { assetId, signal: expect.any(AbortSignal) },
+      { assetId, lane: "cms", signal: expect.any(AbortSignal) },
     );
 
     mocks.finalizeMediaUpload.mockRejectedValueOnce(
@@ -695,7 +695,9 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
         data: { user: { id: randomUUID() } },
         error: null,
       });
-      mocks.sessionRpc.mockResolvedValueOnce({ data: [], error: null });
+      mocks.sessionRpc
+        .mockResolvedValueOnce({ data: [], error: null })
+        .mockResolvedValueOnce({ data: [], error: null });
       const nonStaffIncoming = new NextRequest(
         `${surface.origin}/api/media/${assetId}`,
         { headers: { authorization: "Bearer non-staff-jwt" } },
@@ -852,7 +854,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     expect(finalized.status).toBe(200);
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
-      { assetId: lower, signal: expect.any(AbortSignal) },
+      { assetId: lower, lane: "cms", signal: expect.any(AbortSignal) },
     );
 
     mocks.sessionRpc.mockResolvedValueOnce({
@@ -893,5 +895,356 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       );
       expect(refused.status, bad).toBe(400);
     }
+  });
+});
+
+function makeMemberAuth(
+  tenantId: string,
+  assignmentId: string,
+  membershipRole: "donor" | "missionary",
+): AuthenticatedContext {
+  const userId = randomUUID();
+  return {
+    userId,
+    email: `${membershipRole}@example.test`,
+    tenantId,
+    role: membershipRole,
+    profileId: randomUUID(),
+    isAuthenticated: true,
+    memberships: [
+      {
+        tenantId,
+        role: membershipRole,
+        staffRole: null,
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+    assignment: {
+      assignmentId,
+      userId,
+      tenantId,
+      revision: "rev-1",
+      membershipRole,
+      staffRole: null,
+      isTenantAdmin: false,
+    },
+  } as unknown as AuthenticatedContext;
+}
+
+describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may read the update that uses it", () => {
+  const tenantA = randomUUID();
+  const assignmentA = randomUUID();
+  const assetId = randomUUID();
+  const scopedRpc = vi.fn();
+  const bytes = Buffer.from([5, 6, 7]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    scopedRpc.mockReset();
+    mocks.sessionGetUser.mockResolvedValue({
+      data: { user: { id: randomUUID() } },
+      error: null,
+    });
+    mocks.createRequestSessionClient.mockImplementation(
+      async (_request: Request, scope: unknown) => ({
+        auth: { getUser: mocks.sessionGetUser },
+        rpc: scope ? scopedRpc : mocks.sessionRpc,
+      }),
+    );
+    mocks.sessionRpc.mockImplementation(async (name: string) =>
+      name === "resolve_staff_media_access"
+        ? { data: [], error: null }
+        : { data: [{ tenant_id: tenantA }], error: null },
+    );
+    mocks.requestScopeOf.mockReturnValue({
+      tenantId: tenantA,
+      assignmentId: assignmentA,
+    });
+    mocks.readMediaVariant.mockImplementation(async () => ({
+      notModified: false,
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(bytes));
+          controller.close();
+        },
+      }),
+      byteSize: bytes.byteLength,
+      etag: '"ministry-w960"',
+      mimeType: "image/jpeg",
+      variant: "w960",
+    }));
+  });
+
+  const get = () =>
+    mediaGet(new NextRequest(`http://localhost:3000/api/media/${assetId}`), {
+      params: Promise.resolve({ assetId }),
+    });
+
+  it("resolves a review assignment for a cookie-only staff image request", async () => {
+    mocks.sessionRpc.mockImplementation(async (name: string) => ({
+      data:
+        name === "resolve_staff_media_access"
+          ? []
+          : [{ tenant_id: tenantA, reviewer_assignment_id: assignmentA }],
+      error: null,
+    }));
+    mocks.getAuthContext.mockImplementation(async (_request, options) =>
+      options.proposedAssignmentId === assignmentA
+        ? makeStaffAuth(tenantA, assignmentA)
+        : { isAuthenticated: false, assignmentDenial: "ambiguous" },
+    );
+    scopedRpc.mockResolvedValue({ data: true, error: null });
+    const response = await mediaGet(
+      new NextRequest(`http://localhost/admin/api/media/${assetId}`, {
+        headers: { cookie: "session=fixture", "x-asym-role-class": "staff" },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it("asks the asset's organization, resolves the caller there by the request's own role class, asks the scoped resolver on the caller's own token, and streams uncached", async () => {
+    const donor = makeMemberAuth(tenantA, assignmentA, "donor");
+    mocks.getAuthContext.mockResolvedValue(donor);
+    scopedRpc.mockResolvedValue({ data: true, error: null });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(mocks.sessionRpc).toHaveBeenCalledWith(
+      "resolve_signed_in_media_tenant",
+      { p_asset_id: assetId },
+    );
+    expect(mocks.getAuthContext).toHaveBeenCalledWith(expect.anything(), {
+      expectedTenantId: tenantA,
+    });
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledWith(
+      expect.anything(),
+      { tenantId: tenantA, assignmentId: assignmentA },
+    );
+    expect(scopedRpc).toHaveBeenCalledWith("resolve_signed_in_media_access", {
+      p_asset_id: assetId,
+    });
+    expect(mocks.readMediaVariant).toHaveBeenCalledWith(donor, {
+      assetId,
+      variant: null,
+      ifNoneMatch: null,
+    });
+    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("answers the missing-asset answer (404, no bytes, uncached) when the scoped resolver refuses, when the asset has no organization the caller can see, and when the resolved assignment is not in it", async () => {
+    mocks.getAuthContext.mockResolvedValue(
+      makeMemberAuth(tenantA, assignmentA, "donor"),
+    );
+    scopedRpc.mockResolvedValue({ data: false, error: null });
+    const refused = await get();
+    expect(refused.status).toBe(404);
+    expect(refused.headers.get("cache-control")).toBe("private, no-cache");
+    expect(await refused.arrayBuffer()).toHaveProperty("byteLength", 0);
+
+    mocks.sessionRpc.mockImplementation(async () => ({
+      data: [],
+      error: null,
+    }));
+    mocks.getAuthContext.mockClear();
+    expect((await get()).status).toBe(404);
+    expect(mocks.getAuthContext).not.toHaveBeenCalled();
+
+    mocks.sessionRpc.mockImplementation(async (name: string) =>
+      name === "resolve_staff_media_access"
+        ? { data: [], error: null }
+        : { data: [{ tenant_id: tenantA }], error: null },
+    );
+    mocks.requestScopeOf.mockReturnValue({
+      tenantId: randomUUID(),
+      assignmentId: assignmentA,
+    });
+    scopedRpc.mockClear();
+    mocks.readMediaVariant.mockClear();
+    expect((await get()).status).toBe(404);
+    expect(scopedRpc).not.toHaveBeenCalled();
+    expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+  });
+
+  it("answers 503, uncached, when the organization read or the scoped read fails", async () => {
+    mocks.getAuthContext.mockResolvedValue(
+      makeMemberAuth(tenantA, assignmentA, "missionary"),
+    );
+    scopedRpc.mockResolvedValue({ data: null, error: { code: "57014" } });
+    const scopedFailure = await get();
+    expect(scopedFailure.status).toBe(503);
+    expect(scopedFailure.headers.get("cache-control")).toBe(
+      "private, no-cache",
+    );
+    mocks.sessionRpc.mockImplementation(async (name: string) =>
+      name === "resolve_staff_media_access"
+        ? { data: [], error: null }
+        : { data: null, error: { code: "57014" } },
+    );
+    expect((await get()).status).toBe(503);
+  });
+});
+
+describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,finalize})", () => {
+  const tenantA = randomUUID();
+  const assignmentA = randomUUID();
+  const assetId = randomUUID();
+  const missionary = makeMemberAuth(tenantA, assignmentA, "missionary");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAuthContext.mockResolvedValue(missionary);
+    mocks.requestScopeOf.mockReturnValue({
+      tenantId: tenantA,
+      assignmentId: assignmentA,
+    });
+    mocks.createRequestSessionClient.mockResolvedValue({
+      auth: { getUser: mocks.sessionGetUser },
+      rpc: mocks.sessionRpc,
+    });
+  });
+
+  const routes = async () => {
+    const [start, finalize] = await Promise.all([
+      import("../../../../../apps/missionary/app/api/updates/media/start/route"),
+      import("../../../../../apps/missionary/app/api/updates/media/finalize/route"),
+    ]);
+    return { start: start.POST, finalize: finalize.POST };
+  };
+  const post = async (
+    which: "start" | "finalize",
+    body: unknown,
+  ): Promise<Response> =>
+    (await routes())[which](
+      new NextRequest(`http://localhost:3002/api/updates/media/${which}`, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-jwt-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  const start = (body: unknown = { byteSize: 4096, mimeType: "image/png" }) =>
+    post("start", body);
+  const finalize = (body: unknown = { assetId }) => post("finalize", body);
+
+  it("start asks start_own_media_upload with the request's organization and nothing else, then signs the upload", async () => {
+    mocks.sessionRpc.mockResolvedValue({
+      data: { asset_id: assetId, status: "uploading" },
+      error: null,
+    });
+    mocks.issueSignedUpload.mockResolvedValue({
+      assetId,
+      stagingPath: `tmp/${tenantA}/${assetId}`,
+      token: "signed-tok",
+      signedUrl: "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp",
+    });
+    const response = await start();
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      assetId,
+      signedUrl: "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp",
+    });
+    expect(mocks.sessionRpc).toHaveBeenCalledWith("start_own_media_upload", {
+      p_tenant_id: tenantA,
+      p_byte_size: 4096,
+      p_mime_type: "image/png",
+    });
+    expect(mocks.issueSignedUpload).toHaveBeenCalledWith(missionary, {
+      assetId,
+    });
+  });
+
+  it("start takes no owner, assignment, Party or profile: a body naming one is refused (400) before any command", async () => {
+    for (const extra of [
+      "tenantId",
+      "assignmentId",
+      "partyId",
+      "profileId",
+      "ministryAssignmentId",
+    ]) {
+      const response = await start({
+        byteSize: 4096,
+        mimeType: "image/png",
+        [extra]: randomUUID(),
+      });
+      expect(response.status, extra).toBe(400);
+    }
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it("start passes the command's refusals on and signs nothing: 42501 is 403, not set up is 409 with its code, 22023 is 400", async () => {
+    for (const [refusal, status, code] of [
+      [{ code: "42501", message: "no" }, 403, undefined],
+      [
+        { code: "42501", hint: "worker_record_not_set_up", message: "no" },
+        409,
+        "WORKER_RECORD_NOT_SET_UP",
+      ],
+      [
+        {
+          code: "22023",
+          message:
+            "media_upload: mime type must be image/jpeg, image/png, or image/webp",
+        },
+        400,
+        undefined,
+      ],
+    ] as const) {
+      mocks.sessionRpc.mockResolvedValueOnce({ data: null, error: refusal });
+      const response = await start();
+      expect(response.status).toBe(status);
+      if (code) expect((await response.json()).code).toBe(code);
+    }
+    expect(mocks.issueSignedUpload).not.toHaveBeenCalled();
+  });
+
+  it("finalize asks admit_own_media_finalize first; a refusal stops it before the storage module is called", async () => {
+    mocks.sessionRpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        message: "tenant_guard: the upload is not the caller's own",
+      },
+    });
+    const response = await finalize();
+    expect(response.status).toBe(403);
+    expect(mocks.sessionRpc).toHaveBeenCalledWith("admit_own_media_finalize", {
+      p_tenant_id: tenantA,
+      p_asset_id: assetId,
+    });
+    expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("finalize, once admitted, finalizes in the ministry lane and answers the asset's id", async () => {
+    mocks.sessionRpc.mockResolvedValue({ data: null, error: null });
+    mocks.finalizeMediaUpload.mockResolvedValue({
+      id: assetId,
+      status: "ready",
+    });
+    const response = await finalize();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ assetId });
+    expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(missionary, {
+      assetId,
+      lane: "ministry",
+      sessionClient: expect.objectContaining({ rpc: expect.any(Function) }),
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("staff and donors are refused (403) before any command", async () => {
+    for (const auth of [
+      makeStaffAuth(tenantA, assignmentA),
+      makeMemberAuth(tenantA, assignmentA, "donor"),
+    ]) {
+      mocks.getAuthContext.mockResolvedValue(auth);
+      expect((await start()).status).toBe(403);
+      expect((await finalize()).status).toBe(403);
+    }
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
   });
 });

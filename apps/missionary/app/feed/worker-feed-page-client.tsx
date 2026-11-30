@@ -1,6 +1,7 @@
 "use client";
 "use no memo";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { useLocaleFormat } from "@asym/lib/hooks";
 import {
   WorkerRecordNotSetUp,
@@ -152,7 +153,7 @@ export function PostComposerActions({
           {selectedMedia.map((item, idx) => (
             <div key={`${item.type}-${item.url}`} className="relative shrink-0">
               <Image
-                src={item.url}
+                src={custodyImageSource(item.url) ?? item.url}
                 alt={`Attached photo ${idx + 1}`}
                 width={64}
                 height={64}

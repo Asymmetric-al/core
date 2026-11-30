@@ -1,14 +1,6 @@
-/**
- * #2407 PR (a) criterion 18 (B): POST /api/upload/editor-image handler.
- * Validation and role checks run before any storage call; the key and client
- * come from the auth context; status mapping; missionary mount refuses care.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  adminPOST,
-  missionaryPOST,
-} from "../../../../../packages/api/src/upload/editor-image";
+import { adminPOST } from "../../../../../packages/api/src/upload/editor-image";
 
 import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -36,7 +28,6 @@ function ctx(role: string, isAuthenticated = true) {
     profileId: USER,
     email: "u@example.test",
     role,
-    // AL-2675: the role is read from the membership the request acts under.
     memberships: membershipsForRole(role, TENANT),
     isAuthenticated,
   } as unknown as AuthModule.AuthContext;
@@ -47,7 +38,7 @@ function req(
   token: string | null = "tok",
 ) {
   const form = new FormData();
-  form.set("purpose", "feed");
+  form.set("purpose", "care-thread");
   form.set(
     "file",
     new File([new Uint8Array(PNG)], "x.svg", { type: "image/png" }),
@@ -62,7 +53,7 @@ function req(
 
 beforeEach(() => {
   vi.resetAllMocks();
-  h.auth.mockResolvedValue(ctx("missionary"));
+  h.auth.mockResolvedValue(ctx("staff"));
   h.client.mockReturnValue({ storage: { from: h.from } });
   h.from.mockReturnValue({
     upload: h.upload,
@@ -71,17 +62,42 @@ beforeEach(() => {
   h.upload.mockResolvedValue({ data: {}, error: null });
 });
 
-describe("#2407a upload/editor-image handler (B)", () => {
+describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2a", () => {
   it.each([
     ["no bearer", () => req({}, null), 401],
     ["no public config", () => (h.client.mockReturnValue(null), req()), 503],
     [
       "unresolved session",
-      () => (h.auth.mockResolvedValue(ctx("missionary", false)), req()),
+      () => (h.auth.mockResolvedValue(ctx("staff", false)), req()),
       401,
     ],
     ["unknown purpose", () => req({ purpose: "covers" }), 400],
-    ["donor feed", () => (h.auth.mockResolvedValue(ctx("donor")), req()), 403],
+    [
+      "the retired feed purpose, from a missionary",
+      () => (
+        h.auth.mockResolvedValue(ctx("missionary")),
+        req({ purpose: "feed" })
+      ),
+      400,
+    ],
+    [
+      "the retired feed purpose, from staff",
+      () => req({ purpose: "feed" }),
+      400,
+    ],
+    [
+      "donor care-thread",
+      () => (h.auth.mockResolvedValue(ctx("donor")), req()),
+      403,
+    ],
+    [
+      "missionary care-note",
+      () => (
+        h.auth.mockResolvedValue(ctx("missionary")),
+        req({ purpose: "care-note" })
+      ),
+      403,
+    ],
     ["missing file", () => req({ file: "not a file" }), 400],
     [
       "svg",
@@ -89,7 +105,6 @@ describe("#2407a upload/editor-image handler (B)", () => {
         req({ file: new File(["<svg/>"], "a.svg", { type: "image/svg+xml" }) }),
       415,
     ],
-    ["missionary care-note on admin", () => req({ purpose: "care-note" }), 403],
   ] as const)("%s -> %i with no storage call", async (_label, make, status) => {
     const res = await adminPOST(make());
     expect(res.status).toBe(status);
@@ -97,27 +112,14 @@ describe("#2407a upload/editor-image handler (B)", () => {
     expect(h.from).not.toHaveBeenCalled();
   });
 
-  it.each(["care-thread", "care-note"])(
-    "missionary mount refuses %s even for a super_admin (M22)",
-    async (purpose) => {
-      h.auth.mockResolvedValue(ctx("super_admin"));
-      const res = await missionaryPOST(req({ purpose }));
-      expect(res.status).toBe(403);
-      expect(h.client).toHaveBeenCalledWith("tok");
-      expect(h.from).not.toHaveBeenCalled();
-    },
-  );
-
   it.each([
-    [adminPOST, "feed", "missionary"],
-    [missionaryPOST, "feed", "missionary"],
-    [adminPOST, "care-thread", "staff"],
-    [adminPOST, "care-note", "admin"],
+    ["care-thread", "staff"],
+    ["care-note", "admin"],
   ] as const)(
-    "stores %#: %s from %s under the caller's folder",
-    async (post, purpose, role) => {
+    "stores %s from %s under the caller's folder",
+    async (purpose, role) => {
       h.auth.mockResolvedValue(ctx(role));
-      const res = await post(
+      const res = await adminPOST(
         req({ purpose, path: "evil", bucket: "profiles" }),
       );
       expect(res.status).toBe(201);

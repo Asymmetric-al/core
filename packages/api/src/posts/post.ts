@@ -20,7 +20,7 @@ import {
   UPDATE_NOT_SAVED,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
-import { FEED_POST_SELECT } from "./select";
+import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
 import { postIdParamSchema, postUpdateSchema } from "../schemas/posts";
 import { CACHE_TAGS } from "../shared/cache-tags";
 import {
@@ -159,7 +159,10 @@ export async function PATCH(
       console.error("[posts] reading back an edited update failed", error);
       return NextResponse.json({ post: { id: postId }, revision });
     }
-    return NextResponse.json({ post, revision });
+    return NextResponse.json({
+      post: forReader(post as unknown as FeedPostRow, ctx.userId),
+      revision,
+    });
   } catch (e) {
     return toAuthAwareErrorResponse(e);
   }
