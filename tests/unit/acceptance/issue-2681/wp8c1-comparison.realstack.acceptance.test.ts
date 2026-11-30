@@ -603,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).toEqual({ refusal: "22023 comparison_page_malformed" });
       }));
-    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, never the intent's creation, and from the listing when the page gives none; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
+    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, and from the intent's creation when the page gives none (third list A13), never from the listing; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -622,7 +622,12 @@ describe.skipIf(!ADMIN_URL)(
           (result.opened as Array<{ kind: string; payment_object_id: string }>)
             .map((o) => `${o.payment_object_id}:${o.kind}`)
             .sort(),
-        ).toEqual([`${paidLongAgo.id}:effect_missing_in_core`]);
+        ).toEqual(
+          [
+            `${paidLongAgo.id}:effect_missing_in_core`,
+            `${noTime.id}:effect_missing_in_core`,
+          ].sort(),
+        );
 
         const before = await comparisonCases(w.A.tenant);
         const malformed = await compare(

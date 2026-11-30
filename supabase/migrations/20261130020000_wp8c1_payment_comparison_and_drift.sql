@@ -21,8 +21,8 @@
 --    and one task for a succeeded payment Core has no intake for, a collected
 --    amount or currency that differs, a payment the provider reports succeeded
 --    that Core has not (an hour after it was paid: the time of its latest
---    charge, or when the page was listed if the page gives none; never the
---    intent's creation), and a payment Core holds paid that the
+--    charge, or the intent's creation when the page gives none; never a time
+--    that moves from one run to the next), and a payment Core holds paid that the
 --    provider does not, unless Core recorded that success after the page was
 --    listed; it writes no money row, refuses live mode (22023
 --    live_mode_refused) and stores the page's cursor, or clears it and stamps
@@ -531,7 +531,7 @@ BEGIN
     v_currency := v_payment ->> 'currency';
     v_since := COALESCE(
                  pg_catalog.to_timestamp((v_payment ->> 'paid_at')::DOUBLE PRECISION),
-                 pg_catalog.to_timestamp((p_page ->> 'listed_at')::DOUBLE PRECISION)
+                 pg_catalog.to_timestamp((v_payment ->> 'created')::DOUBLE PRECISION)
                );
 
     SELECT d.id, d.legal_entity_id, d.status, d.amount, d.currency
