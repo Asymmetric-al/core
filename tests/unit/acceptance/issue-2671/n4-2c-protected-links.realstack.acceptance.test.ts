@@ -26,6 +26,7 @@ describe.skipIf(!ADMIN_URL)(
     const f = protectedLinkFixtures(ADMIN_URL, "n4-2c");
     const {
       admin,
+      tenantA,
       tenantB,
       g,
       login,
@@ -51,24 +52,70 @@ describe.skipIf(!ADMIN_URL)(
     const sleep = (ms: number) =>
       new Promise((resolve) => setTimeout(resolve, ms));
 
-    async function session(): Promise<pg.Client> {
+    async function rawSession(): Promise<pg.Client> {
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
+      return c;
+    }
+
+    async function session(): Promise<pg.Client> {
+      const c = await rawSession();
       await c.query("set role service_role");
       return c;
     }
 
-    async function waitingOnLock(fragment: string): Promise<boolean> {
+    const pidOf = async (c: pg.Client) =>
+      Number(
+        (await c.query<{ pid: number }>("select pg_backend_pid() as pid"))
+          .rows[0]!.pid,
+      );
+
+    async function waitsFor(waiter: number, holder: number): Promise<boolean> {
       for (let tries = 0; tries < 50; tries += 1) {
-        const { rows } = await admin.query<{ n: number }>(
-          "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and query like $1",
-          [`%${fragment}%`],
+        const { rows } = await admin.query<{ blocked: boolean }>(
+          "select $2::int = any(pg_blocking_pids($1::int)) as blocked",
+          [waiter, holder],
         );
-        if ((rows[0]?.n ?? 0) > 0) return true;
+        if (rows[0]?.blocked) return true;
         await sleep(100);
       }
       return false;
     }
+
+    const settled = (query: Promise<pg.QueryResult>) =>
+      query.then(
+        (result) => ({ answer: result.rows[0].r as Answer }),
+        (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
+      );
+
+    const issueIn = (c: pg.Client, who: Login, to: string) =>
+      c.query(
+        "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600) as r",
+        [
+          g.A,
+          who.user,
+          who.email,
+          to,
+          newSelector(),
+          randomBytes(32),
+          randomBytes(60),
+          newSelector(),
+          randomBytes(32),
+          randomBytes(60),
+        ],
+      );
+
+    const recordIn = (
+      c: pg.Client,
+      link: Link,
+      mine: Buffer,
+      kind: Side,
+      who: Login,
+    ) =>
+      c.query(
+        "select public.record_address_change($1, 'staff', $2, $3, $4, $5) as r",
+        [link.selector, mine, g.A, kind, who.user],
+      );
 
     const emailOf = async (who: Login) =>
       (
@@ -356,10 +403,13 @@ describe.skipIf(!ADMIN_URL)(
           `update private.link_issuance_leases set expires_at = now() + interval '1500 milliseconds' where ${where}`,
           [account],
         );
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
-        await holder.connect();
+        const holder = await rawSession();
         const waiter = await session();
         try {
+          const [holderPid, waiterPid] = [
+            await pidOf(holder),
+            await pidOf(waiter),
+          ];
           await holder.query("begin");
           await holder.query(
             `select 1 from private.link_issuance_leases where ${where} for update`,
@@ -375,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
             "select public.extend_link_issuance_lease($1, $2, 300) as r",
             [account, token],
           );
-          expect(await waitingOnLock("extend_link_issuance_lease")).toBe(true);
+          expect(await waitsFor(waiterPid, holderPid)).toBe(true);
           await sleep(2000);
           await holder.query("commit");
           expect((await extended).rows[0].r).toBe(false);
@@ -406,11 +456,15 @@ describe.skipIf(!ADMIN_URL)(
           "update public.protected_action_links set landing_expires_at = now() + interval '1500 milliseconds' where selector = $1",
           [landed.selector],
         );
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
-        await holder.connect();
+        const holder = await rawSession();
         const pressing = await session();
         const confirming = await session();
         try {
+          const [holderPid, pressingPid, confirmingPid] = [
+            await pidOf(holder),
+            await pidOf(pressing),
+            await pidOf(confirming),
+          ];
           await holder.query("begin");
           await holder.query(
             "select 1 from public.protected_action_links where selector = any($1::text[]) for update",
@@ -430,8 +484,8 @@ describe.skipIf(!ADMIN_URL)(
             "select public.confirm_protected_landing($1, 'staff', $2, $3, 'recovery', $4) as r",
             [landed.selector, mine, g.A, lander.user],
           );
-          expect(await waitingOnLock("press_protected_link")).toBe(true);
-          expect(await waitingOnLock("confirm_protected_landing")).toBe(true);
+          expect(await waitsFor(pressingPid, holderPid)).toBe(true);
+          expect(await waitsFor(confirmingPid, holderPid)).toBe(true);
           await sleep(2000);
           await holder.query("commit");
           expect((await pressAnswer).rows[0].r).toEqual(refused);
@@ -824,23 +878,28 @@ describe.skipIf(!ADMIN_URL)(
         const first = await session();
         const second = await session();
         try {
+          const [firstPid, secondPid] = [
+            await pidOf(first),
+            await pidOf(second),
+          ];
           await first.query("begin");
           const firstAnswer = (
-            await first.query(
-              "select public.record_address_change($1, 'staff', $2, $3, 'address_change_current', $4) as r",
-              [request.current.selector, current, g.A, who.user],
+            await recordIn(
+              first,
+              request.current,
+              current,
+              "address_change_current",
+              who,
             )
           ).rows[0].r;
-          const secondAnswer = second.query(
-            "select public.record_address_change($1, 'staff', $2, $3, 'address_change_new', $4) as r",
-            [request.fresh.selector, fresh, g.A, who.user],
+          const secondAnswer = settled(
+            recordIn(second, request.fresh, fresh, "address_change_new", who),
           );
-          expect(await waitingOnLock("record_address_change")).toBe(true);
+          expect(await waitsFor(secondPid, firstPid)).toBe(true);
           await first.query("commit");
           expect(firstAnswer).toEqual({ status: "waiting" });
-          expect((await secondAnswer).rows[0].r).toMatchObject({
-            status: "ready",
-            new_email: request.to,
+          expect(await secondAnswer).toMatchObject({
+            answer: { status: "ready", new_email: request.to },
           });
         } finally {
           await first.end().catch(() => undefined);
@@ -874,36 +933,29 @@ describe.skipIf(!ADMIN_URL)(
         const pressing = await session();
         const issuing = await session();
         try {
+          const [pressingPid, issuingPid] = [
+            await pidOf(pressing),
+            await pidOf(issuing),
+          ];
           await pressing.query("begin");
           const pressedAgain = (
-            await pressing.query(
-              "select public.record_address_change($1, 'staff', $2, $3, 'address_change_new', $4) as r",
-              [first.fresh.selector, first.landingNew, g.A, who.user],
+            await recordIn(
+              pressing,
+              first.fresh,
+              first.landingNew,
+              "address_change_new",
+              who,
             )
           ).rows[0].r;
-          const newer = issuing.query(
-            "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600) as r",
-            [
-              g.A,
-              who.user,
-              who.email,
-              newAddress(),
-              newSelector(),
-              randomBytes(32),
-              randomBytes(60),
-              newSelector(),
-              randomBytes(32),
-              randomBytes(60),
-            ],
-          );
-          expect(await waitingOnLock("issue_address_change")).toBe(true);
+          const newer = settled(issueIn(issuing, who, newAddress()));
+          expect(await waitsFor(issuingPid, pressingPid)).toBe(true);
           await pressing.query("commit");
           expect(pressedAgain).toMatchObject({
             status: "ready",
             new_email: first.to,
             request_id: first.ready.request_id,
           });
-          expect((await newer).rows[0].r).toMatchObject({ issued: true });
+          expect(await newer).toMatchObject({ answer: { issued: true } });
         } finally {
           await pressing.end().catch(() => undefined);
           await issuing.end().catch(() => undefined);
@@ -924,7 +976,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await emailOf(late)).toBe(late.email);
       });
 
-      it("issues only for an active member who is no platform operator, from the login's own current address, never to that address, and never to an address another login's pending request names", async () => {
+      it("issues only for an active member who is no platform operator, from the login's own current address, and never to that address", async () => {
         const who = await staff();
         expect(
           (await f.issueAddressChange(who, who.email.toUpperCase())).answer,
@@ -955,12 +1007,284 @@ describe.skipIf(!ADMIN_URL)(
             })
           ).answer,
         ).toEqual({ issued: false });
-        const wanted = newAddress();
-        await change(who, wanted);
-        const rival = await staff();
-        expect((await f.issueAddressChange(rival, wanted)).answer).toEqual({
-          issued: false,
+      });
+
+      const lapse = (...links: Link[]) =>
+        admin.query(
+          "update public.protected_action_links set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' where selector = any($1::text[])",
+          [links.map((link) => link.selector)],
+        );
+
+      it("frees an address that only an expired or ended request names: another member asks for it at once and gets both links, and the stale row is retired (R1, the review's case A)", async () => {
+        const abandoned = await staff();
+        const next = await staff();
+        const lapsed = newAddress();
+        const expired = await change(abandoned, lapsed);
+        await lapse(expired.current, expired.fresh);
+        const afterExpiry = await f.issueAddressChange(next, lapsed);
+        expect(afterExpiry.answer).toMatchObject({ issued: true });
+        expect(await stored(afterExpiry.fresh)).toMatchObject({
+          status: "issued",
         });
+        expect(await stored(expired.fresh)).toMatchObject({
+          status: "replaced",
+        });
+
+        const changedPassword = await staff();
+        const later = await staff();
+        const ended = newAddress();
+        const byPassword = await change(changedPassword, ended);
+        await f.asService((c) =>
+          c.query("select public.advance_login_link_epoch($1)", [
+            changedPassword.user,
+          ]),
+        );
+        const afterEpoch = await f.issueAddressChange(later, ended);
+        expect(afterEpoch.answer).toMatchObject({ issued: true });
+        expect(await stored(afterEpoch.fresh)).toMatchObject({
+          status: "issued",
+        });
+        expect(await stored(byPassword.fresh)).toMatchObject({
+          status: "replaced",
+        });
+      });
+
+      it("never fails an issue on another login's leftover link for the caller's own address: a member that changed away from the address elsewhere leaves nothing that blocks its next owner (R1, the review's case B)", async () => {
+        const moved = await staff();
+        await member(moved, tenantB);
+        const shared = moved.email;
+        const leftover = await change(moved);
+        const elsewhere = newAddress();
+        await admin.query("update auth.users set email = $2 where id = $1", [
+          moved.user,
+          elsewhere,
+        ]);
+        await f.asService((c) =>
+          c.query("select public.advance_login_link_epoch($1)", [moved.user]),
+        );
+        const owner = await login();
+        await admin.query("update auth.users set email = $2 where id = $1", [
+          owner.user,
+          shared,
+        ]);
+        await member(owner);
+        const next = await f.issueAddressChange(
+          { user: owner.user, email: shared },
+          newAddress(),
+        );
+        expect(next.answer).toMatchObject({ issued: true });
+        expect(await stored(next.current)).toMatchObject({ status: "issued" });
+        expect(await stored(leftover.current)).toMatchObject({
+          status: "replaced",
+        });
+      });
+
+      it("takes a login's link rows before its epoch lock: a newer request issued while a press holds the redeemed link waits for that press, the press records its side, and the newer request then ends it (R2, two sessions)", async () => {
+        const who = await staff();
+        const older = await change(who);
+        const olderCurrent = await pressed(older.current);
+        const pressing = await rawSession();
+        const issuing = await session();
+        try {
+          const [pressingPid, issuingPid] = [
+            await pidOf(pressing),
+            await pidOf(issuing),
+          ];
+          await pressing.query("begin");
+          await pressing.query(
+            "select 1 from public.protected_action_links where selector = $1 for update",
+            [older.current.selector],
+          );
+          const newer = settled(issueIn(issuing, who, newAddress()));
+          expect(
+            await waitsFor(issuingPid, pressingPid),
+            "the newer request waits for the press's row",
+          ).toBe(true);
+          await pressing.query("set local role service_role");
+          const recorded = await settled(
+            recordIn(
+              pressing,
+              older.current,
+              olderCurrent,
+              "address_change_current",
+              who,
+            ),
+          );
+          await pressing.query("failed" in recorded ? "rollback" : "commit");
+          expect(recorded, "the press records its side").toEqual({
+            answer: { status: "waiting" },
+          });
+          expect(await newer).toMatchObject({ answer: { issued: true } });
+        } finally {
+          await pressing.end().catch(() => undefined);
+          await issuing.end().catch(() => undefined);
+        }
+        expect(await requestOf(older.current)).toMatchObject({
+          status: "ended",
+        });
+      });
+
+      it("makes a press of a redeemed link wait while a newer request of its login holds the login, then refuses it (R2, the other order)", async () => {
+        const who = await staff();
+        const older = await change(who);
+        const olderCurrent = await pressed(older.current);
+        const issuing = await session();
+        const pressing = await session();
+        try {
+          const [issuingPid, pressingPid] = [
+            await pidOf(issuing),
+            await pidOf(pressing),
+          ];
+          await issuing.query("begin");
+          const issued = (await issueIn(issuing, who, newAddress())).rows[0].r;
+          const recorded = settled(
+            recordIn(
+              pressing,
+              older.current,
+              olderCurrent,
+              "address_change_current",
+              who,
+            ),
+          );
+          expect(await waitsFor(pressingPid, issuingPid)).toBe(true);
+          await issuing.query("commit");
+          expect(issued).toMatchObject({ issued: true });
+          expect(await recorded).toEqual({ answer: refused });
+        } finally {
+          await issuing.end().catch(() => undefined);
+          await pressing.end().catch(() => undefined);
+        }
+        expect(await requestOf(older.current)).toMatchObject({
+          status: "ended",
+        });
+      });
+
+      it("issues the current address's link alike when the new address is held by another member's live request or is not to be mailed, and that request can never complete (R3)", async () => {
+        const free = await change(await staff());
+        const wanted = newAddress();
+        const holder = await staff();
+        const held = await change(holder, wanted);
+        const rival = await staff();
+        const toHeld = await f.issueAddressChange(rival, wanted, {
+          deliverNew: true,
+        });
+        const suppressed = await staff();
+        const toSuppressed = await f.issueAddressChange(
+          suppressed,
+          newAddress(),
+          { deliverNew: false },
+        );
+        for (const [label, request] of [
+          ["held by another member's live request", toHeld],
+          ["not to be mailed", toSuppressed],
+        ] as const) {
+          expect(Object.keys(request.answer).sort(), label).toEqual(
+            Object.keys(free.answer).sort(),
+          );
+          expect(request.answer, label).toMatchObject({
+            issued: true,
+            deliver_new: false,
+          });
+          expect(await stored(request.current), label).toMatchObject({
+            status: "issued",
+          });
+          expect(await stored(request.fresh), label).toEqual({
+            status: "replaced",
+            landing_digest: null,
+            sealed_credential: null,
+            seal_version: null,
+          });
+          expect(await press(request.fresh, landing()), label).toEqual(refused);
+        }
+        expect(free.answer).toMatchObject({ deliver_new: true });
+        expect(await stored(held.fresh)).toMatchObject({ status: "issued" });
+        const mine = await pressed(toHeld.current);
+        expect(
+          await recordChange(
+            toHeld.current,
+            mine,
+            "address_change_current",
+            rival,
+          ),
+        ).toEqual({ status: "waiting" });
+      });
+
+      it("answers ready with the address the request's current link was sent to, whatever the login's address reads afterwards (R4)", async () => {
+        const who = await staff();
+        const request = await change(who);
+        const current = await pressed(request.current);
+        await recordChange(
+          request.current,
+          current,
+          "address_change_current",
+          who,
+        );
+        const fresh = await pressed(request.fresh);
+        expect(
+          await recordChange(request.fresh, fresh, "address_change_new", who),
+        ).toMatchObject({
+          status: "ready",
+          new_email: request.to,
+          old_email: who.email,
+        });
+        await admin.query("update auth.users set email = $2 where id = $1", [
+          who.user,
+          request.to,
+        ]);
+        expect(
+          await recordChange(request.fresh, fresh, "address_change_new", who),
+        ).toMatchObject({ status: "ready", old_email: who.email });
+      });
+
+      it("names the link's login when a press resumes an earlier one, so the doorway admits again (R6)", async () => {
+        const who = await staff();
+        const request = await change(who);
+        const mine = await pressed(request.current);
+        expect(
+          await press(request.current, landing(), { existing: mine }),
+        ).toMatchObject({ status: "resumed", recipient_user_id: who.user });
+      });
+
+      it("asks and confirms a change only on a surface the person may sign in to: a member without that surface's role is refused at the issue, the admission, the press, the read and the record (R9)", async () => {
+        const donor = await member(await login(), tenantA, true, "donor");
+        const admits = (surface: string, email: string) =>
+          call(
+            "select public.admit_link_recipient($1, $2, 'address_change_current', $3) as r",
+            [g.A, surface, email],
+          );
+        expect(await admits("staff", donor.email)).toBe(false);
+        expect(await admits("donor_account", donor.email)).toBe(true);
+        expect(
+          (await f.issueAddressChange(donor, newAddress())).answer,
+        ).toEqual({ issued: false });
+        expect(
+          (
+            await f.issueAddressChange(donor, newAddress(), {
+              surface: "donor_account",
+            })
+          ).answer,
+        ).toMatchObject({ issued: true });
+
+        const who = await staff();
+        await member(who, tenantA, true, "donor");
+        expect(await admits("staff", who.email)).toBe(true);
+        const request = await change(who);
+        const mine = await pressed(request.current);
+        await admin.query(
+          "update authz.memberships set is_active = false, revoked_at = now() where user_id = $1 and role = 'staff'",
+          [who.user],
+        );
+        expect(await admits("staff", who.email)).toBe(false);
+        expect(await press(request.fresh, landing())).toEqual(refused);
+        expect(await read(request.current, mine, g.A)).toEqual(refused);
+        expect(
+          await recordChange(
+            request.current,
+            mine,
+            "address_change_current",
+            who,
+          ),
+        ).toEqual(refused);
       });
     });
   },

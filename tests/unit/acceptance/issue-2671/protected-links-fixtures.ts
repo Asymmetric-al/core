@@ -105,11 +105,14 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     who: Login,
     tenant = tenantA,
     live = true,
+    role: "staff" | "donor" | "missionary" = "staff",
   ): Promise<Login> {
     await admin.query(
       `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active, revoked_at)
-       values ($1, $2, 'staff', 'development', $3, case when $3 then null else now() end)`,
-      [who.user, tenant, live],
+       values ($1, $2, $4::authz.membership_role,
+               case when $4 = 'staff' then 'development'::authz.staff_role end,
+               $3, case when $3 then null else now() end)`,
+      [who.user, tenant, live, role],
     );
     return who;
   }
@@ -292,6 +295,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       surface?: string;
       lifetime?: number;
       current?: string;
+      deliverNew?: boolean;
     } = {},
   ) {
     const surface = options.surface ?? "staff";
@@ -305,22 +309,24 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       verifier: randomBytes(32),
       surface,
     };
+    const params = [
+      options.generation ?? g.A,
+      surface,
+      who.user,
+      options.current ?? who.email,
+      newEmail,
+      current.selector,
+      digest(`v:${current.verifier.toString("hex")}`),
+      randomBytes(60),
+      fresh.selector,
+      digest(`v:${fresh.verifier.toString("hex")}`),
+      randomBytes(60),
+      options.lifetime ?? 3600,
+      ...(options.deliverNew === undefined ? [] : [options.deliverNew]),
+    ];
     const answer = await call(
-      "select public.issue_address_change($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) as r",
-      [
-        options.generation ?? g.A,
-        surface,
-        who.user,
-        options.current ?? who.email,
-        newEmail,
-        current.selector,
-        digest(`v:${current.verifier.toString("hex")}`),
-        randomBytes(60),
-        fresh.selector,
-        digest(`v:${fresh.verifier.toString("hex")}`),
-        randomBytes(60),
-        options.lifetime ?? 3600,
-      ],
+      `select public.issue_address_change(${params.map((_, i) => `$${i + 1}`).join(", ")}) as r`,
+      params,
     );
     return { current, fresh, answer };
   }
