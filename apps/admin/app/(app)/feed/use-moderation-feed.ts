@@ -112,6 +112,38 @@ export function useModerationFeed() {
   return { posts, review, comments, policies };
 }
 
+export interface ModerationProfile {
+  id: string;
+  ministry_assignment_id: string;
+  display_name: string | null;
+  story: string | null;
+  tagline: string | null;
+  photo_asset_id: string | null;
+  review_state: "submitted" | "approved" | "rejected" | "withdrawn";
+}
+
+export function useProfileReviews(offset: number) {
+  const { tenant, user, role } = useMC();
+  return useQuery({
+    queryKey: [
+      "moderation",
+      tenant?.id,
+      user?.id,
+      user?.role,
+      role,
+      "profiles",
+      offset,
+    ],
+    retry: false,
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      getJson<{ revisions: ModerationProfile[]; hasMore: boolean }>(
+        `/api/admin/profile-revisions?offset=${offset}`,
+        signal,
+      ),
+  });
+}
+
 export function authorName(author: ModerationAuthor | null) {
   return (
     author?.full_name?.trim() ||
@@ -239,16 +271,43 @@ export function useModerationActions() {
             : null,
       };
     },
+    decideProfile: async (
+      revision: ModerationProfile,
+      decision: "approve" | "reject" | "withdraw",
+      reason?: string,
+    ) => {
+      const key = `profile:${revision.id}`;
+      const request = notices.begin(key);
+      const result = await sendJson(
+        "/api/admin/profile-revisions",
+        "POST",
+        { revisionId: revision.id, decision, reason },
+        "The profile decision failed.",
+      );
+      if (result.unknown && request.report())
+        notices.announce(
+          key,
+          `Couldn’t confirm your decision on ${revision.display_name || "this profile"}. Check its status before trying again.`,
+        );
+      else if (
+        result.status !== null &&
+        (result.status < 300 || result.status === 409) &&
+        request.report()
+      )
+        notices.settle(key);
+      await refresh();
+      return request.latest() ? result.error : null;
+    },
     setPolicy: async (
       policy: {
         ministryAssignmentId: string;
-        path: "update";
+        path: PublicationPolicy["path"];
         mode: PublicationMode;
         reason: string;
       },
       author: string,
     ) => {
-      const key = `policy:${policy.ministryAssignmentId}`;
+      const key = `policy:${policy.ministryAssignmentId}:${policy.path}`;
       const request = notices.begin(key);
       const sent = await sendJson(
         "/api/admin/publication-policies",

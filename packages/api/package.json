@@ -47,6 +47,7 @@
     "./stripe/connect": "./src/stripe/connect.ts",
     "./stripe/connect-webhook": "./src/stripe/connect-webhook.ts",
     "./stripe/payment-events-webhook": "./src/stripe/payment-events-webhook.ts",
+    "./admin/profile-revisions": "./src/admin/profile-revisions.ts",
     "./profile": "./src/profile/index.ts",
     "./upload/image": "./src/upload/image.ts",
     "./upload/editor-image": "./src/upload/editor-image.ts",

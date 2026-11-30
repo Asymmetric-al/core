@@ -48,6 +48,7 @@ import {
 } from "@asym/ui/components/shadcn/tabs";
 import { useId, useState, type ReactNode } from "react";
 
+import { ProfileReviewList } from "./profile-review-list";
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
@@ -543,6 +544,7 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
               <TabsList aria-label="Moderation lists">
                 <TabsTrigger value="review">Queue</TabsTrigger>
                 <TabsTrigger value="all">All posts</TabsTrigger>
+                <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
               <TabsContent value="review">
                 {review.isError ? (
@@ -561,6 +563,12 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
                     canSetPolicy={canSetPolicy}
                   />
                 )}
+              </TabsContent>
+              <TabsContent value="profiles">
+                <ProfileReviewList
+                  policies={policies.data?.policies}
+                  canSetPolicy={canSetPolicy}
+                />
               </TabsContent>
               <TabsContent value="all">
                 {posts.isError ? (

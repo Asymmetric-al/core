@@ -441,6 +441,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
 });
 
 it("reviews the displayed profile revision and selects its own policy path", async () => {
+  identity.capabilities = ["updates.review", "safety.restrict_publication"];
   const revisionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const { sent } = stubServer({
     profiles: () =>
