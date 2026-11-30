@@ -1,6 +1,6 @@
 # ADR-0140: Derived Public Page setup and settings over source-owned configuration versions
 
-**Status:** Accepted (founder-ratified Phase 22 D23 C-prime-R, 2026-08-14)
+**Status:** Accepted (founder-ratified Phase 22 D23 C-prime-R, 2026-08-14; amended 2026-11-30 to align D4 `Publish after checks` and D12 `Like + I prayed` built-in defaults)
 
 ## Context
 
@@ -57,9 +57,17 @@ default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > foregrounds only the deliberate
 > choices needed to begin safely: `Who can find new Missionary pages?`, `Who
 can find new Project pages?`, and `Should staff review contributor changes?`.
-> Missing D2 choices say that new release requests remain Not public; missing
-> D4 choice says staff review remains required. Neither fallback is presented
-> as an organization choice. One collapsed `Safe defaults already in use`
+> Missing D2 choices say that new release requests remain Not public (`Safe
+fallback — not yet chosen: Not public`). Under the 2026-11-30 founder
+> amendment, uncustomized D4 review posture displays honestly as `Built-in
+default: Publish after checks` for non-restricted missionaries (while
+> sensitive/restricted workers always remain staff-gated/capped under Phase 10,
+> and an unreadable or invalid profile still fails closed to `Review before
+publishing`), and uncustomized D12 supporter responses display honestly as
+> `Built-in default: Like + I prayed` for logged-in supporters (anonymous public
+> pages stay read-only; comments stay Off until deliberately enabled). Neither
+> a safe fallback nor a built-in default is presented as a saved organization
+> choice. One collapsed `Safe defaults already in use`
 > summary explains built-in, Off, unavailable, and still-unset behavior without
 > a completion percentage, success wall, or forced tour. Ongoing use keeps the
 > same scope-first surface and four calm groups: `Visibility and publishing`,

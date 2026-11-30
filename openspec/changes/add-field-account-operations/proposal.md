@@ -3,13 +3,16 @@
 ## Why
 
 Missions sending organizations need an organization-controlled support
-subledger that can explain what support was recorded for a missionary, couple,
-team, or project; what finance has closed; what remains provisional; and what
-was later applied to compensation, expenses, reallocations, or another
-authorized use. The organization owns and controls the funds. Missionaries need
-focused visibility, not a wallet or accounting console. Finance needs exact
-source coverage, immutable close evidence, and handoffs into existing QBO/Xero,
-payroll, and accounts-payable processes.
+subledger that gives missionaries **one live support account balance** (per
+currency) updated immediately as gifts are approved, clearly shows every
+**Gift reversal** (refunds, chargebacks, ACH returns, bounced checks) for full
+transparency, sends timely in-app and Resend email notifications on approved
+gifts and reversals, and cleanly separates administrative assessments (when
+enabled), approved expenses, reallocations, and payroll/disbursement transfers.
+The organization owns and controls the funds. Missionaries need focused
+visibility, not a wallet or accounting console. Finance needs exact source
+coverage, immutable period close/statement evidence, and handoffs into existing
+QBO/Xero, payroll, and accounts-payable processes.
 
 The current system has contribution and missionary-portal projections but no
 Field Account authority. Existing support UI can derive amounts from mutable
@@ -39,9 +42,13 @@ model before any dashboard or integration is trustworthy.
   bounded organization-control entries with exact integer-minor-unit
   conservation, semantic idempotency, same-scope constraints, forced RLS,
   version fences, and cause-owned correction.
-- Add tenant-scheduled Support Cycles, source-family readiness policy,
-  provisional activity, immutable Admission Coverage, Integrity Manifests,
-  finance close, and separately through-dated missionary projections.
+- Add immediate approved-gift crediting to **one live Field Account balance**
+  (card succeeded, ACH cleared, Finance-posted offline gift, or finalized D21
+  noncash proceeds), immediate clearly labeled **Gift reversal** occurrences,
+  default in-app + Resend email missionary notifications (with daily summary /
+  in-app-only preference and offline batch grouping), and tenant-scheduled
+  Support Cycles with Integrity Manifests and finance period close for
+  immutable statements and bookkeeping tie-out.
 - Add an explicit zero-assessment baseline and bounded prospective
   Administrative Assessment Profiles with deterministic non-stacking
   resolution and component-correct reversals.
@@ -67,8 +74,11 @@ model before any dashboard or integration is trustworthy.
   production activation proof, optional D28 opening cumulative travel-capacity
   admission, purpose-owned records schedules, and exact tenant custody exports.
 - Replace missionary-facing compatibility with a focused, permission-safe
-  mini-CRM projection. Donation activity remains activity; only a qualified
-  Support Cycle close advances a Finance-confirmed Field Account Balance.
+  mini-CRM projection showing **one live support account balance** per currency
+  (no provisional-vs-confirmed split), clear Gift reversals, and separate
+  labeled lines for admin fees, approved expenses, and payouts/transfers.
+  Donation sums never replace the immutable Field Account subledger, and
+  Support Cycle close locks historical statements and bookkeeping records.
 - Add first-class real-Postgres financial/RLS/concurrency verification,
   provider-specific contract suites, and authenticated Mission Control and
   missionary browser journeys around the confirmed service seam.

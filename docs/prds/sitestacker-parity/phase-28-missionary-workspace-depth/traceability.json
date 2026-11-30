@@ -2,14 +2,14 @@
   "version": "phase28-spec-2026-10-18-v1",
   "authority": "Five canonical Markdown volumes own stories, requirements and acceptance; this is a derived trace.",
   "counts": {
-    "stories": 205,
-    "requirements": 205,
-    "acceptance": 777
+    "stories": 206,
+    "requirements": 206,
+    "acceptance": 782
   },
   "sourceSha256": {
     "proof.md": "87caf57a3ecb4f574d8fe2102ac6a8dc55319c4153babe55a8d4534702c6bc29",
-    "relationships.md": "230065e3ff2b69ddbd6adee8191f68532e898116584554ab3745d3514c064272",
-    "finance-stewardship.md": "b8383fe32ef3c794f950f770f6342627c5217551a70e0d51d0e43b29b93db35c",
+    "relationships.md": "feea94f7088a20c92ed46b4ccf77b1db3ea6ccee19cfa127a87d6b01084ce03f",
+    "finance-stewardship.md": "df4c2bd8793b6dcaffe4a02ad57d9cb99abf843bff2494c1cb7fd91f74097fad",
     "communications.md": "dd809c2fbb7a2432c21420a8ca348fc29dda95dd4bfc6f2d01bb5536e05688e6",
     "coaching-resources.md": "234d72003ca66892e9f1205409d49ec6f3796b35e1be4cf9dcf51275d6e7dfc8"
   },
@@ -20,7 +20,8 @@
       "REQ28-R04",
       "REQ28-R05",
       "REQ28-R19",
-      "REQ28-R42"
+      "REQ28-R42",
+      "REQ28-F01"
     ],
     "D2": [
       "REQ28-R02",
@@ -30,7 +31,8 @@
       "REQ28-R06",
       "REQ28-R07",
       "REQ28-R13",
-      "REQ28-R19"
+      "REQ28-R19",
+      "REQ28-F01"
     ],
     "D3": ["REQ28-R11", "REQ28-R13"],
     "D4": [
@@ -1402,22 +1404,22 @@
     {
       "requirement": "REQ28-R08",
       "story": "US28-R08",
-      "title": "Configure missionary contact correction",
-      "text": "As an authorized tenant administrator, I want to control missionary contact correction through existing permissions, so that our organization can enable or withhold eligible edits without another permission system.",
-      "basis": "D5 C01–C04/C11/C15; D41 C04; P12; ADR-0209/0211; active roster-safety contract.",
+      "title": "Configure missionary supporter visibility and contact editing",
+      "text": "As an authorized tenant administrator, I want missionaries to get a full supporter micro-CRM by default for their own direct, non-anonymous donors while letting my organization granularly turn individual supporter view or edit fields off (or back on), so that missionaries can shepherd partners without blocking small organizations behind multi-admin sign-off.",
+      "basis": "D5 C01–C04/C11/C15; D41 C04; P3/P12; ADR-0209/0211; active roster-safety contract; 2026-11-30 founder amendment establishing default missionary micro-CRM visibility/editing with granular single-admin tenant toggles.",
       "source": "relationships.md",
       "acceptance": [
         {
           "id": "AC28-R08-01",
-          "text": "Given an authorized policy administrator without contact-content access, when configuring missionary-purpose edit scope and fields, then the existing permission surface shows current versus pending effect and inherited restrictions without granting content or editing rights."
+          "text": "Given a new organization with default missionary field policies, when a missionary views a direct, non-anonymous supporter of their assigned fund(s) or project(s), then normal supporter details (name, email, phone, mailing address, fund giving history, recurring schedule, next giving date, end date) are visible and basic contact fields are editable while permanent safety floors remain excluded."
         },
         {
           "id": "AC28-R08-02",
-          "text": "Given valid existing grants, a removed grant or missing authority, when effective policy is evaluated, then valid independent grants remain, the denied action is withheld, and no blanket default or all-access-revoked claim is inferred."
+          "text": "Given an authorized single organization administrator without supporter-content access, when they toggle specific supporter fields' missionary visibility or editability off or back on, then the server-enforced tenant field policy applies immediately with audit logging and requires no second approver unless the organization explicitly opts into two-person governance."
         },
         {
           "id": "AC28-R08-03",
-          "text": "Given actual projection-policy widening, when it is proposed and applied, then the distinct-human approval and current-base rules of ADR-0211 apply; an ordinary already-authorized contact-value Save creates no additional approval queue."
+          "text": "Given any tenant field toggle, when projection or mutation runs, then permanent non-toggleable floors (other missionaries' donors/split lines, anonymous donor identities, payment/processor/decline details, staff/care notes, and indirect church-remittance member contact fields) stay withheld, while platform-wide baseline widening retains ADR-0211 distinct-human approval."
         }
       ]
     },
@@ -2316,7 +2318,7 @@
       "story": "US28-F01",
       "title": "Distinguish support facts and relationship meaning",
       "text": "As a missionary, I want to understand my permitted support information without confusing money, commitments or relationships, so that I can decide what to do confidently.",
-      "basis": "D16; D19; D21; D40; completeness C04/C05; P14 H3–H5; P16; P21 D8–D12; P27 REQ27-F78/F79.",
+      "basis": "D16; D19; D21; D40; completeness C04/C05; P14 H3–H5; P16; P21 D1/D2/D8–D12; P27 REQ27-F78/F79; 2026-11-29 founder clarification on usual offline gift timing in the monthly giving view; 2026-11-30 founder amendment establishing one live support account balance with immediate approved-gift crediting and clear gift reversals.",
       "source": "finance-stewardship.md",
       "acceptance": [
         {
@@ -2330,6 +2332,10 @@
         {
           "id": "AC28-F01-03",
           "text": "Given no approved Plan or no goal, the view states that absence without a zero target, a funding percentage or an inferred finance requirement."
+        },
+        {
+          "id": "AC28-F01-04",
+          "text": "Given a church's checks are usually recorded between the 10th and 15th and it has no recorded schedule, when the missionary checks on the 22nd and current records show an online gift but no check this month, then the view shows the usual window and says no check from this church has been recorded for this ministry this month. Only the actual online gift contributes to received giving from the church for the period."
         }
       ]
     },
@@ -2360,7 +2366,7 @@
       "story": "US28-F03",
       "title": "Qualify the exact financial source and audience",
       "text": "As a missionary, I want financial information to reflect my actual authorized scope, so that a shared donor or designation never exposes another ministry's information.",
-      "basis": "D19–D22; D29–D33; P13/P14/P16; completeness C04/C05.",
+      "basis": "D19–D22; D29–D33; P13/P14/P16; completeness C04/C05; 2026-11-30 founder amendment establishing default missionary micro-CRM visibility/editing for direct non-anonymous supporters while keeping indirect church-remittance members non-contactable.",
       "source": "finance-stewardship.md",
       "acceptance": [
         {
@@ -2373,7 +2379,7 @@
         },
         {
           "id": "AC28-F03-03",
-          "text": "A missionary's relationship permission does not expose staff financial ratings, private remittance provenance or P14-prohibited contact fields; an independently authorized contact surface retains its own boundary."
+          "text": "A missionary's relationship permission does not expose staff financial ratings, private remittance provenance, or contact fields for anonymous donors, do-not-contact supporters, or indirect church-remittance members; direct, non-anonymous supporters show only fields permitted by the organization's current missionary field policy."
         }
       ]
     },
@@ -3264,6 +3270,32 @@
         {
           "id": "AC28-F44-03",
           "text": "Failure exercises trigger the stated owner response below and preserve financial facts, source history and purpose identities during recovery."
+        }
+      ]
+    },
+    {
+      "requirement": "REQ28-F45",
+      "story": "US28-F45",
+      "title": "Notify missionaries on gifts, reversals, and recurring changes with tenant ceiling and per-event preferences",
+      "text": "As a missionary, I want per-event control over in-app and email notifications (within the events and channels my organization enables) for approved gifts, gift reversals, permanent recurring payment failures, and recurring pauses or cancellations, with grouped check-batch emails, so that I stay informed without inbox spam.",
+      "basis": "2026-11-30 founder amendments; P13/P15/P16/P21 source occurrences; P17/P6 governed delivery (in-app and Resend email).",
+      "source": "finance-stewardship.md",
+      "acceptance": [
+        {
+          "id": "AC28-F45-01",
+          "text": "Given an online card gift succeeds or an ACH gift clears for an authorized missionary assignment under default settings, when the gift credits the live support account balance, then the missionary receives an immediate in-app notification and a Resend email showing only permitted supporter and gift details."
+        },
+        {
+          "id": "AC28-F45-02",
+          "text": "Given Finance posts an offline check batch containing fifteen gifts for the same missionary assignment, when the batch commits under default immediate settings, then the missionary receives one grouped Resend email summarizing the batch while all fifteen gifts are individually visible in-app and in the live account balance."
+        },
+        {
+          "id": "AC28-F45-03",
+          "text": "Given a previously credited gift is later refunded, returned, or bounced, or a recurring gift terminally fails after retries, pauses, or cancels under default settings, when the source occurrence commits, then the live balance/schedule updates transparently and the missionary receives an in-app and Resend email notification (following the tenant ceiling and that event's missionary preference) with calm factual copy and no raw bank/processor decline details or automatic outreach tasks."
+        },
+        {
+          "id": "AC28-F45-04",
+          "text": "Given an organization disables a category or email channel (for example, turning off cancellation emails) or a missionary sets per-event preferences within the enabled scope (for example, immediate email for approved gifts, daily summary for reversals, and in-app only for recurring pauses), when subsequent events occur, then delivery obeys the intersection of tenant ceiling and per-event missionary preference while keeping anonymous/private supporters anonymous across every channel."
         }
       ]
     },

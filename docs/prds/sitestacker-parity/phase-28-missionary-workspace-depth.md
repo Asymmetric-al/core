@@ -145,7 +145,7 @@ Every numbered story has one stable requirement and independently observable acc
 34. **US28-R07.** As a missionary, I want accepted sharing and later corrections to have clear history, so that recovery does not promise an impossible unshare or recall.
     Requirement: REQ28-R07. Acceptance: AC28-R07-01, AC28-R07-02, AC28-R07-03.
 
-35. **US28-R08.** As an authorized tenant administrator, I want to control missionary contact correction through existing permissions, so that our organization can enable or withhold eligible edits without another permission system.
+35. **US28-R08.** As an authorized tenant administrator, I want missionaries to get a full supporter micro-CRM by default for their own direct, non-anonymous donors while letting my organization granularly turn individual supporter view or edit fields off (or back on), so that missionaries can shepherd partners without blocking small organizations behind multi-admin sign-off.
     Requirement: REQ28-R08. Acceptance: AC28-R08-01, AC28-R08-02, AC28-R08-03.
 
 36. **US28-R09.** As a missionary, I want to correct only eligible shared contact fields, so that I can keep useful information accurate without overwriting other facts.
@@ -254,7 +254,7 @@ Every numbered story has one stable requirement and independently observable acc
     Requirement: REQ28-R43. Acceptance: AC28-R43-01, AC28-R43-02, AC28-R43-03, AC28-R43-04.
 
 71. **US28-F01.** As a missionary, I want to understand my permitted support information without confusing money, commitments or relationships, so that I can decide what to do confidently.
-    Requirement: REQ28-F01. Acceptance: AC28-F01-01, AC28-F01-02, AC28-F01-03.
+    Requirement: REQ28-F01. Acceptance: AC28-F01-01, AC28-F01-02, AC28-F01-03, AC28-F01-04.
 
 72. **US28-F02.** As a missionary, I want continuing financial and nonfinancial relationships to stay available while independently authorized, so that an older gift does not make a person disappear from my work.
     Requirement: REQ28-F02. Acceptance: AC28-F02-01, AC28-F02-02, AC28-F02-03.
@@ -385,277 +385,280 @@ Every numbered story has one stable requirement and independently observable acc
 114. **US28-F44.** As an operations owner, I want explicit activation evidence and bounded recovery, so that incomplete legacy behavior cannot masquerade as a reliable financial workspace.
      Requirement: REQ28-F44. Acceptance: AC28-F44-01, AC28-F44-02, AC28-F44-03.
 
-115. **US28-M01.** As an authorized missionary, I want to show or hide native newsletter signup on my permitted Page, so that I control its public invitation without changing existing subscribers.
+115. **US28-F45.** As a missionary, I want per-event control over in-app and email notifications (within the events and channels my organization enables) for approved gifts, gift reversals, permanent recurring payment failures, and recurring pauses or cancellations, with grouped check-batch emails, so that I stay informed without inbox spam.
+     Requirement: REQ28-F45. Acceptance: AC28-F45-01, AC28-F45-02, AC28-F45-03, AC28-F45-04.
+
+116. **US28-M01.** As an authorized missionary, I want to show or hide native newsletter signup on my permitted Page, so that I control its public invitation without changing existing subscribers.
      Requirement: REQ28-M01. Acceptance: AC28-M01-01, AC28-M01-02, AC28-M01-03.
 
-116. **US28-M02.** As an authorized organization administrator, I want simple independent signup controls, so that hiding a Page and disabling admissions have predictable effects.
+117. **US28-M02.** As an authorized organization administrator, I want simple independent signup controls, so that hiding a Page and disabling admissions have predictable effects.
      Requirement: REQ28-M02. Acceptance: AC28-M02-01, AC28-M02-02, AC28-M02-03.
 
-117. **US28-M03.** As a public reader, I want a short newsletter signup without donating or creating an account, so that I can request that newsletter directly.
+118. **US28-M03.** As a public reader, I want a short newsletter signup without donating or creating an account, so that I can request that newsletter directly.
      Requirement: REQ28-M03. Acceptance: AC28-M03-01, AC28-M03-02, AC28-M03-03.
 
-118. **US28-M04.** As a signed-in reader, I want one deliberate Join using my displayed verified account email, so that I need not repeat an already qualified mailbox proof.
+119. **US28-M04.** As a signed-in reader, I want one deliberate Join using my displayed verified account email, so that I need not repeat an already qualified mailbox proof.
      Requirement: REQ28-M04. Acceptance: AC28-M04-01, AC28-M04-02, AC28-M04-03.
 
-119. **US28-M05.** As a reader, I want an honest fallback when my account proof is unsuitable, so that I can still join without accidentally changing my account.
+120. **US28-M05.** As a reader, I want an honest fallback when my account proof is unsuitable, so that I can still join without accidentally changing my account.
      Requirement: REQ28-M05. Acceptance: AC28-M05-01, AC28-M05-02, AC28-M05-03.
 
-120. **US28-M06.** As a reader, I want an identical active signup to stay unchanged and a deliberate rejoin to be simple, so that repeated actions do not duplicate or revive consent.
+121. **US28-M06.** As a reader, I want an identical active signup to stay unchanged and a deliberate rejoin to be simple, so that repeated actions do not duplicate or revive consent.
      Requirement: REQ28-M06. Acceptance: AC28-M06-01, AC28-M06-02, AC28-M06-03.
 
-121. **US28-M07.** As a reader needing confirmation, I want to confirm the exact newsletter/address without signing in, so that a forwarded/scanned email cannot silently enroll me.
+122. **US28-M07.** As a reader needing confirmation, I want to confirm the exact newsletter/address without signing in, so that a forwarded/scanned email cannot silently enroll me.
      Requirement: REQ28-M07. Acceptance: AC28-M07-01, AC28-M07-02, AC28-M07-03.
 
-122. **US28-M08.** As a reader whose signup was durably accepted, I want to finish even after the Page invitation is hidden, so that normal Page maintenance does not cancel my request.
+123. **US28-M08.** As a reader whose signup was durably accepted, I want to finish even after the Page invitation is hidden, so that normal Page maintenance does not cancel my request.
      Requirement: REQ28-M08. Acceptance: AC28-M08-01, AC28-M08-02, AC28-M08-03.
 
-123. **US28-M09.** As a reader needing confirmation, I want one unambiguous deadline, so that I know when I must finish and how to start again if it expires.
+124. **US28-M09.** As a reader needing confirmation, I want one unambiguous deadline, so that I know when I must finish and how to start again if it expires.
      Requirement: REQ28-M09. Acceptance: AC28-M09-01, AC28-M09-02, AC28-M09-03.
 
-124. **US28-M10.** As a reader, I want interrupted confirmation and permitted resends to recover my accepted request, so that poor connectivity does not create duplicate effects.
+125. **US28-M10.** As a reader, I want interrupted confirmation and permitted resends to recover my accepted request, so that poor connectivity does not create duplicate effects.
      Requirement: REQ28-M10. Acceptance: AC28-M10-01, AC28-M10-02, AC28-M10-03.
 
-125. **US28-M11.** As a subscriber, I want an accessible exact-newsletter unsubscribe path, so that withdrawal is effective without navigating account or staff workflows.
+126. **US28-M11.** As a subscriber, I want an accessible exact-newsletter unsubscribe path, so that withdrawal is effective without navigating account or staff workflows.
      Requirement: REQ28-M11. Acceptance: AC28-M11-01, AC28-M11-02, AC28-M11-03.
 
-126. **US28-M12.** As a reader, I want signup to reveal no unrelated identity or membership, so that my interest does not become staff prospect data or access to other records.
+127. **US28-M12.** As a reader, I want signup to reveal no unrelated identity or membership, so that my interest does not become staff prospect data or access to other records.
      Requirement: REQ28-M12. Acceptance: AC28-M12-01, AC28-M12-02, AC28-M12-03, AC28-M12-04.
 
-127. **US28-M13.** As a missionary, I want one integrated Draft → Review → Send/Schedule journey, so that native newsletters work without another app or a staff admin role.
+128. **US28-M13.** As a missionary, I want one integrated Draft → Review → Send/Schedule journey, so that native newsletters work without another app or a staff admin role.
      Requirement: REQ28-M13. Acceptance: AC28-M13-01, AC28-M13-02, AC28-M13-03.
 
-128. **US28-M14.** As an author, I want to reuse approved stories, images and video appropriately, so that newsletters require less duplicate work without widening disclosure.
+129. **US28-M14.** As an author, I want to reuse approved stories, images and video appropriately, so that newsletters require less duplicate work without widening disclosure.
      Requirement: REQ28-M14. Acceptance: AC28-M14-01, AC28-M14-02, AC28-M14-03.
 
-129. **US28-M15.** As a missionary, I want understandable recipients and exclusions, so that I know who this issue may reach without seeing forbidden identities.
+130. **US28-M15.** As a missionary, I want understandable recipients and exclusions, so that I know who this issue may reach without seeing forbidden identities.
      Requirement: REQ28-M15. Acceptance: AC28-M15-01, AC28-M15-02, AC28-M15-03.
 
-130. **US28-M16.** As an author, I want accurate desktop/mobile preview and optional real tests, so that I can assess presentation without sending the issue accidentally.
+131. **US28-M16.** As an author, I want accurate desktop/mobile preview and optional real tests, so that I can assess presentation without sending the issue accidentally.
      Requirement: REQ28-M16. Acceptance: AC28-M16-01, AC28-M16-02, AC28-M16-03.
 
-131. **US28-M17.** As an authorized missionary, I want deliberate control over each issue's send, so that saving, publishing, signup or assistance never sends on my behalf.
+132. **US28-M17.** As an authorized missionary, I want deliberate control over each issue's send, so that saving, publishing, signup or assistance never sends on my behalf.
      Requirement: REQ28-M17. Acceptance: AC28-M17-01, AC28-M17-02, AC28-M17-03.
 
-132. **US28-M18.** As an author, I want precise send/stop/recovery results, so that I do not repeat mail because a provider response was late or incomplete.
+133. **US28-M18.** As an author, I want precise send/stop/recovery results, so that I do not repeat mail because a provider response was late or incomplete.
      Requirement: REQ28-M18. Acceptance: AC28-M18-01, AC28-M18-02, AC28-M18-03.
 
-133. **US28-M19.** As a recipient, I want each communication preference to mean what it says, so that joining or leaving a newsletter does not change unrelated reading/mail.
+134. **US28-M19.** As a recipient, I want each communication preference to mean what it says, so that joining or leaving a newsletter does not change unrelated reading/mail.
      Requirement: REQ28-M19. Acceptance: AC28-M19-01, AC28-M19-02, AC28-M19-03.
 
-134. **US28-M20.** As a newsletter reader, I want a clear, working reply path, so that I can respond without being granted unrelated access or exposing a private worker address.
+135. **US28-M20.** As a newsletter reader, I want a clear, working reply path, so that I can respond without being granted unrelated access or exposing a private worker address.
      Requirement: REQ28-M20. Acceptance: AC28-M20-01, AC28-M20-02, AC28-M20-03.
 
-135. **US28-M21.** As a missionary, I want accurate print renditions, recipient lists and labels, so that supporters choosing physical mail can receive the same authored issue.
+136. **US28-M21.** As a missionary, I want accurate print renditions, recipient lists and labels, so that supporters choosing physical mail can receive the same authored issue.
      Requirement: REQ28-M21. Acceptance: AC28-M21-01, AC28-M21-02, AC28-M21-03.
 
-136. **US28-M22.** As a missionary, I want to schedule/reschedule/cancel an eligible appointment in Asym, so that daily work remains usable without a connected calendar.
+137. **US28-M22.** As a missionary, I want to schedule/reschedule/cancel an eligible appointment in Asym, so that daily work remains usable without a connected calendar.
      Requirement: REQ28-M22. Acceptance: AC28-M22-01, AC28-M22-02, AC28-M22-03.
 
-137. **US28-M23.** As a missionary, I want to add one chosen appointment to my exact connected calendar, so that it appears where I plan without exporting my supporter data.
+138. **US28-M23.** As a missionary, I want to add one chosen appointment to my exact connected calendar, so that it appears where I plan without exporting my supporter data.
      Requirement: REQ28-M23. Acceptance: AC28-M23-01, AC28-M23-02, AC28-M23-03.
 
-138. **US28-M24.** As a missionary, I want reschedules and cancellations to update my selected calendar copy, so that Asym remains the appointment authority.
+139. **US28-M24.** As a missionary, I want reschedules and cancellations to update my selected calendar copy, so that Asym remains the appointment authority.
      Requirement: REQ28-M24. Acceptance: AC28-M24-01, AC28-M24-02, AC28-M24-03.
 
-139. **US28-M25.** As a missionary, I want recovery to find my existing copy, so that reconnecting or retrying does not create a duplicate appointment.
+140. **US28-M25.** As a missionary, I want recovery to find my existing copy, so that reconnecting or retrying does not create a duplicate appointment.
      Requirement: REQ28-M25. Acceptance: AC28-M25-01, AC28-M25-02, AC28-M25-03.
 
-140. **US28-M26.** As a missionary, I want predictable exit choices, so that stopping updates does not accidentally cancel an appointment or claim remote deletion.
+141. **US28-M26.** As a missionary, I want predictable exit choices, so that stopping updates does not accidentally cancel an appointment or claim remote deletion.
      Requirement: REQ28-M26. Acceptance: AC28-M26-01, AC28-M26-02, AC28-M26-03.
 
-141. **US28-M27.** As a missionary, I want to connect my own supported sender when permitted, so that I can send an individual follow-up without leaving Asym.
+142. **US28-M27.** As a missionary, I want to connect my own supported sender when permitted, so that I can send an individual follow-up without leaving Asym.
      Requirement: REQ28-M27. Acceptance: AC28-M27-01, AC28-M27-02, AC28-M27-03.
 
-142. **US28-M28.** As a missionary, I want a private useful draft for one eligible contact, so that I can send a follow-up without publishing private correspondence to staff.
+143. **US28-M28.** As a missionary, I want a private useful draft for one eligible contact, so that I can send a follow-up without publishing private correspondence to staff.
      Requirement: REQ28-M28. Acceptance: AC28-M28-01, AC28-M28-02, AC28-M28-03, AC28-M28-04.
 
-143. **US28-M29.** As a missionary, I want one Send to authorize exactly my reviewed message, so that double clicks or stale tabs cannot send different or duplicate content.
+144. **US28-M29.** As a missionary, I want one Send to authorize exactly my reviewed message, so that double clicks or stale tabs cannot send different or duplicate content.
      Requirement: REQ28-M29. Acceptance: AC28-M29-01, AC28-M29-02, AC28-M29-03.
 
-144. **US28-M30.** As a sender, I want honest outcomes and useful next actions, so that I do not send twice because Asym lost a provider response.
+145. **US28-M30.** As a sender, I want honest outcomes and useful next actions, so that I do not send twice because Asym lost a provider response.
      Requirement: REQ28-M30. Acceptance: AC28-M30-01, AC28-M30-02, AC28-M30-03.
 
-145. **US28-M31.** As a missionary, I want my sending fact recorded without a second manual entry, so that private message content does not become CRM or coach material.
+146. **US28-M31.** As a missionary, I want my sending fact recorded without a second manual entry, so that private message content does not become CRM or coach material.
      Requirement: REQ28-M31. Acceptance: AC28-M31-01, AC28-M31-02, AC28-M31-03.
 
-146. **US28-M32.** As a connected user, I want to distinguish stopping Asym mail from removing provider permissions, so that I understand effects on my calendar connection.
+147. **US28-M32.** As a connected user, I want to distinguish stopping Asym mail from removing provider permissions, so that I understand effects on my calendar connection.
      Requirement: REQ28-M32. Acceptance: AC28-M32-01, AC28-M32-02, AC28-M32-03.
 
-147. **US28-M33.** As an authorized organization administrator, I want optional newsletter writing help with my provider and finite allowance, so that its data and cost are controlled.
+148. **US28-M33.** As an authorized organization administrator, I want optional newsletter writing help with my provider and finite allowance, so that its data and cost are controlled.
      Requirement: REQ28-M33. Acceptance: AC28-M33-01, AC28-M33-02, AC28-M33-03.
 
-148. **US28-M34.** As a missionary, I want manual newsletter work complete and a personal Off choice, so that AI is useful without being mandatory or monitoring my writing.
+149. **US28-M34.** As a missionary, I want manual newsletter work complete and a personal Off choice, so that AI is useful without being mandatory or monitoring my writing.
      Requirement: REQ28-M34. Acceptance: AC28-M34-01, AC28-M34-02, AC28-M34-03.
 
-149. **US28-M35.** As an author, I want spelling/grammar, rephrase, simplify, shorten, lengthen or make-more-compelling help on my selected prose, so that the result remains mine.
+150. **US28-M35.** As an author, I want spelling/grammar, rephrase, simplify, shorten, lengthen or make-more-compelling help on my selected prose, so that the result remains mine.
      Requirement: REQ28-M35. Acceptance: AC28-M35-01, AC28-M35-02, AC28-M35-03, AC28-M35-04.
 
-150. **US28-M36.** As an author, I want the helper to leave links, personalization and required newsletter structure intact, so that rewriting cannot alter destinations or consent.
+151. **US28-M36.** As an author, I want the helper to leave links, personalization and required newsletter structure intact, so that rewriting cannot alter destinations or consent.
      Requirement: REQ28-M36. Acceptance: AC28-M36-01, AC28-M36-02, AC28-M36-03.
 
-151. **US28-M37.** As an author, I want original and complete proposed wording side by side, so that I decide whether the change preserves my facts, voice and meaning.
+152. **US28-M37.** As an author, I want original and complete proposed wording side by side, so that I decide whether the change preserves my facts, voice and meaning.
      Requirement: REQ28-M37. Acceptance: AC28-M37-01, AC28-M37-02, AC28-M37-03.
 
-152. **US28-M38.** As an administrator, I want conservative atomic usage admission, so that concurrent requests cannot exceed the finite certified allowance unnoticed.
+153. **US28-M38.** As an administrator, I want conservative atomic usage admission, so that concurrent requests cannot exceed the finite certified allowance unnoticed.
      Requirement: REQ28-M38. Acceptance: AC28-M38-01, AC28-M38-02, AC28-M38-03.
 
-153. **US28-M39.** As an author, I want truthful failure/cancel/retry states, so that an uncertain model response neither charges twice silently nor replaces newer work.
+154. **US28-M39.** As an author, I want truthful failure/cancel/retry states, so that an uncertain model response neither charges twice silently nor replaces newer work.
      Requirement: REQ28-M39. Acceptance: AC28-M39-01, AC28-M39-02, AC28-M39-03.
 
-154. **US28-M40.** As an author, I want generated suggestions accessible only for their editing purpose, so that discarded drafts do not become an AI archive.
+155. **US28-M40.** As an author, I want generated suggestions accessible only for their editing purpose, so that discarded drafts do not become an AI archive.
      Requirement: REQ28-M40. Acceptance: AC28-M40-01, AC28-M40-02, AC28-M40-03.
 
-155. **US28-M41.** As a missionary or reader using a phone, keyboard or assistive technology, I want one clear current state and next action, so that network or permission problems do not cause accidental disclosure or repeated effects.
+156. **US28-M41.** As a missionary or reader using a phone, keyboard or assistive technology, I want one clear current state and next action, so that network or permission problems do not cause accidental disclosure or repeated effects.
      Requirement: REQ28-M41. Acceptance: AC28-M41-01, AC28-M41-02, AC28-M41-03.
 
-156. **US28-M42.** As an operator, I want source-owned safe diagnosis and migration, so that repairing connections or restoring a database cannot send old work or expose private bodies.
+157. **US28-M42.** As an operator, I want source-owned safe diagnosis and migration, so that repairing connections or restoring a database cannot send old work or expose private bodies.
      Requirement: REQ28-M42. Acceptance: AC28-M42-01, AC28-M42-02, AC28-M42-03, AC28-M42-04.
 
-157. **US28-C01.** As an invited coach, I want to use my own account in the correct organization, so that I can prepare without sharing a missionary's credentials or receiving unrelated privileges.
+158. **US28-C01.** As an invited coach, I want to use my own account in the correct organization, so that I can prepare without sharing a missionary's credentials or receiving unrelated privileges.
      Requirement: REQ28-C01. Acceptance: AC28-C01-01, AC28-C01-02, AC28-C01-03, AC28-C01-04, AC28-C01-05.
 
-158. **US28-C02.** As a missionary authorized to share, I want to invite a specific eligible coach, so that coaching starts with a clear recipient and scope.
+159. **US28-C02.** As a missionary authorized to share, I want to invite a specific eligible coach, so that coaching starts with a clear recipient and scope.
      Requirement: REQ28-C02. Acceptance: AC28-C02-01, AC28-C02-02, AC28-C02-03, AC28-C02-04, AC28-C02-05, AC28-C02-06.
 
-159. **US28-C03.** As an intended coach, I want a clear acceptance and recovery journey, so that I can tell whether my invitation and access are actually ready.
+160. **US28-C03.** As an intended coach, I want a clear acceptance and recovery journey, so that I can tell whether my invitation and access are actually ready.
      Requirement: REQ28-C03. Acceptance: AC28-C03-01, AC28-C03-02, AC28-C03-03, AC28-C03-04, AC28-C03-05.
 
-160. **US28-C04.** As authorized organization staff, I want coaching controls to state their exact effect, so that I can permit or stop a capability without accidentally changing unrelated access.
+161. **US28-C04.** As authorized organization staff, I want coaching controls to state their exact effect, so that I can permit or stop a capability without accidentally changing unrelated access.
      Requirement: REQ28-C04. Acceptance: AC28-C04-01, AC28-C04-02, AC28-C04-03, AC28-C04-04, AC28-C04-05.
 
-161. **US28-C05.** As a coach, I want a useful portfolio of the people and Ministry Projects shared with me, so that I can prepare for each conversation without searching unrelated records.
+162. **US28-C05.** As a coach, I want a useful portfolio of the people and Ministry Projects shared with me, so that I can prepare for each conversation without searching unrelated records.
      Requirement: REQ28-C05. Acceptance: AC28-C05-01, AC28-C05-02, AC28-C05-03, AC28-C05-04, AC28-C05-05, AC28-C05-06.
 
-162. **US28-C06.** As a missionary, I want an accurate sharing preview, so that I understand what the named coach will receive before saving.
+163. **US28-C06.** As a missionary, I want an accurate sharing preview, so that I understand what the named coach will receive before saving.
      Requirement: REQ28-C06. Acceptance: AC28-C06-01, AC28-C06-02, AC28-C06-03, AC28-C06-04, AC28-C06-05.
 
-163. **US28-C07.** As a missionary receiving coaching, I want my coach to see the agreed information without controlling my records, so that accountability does not become unintended delegation.
+164. **US28-C07.** As a missionary receiving coaching, I want my coach to see the agreed information without controlling my records, so that accountability does not become unintended delegation.
      Requirement: REQ28-C07. Acceptance: AC28-C07-01, AC28-C07-02, AC28-C07-03, AC28-C07-04, AC28-C07-05.
 
-164. **US28-C08.** As a missionary or coach ending a sharing relationship, I want a clear scoped Stop or Leave action, so that access ends without damaging source records or unrelated work.
+165. **US28-C08.** As a missionary or coach ending a sharing relationship, I want a clear scoped Stop or Leave action, so that access ends without damaging source records or unrelated work.
      Requirement: REQ28-C08. Acceptance: AC28-C08-01, AC28-C08-02, AC28-C08-03, AC28-C08-04, AC28-C08-05, AC28-C08-06.
 
-165. **US28-C09.** As a missionary, I want to choose whether my coach sees support summaries, so that sharing a goal or inviting a coach does not automatically disclose financial information.
+166. **US28-C09.** As a missionary, I want to choose whether my coach sees support summaries, so that sharing a goal or inviting a coach does not automatically disclose financial information.
      Requirement: REQ28-C09. Acceptance: AC28-C09-01, AC28-C09-02, AC28-C09-03, AC28-C09-04, AC28-C09-05.
 
-166. **US28-C10.** As a coach reading shared support progress, I want expected support to have a clear dated basis, so that I do not mistake a promise or planning estimate for received money.
+167. **US28-C10.** As a coach reading shared support progress, I want expected support to have a clear dated basis, so that I do not mistake a promise or planning estimate for received money.
      Requirement: REQ28-C10. Acceptance: AC28-C10-01, AC28-C10-02, AC28-C10-03, AC28-C10-04, AC28-C10-05.
 
-167. **US28-C11.** As a missionary sharing received support, I want the figure to reflect actual authoritative contributions, so that the coach sees accurate progress without donor-level access.
+168. **US28-C11.** As a missionary sharing received support, I want the figure to reflect actual authoritative contributions, so that the coach sees accurate progress without donor-level access.
      Requirement: REQ28-C11. Acceptance: AC28-C11-01, AC28-C11-02, AC28-C11-03, AC28-C11-04, AC28-C11-05.
 
-168. **US28-C12.** As a coach, I want financial figures and comparisons to retain their units and meaning, so that a polished chart cannot mislead me about support progress.
+169. **US28-C12.** As a coach, I want financial figures and comparisons to retain their units and meaning, so that a polished chart cannot mislead me about support progress.
      Requirement: REQ28-C12. Acceptance: AC28-C12-01, AC28-C12-02, AC28-C12-03, AC28-C12-04, AC28-C12-05.
 
-169. **US28-C13.** As a missionary, I want a support summary to protect the people behind it, so that summary-only coaching does not expose donor details through arithmetic or missing-data shortcuts.
+170. **US28-C13.** As a missionary, I want a support summary to protect the people behind it, so that summary-only coaching does not expose donor details through arithmetic or missing-data shortcuts.
      Requirement: REQ28-C13. Acceptance: AC28-C13-01, AC28-C13-02, AC28-C13-03, AC28-C13-04, AC28-C13-05.
 
-170. **US28-C14.** As a missionary, I want to add specific earlier financial periods, so that my coach receives exactly the history I reviewed.
+171. **US28-C14.** As a missionary, I want to add specific earlier financial periods, so that my coach receives exactly the history I reviewed.
      Requirement: REQ28-C14. Acceptance: AC28-C14-01, AC28-C14-02, AC28-C14-03, AC28-C14-04, AC28-C14-05, AC28-C14-06.
 
-171. **US28-C15.** As a coach reviewing earlier support, I want corrections and unavailable periods to remain clear, so that a fixed date range is not mistaken for a frozen official statement.
+172. **US28-C15.** As a coach reviewing earlier support, I want corrections and unavailable periods to remain clear, so that a fixed date range is not mistaken for a frozen official statement.
      Requirement: REQ28-C15. Acceptance: AC28-C15-01, AC28-C15-02, AC28-C15-03, AC28-C15-04, AC28-C15-05.
 
-172. **US28-C16.** As a missionary, I want ongoing sharing where permitted or a simple optional end date, so that I can control access without managing needless timers.
+173. **US28-C16.** As a missionary, I want ongoing sharing where permitted or a simple optional end date, so that I can control access without managing needless timers.
      Requirement: REQ28-C16. Acceptance: AC28-C16-01, AC28-C16-02, AC28-C16-03, AC28-C16-04, AC28-C16-05.
 
-173. **US28-C17.** As a missionary selecting a sharing end date, I want Share through to include that whole day, so that the deadline matches the language I see.
+174. **US28-C17.** As a missionary selecting a sharing end date, I want Share through to include that whole day, so that the deadline matches the language I see.
      Requirement: REQ28-C17. Acceptance: AC28-C17-01, AC28-C17-02, AC28-C17-03, AC28-C17-04, AC28-C17-05.
 
-174. **US28-C18.** As a missionary, I want to change a valid share's end deliberately, so that the saved access window stays predictable through retries and concurrent changes.
+175. **US28-C18.** As a missionary, I want to change a valid share's end deliberately, so that the saved access window stays predictable through retries and concurrent changes.
      Requirement: REQ28-C18. Acceptance: AC28-C18-01, AC28-C18-02, AC28-C18-03, AC28-C18-04, AC28-C18-05.
 
-175. **US28-C19.** As a missionary, I want to set my own useful activity targets, so that I can plan without compulsory reporting or a financial plan.
+176. **US28-C19.** As a missionary, I want to set my own useful activity targets, so that I can plan without compulsory reporting or a financial plan.
      Requirement: REQ28-C19. Acceptance: AC28-C19-01, AC28-C19-02, AC28-C19-03, AC28-C19-04, AC28-C19-05.
 
-176. **US28-C20.** As a missionary, I want each activity measure to explain what counts, so that the displayed progress matches work I actually did.
+177. **US28-C20.** As a missionary, I want each activity measure to explain what counts, so that the displayed progress matches work I actually did.
      Requirement: REQ28-C20. Acceptance: AC28-C20-01, AC28-C20-02, AC28-C20-03, AC28-C20-04, AC28-C20-05, AC28-C20-06.
 
-177. **US28-C21.** As a missionary, I want progress attributed to the actual participant once, so that shared work and duplicate records do not distort my targets.
+178. **US28-C21.** As a missionary, I want progress attributed to the actual participant once, so that shared work and duplicate records do not distort my targets.
      Requirement: REQ28-C21. Acceptance: AC28-C21-01, AC28-C21-02, AC28-C21-03, AC28-C21-04, AC28-C21-05.
 
-178. **US28-C22.** As a missionary, I want clear target dates and calendar rules, so that travel, late entry and partial periods do not change what my progress means.
+179. **US28-C22.** As a missionary, I want clear target dates and calendar rules, so that travel, late entry and partial periods do not change what my progress means.
      Requirement: REQ28-C22. Acceptance: AC28-C22-01, AC28-C22-02, AC28-C22-03, AC28-C22-04, AC28-C22-05.
 
-179. **US28-C23.** As a missionary, I want to change a target with a clear effective period, so that earlier comparisons remain understandable.
+180. **US28-C23.** As a missionary, I want to change a target with a clear effective period, so that earlier comparisons remain understandable.
      Requirement: REQ28-C23. Acceptance: AC28-C23-01, AC28-C23-02, AC28-C23-03, AC28-C23-04, AC28-C23-05.
 
-180. **US28-C24.** As a missionary, I want to pause a target without losing my work, so that planning can adapt to my circumstances.
+181. **US28-C24.** As a missionary, I want to pause a target without losing my work, so that planning can adapt to my circumstances.
      Requirement: REQ28-C24. Acceptance: AC28-C24-01, AC28-C24-02, AC28-C24-03, AC28-C24-04, AC28-C24-05.
 
-181. **US28-C25.** As a missionary, I want to choose which numeric target summaries a coach can see, so that creating a personal target never shares it automatically.
+182. **US28-C25.** As a missionary, I want to choose which numeric target summaries a coach can see, so that creating a personal target never shares it automatically.
      Requirement: REQ28-C25. Acceptance: AC28-C25-01, AC28-C25-02, AC28-C25-03, AC28-C25-04, AC28-C25-05.
 
-182. **US28-C26.** As a missionary sharing a recurring target, I want later periods to continue predictably, so that I do not repeatedly share the same target or accidentally expose earlier and different work.
+183. **US28-C26.** As a missionary sharing a recurring target, I want later periods to continue predictably, so that I do not repeatedly share the same target or accidentally expose earlier and different work.
      Requirement: REQ28-C26. Acceptance: AC28-C26-01, AC28-C26-02, AC28-C26-03, AC28-C26-04, AC28-C26-05.
 
-183. **US28-C27.** As a coach, I want a truthful numeric comparison, so that I can discuss progress without interpreting incomplete records as effort or gaining private activity details.
+184. **US28-C27.** As a coach, I want a truthful numeric comparison, so that I can discuss progress without interpreting incomplete records as effort or gaining private activity details.
      Requirement: REQ28-C27. Acceptance: AC28-C27-01, AC28-C27-02, AC28-C27-03, AC28-C27-04, AC28-C27-05, AC28-C27-06.
 
-184. **US28-C28.** As authorized staff, I want to offer a few optional questions, so that missionaries have useful prompts without a compulsory reporting form.
+185. **US28-C28.** As authorized staff, I want to offer a few optional questions, so that missionaries have useful prompts without a compulsory reporting form.
      Requirement: REQ28-C28. Acceptance: AC28-C28-01, AC28-C28-02, AC28-C28-03, AC28-C28-04, AC28-C28-05.
 
-185. **US28-C29.** As a missionary, I want my answers to retain their original questions, so that staff edits cannot later change what my words appear to answer.
+186. **US28-C29.** As a missionary, I want my answers to retain their original questions, so that staff edits cannot later change what my words appear to answer.
      Requirement: REQ28-C29. Acceptance: AC28-C29-01, AC28-C29-02, AC28-C29-03, AC28-C29-04, AC28-C29-05.
 
-186. **US28-C30.** As a missionary, I want to prepare a check-in privately, so that I can think before deciding whether to share it.
+187. **US28-C30.** As a missionary, I want to prepare a check-in privately, so that I can think before deciding whether to share it.
      Requirement: REQ28-C30. Acceptance: AC28-C30-01, AC28-C30-02, AC28-C30-03, AC28-C30-04, AC28-C30-05.
 
-187. **US28-C31.** As a missionary, I want to review the exact writing and audience before sharing, so that autosave and Share cannot be confused.
+188. **US28-C31.** As a missionary, I want to review the exact writing and audience before sharing, so that autosave and Share cannot be confused.
      Requirement: REQ28-C31. Acceptance: AC28-C31-01, AC28-C31-02, AC28-C31-03, AC28-C31-04, AC28-C31-05.
 
-188. **US28-C32.** As a missionary, I want edits to remain private until I update the shared version, so that a working revision cannot surprise my coach.
+189. **US28-C32.** As a missionary, I want edits to remain private until I update the shared version, so that a working revision cannot surprise my coach.
      Requirement: REQ28-C32. Acceptance: AC28-C32-01, AC28-C32-02, AC28-C32-03, AC28-C32-04, AC28-C32-05, AC28-C32-06.
 
-189. **US28-C33.** As a coach, I want readable shared check-ins with clear limits and states, so that I can prepare without seeing private writing or struggling on a weak connection.
+190. **US28-C33.** As a coach, I want readable shared check-ins with clear limits and states, so that I can prepare without seeing private writing or struggling on a weak connection.
      Requirement: REQ28-C33. Acceptance: AC28-C33-01, AC28-C33-02, AC28-C33-03, AC28-C33-04, AC28-C33-05, AC28-C33-06.
 
-190. **US28-C34.** As a missionary, I want to share a selected next step from my existing tasks, so that my coach sees what I intend to do without creating a duplicate task.
+191. **US28-C34.** As a missionary, I want to share a selected next step from my existing tasks, so that my coach sees what I intend to do without creating a duplicate task.
      Requirement: REQ28-C34. Acceptance: AC28-C34-01, AC28-C34-02, AC28-C34-03, AC28-C34-04, AC28-C34-05.
 
-191. **US28-C35.** As a missionary, I want to approve a short safe description while the real due date and status stay current, so that the coach receives useful context without private task details.
+192. **US28-C35.** As a missionary, I want to approve a short safe description while the real due date and status stay current, so that the coach receives useful context without private task details.
      Requirement: REQ28-C35. Acceptance: AC28-C35-01, AC28-C35-02, AC28-C35-03, AC28-C35-04, AC28-C35-05, AC28-C35-06.
 
-192. **US28-C36.** As a missionary, I want changed task meaning to require a new safe description, so that an earlier review cannot expose newly sensitive work.
+193. **US28-C36.** As a missionary, I want changed task meaning to require a new safe description, so that an earlier review cannot expose newly sensitive work.
      Requirement: REQ28-C36. Acceptance: AC28-C36-01, AC28-C36-02, AC28-C36-03, AC28-C36-04, AC28-C36-05.
 
-193. **US28-C37.** As a coach, I want next-step status to retain its real meaning, so that I do not mistake task completion for an interaction, payment or message being completed.
+194. **US28-C37.** As a coach, I want next-step status to retain its real meaning, so that I do not mistake task completion for an interaction, payment or message being completed.
      Requirement: REQ28-C37. Acceptance: AC28-C37-01, AC28-C37-02, AC28-C37-03, AC28-C37-04, AC28-C37-05.
 
-194. **US28-C38.** As a qualified missionary or staff reader, I want a simple resource library, so that I can quickly find material my organization has approved for my current context.
+195. **US28-C38.** As a qualified missionary or staff reader, I want a simple resource library, so that I can quickly find material my organization has approved for my current context.
      Requirement: REQ28-C38. Acceptance: AC28-C38-01, AC28-C38-02, AC28-C38-03, AC28-C38-04, AC28-C38-05, AC28-C38-06, AC28-C38-07, AC28-C38-08, AC28-C38-09, AC28-C38-10.
 
-195. **US28-C39.** As an authorized resource curator, I want to prepare, review and publish material, so that the library contains intentional and current guidance.
+196. **US28-C39.** As an authorized resource curator, I want to prepare, review and publish material, so that the library contains intentional and current guidance.
      Requirement: REQ28-C39. Acceptance: AC28-C39-01, AC28-C39-02, AC28-C39-03, AC28-C39-04, AC28-C39-05, AC28-C39-06, AC28-C39-07, AC28-C39-08.
 
-196. **US28-C40.** As a curator, I want withdrawal to stop new library access reliably, so that outdated or unsafe material cannot remain available through stale navigation or download paths.
+197. **US28-C40.** As a curator, I want withdrawal to stop new library access reliably, so that outdated or unsafe material cannot remain available through stale navigation or download paths.
      Requirement: REQ28-C40. Acceptance: AC28-C40-01, AC28-C40-02, AC28-C40-03, AC28-C40-04, AC28-C40-05, AC28-C40-06, AC28-C40-07, AC28-C40-08.
 
-197. **US28-C41.** As a missionary, I want an optional starting guide I can use in any order, skip and revisit, so that guidance supports my work without becoming a gate.
+198. **US28-C41.** As a missionary, I want an optional starting guide I can use in any order, skip and revisit, so that guidance supports my work without becoming a gate.
      Requirement: REQ28-C41. Acceptance: AC28-C41-01, AC28-C41-02, AC28-C41-03, AC28-C41-04, AC28-C41-05.
 
-198. **US28-C42.** As authorized staff, I want to edit the organization's suggestions easily, so that guidance stays relevant without maintaining a course platform.
+199. **US28-C42.** As authorized staff, I want to edit the organization's suggestions easily, so that guidance stays relevant without maintaining a course platform.
      Requirement: REQ28-C42. Acceptance: AC28-C42-01, AC28-C42-02, AC28-C42-03, AC28-C42-04, AC28-C42-05.
 
-199. **US28-C43.** As a guide curator, I want Publish to offer exactly the version I reviewed, so that missionaries never receive mixed or accidental draft content.
+200. **US28-C43.** As a guide curator, I want Publish to offer exactly the version I reviewed, so that missionaries never receive mixed or accidental draft content.
      Requirement: REQ28-C43. Acceptance: AC28-C43-01, AC28-C43-02, AC28-C43-03, AC28-C43-04, AC28-C43-05.
 
-200. **US28-C44.** As a missionary, I want each guide suggestion to lead to a real permitted resource or workspace action, so that guidance stays useful and never exposes hidden material.
+201. **US28-C44.** As a missionary, I want each guide suggestion to lead to a real permitted resource or workspace action, so that guidance stays useful and never exposes hidden material.
      Requirement: REQ28-C44. Acceptance: AC28-C44-01, AC28-C44-02, AC28-C44-03, AC28-C44-04, AC28-C44-05, AC28-C44-06.
 
-201. **US28-C45.** As a guide curator, I want to stop offering guidance and later re-offer a reviewed version, so that I can maintain it safely without disrupting missionary work.
+202. **US28-C45.** As a guide curator, I want to stop offering guidance and later re-offer a reviewed version, so that I can maintain it safely without disrupting missionary work.
      Requirement: REQ28-C45. Acceptance: AC28-C45-01, AC28-C45-02, AC28-C45-03, AC28-C45-04, AC28-C45-05.
 
-202. **US28-C46.** As authorized organization staff, I want one clear regional-discovery control, so that we can offer the list and map deliberately without changing public publication.
+203. **US28-C46.** As authorized organization staff, I want one clear regional-discovery control, so that we can offer the list and map deliberately without changing public publication.
      Requirement: REQ28-C46. Acceptance: AC28-C46-01, AC28-C46-02, AC28-C46-03, AC28-C46-04, AC28-C46-05.
 
-203. **US28-C47.** As a missionary, I want regional browsing to contain only approved public ministry information, so that exploration cannot reveal private people or locations.
+204. **US28-C47.** As a missionary, I want regional browsing to contain only approved public ministry information, so that exploration cannot reveal private people or locations.
      Requirement: REQ28-C47. Acceptance: AC28-C47-01, AC28-C47-02, AC28-C47-03, AC28-C47-04, AC28-C47-05.
 
-204. **US28-C48.** As a missionary, I want to explore approved ministries using a list or a world map, so that I can use the view that works for my device and accessibility needs.
+205. **US28-C48.** As a missionary, I want to explore approved ministries using a list or a world map, so that I can use the view that works for my device and accessibility needs.
      Requirement: REQ28-C48. Acceptance: AC28-C48-01, AC28-C48-02, AC28-C48-03, AC28-C48-04, AC28-C48-05, AC28-C48-06.
 
-205. **US28-C49.** As the accountable product and service owners, we want explicit proof and operating signals, so that optional coaching and resources stay truthful, private and usable after launch.
+206. **US28-C49.** As the accountable product and service owners, we want explicit proof and operating signals, so that optional coaching and resources stay truthful, private and usable after launch.
      Requirement: REQ28-C49. Acceptance: AC28-C49-01, AC28-C49-02, AC28-C49-03, AC28-C49-04, AC28-C49-05, AC28-C49-06, AC28-C49-07, AC28-C49-08, AC28-C49-09, AC28-C49-10, AC28-C49-11, AC28-C49-12.
 
 <!-- END GENERATED STORIES -->

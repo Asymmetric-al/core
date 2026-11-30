@@ -142,23 +142,23 @@ Sharing provides no generic Unshare, person deletion, permanent-publication prom
 - **AC28-R07-02:** Given an accepted share whose response or refresh fails, when recovery occurs, then current authority determines the permitted outcome display without reversing or repeating accepted truth.
 - **AC28-R07-03:** Given information has already been shared, when Maya seeks correction or removal, then the interface uses qualified source correction, restriction or disposition and offers no generic Unshare, deletion or recall promise.
 
-## REQ28-R08 — Configure missionary contact correction
+## REQ28-R08 — Configure missionary supporter visibility and contact editing
 
-**Story US28-R08:** As an authorized tenant administrator, I want to control missionary contact correction through existing permissions, so that our organization can enable or withhold eligible edits without another permission system.
+**Story US28-R08:** As an authorized tenant administrator, I want missionaries to get a full supporter micro-CRM by default for their own direct, non-anonymous donors while letting my organization granularly turn individual supporter view or edit fields off (or back on), so that missionaries can shepherd partners without blocking small organizations behind multi-admin sign-off.
 
-**Decision basis:** D5 C01–C04/C11/C15; D41 C04; P12; ADR-0209/0211; active roster-safety contract.
+**Decision basis:** D5 C01–C04/C11/C15; D41 C04; P3/P12; ADR-0209/0211; active roster-safety contract; 2026-11-30 founder amendment establishing default missionary micro-CRM visibility/editing with granular single-admin tenant toggles.
 
-One focused entry in existing permissions exposes exact missionary-purpose action/scope and qualified field controls; show effective versus draft/pending results and inherited restrictions.
+For direct, non-anonymous supporters of a missionary's assigned fund(s) or project(s), the default organization baseline SHALL make normal supporter details visible (name, email, phone, mailing address, giving history to their fund(s)/project(s), recurring schedule, next giving date, and end date) and basic contact fields (mailing address, phone, email) editable.
 
-Policy administration and editing contacts are distinct capabilities. Saving a policy grants no private content access, broad CRM rights, staff promotion or per-contact collaborator power.
+One focused entry in existing tenant settings/permissions SHALL allow an authorized organization administrator to granularly toggle individual permitted supporter fields' visibility and editability off or back on for that tenant's missionaries through server-enforced tenant field policies (never UI-only hiding), showing effective versus draft changes and permanent restrictions.
 
-Preserve valid existing permissions. Missing/unknown authority denies the affected action; no universal all-tenants-On or all-tenants-Off preset is inferred. Removing one grant does not falsely claim that all independently valid paths disappeared.
+Policy administration and viewing/editing supporter records are distinct capabilities. Saving a policy grants no private content access, broad CRM rights, staff promotion or per-contact collaborator power.
 
-Actual projection-policy widening follows ADR-0211 distinct-human approval/current-base apply. Ordinary already-authorized contact-value Save has no new approval queue.
+**One authorized organization administrator** SHALL be able to apply tenant-level missionary view/edit toggles immediately with identifiers-only audit logging (organizations may optionally require a second human approver under stricter governance). Platform-wide baseline widening across tenants retains ADR-0211 distinct-human approval. Permanent safety floors remain non-toggleable on the missionary surface regardless of tenant toggles: other missionaries' donors and sibling split-gift lines, anonymous donor identities, payment credentials / processor IDs / raw bank decline codes, staff-only or member-care notes, and contact details for indirect church-remittance members who never gave directly. An ordinary already-authorized contact-value Save has no approval queue.
 
-- **AC28-R08-01:** Given an authorized policy administrator without contact-content access, when configuring missionary-purpose edit scope and fields, then the existing permission surface shows current versus pending effect and inherited restrictions without granting content or editing rights.
-- **AC28-R08-02:** Given valid existing grants, a removed grant or missing authority, when effective policy is evaluated, then valid independent grants remain, the denied action is withheld, and no blanket default or all-access-revoked claim is inferred.
-- **AC28-R08-03:** Given actual projection-policy widening, when it is proposed and applied, then the distinct-human approval and current-base rules of ADR-0211 apply; an ordinary already-authorized contact-value Save creates no additional approval queue.
+- **AC28-R08-01:** Given a new organization with default missionary field policies, when a missionary views a direct, non-anonymous supporter of their assigned fund(s) or project(s), then normal supporter details (name, email, phone, mailing address, fund giving history, recurring schedule, next giving date, end date) are visible and basic contact fields are editable while permanent safety floors remain excluded.
+- **AC28-R08-02:** Given an authorized single organization administrator without supporter-content access, when they toggle specific supporter fields' missionary visibility or editability off or back on, then the server-enforced tenant field policy applies immediately with audit logging and requires no second approver unless the organization explicitly opts into two-person governance.
+- **AC28-R08-03:** Given any tenant field toggle, when projection or mutation runs, then permanent non-toggleable floors (other missionaries' donors/split lines, anonymous donor identities, payment/processor/decline details, staff/care notes, and indirect church-remittance member contact fields) stay withheld, while platform-wide baseline widening retains ADR-0211 distinct-human approval.
 
 ## REQ28-R09 — Correct only eligible contact fields
 

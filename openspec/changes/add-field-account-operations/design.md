@@ -2,8 +2,12 @@
 
 ## Decision Authority
 
-This design implements the ratified Phase 21 decisions D1–D28 without reopening
-them. This active OpenSpec change is the canonical feature-definition unit. The
+This design implements the ratified Phase 21 decisions D1–D28, incorporating
+the **2026-11-30 founder amendments** (one live support account balance with
+immediate approved-gift crediting, clear Gift reversals, and default in-app +
+Resend email missionary notifications; monthly/biweekly Support Cycle Close
+locks immutable period statements and bookkeeping evidence rather than holding
+approved gifts out of the balance). This active OpenSpec change is the canonical feature-definition unit. The
 Phase 21 PRD supplies the complete implementation narrative, while the decision
 log and accepted ADRs preserve exact founder rulings and reasons. Existing
 OpenSpec platform principles, boundaries, surfaces, identity/access behavior,
@@ -205,14 +209,20 @@ transaction revalidates actor and policy epoch, boundary, source versions,
 admission coverage, policy/profile versions, source and group completeness,
 account fences, reservations, correction continuity, and the captured monotonic
 ingestion cursor. It commits the Support Cycle Close, Integrity Manifest,
-exact occurrence/coverage set, resulting balance projection inputs, and
-identifier-only outbox admissions. It performs no live provider lookup,
-artifact rendering, queue call, or external write.
+exact locked period occurrence/coverage set, statement inputs, and
+identifier-only outbox admissions. Under the 2026-11-30 founder amendment,
+approved gifts already credit the single live Field Account balance immediately
+and refunds/returns/bounced checks post immediately as clear **Gift reversals**;
+the close locks period statements, bookkeeping tie-outs, and monthly assessment
+determinations rather than holding approved gifts out of the live balance. It
+performs no live provider lookup, artifact rendering, queue call, or external
+write.
 
 Concurrent/double close converges on one exact result. Stale preparation cannot
 silently expand; it is rejected or shrinks only under an explicit reviewed
-contract. Late positive facts wait for a later close. Mandatory adverse facts
-append through the governed correction path even under quarantine.
+contract. Late-arriving occurrences lock into the next period's close while
+already reflecting in the live balance when approved. Mandatory adverse facts
+append immediately through the governed correction path even under quarantine.
 
 ### Assessments and optional policy resolution
 
@@ -234,9 +244,9 @@ Determination totals only source-linked percentage effects whose underlying
 Gross Support Allocations are D2-admitted through unique Support Cycle Admission
 Coverage and whose source-effective instant falls within the exact half-open
 `[period_start, period_end)` interval. The captured ingestion boundary proves
-which facts were available; the Determination excludes every provisional or
-unqualified fact and does not widen the Assessment Period when a delayed or
-consolidated close has already captured next-period facts. The close performs a
+which facts were available; the Determination excludes every unposted,
+processing, or unqualified fact and does not widen the Assessment Period when a
+delayed or consolidated close has already captured next-period facts. The close performs a
 compare-and-swap against the immediately preceding committed boundary, so a
 later-boundary candidate cannot skip an open predecessor. The same-scope period
 uniqueness key excludes Profile Version; the Determination records the one
