@@ -914,6 +914,85 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     }
   });
 
+  test("item 61: a signed-in repeat gift is asked about on the page; Escape takes no payment and lets the key go; Give again with the same key and a fresh challenge confirms once", async ({
+    page,
+  }) => {
+    const email = `repeat-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    try {
+      await page.context().route("**/api/donate", (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const body = JSON.parse(route.request().postData() ?? "{}") as {
+          repeatDecision?: string;
+          lines?: Array<{ amountCents?: number }>;
+        };
+        const cents = body.lines?.[0]?.amountCents ?? 0;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            body.repeatDecision
+              ? {
+                  intakeId: "00000000-0000-4000-8000-000000000061",
+                  clientSecret: "pi_j61_secret_journey",
+                  connectedAccountId: world.accounts.A1,
+                  amountCents: cents,
+                }
+              : {
+                  repeatCheck: {
+                    state: "paid",
+                    priorAmountCents: cents,
+                    minutesAgo: 3,
+                    amountCents: cents,
+                  },
+                },
+          ),
+        });
+      });
+      const posts = donatePosts(page);
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      await page.goto(
+        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=33`),
+      );
+      await waitForChallenge(page);
+      const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
+      await give.click();
+      const panel = page.getByRole("region", {
+        name: "About your earlier gift",
+      });
+      await expect(panel).toBeVisible();
+      await expect(panel).toBeFocused();
+      await expect(panel).toContainText(
+        /We received a \$33(\.00)? gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
+      );
+      await expect(give).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByText("This page didn't take another payment."),
+      ).toBeVisible();
+      await expect(panel).toBeHidden();
+
+      await waitForChallenge(page);
+      await give.click();
+      await expect(panel).toBeVisible();
+      await waitForChallenge(page);
+      await panel
+        .getByRole("button", { name: /^Give \$[\d.,]+ again$/ })
+        .click();
+      await expect(page.getByText(WORDS.received)).toBeVisible();
+      await expect.poll(() => posts.length).toBe(3);
+      expect(posts[1]?.key).not.toBe(posts[0]?.key);
+      expect(posts[2]?.key).toBe(posts[1]?.key);
+      expect(posts[2]?.repeatDecision).toBe("confirmed_repeat");
+      expect(posts[2]?.challengeToken).not.toBe(posts[1]?.challengeToken);
+      const log = await stubLog(page);
+      expect(log.confirms).toHaveLength(1);
+    } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
   test("a world an interrupted proof left behind is removed before the next run, and an account bound in a tenant the proof did not make stops it with a sentence", async () => {
     const left = await createGivingWorld(db, journeyAccounts());
     await removeLeftWorlds(db, left.accounts);
