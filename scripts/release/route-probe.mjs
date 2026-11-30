@@ -123,7 +123,7 @@ export async function probeRoutes({
   bypassSecret,
   request = fetch,
   concurrency = 6,
-  timeoutMs = 30_000,
+  timeoutMs = 20_000,
 }) {
   const failures = [];
   const queue = [...routes];

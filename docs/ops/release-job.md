@@ -246,7 +246,7 @@ with its reason; it is empty.
 
 - a `GET` with no body, no session and no redirect followed;
 - under the app's prefix, with the project's `x-vercel-protection-bypass` header;
-- six at a time, with a 30-second timeout;
+- six at a time, with a 20-second timeout, so that even if every route hung, one app would take at most about 26 minutes, inside the deploy job's 150;
 - repeated once after a network failure, never after an answer.
 
 **The verdict:**
