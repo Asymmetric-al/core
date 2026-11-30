@@ -12,10 +12,7 @@ const ROOTS = [
   /^packages\/graphql\//,
 ];
 const GRAPHQL_HANDLER = "packages/graphql/handler.ts";
-const OWN_DONATIONS = new Map([
-  ["myDonations", "Query"],
-  ["createDonation", "Mutation"],
-]);
+const OWN_DONATIONS = new Map([["myDonations", "Query"]]);
 const OWN_SELECT_MODULE = "packages/api/src/donations/select";
 const OWN_SELECT_NAME = "DONATION_WITH_PARTIES_SELECT";
 const DONOR_EMBED =
@@ -1035,17 +1032,17 @@ const CONTROLS: [string, Record<string, string>][] = [
     },
   ],
   [
-    "K9 the own-donations select in Query.myDonations and Mutation.createDonation of the resolvers given to createSchema",
+    "K9 the own-donations select in Query.myDonations of the resolvers given to createSchema",
     {
       [GRAPHQL_HANDLER]:
-        'import { DONATION_WITH_PARTIES_SELECT } from "@asym/api/donations/select";\nconst resolvers = { Query: { myDonations: () => db.from("donations").select(DONATION_WITH_PARTIES_SELECT) }, Mutation: { createDonation: async () => db.from("donations").insert({}).select(DONATION_WITH_PARTIES_SELECT).single() } };\nexport const schema = createSchema({ typeDefs, resolvers });',
+        'import { DONATION_WITH_PARTIES_SELECT } from "@asym/api/donations/select";\nconst resolvers = { Query: { myDonations: () => db.from("donations").select(DONATION_WITH_PARTIES_SELECT) } };\nexport const schema = createSchema({ typeDefs, resolvers });',
     },
   ],
   [
-    "K10 the own-donations select imported under another name, in the two fields of the resolvers given to createSchema",
+    "K10 the own-donations select imported under another name, in the field of the resolvers given to createSchema",
     {
       [GRAPHQL_HANDLER]:
-        'import { DONATION_WITH_PARTIES_SELECT as OWN } from "@asym/api/donations/select";\nconst resolvers = { Query: { myDonations: () => db.from("donations").select(OWN) }, Mutation: { createDonation: async () => db.from("donations").insert({}).select(OWN).single() } };\nexport const schema = createSchema({ typeDefs, resolvers });',
+        'import { DONATION_WITH_PARTIES_SELECT as OWN } from "@asym/api/donations/select";\nconst resolvers = { Query: { myDonations: () => db.from("donations").select(OWN) } };\nexport const schema = createSchema({ typeDefs, resolvers });',
     },
   ],
 ];

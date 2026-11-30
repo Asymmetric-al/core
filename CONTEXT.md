@@ -1757,12 +1757,11 @@ business effect is never performed twice.
 _Avoid_: fire-and-forget charge, retry loop as source of truth
 
 **Gift Intake Begin Command**:
-The Core command module that starts a Gift through `begin_donation_saga`,
-returning donation and outbox ids. HTTP donate and donations adapters process
-the outbox immediately; the GraphQL Gift adapter stays enqueue-only. Amount
-units stay adapter-owned.
-_Avoid_: GraphQL calling `begin_donation_saga` directly; converting GraphQL
-amounts; starting Stripe from GraphQL createDonation
+Retired: the Core command module that started a Gift through
+`begin_donation_saga`, returning donation and outbox ids. AL-2681 part C-2a
+deleted it with `POST /api/donations`, GraphQL `createDonation` and the outbox
+worker; the legacy SQL stays callable until WP8b's contract step.
+_Avoid_: restoring a TypeScript caller of `begin_donation_saga`
 
 **Outbox Event**:
 A durable product-owned record that background work still needs to happen,

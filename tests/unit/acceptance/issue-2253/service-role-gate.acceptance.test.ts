@@ -136,7 +136,7 @@ const CLEAN: Record<string, string> = {
   "packages/api/src/posts/index.ts": call(1),
   "packages/api/src/profile/index.ts": call(2),
   "scripts/verify-money-units.ts": `process.env.${K};`,
-  "packages/api/src/workflows/functions/stripe-event-processing.ts":
+  "packages/api/src/workflows/functions/inbound-email-processing.ts":
     'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
   "packages/api/src/admin/contribution-operations/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
   "packages/api/src/admin/fx-neg.ts": `${OP.replaceAll("withPlatformOperation", "withOperation")}\nexport const g = withOperation(async ({ auth, request }) => auth);\nfunction getAdminClient() {}\ngetAdminClient();\nimport type { AdminSupabaseClient } from "${FACTORY}";`,
@@ -171,7 +171,7 @@ const CLEAN_LIST: Entry[] = [
   e("packages/api/src/profile/index.ts", "admin_client", 2),
   e("scripts/verify-money-units.ts", "service_role_key", 1),
   e(
-    "packages/api/src/workflows/functions/stripe-event-processing.ts",
+    "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "workflow_admin_wrapper",
     1,
   ),
@@ -189,7 +189,7 @@ const posts = (calls: number, entries: Entry[]) =>
   ]);
 
 describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
-  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass", () => {
+  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one)", () => {
     const r = gate(CLEAN, CLEAN_LIST);
     expect(r.status, r.out).toBe(0);
   });

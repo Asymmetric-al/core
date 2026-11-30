@@ -4,10 +4,6 @@ import { NextRequest } from "next/server";
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { moneySchedule } from "./functions/money-schedule";
-import {
-  stripeEventProcessing,
-  stripeEventRecoveryScan,
-} from "./functions/stripe-event-processing";
 import { workflowSmoke } from "./functions/workflow-smoke";
 import { inngest } from "./inngest/client";
 import {
@@ -25,8 +21,6 @@ import {
 const functions = [
   workflowSmoke,
   dispatchRecoveryScan,
-  stripeEventProcessing,
-  stripeEventRecoveryScan,
   inboundEmailProcessing,
   moneySchedule,
 ];

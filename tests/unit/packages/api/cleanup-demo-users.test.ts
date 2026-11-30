@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   users: [] as { id: string; email: string; created_at: string }[],
   deleteUser: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("@asym/env", () => ({
@@ -10,10 +11,28 @@ vi.mock("@asym/env", () => ({
 }));
 
 vi.mock("@asym/database/supabase/admin", () => {
-  const query = {
-    select: () => query,
-    eq: () => Promise.resolve({ data: [], error: null }),
-    in: () => Promise.resolve({ count: 0, error: null }),
+  const LINKED_ID = "00000000-0000-4000-8000-0000000000c1";
+  const query = (table: string) => {
+    const q = {
+      select: () => q,
+      eq: (column: string, value: unknown) =>
+        Promise.resolve({
+          data:
+            table === "account_links" &&
+            column === "user_id" &&
+            value === LINKED_ID
+              ? [
+                  {
+                    party_id: "00000000-0000-4000-8000-0000000000d1",
+                    tenant_id: "00000000-0000-4000-8000-0000000000e1",
+                  },
+                ]
+              : [],
+          error: null,
+        }),
+      in: () => Promise.resolve({ data: [], count: 0, error: null }),
+    };
+    return q;
   };
   return {
     getAdminClient: () => ({
@@ -24,7 +43,8 @@ vi.mock("@asym/database/supabase/admin", () => {
             deleteUser: h.deleteUser,
           },
         },
-        from: () => query,
+        from: (table: string) => query(table),
+        rpc: h.rpc,
       },
       error: null,
     }),
@@ -38,7 +58,7 @@ const UNLINKED = "00000000-0000-4000-8000-0000000000c2";
 const REFUSAL =
   'update or delete on table "users" violates foreign key constraint "account_links_user_id_fkey" on table "account_links"';
 
-describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 rest, Q7 guard: passes on the base)", () => {
+describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 rest, Q7 guard; AL-2681 part C-2b reads the link's donorless intakes first)", () => {
   beforeEach(() => {
     const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
     h.users = [
@@ -48,6 +68,7 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
     h.deleteUser.mockReset().mockImplementation(async (id: string) => ({
       error: id === LINKED ? { message: REFUSAL } : null,
     }));
+    h.rpc.mockReset().mockResolvedValue({ data: [], error: null });
   });
 
   it("records the refused delete of the linked login and goes on to delete the next", async () => {
@@ -59,6 +80,15 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
     );
 
     expect(h.deleteUser.mock.calls).toEqual([[LINKED], [UNLINKED]]);
+    expect(h.rpc.mock.calls).toEqual([
+      [
+        "actor_gifts_without_donor",
+        {
+          p_tenant_id: "00000000-0000-4000-8000-0000000000e1",
+          p_user_id: LINKED,
+        },
+      ],
+    ]);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
       success: false,

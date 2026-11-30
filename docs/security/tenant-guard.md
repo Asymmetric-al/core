@@ -347,6 +347,8 @@ A package that adds a human entry point, a worker entry point or a platform comm
 | P13 | Eve launch canary watchdog                        | the scan stays; per-row writes get guarded                              |
 | P14 | Demo-user cleanup                                 | GoTrue deletes cannot run inside a guarded RPC; needs another mechanism |
 
+AL-2681 retired the code of P2 and P3 (part C-2a) and of P5 and P6 (part C-2b); P4's legacy `/api/webhooks/stripe` intake retired with them, leaving its connected-account destinations (`P4-connect`, `P4-payment-events`), and P7 keeps only the contribution replay.
+
 Not built yet, and must use the guard when they are: guest attribution and unclaimed find-or-create (#508), the Phase-3 resolver, merge (#512) and Inngest dedupe (#513). Recovery scans stay cross-tenant by design; their per-tenant work goes through guarded paths.
 
 ## CI step

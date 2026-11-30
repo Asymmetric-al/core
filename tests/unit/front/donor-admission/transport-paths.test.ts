@@ -254,7 +254,6 @@ describe("on: Next.js App Router transport paths", () => {
   it("never exempts proxy-received segment prefetch forms or leftover .rsc paths (such as raw /api/health.rsc.rsc after Next strips one .rsc)", async () => {
     const exemptTransports = [
       segPath("/api/health"),
-      segPath("/api/webhooks/stripe"),
       segPath("/api/health/migrations"),
       segPath("/api/playwright-ready"),
       `/api/health${rscSuffix}`,

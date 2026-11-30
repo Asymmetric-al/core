@@ -287,7 +287,11 @@ describe.each([admin, donor, missionary])(
         { origin, "content-type": "multipart/form-data; boundary=piece" },
         "--piece--",
       ],
-      ["/api/webhooks/stripe", { "content-type": "application/json" }, "{}"],
+      [
+        "/api/webhooks/stripe-payment-events",
+        { "content-type": "application/json" },
+        "{}",
+      ],
     ] as const)(
       "passes the supported transport to its handler: %s",
       async (path, headers, body) => {

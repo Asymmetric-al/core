@@ -10,10 +10,7 @@ import {
   loadCorrectionApprovalPolicy,
 } from "./correction-requests";
 import { createContributionActionDependencies } from "./dependencies";
-import {
-  loadReceiptDeliveryContext,
-  replayStripeEventThroughContributionOperations,
-} from "./operations";
+import { loadReceiptDeliveryContext } from "./operations";
 import {
   hasContributionPermission,
   resolveContributionCapabilities,
@@ -54,7 +51,6 @@ import {
 import type { ContributionReceiptDeliveryView } from "./viewer-projection";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
-export { replayStripeEventThroughContributionOperations };
 export { projectContributionActionResultForViewer };
 export {
   assertContributionRouteActionSupported,

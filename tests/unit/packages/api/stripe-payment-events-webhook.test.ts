@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -70,6 +73,7 @@ function fakeDatabase(
   options: {
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
+    applyOutcome?: string;
   } = {},
 ) {
   const mappings = [
@@ -82,9 +86,11 @@ function fakeDatabase(
   const stored: Array<Record<string, unknown>> = [];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const lookups: Array<Record<string, unknown>> = [];
+  const touched: string[] = [];
   let seq = 0;
   const client = {
     from: (table: string) => {
+      touched.push(table);
       if (table === "payment_provider_accounts") {
         let rows = [...mappings];
         const filter: Record<string, unknown> = {};
@@ -156,7 +162,10 @@ function fakeDatabase(
       if (fn === "apply_payment_outcome") {
         if (options.applyError)
           return { data: null, error: options.applyError };
-        return { data: { outcome: "staged" }, error: null };
+        return {
+          data: { outcome: options.applyOutcome ?? "staged" },
+          error: null,
+        };
       }
       if (fn === "defer_payment_event")
         return { data: { outcome: "deferred" }, error: null };
@@ -165,7 +174,7 @@ function fakeDatabase(
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
   };
-  return { client, stored, rpcCalls, lookups };
+  return { client, stored, rpcCalls, lookups, touched };
 }
 
 function handlerWith(
@@ -360,5 +369,106 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(db.lookups).toEqual([
       { provider_account_id: "acct_alpha1", livemode: false },
     ]);
+  });
+});
+
+const repoRoot = process.cwd();
+
+function latestApplyFunction() {
+  const head =
+    "CREATE OR REPLACE FUNCTION tenant_guard.money_apply_payment_event(";
+  const dir = join(repoRoot, "supabase/migrations");
+  const latest = readdirSync(dir)
+    .filter((name) => /^\d{14}_.*\.sql$/.test(name))
+    .sort()
+    .filter((name) => readFileSync(join(dir, name), "utf8").includes(head))
+    .at(-1)!;
+  const sql = readFileSync(join(dir, latest), "utf8");
+  const start = sql.indexOf(head);
+  return sql.slice(start, sql.indexOf("$$;", start));
+}
+
+function appRouteFiles() {
+  const files: string[] = [];
+  for (const app of ["admin", "donor", "missionary"]) {
+    const dir = join(repoRoot, "apps", app, "app");
+    for (const entry of readdirSync(dir, { recursive: true }) as string[])
+      if (/(^|[\\/])route\.tsx?$/.test(entry)) files.push(join(dir, entry));
+  }
+  return files;
+}
+
+describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves a pledge counter", () => {
+  it.each([
+    ["invoice.paid", "invoice"],
+    ["invoice.payment_succeeded", "invoice"],
+    ["invoice.payment_failed", "invoice"],
+    ["customer.subscription.updated", "subscription"],
+    ["customer.subscription.deleted", "subscription"],
+  ])(
+    "%s is refused at the payment-event destination: answered ignored_type, and no pledge table is touched",
+    async (type, object) => {
+      const db = fakeDatabase({ applyOutcome: "ignored_type" });
+      const raw = JSON.stringify(
+        snapshotEvent({
+          id: `evt_${object}_1`,
+          type,
+          object: {
+            id: object === "invoice" ? "in_1" : "sub_1",
+            object,
+            customer: "cus_1",
+            subscription: "sub_1",
+            amount_paid: 10330,
+            metadata: { pledge_id: "pledge_1" },
+          },
+        }),
+      );
+      const res = await handlerWith(db)(request(raw, signed(raw)));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        received: true,
+        eventId: `evt_${object}_1`,
+        outcome: "ignored_type",
+      });
+      expect(db.rpcCalls.map((c) => c.fn)).toEqual([
+        "claim_provider_event",
+        "apply_payment_outcome",
+      ]);
+      expect([...new Set(db.touched)].sort()).toEqual([
+        "payment_provider_accounts",
+        "stripe_connect_events",
+      ]);
+    },
+  );
+
+  it("the stored-event apply answers ignored_type for every type but the four payment-intent outcomes, and names no pledge", () => {
+    const body = latestApplyFunction();
+    const effect = /v_effect := CASE v_event\.event_type([\s\S]*?)END;/.exec(
+      body,
+    );
+    expect(
+      [...(effect?.[1] ?? "").matchAll(/WHEN '([a-z_.]+)'/g)].map((m) => m[1]),
+    ).toEqual([
+      "payment_intent.succeeded",
+      "payment_intent.canceled",
+      "payment_intent.processing",
+      "payment_intent.payment_failed",
+    ]);
+    expect(body).toMatch(
+      /IF v_effect IS NULL THEN\s+RETURN pg_catalog\.jsonb_build_object\('outcome', 'ignored_type'\);/,
+    );
+    expect(body).not.toMatch(/pledge/i);
+  });
+
+  it("no app route mounts the retired webhook that moved pledge counters, and its pledge writer is gone", () => {
+    expect(
+      existsSync(join(repoRoot, "packages/api/src/stripe/recurring.ts")),
+    ).toBe(false);
+    const mounts = appRouteFiles().filter((file) =>
+      /@asym\/api\/stripe\/(webhooks|recurring)["']/.test(
+        readFileSync(file, "utf8"),
+      ),
+    );
+    expect(mounts).toEqual([]);
   });
 });

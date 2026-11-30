@@ -15,8 +15,10 @@ import {
 } from "../../stripe/refunds";
 
 import type { ContributionProviderOutcome } from "./types";
-import type { StripeRefundsApi } from "../../stripe/refunds";
-import type { StripeWebhookOutcome } from "../../stripe/webhooks";
+import type {
+  StripeRefundOutcome,
+  StripeRefundsApi,
+} from "../../stripe/refunds";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
 
@@ -304,7 +306,7 @@ export async function refundContributionThroughStripe(
   const { refund, charge } = refundResult;
 
   if (refund.status === "succeeded") {
-    let localOutcome: StripeWebhookOutcome;
+    let localOutcome: StripeRefundOutcome;
     try {
       if (!charge) {
         throw new Error(
@@ -317,7 +319,7 @@ export async function refundContributionThroughStripe(
         // The expanded charge's embedded refund list can be absent or
         // truncated; the refund this action just created is always part of
         // the convergent stripe_refund_ids set.
-        { knownRefundIds: [refund.id] },
+        { tenantId: input.tenantId, knownRefundIds: [refund.id] },
       );
     } catch (error) {
       // The provider refund succeeded but the local record did not converge.
@@ -356,8 +358,6 @@ export async function refundContributionThroughStripe(
     });
   }
 
-  // Do not imply finality before Stripe confirms: pending refunds get no
-  // local write; the charge.refunded webhook converges the record later.
   const providerStatus = refund.status ?? "pending";
   if (providerStatus === "pending") {
     return finalizeAttempt({

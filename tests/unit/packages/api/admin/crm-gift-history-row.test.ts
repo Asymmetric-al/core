@@ -403,7 +403,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
   });
 
-  it("keeps provider replay available for charge-only gifts like contribution detail", () => {
+  it("shows provider replay retired for charge-only gifts like contribution detail (AL-2681 part C-2b)", () => {
     const row = buildCrmGiftHistoryRow({
       donation,
       donor,
@@ -423,8 +423,9 @@ describe("admin/crm/detail/gift-history", () => {
       ),
     ).toMatchObject({
       actionType: "stripe_replay",
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason:
+        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
     });
   });
 
@@ -625,8 +626,9 @@ describe("admin/crm/detail/gift-history", () => {
 
     expect(inlineReplay).toEqual(detailReplay);
     expect(inlineReplay).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason:
+        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
     });
   });
 
