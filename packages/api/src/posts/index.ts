@@ -6,6 +6,7 @@ import {
   requireRoleClass,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   fetchUserPostInteractions,
@@ -32,7 +33,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 interface AuthorRow {
   id: string;
-  author?: unknown;
+  author?: { id: string } | null;
+  post_author_photo?: string | null;
   post_author_public_name?: string | null;
 }
 
@@ -61,7 +63,12 @@ async function withPostAuthors<T extends FeedPostRow>(posts: T[]) {
       post.worker_withheld === true ? undefined : authors.get(post.id);
     return {
       ...post,
-      author: row?.author ?? null,
+      author: row?.author
+        ? {
+            id: row.author.id,
+            avatar_url: custodyImagePath(row.post_author_photo),
+          }
+        : null,
       post_author_public_name: row?.post_author_public_name ?? null,
     };
   });

@@ -78,7 +78,7 @@ const DONATION_SELECT = `
   stripe_charge_id,
   intake_format,
   fund:funds(id, name),
-  missionary:missionaries(id, worker_public_name, profile:profiles(id, avatar_url))
+  missionary:missionaries(id, worker_public_name, worker_public_profile)
 `;
 
 const PLEDGE_SELECT = `
@@ -99,7 +99,7 @@ const PLEDGE_SELECT = `
   payments_completed,
   payments_remaining,
   fund:funds(id, name),
-  missionary:missionaries(id, worker_public_name, profile:profiles(id, avatar_url))
+  missionary:missionaries(id, worker_public_name, worker_public_profile)
 `;
 
 const PROFILE_SELECT =
