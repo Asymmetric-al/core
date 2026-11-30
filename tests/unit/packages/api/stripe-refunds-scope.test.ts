@@ -309,6 +309,26 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     });
   });
 
+  it("AL-2681 part C-2b fix round F3: a succeeded refund whose expanded charge lists no refunds still records its own id on the gift", async () => {
+    h.loadAttempt.mockResolvedValue({
+      ...pending,
+      providerOutcome: { ...pending.providerOutcome, referenceId: "re_9" },
+    });
+    const db = donationsDb();
+    await reconcileStripeRefundLifecycle({
+      supabaseAdmin: db.client,
+      tenantId: TENANT_B,
+      refund: {
+        id: "re_9",
+        object: "refund",
+        status: "succeeded",
+        charge: charge("pi_shared", { refunds: undefined }),
+      } as never,
+    });
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]?.values.stripe_refund_ids).toEqual(["re_9"]);
+  });
+
   it("refuses to converge a succeeded refund whose payment names no gift of the organization", async () => {
     h.loadAttempt.mockResolvedValue({ ...pending, tenantId: TENANT_A });
     const db = donationsDb();
