@@ -90,19 +90,23 @@ consumers are never whole-phase prerequisites of their own foundations.
 | **29** | `files-documents` | [File Manager & Document Management](#phase-29) | 3, 9 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | PRD exists ([full specification](phase-29-files-documents.md), AL-2429; Q01–Q67 fully ratified; implementation and source/native/provider/user qualification pending) |
 | **30** | `imports-migration` | [Imports & Migration Tools](#phase-30) | 9, 13, 11, 29, 4, 3 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | `PRD exists` ([specification](phase-30-imports-migration.md), [#2543](https://github.com/Asymmetric-al/core/issues/2543); Q1–Q21 founder-ratified; implementation issues published; implementation, source qualification and activation pending) |
 | **31** | `platform-api` | [Platform API, Webhooks & Connector Framework](#phase-31) | 1, 3, 4, 6 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **32** | `newsletter-sync` | [Mailchimp / Newsletter Sync with Suppression Handling](#phase-32) | 6, 3, 28, 4, 31 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
+| **32** | `newsletter-sync` | [Mailchimp / Newsletter Sync with Suppression Handling](#phase-32) | 6, 3, 4, 9, 17 (native org campaigns); 28, 31 (optional Mailchimp external sync) | Exact source gates; optional consumers never back-gate foundations | Mission Control Communications / Integrations | roadmap scope adopted (decoupled 2026-11-30, ADR-0245); phase grooming/qualification required |
 | **33** | `reporting-bi` | [Reporting & BI / Report Studio](#phase-33) | 9, 13, 7, 6, 3 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
 | **34** | `workflow-engine` | [Configurable Automation & Workflow Engine](#phase-34) | 9, 11, 12, 29, 17, 6 | Exact source gates; optional consumers never back-gate foundations | Workflow Studio | specification adopted; independent CORE qualification pending |
 | **35** | `contribution-triggers` | [Spark-Style Contribution Triggers](#phase-35) | **34**, 13, 6, 3 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **36** | `p2p-campaigns` | [Peer-to-Peer & Advocacy Campaigns](#phase-36) | 5, 13, 25, 3, 22 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **37** | `events-groups` | [Event / Opportunity Workflows & Group Management](#phase-37) | 5, 9, 13, 6, 29, 34, 36 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
+| **36** | `p2p-campaigns` | [Peer-to-Peer & Advocacy Campaigns](#phase-36) | 5, 9, 13, 25, 3, 22 | Exact source gates; optional consumers never back-gate foundations | Public website, Unified Supporter Portal (`My Campaigns`), Mission Control | roadmap scope adopted (shared CRM groups & unified portal 2026-11-30, ADR-0245); phase grooming/qualification required |
+| **37** | `events-groups` | [Event / Opportunity Workflows & Group Management](#phase-37) | 5, 9, 13, 6, 29, 34 (plain registration); 36 (optional P2P trip fundraising) | Exact source gates; optional consumers never back-gate foundations | Mission Control Event Hub, Public website, Unified Supporter Portal (`My Trips & Events`) | roadmap scope adopted (plain registration decoupled 2026-11-30, ADR-0245); phase grooming/qualification required |
 | **38** | `member-care-ops` | [Member Care, Crisis & Restricted-Ministry Operations](#phase-38) | 10, 3, 4, 9, 29 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **39** | `field-first-ux` | [Mobile, Low-Bandwidth & Conflict-Safe Field Experience](#phase-39) | 3, 4, 9, 28 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **40** | `data-stewardship-ai` | [Data Stewardship, Global Search & AI Operator Workbench](#phase-40) | 3, 4, 8, 9, 13, 30, 33 | Exact source gates; optional consumers never back-gate foundations | Existing source-owned surfaces | roadmap scope adopted; phase grooming/qualification required |
-| **41** | `mobilization-onboarding` | [Mobilization, Applications & Onboarding](#phase-41) | 34 CORE (inherits exact source floors) | Exact source gates; optional consumers never back-gate foundations | Mobilize / My Journey | specification adopted; binding/qualification gates open |
-| **42** | `web-studio-hybrid-authoring` | [Web Studio Hybrid Authoring & Governed Web Development](#phase-42) | 12, 23 | Exact source gates; optional consumers never back-gate foundations | Web Studio | specification adopted; binding/qualification gates open |
+| **39** | `field-first-ux` | [Mobile, Low-Bandwidth & Conflict-Safe Field Experience](#phase-39) | 3, 4, 9, 28 | Exact source gates; optional consumers never back-gate foundations | Online-first mobile web (zero service workers) + thin native mobile app (Expo/RN, ADR-0244) | roadmap scope adopted (native mobile for offline 2026-11-30, ADR-0244); phase grooming/qualification required |
+| **40** | `data-stewardship-ai` | [Data Stewardship, Global Search & AI Operator Workbench](#phase-40) | 3, 4, 8, 9, 13, 30, 31, 33 | Exact source gates; optional consumers never back-gate foundations | Mission Control Data Tools, Agent Access & Autonomy Console (ADR-0240) | roadmap scope adopted (amended 2026-11-30, ADR-0240/0241); phase grooming/qualification required |
+| **41** | `mobilization-onboarding` | [Mobilization, Applications & Onboarding](#phase-41) | 34 CORE (inherits exact source floors) | Exact source gates; optional consumers never back-gate foundations | Mission Control Mobilize / Unified Supporter Portal (`My Journey`, ADR-0245) | specification adopted (unified portal 2026-11-30, ADR-0245); binding/qualification gates open |
+| **42** | `web-studio-hybrid-authoring` | [Web Studio Hybrid Authoring & Governed Web Development](#phase-42) | 12, 23, 24 | Exact source gates; optional consumers never back-gate foundations | Web Studio (declarative visual) & Mission Control Brand Settings (ADR-0243) | amended 2026-11-30 (ADR-0243: declarative visual only + Unified Tenant Brand Theming; custom TSX dropped); qualification gates open |
 | **43** | `sms-channel-activation` | [Governed SMS Messaging & Channel Activation](#phase-43) | 6, 12, 17, 31 (minimum) | Exact source gates; optional consumers never back-gate foundations | Communications / Support Hub | specification adopted; binding/qualification gates open |
 | **44** | `enterprise-identity-integration` | [Enterprise Sign-In & Directory Integration](#phase-44) | 4, 12, 31 (minimum) | Exact source gates; optional consumers never back-gate foundations | People & access / connections | specification adopted; binding/qualification gates open |
+| **45** | `commercial-production-readiness` | [Commercial Billing, Tenant Lifecycle & Production Safety Foundation](#phase-45) | 2, 3, 4, 6, 13, 17, 29, 31 | Pre-launch commercial gate before onboarding paying external organizations | Asym operator console, Mission Control Billing/Settings, API/MCP/webhook gateway | founder-ratified 2026-11-30 (ADR-0245, #2914); pre-launch specification & implementation required |
+| **46** | `self-serve-onboarding-domains` | [Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning](#phase-46) | 2, 4, 17, 24, 45 | Post-launch growth phase; operator-assisted onboarding serves pilot orgs first | Public Asym onboarding, operator KYB queue, automated DNS/Vercel/Resend provisioning | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
+| **47** | `multicurrency-field-fx` | [Multi-Currency Missionary Goals & Local-Currency Field-Expense FX](#phase-47) | 2, 13, 20, 21, 28 | Post-launch growth phase; builds on Phase 13/20/21 FX primitives | Missionary Workspace & Mission Control Finance | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
+| **48** | `international-tax-dsar` | [International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export](#phase-48) | 7, 18, 19, 29, 45 | Post-launch growth phase; extends US/CA compliance and ADR-0239 lifecycle | Mission Control Compliance/Receipts & Unified Supporter Portal | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
 
 ## Renumbering map (v1 → v2)
 
@@ -1500,8 +1504,9 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   sides of a redesignation or D5-qualified Support Reallocation occurrence
   enter atomically. Phase 21 never derives balances by summing live donation
   rows or changes legal-donor, receipt, or Designation truth. A Gross Support
-  Allocation is current-cycle activity; it does not by itself advance the
-  Finance-confirmed Field Account Balance or authorize compensation or
+  Allocation is current-cycle activity (under the 2026-11-30 live-balance
+  ruling, approved gifts credit and reversals debit the live Field Account
+  balance immediately); it does not by itself authorize compensation or
   reimbursement.
   When the source header and Field Account gross use different currencies, one
   immutable, admission-contract-owned **Support Currency Allocation Manifest**
@@ -1618,8 +1623,8 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   by default; a different pair requires exact external conversion authority,
   amounts, rounding, residual, and provenance. Support Cycles, Compensation
   Funding Periods, and external payroll/AP periods remain distinct even when
-  they align. A disposable proposal may use only Finance-confirmed capacity,
-  non-reusable prior coverage, and one optional support-balance floor. One
+  they align. A disposable proposal uses current live Field Account balance
+  capacity, non-reusable prior coverage, and one optional support-balance floor. One
   immutable Compensation Funding Decision separates Field Account-covered,
   separately organization-covered, and unresolved amounts; its purpose-typed
   Field Account Funding Coverage reserves capacity but does not debit, create
@@ -1948,8 +1953,8 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   13 accepted-source purpose authority, deterministic close-aware capacity,
   immutable Decision, and independently authoritative outcomes. Internal
   same-Tenant, same-Legal-Entity, same-currency source/destination entries
-  append atomically and advance both Finance-confirmed balances only through
-  one later Support Cycle Close. Exit activates only from an exact Worker
+  append atomically against both live Field Account balances (while Support
+  Cycle Close remains the accounting/reconciliation boundary). Exit activates only from an exact Worker
   Lifecycle Authority Reference and uses one conserving Exit Disposition
   Manifest whose internal, external, continuing-authority, and
   organization-retained lines preserve every purpose and currency. External
@@ -1975,8 +1980,8 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   Position, commitments, goals, and
   alerts are absent unless their independent authorities, exact prerequisites,
   audience authorization, and current publication profile permit them. When
-  published, a Finance-confirmed support balance carries its through/as-of date,
-  Balance Coverage uses the D9 conservative same-currency Planning Coverage
+  published, the single live Field Account support balance carries its
+  as-of timestamp, Balance Coverage uses the D9 conservative same-currency Planning Coverage
   Base, and Support recorded since close remains separately labelled. The
   surface feels like a small, calm missionary CRM, not a finance console or a
   second donor CRM. When the exact D3 winner is No Assessment,
@@ -2040,9 +2045,9 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   starting profiles are Activity only, Goal and activity, Balance and activity,
   and Support planning; unused modules are absent rather than zero-filled.
   Personal reorder/collapse never widens access or changes truth.
-  **Balance Coverage** divides one conservative same-currency
-  Finance-confirmed Planning Coverage Base by the positive recurring need. The
-  Base begins with the D1 balance, subtracts qualified negative open-cycle
+  **Balance Coverage** divides one conservative same-currency live
+  Planning Coverage Base by the positive recurring need. The Base begins with
+  the live D1 balance, subtracts qualified negative open-cycle
   effects plus still-active non-reusable compensation/reimbursement and
   reallocation coverage exactly once, and never adds provisional positive
   support. Reserve Position remains diagnostic and Commitment Forecast remains
@@ -4565,7 +4570,7 @@ A reliable external newsletter bridge for ministries that use Mailchimp. It shou
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 6, 3, 28, 4 and 31. Native audience/preference meaning, identity and the connection framework must be available before an external provider can receive contacts. Phase 17 governs native message content where used. The accepted Phase 25/28/12 recipient-purpose rules and Phase 32 external-enrollment exclusion are mandatory for affected audience paths.
+**Starting dependencies (decoupled 2026-11-30 per `ADR-0245`):** **Phases 6, 3, 4, 9, and 17** for native organization-wide communication campaigns; **Phases 28 and 31** apply only to the optional Mailchimp / external newsletter-sync connector. Native org email campaigns run directly on CRM + Core's Phase 6/17 email spine without waiting for Missionary Workspace or external connector frameworks. The accepted Phase 25/28/12 recipient-purpose rules and Phase 32 external-enrollment exclusion remain mandatory for affected audience paths.
 
 <a id="phase-32-what-it-covers"></a>
 
@@ -4987,13 +4992,13 @@ Read the [complete retained Phase 35 owner obligations](../program-roadmap/owner
 
 A supporter-facing fundraising product. A donor creates a personal campaign page, a team rallies around a shared goal, and staff moderate the presentation while gift attribution and money remain trustworthy. The same core supports participant fundraising for events and trips without building another fundraising system.
 
-**Primary surface:** Public website, Donor Portal My Campaigns and Mission Control campaign operations. **Stable slug:** `p2p-campaigns`.
+**Primary surface:** Public website, Unified Supporter Portal (`apps/donor` — `My Campaigns` tab, `ADR-0245`), and Mission Control campaign operations. **Stable slug:** `p2p-campaigns`.
 
 <a id="phase-36-why-it-sits-here"></a>
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 5, 13, 25, 3 and 22. Public runtime, contributions, donor identity/projections and governed page behavior must be available. Use exact Phase 14 recognition/attribution contracts where required. Phase 37 consumes this fundraising core for trips; Phase 42 may improve its qualified presentation but is not a prerequisite or a new money owner.
+**Starting dependencies:** Phases 5, 9, 13, 25, 3 and 22. Shared `groups` are anchored in CRM (Phase 9) per `ADR-0245` so Phase 36 and Phase 37 never circularly block each other. Public runtime, contributions, supporter identity/projections and governed page behavior must be available. Use exact Phase 14 recognition/attribution contracts where required. Phase 37 optionally consumes this fundraising core for trips; Phase 42 declarative visual blocks may improve its qualified presentation but are not a prerequisite or a new money owner.
 
 <a id="phase-36-what-it-covers"></a>
 
@@ -5065,13 +5070,13 @@ Read the [complete retained Phase 36 owner obligations](../program-roadmap/owner
 
 The operations product for trainings, retreats, short-term trips and other serving opportunities. Staff can publish an opportunity, manage registration and capacity, organize participants, collect required evidence and communicate clearly. Application-based opportunities reuse mobilization; ordinary registration remains its own simpler path.
 
-**Primary surface:** Mission Control Event Hub, public opportunity pages and purpose-scoped participant views. **Stable slug:** `events-groups`.
+**Primary surface:** Mission Control Event Hub, public opportunity pages, and Unified Supporter Portal (`apps/donor` — `My Trips & Events` tab, `ADR-0245`). **Stable slug:** `events-groups`.
 
 <a id="phase-37-why-it-sits-here"></a>
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 5, 9, 13, 6, 29, 34 and 36, preserving the supplied program gate. Common primitives may be developed in parallel under their own owner proof, but an earlier independently released plain-registration profile requires an explicit scheduling decision; it is not silently authorized by this reconciliation. Only selected application, reference, screening or onboarding lanes require the exact Phase 41 capability. Plain registration does not depend on the entire mobilization product. Phase 41's ordinary application path does not depend back on Event Hub.
+**Starting dependencies (decoupled 2026-11-30 per `ADR-0245`):** **Phases 5, 9, 13, 6, 29, and 34** for plain event/retreat registration, capacity, waitlists, rosters, and readiness; **Phase 36** is required **only** for optional P2P trip-fundraising lanes. Shared `groups` are anchored cleanly in CRM (Phase 9), eliminating the Phase 36↔37 circular dependency while preserving Phase 37's full trip-fundraising reuse of Phase 36. Only selected application, reference, screening or onboarding lanes require the exact Phase 41 capability; plain registration does not depend on the entire mobilization product, and Phase 41's ordinary application path does not depend back on Event Hub.
 
 <a id="phase-37-what-it-covers"></a>
 
@@ -5239,7 +5244,7 @@ The field-resilience phase. Missionaries and appropriate staff can use the produ
 
 #### What it covers
 
-**Installable field shell.** Qualify a PWA/app-shell and cache strategy for the supported Next.js/runtime configuration. Keep offline detection and a readable recovery state. Cache policies must distinguish public assets from authorized private projections.
+**Online-first mobile web + thin native mobile app for true offline (2026-11-30 founder ruling, `ADR-0244`):** Honoring `adopt-tenant-owned-domains` Ruling 1 Control #4 (**zero browser service workers on `ministry.org`**), web surfaces remain strictly online-first, fast, low-bandwidth, and spotty-connection safe (server draft recovery, idempotent retry, honest offline status). True offline field work (queued contact/interaction logging, offline prayer/update drafting, reconnect replay) and restricted-country device safety (OS hardware keychain / Secure Enclave storage, biometric app lock, rapid remote wipe, immunity to iOS 7-day web storage eviction) ship via a **thin native mobile app (Expo / React Native)** over Core's canonical APIs rather than a browser PWA.
 
 **Bounded read resilience.** Persist only the approved permitted slice, with schema/version control, expiry, resynchronization, context isolation and explicit device-data policy. A cached result shows its age and cannot establish current financial, permission or evidence truth.
 
@@ -5265,7 +5270,7 @@ Web Studio D12 and Phase 42 remain online-authoritative: private CMS drafts, sou
 
 #### Implementation and user experience
 
-Start with the named field journeys and measure the actual failure modes before choosing persistence technology. Qualify candidate PWA, TanStack DB, SQLite-WASM or offline-transaction libraries against the repository's supported stack. An earlier library mention is an evaluation option, not proof of production fit.
+Start with the named field journeys and measure the actual failure modes before choosing native mobile persistence technology. Qualify candidate native storage (Expo SQLite / OS SecureStore) and offline-transaction libraries against the repository's supported stack (zero browser PWA / service workers on `ministry.org` per `ADR-0244`). An earlier library mention is an evaluation option, not proof of production fit.
 
 Deliver one approved offline action through queue, reconnect, server acceptance and conflict recovery before broadening the set. Show useful status without requiring technical vocabulary. A source refusal remains visible and actionable rather than endlessly retried. Keep a straightforward online path and a safe option to abandon an unsent request.
 
@@ -5383,7 +5388,7 @@ Read the [complete retained Phase 40 owner obligations](../program-roadmap/owner
 
 The complete application-to-handoff product. A coordinator guides a person from inquiry through application, references, interviews, a reviewed decision and preparation for service. The applicant sees understandable next steps in My Journey. This phase supplies the actual application domain and decisions, not just templates pointing to unspecified future services.
 
-**Primary surface:** Mission Control Mobilization and the existing app's distinct participant mode. **Stable slug:** `mobilization-onboarding`.
+**Primary surface:** Mission Control Mobilization and the **Unified Supporter Portal** (`apps/donor` — `My Journey / Application` tab, `ADR-0245`; applicants graduate to `/missionary` only once appointed as a missionary). **Stable slug:** `mobilization-onboarding`.
 
 <a id="phase-41-why-it-sits-here"></a>
 
@@ -5477,7 +5482,9 @@ Set exact application/program policies, requirement and waiver contracts, eviden
 
 #### What this phase is
 
-One Web Studio where staff create and maintain supported websites visually while a ministry-appointed developer supplies custom presentation through conventional source files and Git. Visual-first, code-first and mixed work share one canonical content system. The decisive outcome is that staff can still edit the supported text, media and layouts after a developer redesigns the site.
+> **2026-11-30 Founder Amendment (`ADR-0243`, [AL-2912](https://github.com/Asymmetric-al/core/issues/2912)):** Under `adopt-tenant-owned-domains` Ruling 1 (where `/` and `/admin` share one tenant origin `ministry.org`), **operative Phase 42 scope is strictly declarative visual authoring (`WEB-VISUAL` — bounded `composition/2` Stack/Split/Grid over Asym-owned trusted React section blocks, brand tokens, and sanitized rich text) plus Unified Tenant Brand Theming across Donor Dashboard and Missionary Workspace**. Ministry-authored custom TSX compiled into Core's managed runtime (`WEB-SOURCE` / `WEB-HYBRID`) and a separate isolated third-party Puck origin are dropped; organizations wanting custom-coded websites host them externally under **Ruling 6** connected via Core's API/MCP (`ADR-0240`) and tenant-branded portals (`give.ministry.org` / `my.ministry.org`). Historical 2026-09-22 planning prose below is preserved for provenance; follow `ADR-0243` for all implementation.
+
+One Web Studio where staff create and maintain supported websites visually through one canonical content system — plus unified, WCAG-AA-enforced, data-only Tenant Brand Theming across Public Sites, Donor Dashboard, and Missionary Workspace.
 
 Payload stays private CMS machinery; Core Postgres remains operational CRM truth. This is not another CMS, a Payload-based CRM, a hosted coding platform or a replacement Workflow Studio.
 
@@ -5976,6 +5983,122 @@ Each decision needs an accountable owner, concrete selected behavior, evidence a
 <a id="roadmap-recipe-register"></a>
 
 **Implementation packet:** [complete enterprise-identity contract](../enterprise-identity/README.md).
+
+---
+
+<a id="phase-45"></a>
+
+### Phase 45 — Commercial Billing, Tenant Lifecycle & Production Safety Foundation (`commercial-production-readiness`)
+
+<a id="phase-45-what-this-phase-is"></a>
+
+#### What this phase is
+
+The **mandatory Pre-Launch Commercial Production Readiness gate** before onboarding paying external ministries ([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md), [AL-2914](https://github.com/Asymmetric-al/core/issues/2914)). Because Core takes `0%` on donations, SaaS subscriptions and metered add-ons (managed email, SMS) are 100% of platform revenue, and production multi-tenancy requires complete tenant lifecycle teardown, logical per-tenant recovery, and noisy-neighbor/SSRF protection.
+
+**Primary surface:** Asym operator console, Mission Control Billing & Lifecycle Settings, and Core's API/MCP/webhook gateway. **Stable slug:** `commercial-production-readiness`.
+
+<a id="phase-45-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 2, 3, 4, 6, 13, 17, 29, and 31. Must pass qualification before admitting paying external production organizations.
+
+<a id="phase-45-what-it-covers"></a>
+
+#### What it covers
+
+- **SaaS billing, plans, metering & non-payment safety:** Subscription tiers, seat/usage metering (including `ADR-0244` managed verified-domain email volume and Phase 43 SMS volume), invoice/dunning notifications, and graceful read-only suspension on non-payment that **never silently breaks active donor recurring gifts** or blocks donors from downloading tax receipts.
+- **Tenant offboarding teardown & certified purge:** Ordered offboarding workflow that fences and detaches Vercel custom domains (closing dangling custom-domain takeover risk), revokes Stripe/Resend/MCP/OAuth credentials, resolves the closed-tenant export download address cleanly under `adopt-tenant-owned-domains` Rulings 4 & 8, and executes certified final Postgres + Supabase Storage purge after legal retention periods expire.
+- **Per-tenant logical backup/restore (DR):** Per-tenant logical snapshot and point-in-time recovery tooling so one tenant's data-loss incident can be repaired without rolling back a shared multi-tenant Postgres cluster, preserving Phase 18/29 forward-only suppression journals.
+- **API, MCP & webhook rate-limiting and SSRF protection:** Per-tenant and per-agent-token rate limits, concurrency budgets, and connection-pool protection guarding shared Postgres from runaway external MCP/CLI agents, plus strict outbound webhook DNS/IP validation blocking private, loopback, link-local, and cloud-metadata IP ranges.
+
+<a id="phase-45-boundaries-and-guardrails"></a>
+
+#### Boundaries and guardrails
+
+Zero donation take-rate; billing state never mutates donor financial truth or cancels donor Stripe subscriptions silently; no dangling custom domain left detached while DNS still points to Vercel; outbound webhooks never resolve to internal/private infrastructure; tenant logical restore never crosses tenant boundaries or resurrects revoked credentials/suppressions.
+
+---
+
+<a id="phase-46"></a>
+
+### Phase 46 — Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning (`self-serve-onboarding-domains`)
+
+<a id="phase-46-what-this-phase-is"></a>
+
+#### What this phase is
+
+The **post-launch growth onboarding phase** automating tenant creation, charity KYB/vetting, DNS verification, Vercel custom-domain attachment, and `ADR-0244` managed verified-domain email provisioning once early pilot ministries validate operator-assisted onboarding ([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md), [AL-2914](https://github.com/Asymmetric-al/core/issues/2914)).
+
+**Primary surface:** Public Asym onboarding flow, Asym operator KYB review queue, and automated domain/email provisioning workers. **Stable slug:** `self-serve-onboarding-domains`.
+
+<a id="phase-46-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 2, 4, 17, 24, and 45. Explicitly scheduled as post-launch growth so initial pilot onboarding can proceed safely with operator assistance without delaying commercial launch.
+
+<a id="phase-46-what-it-covers"></a>
+
+#### What it covers
+
+- **Self-serve organization signup & charity KYB vetting:** Guided ministry signup collecting legal entity/charity registration evidence, operator KYB review/approval queue before live payment or email activation, and zero tenant-facing serving until verified (`adopt-tenant-owned-domains` Ruling 5).
+- **Automated custom-domain & managed-email provisioning:** Automated DNS TXT/CNAME verification, certificate pre-generation and zero-downtime cutover (Ruling 12), Vercel domain attachment, and automatic Resend verified-domain setup (`ADR-0244`) with clear customer-facing DNS checklists.
+
+---
+
+<a id="phase-47"></a>
+
+### Phase 47 — Multi-Currency Missionary Goals & Local-Currency Field-Expense FX (`multicurrency-field-fx`)
+
+<a id="phase-47-what-this-phase-is"></a>
+
+#### What this phase is
+
+The **post-launch global missions finance phase** enabling missionaries who raise support across multiple currencies (e.g., USD, CAD, GBP, EUR) and incur expenses in local field currencies to view truthful multi-currency support goals and capture local-currency expense receipts with auditable FX provenance ([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md), [AL-2914](https://github.com/Asymmetric-al/core/issues/2914)).
+
+**Primary surface:** Missionary Workspace and Mission Control Finance. **Stable slug:** `multicurrency-field-fx`.
+
+<a id="phase-47-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 2, 13, 20, 21, and 28. Builds cleanly atop Phase 13/20/21 minor-unit Money and FX provenance primitives without delaying single-currency launch orgs.
+
+<a id="phase-47-what-it-covers"></a>
+
+#### What it covers
+
+- **Multi-currency missionary goal display:** Separately ISO-labelled parallel Field Account balances alongside clearly labelled estimated home-currency progress (retaining rate timestamp and provenance without fabricating a single authoritative converted ledger total).
+- **Local-currency field-expense FX capture:** Expense claim entry in local receipt currency with card-statement/bank-rate or documented exchange-rate evidence, linking seamlessly into Phase 21 claim settlement and Phase 20 accounting export.
+
+---
+
+<a id="phase-48"></a>
+
+### Phase 48 — International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export (`international-tax-dsar`)
+
+<a id="phase-48-what-this-phase-is"></a>
+
+#### What this phase is
+
+The **post-launch international compliance phase** extending Phase 18/19 jurisdiction packs beyond US/Canada to UK Gift Aid and Australia DGR, and adding governed portable individual data export (GDPR Art. 20 DSAR) distinct from tenant-wide erasure/export in `ADR-0239` ([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md), [AL-2914](https://github.com/Asymmetric-al/core/issues/2914)).
+
+**Primary surface:** Mission Control Compliance/Receipts and Unified Supporter Portal. **Stable slug:** `international-tax-dsar`.
+
+<a id="phase-48-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 7, 18, 19, 29, and 45. Scheduled post-launch as Core expands beyond US/Canadian sending organizations.
+
+<a id="phase-48-what-it-covers"></a>
+
+#### What it covers
+
+- **UK Gift Aid & Australia DGR tax packs:** Code-owned jurisdiction packs (`ADR-0036`) covering UK Gift Aid declaration capture/revocation, HMRC claim export bundles, and Australian DGR tax-deductible receipt rules.
+- **GDPR Art. 20 Individual DSAR export:** Verified, role-scoped portable machine-readable export of an individual's personal data within a tenant — preserving Phase 3/10 redaction of third-party PII, staff/member-care sealed notes, and audit-integrity invariants.
 
 ---
 

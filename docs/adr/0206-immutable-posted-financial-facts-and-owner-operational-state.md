@@ -87,7 +87,11 @@ uncertain-provider-outcome cases rather than simplifying them for the new storag
 Reconcile the actual target schema, migrations, grants, RLS, writers, readers,
 constraints and tests before activation. This record does not create a runtime
 table, approve a destructive migration, or satisfy that qualification. C-01's
-staff-correction approval policy remains a separate unresolved decision.
+staff-correction approval policy was subsequently resolved (`one_approver`
+default for unconfigured organizations, with optional two-person /
+dollar-threshold approval and starter `Finance` role carrying prepare + approve;
+2026-11-30 founder rulings, [AL-2896](https://github.com/Asymmetric-al/core/issues/2896),
+[ADR-0245](./0245-unified-supporter-portal-and-production-saas-readiness-seams.md)).
 
 ## Amendments
 

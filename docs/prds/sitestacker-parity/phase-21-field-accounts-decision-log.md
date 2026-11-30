@@ -14,7 +14,9 @@ they must not silently weaken an earlier ruling.
 
 ## D1 — Finance-closed support cycles and independent financial truth
 
-**Founder ruling:** ratified on 2026-07-28.
+**Founder ruling:** ratified on 2026-07-28; **balance-timing split superseded on 2026-11-30 ([PR #2904](https://github.com/Asymmetric-al/core/pull/2904), [AL-2888](https://github.com/Asymmetric-al/core/issues/2888))**.
+
+> **2026-11-30 Founder Supersession Amendment (governs all D1 / Planning Coverage / Missionary Dashboard balance calculations):** Core maintains **one live Field Account Balance** — approved gifts credit the live balance immediately and gift reversals (refunds, returns, chargebacks, NSF, voids) debit it immediately, with **no provisional-vs-Finance-confirmed balance split** and no separate _"Support recorded since close"_ provisional bucket. **Support Cycle Close** remains the accounting, reporting, and reconciliation period boundary, but it does not hold back approved gifts from the live Field Account balance or Balance Coverage base. The dated 2026-07-28 prose below is retained for provenance only; where it says "Finance-confirmed" or "provisional support recorded since close", the 2026-11-30 live-balance ruling supersedes it across D1–D28, [phase-21-field-accounts.md](./phase-21-field-accounts.md), and [roadmap.md](./roadmap.md).
 
 Phase 21 adopts:
 

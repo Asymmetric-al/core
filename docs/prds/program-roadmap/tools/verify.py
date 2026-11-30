@@ -54,8 +54,8 @@ def main():
     check(digest(source / previous["path"]) == previous["sha256"], "Previous roadmap capture changed")
     inventory = read_json(BASE / "phases.json")
     phases = inventory["phases"]
-    check(inventory["revision"] == 3 and [x["phase"] for x in phases] == list(range(45)), "Expected roadmap v3 phases 0 through 44 exactly once")
-    check(len({x["slug"] for x in phases}) == 45, "Duplicate phase slug")
+    check(inventory["revision"] == 3 and [x["phase"] for x in phases] == list(range(49)), "Expected roadmap v3 phases 0 through 48 exactly once")
+    check(len({x["slug"] for x in phases}) == 49, "Duplicate phase slug")
     roadmap = (BASE.parent / "sitestacker-parity/roadmap.md").read_text(encoding="utf-8")
     mirror = (BASE.parent / "sitestacker-parity/phase-map.md").read_text(encoding="utf-8")
     for row in phases:

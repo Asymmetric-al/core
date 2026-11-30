@@ -1,6 +1,6 @@
 # ADR-0029: Tenant-owned Resend and composed delivery identities
 
-**Status:** Accepted (founder rulings, Phase 17 grill session — D10, D17, D20)
+**Status:** Accepted (founder rulings, Phase 17 grill session — D10, D17, D20; amended 2026-11-30 by [ADR-0244](./0244-managed-verified-domain-email-and-native-mobile-field-offline.md) to also admit Asym-managed verified-domain sending on each tenant's own domain — see Amendments below)
 
 > Full record: `docs/prds/sitestacker-parity/phase-17-system-messages-template-management.md`
 > (ratified decisions D10, D17, and D20).
@@ -104,3 +104,9 @@ proceed through protected review.
   headers, RFC 8058 encodings, webhook disablement/recovery, challenge abuse,
   localized/confusable display names, secret live purge, backup expiry, and
   verified cryptographic erasure.
+
+## Amendments
+
+### 2026-11-30: Asym-managed verified-domain sending option alongside BYO-Resend (ADR-0244)
+
+Amended by [ADR-0244](./0244-managed-verified-domain-email-and-native-mobile-field-offline.md) ([AL-2913](https://github.com/Asymmetric-al/core/issues/2913)). Tenant mail continues to send **100% from the organization's own verified domain (`ministry.org`)** with zero `asymmetric.al` sender fallback. Alongside tenant-owned BYO-Resend accounts, Core's target architecture also admits an **Asym-managed verified-domain sending path** (accepted target intent, not yet implemented — auto-provisioning the tenant's verified domain via Resend API with per-tenant bounce/complaint circuit breakers, metering, and strict tenant isolation) so ministries will be able to send receipts, account links, and Epistle-style partner invites on Day 1 without opening a separate Resend vendor account. Platform-scoped Asym operator email (`platform_scope_id`) remains strictly isolated and never serves as tenant fallback.
