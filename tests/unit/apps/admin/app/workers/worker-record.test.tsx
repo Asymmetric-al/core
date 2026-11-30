@@ -174,16 +174,12 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(document.body.textContent).toContain(
       "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted.",
     );
-    expect(
-      screen.getByText(
-        'Turning on "Do not publish" takes their ministry updates out of every feed but their own and a reviewer’s, and off the public site, at once, but does not hide profiles or giving pages yet; that enforcement comes in a later publishing update.',
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "The worker's login photo on gift rows still shows, and a photo or media file already attached to one of their updates stays reachable at its address, until a later publishing update.",
-      ),
-    ).toBeTruthy();
+    expect(document.body.textContent).toContain(
+      "Their public profile is withdrawn. Their story and photo need fresh approval after a lift.",
+    );
+    expect(document.body.textContent).not.toContain(
+      "login photo on gift rows still shows",
+    );
     expect(screen.queryByText(NOT_PERMITTED)).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
   });
