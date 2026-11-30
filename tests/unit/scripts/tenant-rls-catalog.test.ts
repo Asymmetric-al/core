@@ -38,7 +38,9 @@ it("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
 
 import {
   PARENT_SCOPED_TABLES,
+  POSTED_IMMUTABLE_TABLES,
   TENANT_RLS_CATALOG_SQL,
+  evaluatePostedMigrationSources,
   evaluateTenantRlsCatalog,
   formatTenantRlsCatalogSummary,
   perRowLookups,
@@ -3153,5 +3155,155 @@ describe("W8-R41: one reviewed lookup may anchor a worker wrapper's tenant (AL-2
     expect(
       codes(judge([worker(sig, body("public.lookup_owner(p_host)"))])),
     ).toContain(`WORKER_WRAPPER_WRITES ${sig}`);
+  });
+});
+
+describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () => {
+  const alwaysTriggersFor = (tables: readonly string[]) =>
+    tables.flatMap((t) => [
+      {
+        table: t,
+        trigger: `${t}_no_mutate`,
+        enabled: "A",
+        definition: `CREATE TRIGGER ${t}_no_mutate BEFORE UPDATE OR DELETE ON public.${t} FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+      },
+      {
+        table: t,
+        trigger: `${t}_no_truncate`,
+        enabled: "A",
+        definition: `CREATE TRIGGER ${t}_no_truncate BEFORE TRUNCATE ON public.${t} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+      },
+    ]);
+
+  it("pins the four immutable posted and receipt-facts tables and passes when all have ENABLE ALWAYS triggers and zero mutation grants", () => {
+    expect(POSTED_IMMUTABLE_TABLES).toEqual([
+      "posted_gifts",
+      "posted_gift_lines",
+      "posted_gift_entries",
+      "gift_receipt_facts",
+    ]);
+    const res = evaluateTenantRlsCatalog(
+      {
+        tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        policies: [],
+        published: [],
+        posted_triggers: alwaysTriggersFor(POSTED_IMMUTABLE_TABLES),
+        posted_mutation_grants: [],
+      },
+      listed(),
+      allow(),
+      { entries: [] },
+      undefined,
+      undefined,
+      [],
+    );
+    expect(res.failures).toEqual([]);
+  });
+
+  it("fails when a posted table misses an ENABLE ALWAYS row or truncate trigger, lowers tgenabled from 'A', or grants UPDATE/DELETE/TRUNCATE", () => {
+    const missingTrunc = alwaysTriggersFor(POSTED_IMMUTABLE_TABLES).filter(
+      (t) =>
+        !(t.table === "posted_gifts" && t.trigger.endsWith("_no_truncate")),
+    );
+    const originOnly = alwaysTriggersFor(POSTED_IMMUTABLE_TABLES).map((t) =>
+      t.table === "gift_receipt_facts" && t.trigger.endsWith("_no_mutate")
+        ? { ...t, enabled: "O" }
+        : t,
+    );
+    const withMutationGrant = {
+      tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      posted_triggers: alwaysTriggersFor(POSTED_IMMUTABLE_TABLES),
+      posted_mutation_grants: [
+        {
+          table: "posted_gift_lines",
+          grantee: "tenant_guard",
+          privilege: "UPDATE",
+        },
+      ],
+    };
+
+    const failCodes = (snap: Record<string, unknown>) =>
+      evaluateTenantRlsCatalog(
+        snap,
+        listed(),
+        allow(),
+        { entries: [] },
+        undefined,
+        undefined,
+        [],
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(
+      failCodes({
+        tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        policies: [],
+        published: [],
+        posted_triggers: missingTrunc,
+        posted_mutation_grants: [],
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TRIGGER_MISSING posted_gifts");
+
+    expect(
+      failCodes({
+        tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        policies: [],
+        published: [],
+        posted_triggers: originOnly,
+        posted_mutation_grants: [],
+      }),
+    ).toContain("POSTED_IMMUTABILITY_TRIGGER_NOT_ALWAYS gift_receipt_facts");
+
+    expect(failCodes(withMutationGrant)).toContain(
+      "POSTED_MUTATION_GRANT posted_gift_lines",
+    );
+  });
+
+  it("fails when any migration disables a posted immutability trigger or sets session_replication_role outside comments", () => {
+    expect(
+      evaluatePostedMigrationSources([
+        {
+          file: "20261130051000_clean.sql",
+          sql: "-- comment about session_replication_role\nCREATE TABLE public.posted_gifts ();",
+        },
+      ]),
+    ).toEqual([]);
+
+    expect(
+      evaluatePostedMigrationSources([
+        {
+          file: "20261201000000_bad_disable.sql",
+          sql: "ALTER TABLE public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate;",
+        },
+      ]).map((f: { code: string }) => f.code),
+    ).toContain("MIGRATION_DISABLES_POSTED_IMMUTABILITY");
+
+    expect(
+      evaluatePostedMigrationSources([
+        {
+          file: "20261201000001_bad_replica.sql",
+          sql: "SET LOCAL session_replication_role = replica;",
+        },
+      ]).map((f: { code: string }) => f.code),
+    ).toContain("MIGRATION_SETS_REPLICATION_ROLE");
   });
 });
