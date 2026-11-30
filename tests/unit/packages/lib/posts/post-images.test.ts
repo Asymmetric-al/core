@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,8 @@ import {
   normalizeStoredPostContent,
   withholdPostImages,
 } from "../../../../../packages/lib/posts/link-policy";
+
+const { DOMParser } = new JSDOM().window;
 
 const ID = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 
@@ -139,4 +142,37 @@ describe("legacy post formatting", () => {
     expect(() => JSON.parse(stored)).toThrow();
     expect(withholdPostImages(stored)).toBe(stored);
   });
+});
+
+describe("an image element cannot be put back together by removing one (issue 2850 item 42)", () => {
+  it.each([
+    '<p>Old <im<img src="https://example.test/b.png">g src="https://example.test/a.png" onerror="x"> text</p>',
+    '<p>Old <<img src="https://example.test/b.png">img src="https://example.test/a.png"> text</p>',
+    '<p>Old <i<im<img src="https://example.test/c.png">g src="https://example.test/b.png">mg src="https://example.test/a.png"> text</p>',
+    '<p>Old <img<img src="https://example.test/b.png"> src="https://example.test/a.png"> text</p>',
+    '<p>Old <IMG SRC="https://example.test/a.png"><iMg src="https://example.test/b.png"> text</p>',
+  ])(
+    "gives readers no image element for %s, at the first pass or the second",
+    (legacy) => {
+      const once = withholdPostImages(legacy);
+      const twice = withholdPostImages(once);
+      for (const html of [once, twice]) {
+        const page = new DOMParser().parseFromString(html, "text/html");
+        expect(
+          page.querySelectorAll(
+            "img, picture, source, video, input, [style], [src], [srcset]",
+          ).length,
+        ).toBe(0);
+        expect(
+          [...page.querySelectorAll("*")]
+            .flatMap((element) => element.getAttributeNames())
+            .filter((name) => name.startsWith("on")),
+        ).toEqual([]);
+      }
+      expect(twice).toBe(once);
+      expect(
+        new DOMParser().parseFromString(once, "text/html").body.textContent,
+      ).toContain("Old");
+    },
+  );
 });
