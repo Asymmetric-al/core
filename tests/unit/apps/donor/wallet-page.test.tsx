@@ -261,6 +261,30 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("AL-2681 part C-3 fix round B4: under the saved methods it sends the donor to Manage payment methods, never to Recurring gifts", () => {
+    render(<WalletPage />);
+    expect(screen.queryByRole("link", { name: "Recurring gifts" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Gift links reflect our records. Confirm or change which method will be charged with Manage payment methods.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("AL-2681 part C-3 fix round B5: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
+    const view = render(<WalletPage />);
+    const regionsBefore = screen.getAllByRole("status");
+    state.wallet.data = { status: "unavailable", methods: [] };
+    view.rerender(<WalletPage />);
+    const sentence = screen.getAllByText(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
+    expect(sentence).toHaveLength(1);
+    const region = sentence[0]!.closest('[role="status"]');
+    expect(region).not.toBeNull();
+    expect(regionsBefore).toContain(region);
+  });
+
   it("directs an empty linked wallet to Stripe without declaring it has no saved methods", () => {
     state.wallet.data = { status: "linked", methods: [] };
     render(<WalletPage />);

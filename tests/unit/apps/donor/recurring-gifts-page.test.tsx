@@ -151,6 +151,21 @@ describe("Recurring gifts", () => {
     expect(within(jordan).getByText("Visa ending in 1111")).toBeTruthy();
   });
 
+  it("AL-2681 part C-3 fix round B6: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
+    state.gifts = [gift({ id: "gift-jordan" })];
+    const view = render(<RecurringGiftsPage />);
+    const regionsBefore = screen.getAllByRole("status");
+    state.wallet = { status: "unavailable", methods: [] };
+    view.rerender(<RecurringGiftsPage />);
+    const sentence = screen.getAllByText(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
+    expect(sentence).toHaveLength(1);
+    const region = sentence[0]!.closest('[role="status"]');
+    expect(region).not.toBeNull();
+    expect(regionsBefore).toContain(region);
+  });
+
   it.each([
     ["eur", 5_000, "€50.00 a month"],
     ["JPY", 5_000, "¥5,000 a month"],
