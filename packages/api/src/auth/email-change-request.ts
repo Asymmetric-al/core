@@ -215,7 +215,7 @@ export async function POST(request: Request): Promise<Response> {
 
   let person: { id: string; email?: string } | null;
   try {
-    const supabase = await createClient();
+    const supabase = await createClient(null);
     const { data, error } = await supabase.auth.getUser();
     if (error && providerUnavailable(error)) return refuse(ANSWERS.unavailable);
     person = data.user;

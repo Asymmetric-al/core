@@ -69,7 +69,7 @@ const changedView = (newEmail: string): DoorwayView => ({
 
 async function signedInPerson(): Promise<Person | null | "unavailable"> {
   try {
-    const supabase = await createClient();
+    const supabase = await createClient(null);
     const { data, error } = await supabase.auth.getUser();
     if (error && providerUnavailable(error)) return "unavailable";
     const user = data.user;

@@ -246,7 +246,7 @@ export async function sealProtectedLanding(
 export type LandingRead =
   | {
       status: "live";
-      state: "redeemed" | "opened";
+      state: "redeemed" | "opened" | "landed";
       kind: string;
       surface: string;
     }
@@ -260,7 +260,9 @@ export async function readProtectedLanding(
   const surface = text(answer.surface);
   if (
     answer.status === "live" &&
-    (answer.state === "redeemed" || answer.state === "opened") &&
+    (answer.state === "redeemed" ||
+      answer.state === "opened" ||
+      answer.state === "landed") &&
     kind &&
     surface
   )
