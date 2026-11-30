@@ -1048,7 +1048,9 @@ describe.skipIf(!ADMIN_URL)(
         const g = begun(await begin(db, { ...r, key: randomUUID() }));
         await role(db, null);
         await db.query("COMMIT");
+        await db.query("BEGIN");
         expect(await check(db, r)).toEqual({ state: "clear" });
+        await db.query("COMMIT");
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
@@ -1070,10 +1072,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
         ).toBe("22023 repeat_check_stale");
+        await db.query("BEGIN");
         expect(await check(db, r)).toMatchObject({
           outcome: "check_unavailable",
           reason: "send_unknown",
         });
+        await db.query("ROLLBACK");
       }));
 
     it("fix round R8, two sessions: the pause expiring while Continue waits on it is refused as expired", () =>

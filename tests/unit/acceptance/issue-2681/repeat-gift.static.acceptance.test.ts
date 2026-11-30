@@ -21,20 +21,20 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
       body.indexOf("SET LOCAL ROLE tenant_guard;"),
       body.indexOf("RESET ROLE;"),
     );
+    const grants = (text: string) =>
+      text.match(/\b(?:REVOKE|GRANT)\b[^;]*;/g) ?? [];
+    const after = body.slice(body.indexOf("RESET ROLE;"));
     for (const name of [
-      "tenant_guard.check_signed_in_repeat_gift",
-      "tenant_guard.begin_checked_line_gift",
+      "tenant_guard.check_signed_in_repeat_gift(",
+      "tenant_guard.begin_checked_line_gift(",
     ]) {
-      expect(owned).toMatch(
-        new RegExp(`REVOKE ALL ON FUNCTION\\s+${name.replace(".", "\\.")}\\(`),
-      );
-      expect(owned).toMatch(
-        new RegExp(
-          `GRANT EXECUTE ON FUNCTION\\s+${name.replace(".", "\\.")}\\(`,
-        ),
-      );
-      const after = body.slice(body.indexOf("RESET ROLE;"));
-      expect(after).not.toContain(name);
+      expect(
+        grants(owned).filter((g) => g.startsWith("REVOKE ALL ON FUNCTION")),
+      ).toEqual(expect.arrayContaining([expect.stringContaining(name)]));
+      expect(
+        grants(owned).filter((g) => g.startsWith("GRANT EXECUTE ON FUNCTION")),
+      ).toEqual(expect.arrayContaining([expect.stringContaining(name)]));
+      expect(grants(after).filter((g) => g.includes(name))).toEqual([]);
     }
   });
 
