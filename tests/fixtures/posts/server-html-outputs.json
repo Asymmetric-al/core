@@ -1,0 +1,702 @@
+[
+  {
+    "input": "",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "   ",
+    "withheld": "   ",
+    "normalized": "   ",
+    "text": "   ",
+    "sanitized": "   "
+  },
+  {
+    "input": "plain text with < and > and & signs",
+    "withheld": "plain text with &lt; and &gt; and &amp; signs",
+    "normalized": "plain text with &lt; and &gt; and &amp; signs",
+    "text": "plain text with < and > and & signs",
+    "sanitized": "plain text with &lt; and &gt; and &amp; signs"
+  },
+  {
+    "input": "<p>Legacy HTML</p>",
+    "withheld": "<p>Legacy HTML</p>",
+    "normalized": "<p>Legacy HTML</p>",
+    "text": "Legacy HTML",
+    "sanitized": "<p>Legacy HTML</p>"
+  },
+  {
+    "input": "<p>Old HTML</p>",
+    "withheld": "<p>Old HTML</p>",
+    "normalized": "<p>Old HTML</p>",
+    "text": "Old HTML",
+    "sanitized": "<p>Old HTML</p>"
+  },
+  {
+    "input": "<p>hi</p>",
+    "withheld": "<p>hi</p>",
+    "normalized": "<p>hi</p>",
+    "text": "hi",
+    "sanitized": "<p>hi</p>"
+  },
+  {
+    "input": "<p>Old  text</p>",
+    "withheld": "<p>Old  text</p>",
+    "normalized": "<p>Old  text</p>",
+    "text": "Old  text",
+    "sanitized": "<p>Old  text</p>"
+  },
+  {
+    "input": "<p>Hello<a>safe</a></p>",
+    "withheld": "<p>Hello<a>safe</a></p>",
+    "normalized": "<p>Hello<a>safe</a></p>",
+    "text": "Hellosafe",
+    "sanitized": "<p>Hello<a>safe</a></p>"
+  },
+  {
+    "input": "<div></div>",
+    "withheld": "<div></div>",
+    "normalized": "<div></div>",
+    "text": "",
+    "sanitized": "<div></div>"
+  },
+  {
+    "input": "<img>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<img>"
+  },
+  {
+    "input": "<p>Notice</p>",
+    "withheld": "<p>Notice</p>",
+    "normalized": "<p>Notice</p>",
+    "text": "Notice",
+    "sanitized": "<p>Notice</p>"
+  },
+  {
+    "input": "<p>&nbsp;<br></p>",
+    "withheld": "<p>&nbsp;<br></p>",
+    "normalized": "<p>&nbsp;<br></p>",
+    "text": " ",
+    "sanitized": "<p>&nbsp;<br></p>"
+  },
+  {
+    "input": "<strong>1 &lt; 2</strong>",
+    "withheld": "<strong>1 &lt; 2</strong>",
+    "normalized": "<strong>1 &lt; 2</strong>",
+    "text": "1 < 2",
+    "sanitized": "<strong>1 &lt; 2</strong>"
+  },
+  {
+    "input": "<picture><source></picture>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<picture><source></picture>"
+  },
+  {
+    "input": "<video></video><input type=image>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<video></video><input type=\"image\">"
+  },
+  {
+    "input": "<object></object><embed><iframe></iframe><svg></svg><math></math>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "News <picture><source></picture><audio></audio><video></video><track><input>",
+    "withheld": "News ",
+    "normalized": "News ",
+    "text": "News ",
+    "sanitized": "News <picture><source></picture><audio></audio><video></video><track><input>"
+  },
+  {
+    "input": "<fo<fo<bar>o>o>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "o&gt;o&gt;"
+  },
+  {
+    "input": "A <fo<bar>o> B",
+    "withheld": "A  B",
+    "normalized": "A  B",
+    "text": "A  B",
+    "sanitized": "A o&gt; B"
+  },
+  {
+    "input": "A <fo<fo<bar>o>o> B",
+    "withheld": "A  B",
+    "normalized": "A  B",
+    "text": "A  B",
+    "sanitized": "A o&gt;o&gt; B"
+  },
+  {
+    "input": "A <fo<fo<fo<bar>o>o>o> B",
+    "withheld": "A  B",
+    "normalized": "A  B",
+    "text": "A  B",
+    "sanitized": "A o&gt;o&gt;o&gt; B"
+  },
+  {
+    "input": "News <img alt=it's",
+    "withheld": "News ",
+    "normalized": "News ",
+    "text": "News ",
+    "sanitized": "News "
+  },
+  {
+    "input": "News<img alt=it's",
+    "withheld": "News",
+    "normalized": "News",
+    "text": "News",
+    "sanitized": "News"
+  },
+  {
+    "input": "<img alt=\"it's",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<h2>Update</h2><p>Pray for <strong>us</strong><br>and <em>visit</em> <a href=\"https://example.org/page\">our page</a>.</p><blockquote><ol><li>First</li></ol></blockquote>",
+    "withheld": "<h2>Update</h2><p>Pray for <strong>us</strong><br>and <em>visit</em> <a href=\"https://example.org/page\">our page</a>.</p><blockquote><ol><li>First</li></ol></blockquote>",
+    "normalized": "<h2>Update</h2><p>Pray for <strong>us</strong><br>and <em>visit</em> <a href=\"https://example.org/page\">our page</a>.</p><blockquote><ol><li>First</li></ol></blockquote>",
+    "text": "UpdatePray for usand visit our page.First",
+    "sanitized": "<h2>Update</h2><p>Pray for <strong>us</strong><br>and <em>visit</em> <a href=\"https://example.org/page\">our page</a>.</p><blockquote><ol><li>First</li></ol></blockquote>"
+  },
+  {
+    "input": "<p style=\"color:red\">styled</p>",
+    "withheld": "<p>styled</p>",
+    "normalized": "<p>styled</p>",
+    "text": "styled",
+    "sanitized": "<p style=\"color:red\">styled</p>"
+  },
+  {
+    "input": "<p>Old <img src=\"/storage/v1/object/public/post-images/a.png\"> text</p>",
+    "withheld": "<p>Old  text</p>",
+    "normalized": "<p>Old  text</p>",
+    "text": "Old  text",
+    "sanitized": "<p>Old <img src=\"/storage/v1/object/public/post-images/a.png\"> text</p>"
+  },
+  {
+    "input": "<p><strong>Giving</strong> &amp; care <a href=\"https://example.org/details\">details</a></p>",
+    "withheld": "<p><strong>Giving</strong> &amp; care <a href=\"https://example.org/details\">details</a></p>",
+    "normalized": "<p><strong>Giving</strong> &amp; care <a href=\"https://example.org/details\">details</a></p>",
+    "text": "Giving & care details",
+    "sanitized": "<p><strong>Giving</strong> &amp; care <a href=\"https://example.org/details\">details</a></p>"
+  },
+  {
+    "input": "<p>Hello<script>alert(1)</script><a href=\"https://example.org/\">safe</a></p><svg onload=\"alert(1)\"></svg>",
+    "withheld": "<p>Hello<a href=\"https://example.org/\">safe</a></p>",
+    "normalized": "<p>Hello<a href=\"https://example.org/\">safe</a></p>",
+    "text": "Hellosafe",
+    "sanitized": "<p>Hello<a href=\"https://example.org/\">safe</a></p>"
+  },
+  {
+    "input": "<p><a href=\"javascript:alert(1)\">unsafe link</a></p><iframe srcdoc=\"<script>alert(1)</script>\"></iframe>",
+    "withheld": "<p><a>unsafe link</a></p>",
+    "normalized": "<p><a>unsafe link</a></p>",
+    "text": "unsafe link",
+    "sanitized": "<p><a>unsafe link</a></p>"
+  },
+  {
+    "input": "<p StYlE=\"color:red\"><strong>Safe<img src=\"x\" onerror=\"alert(1)\"></strong></p>",
+    "withheld": "<p><strong>Safe</strong></p>",
+    "normalized": "<p><strong>Safe</strong></p>",
+    "text": "Safe",
+    "sanitized": "<p style=\"color:red\"><strong>Safe<img src=\"x\"></strong></p>"
+  },
+  {
+    "input": "<script>alert(1)</script><p>x</p>",
+    "withheld": "<p>x</p>",
+    "normalized": "<p>x</p>",
+    "text": "x",
+    "sanitized": "<p>x</p>"
+  },
+  {
+    "input": "<p onclick=\"alert(1)\">x</p>",
+    "withheld": "<p>x</p>",
+    "normalized": "<p>x</p>",
+    "text": "x",
+    "sanitized": "<p>x</p>"
+  },
+  {
+    "input": "<img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<img src=\"x\">"
+  },
+  {
+    "input": "<a href=\"javascript:alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\"JaVaScRiPt:alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\" javascript:alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\"java&#x09;script:alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==\">d</a>",
+    "withheld": "<a>d</a>",
+    "normalized": "<a>d</a>",
+    "text": "d",
+    "sanitized": "<a>d</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/?q=<b>&r=>\">angles in href</a>",
+    "withheld": "<a href=\"https://example.org/?q=<b>&amp;r=>\">angles in href</a>",
+    "normalized": "<a href=\"https://example.org/?q=<b>&amp;r=>\">angles in href</a>",
+    "text": "angles in href",
+    "sanitized": "<a href=\"https://example.org/?q=<b>&amp;r=>\">angles in href</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/a b\">space</a>",
+    "withheld": "<a>space</a>",
+    "normalized": "<a>space</a>",
+    "text": "space",
+    "sanitized": "<a href=\"https://example.org/a b\">space</a>"
+  },
+  {
+    "input": "<a href=\"mailto:x@example.org\">m</a>",
+    "withheld": "<a href=\"mailto:x@example.org\">m</a>",
+    "normalized": "<a href=\"mailto:x@example.org\">m</a>",
+    "text": "m",
+    "sanitized": "<a href=\"mailto:x@example.org\">m</a>"
+  },
+  {
+    "input": "<a href=\"mailto:x@example.org?subject=hi\">m</a>",
+    "withheld": "<a>m</a>",
+    "normalized": "<a>m</a>",
+    "text": "m",
+    "sanitized": "<a href=\"mailto:x@example.org?subject=hi\">m</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/\" title=\"t\" target=\"_blank\" rel=\"noopener\">t</a>",
+    "withheld": "<a href=\"https://example.org/\">t</a>",
+    "normalized": "<a href=\"https://example.org/\">t</a>",
+    "text": "t",
+    "sanitized": "<a href=\"https://example.org/\" title=\"t\" rel=\"noopener\">t</a>"
+  },
+  {
+    "input": "<a href=\"//evil.example/x\">protocol relative</a>",
+    "withheld": "<a>protocol relative</a>",
+    "normalized": "<a>protocol relative</a>",
+    "text": "protocol relative",
+    "sanitized": "<a href=\"//evil.example/x\">protocol relative</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/\" onmouseover=\"alert(1)\">h</a>",
+    "withheld": "<a href=\"https://example.org/\">h</a>",
+    "normalized": "<a href=\"https://example.org/\">h</a>",
+    "text": "h",
+    "sanitized": "<a href=\"https://example.org/\">h</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/&quot;onclick=&quot;x\">quoted</a>",
+    "withheld": "<a href=\"https://example.org/&quot;onclick=&quot;x\">quoted</a>",
+    "normalized": "<a href=\"https://example.org/&quot;onclick=&quot;x\">quoted</a>",
+    "text": "quoted",
+    "sanitized": "<a href=\"https://example.org/&quot;onclick=&quot;x\">quoted</a>"
+  },
+  {
+    "input": "<a href=\"https://exämple.org/\">idn</a>",
+    "withheld": "<a href=\"https://exämple.org/\">idn</a>",
+    "normalized": "<a href=\"https://exämple.org/\">idn</a>",
+    "text": "idn",
+    "sanitized": "<a href=\"https://exämple.org/\">idn</a>"
+  },
+  {
+    "input": "<a href=\"HTTPS://EXAMPLE.ORG/A\">upper</a>",
+    "withheld": "<a href=\"HTTPS://EXAMPLE.ORG/A\">upper</a>",
+    "normalized": "<a href=\"HTTPS://EXAMPLE.ORG/A\">upper</a>",
+    "text": "upper",
+    "sanitized": "<a href=\"HTTPS://EXAMPLE.ORG/A\">upper</a>"
+  },
+  {
+    "input": "<a href=\"https://example.org/a?b=1&amp;c=2#d\">query</a>",
+    "withheld": "<a href=\"https://example.org/a?b=1&amp;c=2#d\">query</a>",
+    "normalized": "<a href=\"https://example.org/a?b=1&amp;c=2#d\">query</a>",
+    "text": "query",
+    "sanitized": "<a href=\"https://example.org/a?b=1&amp;c=2#d\">query</a>"
+  },
+  {
+    "input": "<p>unclosed <b>bold <i>both</p> after",
+    "withheld": "<p>unclosed <b>bold <i>both</i></b></p><b><i> after</i></b>",
+    "normalized": "<p>unclosed <b>bold <i>both</i></b></p><b><i> after</i></b>",
+    "text": "unclosed bold both after",
+    "sanitized": "<p>unclosed <b>bold <i>both</i></b></p><b><i> after</i></b>"
+  },
+  {
+    "input": "<div><p>a<div>b</p></div>",
+    "withheld": "<div><p>a</p><div>b<p></p></div></div>",
+    "normalized": "<div><p>a</p><div>b<p></p></div></div>",
+    "text": "ab",
+    "sanitized": "<div><p>a</p><div>b<p></p></div></div>"
+  },
+  {
+    "input": "<table><tr><td>cell</td></tr></table>",
+    "withheld": "cell",
+    "normalized": "cell",
+    "text": "cell",
+    "sanitized": "<table><tbody><tr><td>cell</td></tr></tbody></table>"
+  },
+  {
+    "input": "<ul><li>a<li>b</ul>",
+    "withheld": "<ul><li>a</li><li>b</li></ul>",
+    "normalized": "<ul><li>a</li><li>b</li></ul>",
+    "text": "ab",
+    "sanitized": "<ul><li>a</li><li>b</li></ul>"
+  },
+  {
+    "input": "<p>a<p>b<p>c",
+    "withheld": "<p>a</p><p>b</p><p>c</p>",
+    "normalized": "<p>a</p><p>b</p><p>c</p>",
+    "text": "abc",
+    "sanitized": "<p>a</p><p>b</p><p>c</p>"
+  },
+  {
+    "input": "&lt;script&gt;alert(1)&lt;/script&gt;",
+    "withheld": "&lt;script&gt;alert(1)&lt;/script&gt;",
+    "normalized": "&lt;script&gt;alert(1)&lt;/script&gt;",
+    "text": "<script>alert(1)</script>",
+    "sanitized": "&lt;script&gt;alert(1)&lt;/script&gt;"
+  },
+  {
+    "input": "&amp;lt;b&amp;gt;double&amp;lt;/b&amp;gt;",
+    "withheld": "&amp;lt;b&amp;gt;double&amp;lt;/b&amp;gt;",
+    "normalized": "&amp;lt;b&amp;gt;double&amp;lt;/b&amp;gt;",
+    "text": "&lt;b&gt;double&lt;/b&gt;",
+    "sanitized": "&amp;lt;b&amp;gt;double&amp;lt;/b&amp;gt;"
+  },
+  {
+    "input": "&#60;img src=x onerror=alert(1)&#62;",
+    "withheld": "&lt;img src=x onerror=alert(1)&gt;",
+    "normalized": "&lt;img src=x onerror=alert(1)&gt;",
+    "text": "<img src=x onerror=alert(1)>",
+    "sanitized": "&#60;img src=x onerror=alert(1)&#62;"
+  },
+  {
+    "input": "<p>&nbsp;&copy;&#x1F600;&#128512;&notanentity;&amp</p>",
+    "withheld": "<p>&nbsp;©😀😀¬anentity;&amp;</p>",
+    "normalized": "<p>&nbsp;©😀😀¬anentity;&amp;</p>",
+    "text": " ©😀😀¬anentity;&",
+    "sanitized": "<p>&nbsp;©😀😀¬anentity;&amp;</p>"
+  },
+  {
+    "input": "<img src=\"/storage/v1/object/public/x.png\" srcset=\"a.png 1x, b.png 2x\">",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<img src=\"/storage/v1/object/public/x.png\" srcset=\"a.png 1x, b.png 2x\">"
+  },
+  {
+    "input": "<picture><source srcset=\"a.webp\"><img src=\"a.png\"></picture>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<picture><source srcset=\"a.webp\"><img src=\"a.png\"></picture>"
+  },
+  {
+    "input": "<p style=\"background:url(javascript:alert(1))\">css</p>",
+    "withheld": "<p>css</p>",
+    "normalized": "<p>css</p>",
+    "text": "css",
+    "sanitized": "<p style=\"background:url(javascript:alert(1))\">css</p>"
+  },
+  {
+    "input": "<div style=\"background-image:url('https://evil.example/x.png')\">css</div>",
+    "withheld": "<div>css</div>",
+    "normalized": "<div>css</div>",
+    "text": "css",
+    "sanitized": "<div style=\"background-image:url('https://evil.example/x.png')\">css</div>"
+  },
+  {
+    "input": "<style>@import url(https://evil.example/x.css);</style><p>s</p>",
+    "withheld": "<p>s</p>",
+    "normalized": "<p>s</p>",
+    "text": "s",
+    "sanitized": "<p>s</p>"
+  },
+  {
+    "input": "<svg><script>alert(1)</script><circle onload=alert(1)/></svg>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<svg><a xlink:href=\"javascript:alert(1)\"><text>x</text></a></svg>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<math><mi xlink:href=\"javascript:alert(1)\">x</mi></math>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<!-- comment --><p>c</p><!--<script>alert(1)</script>-->",
+    "withheld": "<p>c</p>",
+    "normalized": "<p>c</p>",
+    "text": "c",
+    "sanitized": "<p>c</p>"
+  },
+  {
+    "input": "<![CDATA[<script>alert(1)</script>]]><p>cd</p>",
+    "withheld": "alert(1)]]&gt;<p>cd</p>",
+    "normalized": "alert(1)]]&gt;<p>cd</p>",
+    "text": "alert(1)]]>cd",
+    "sanitized": "alert(1)]]&gt;<p>cd</p>"
+  },
+  {
+    "input": "<p>{\"type\":\"doc\",\"content\":[]}</p>",
+    "withheld": "<p>{\"type\":\"doc\",\"content\":[]}</p>",
+    "normalized": "<p>{\"type\":\"doc\",\"content\":[]}</p>",
+    "text": "{\"type\":\"doc\",\"content\":[]}",
+    "sanitized": "<p>{\"type\":\"doc\",\"content\":[]}</p>"
+  },
+  {
+    "input": "{\"type\":\"doc\"",
+    "withheld": "{\"type\":\"doc\"",
+    "normalized": "{\"type\":\"doc\"",
+    "text": "{\"type\":\"doc\"",
+    "sanitized": "{\"type\":\"doc\""
+  },
+  {
+    "input": "{ not json <b>x</b>",
+    "withheld": "{ not json <b>x</b>",
+    "normalized": "{ not json <b>x</b>",
+    "text": "{ not json x",
+    "sanitized": "{ not json <b>x</b>"
+  },
+  {
+    "input": "<p>a {b} c</p>",
+    "withheld": "<p>a {b} c</p>",
+    "normalized": "<p>a {b} c</p>",
+    "text": "a {b} c",
+    "sanitized": "<p>a {b} c</p>"
+  },
+  {
+    "input": "{\"type\":\"doc\",\"content\":[]}x",
+    "withheld": "{\"type\":\"doc\",\"content\":[]}x",
+    "normalized": "{\"type\":\"doc\",\"content\":[]}x",
+    "text": "{\"type\":\"doc\",\"content\":[]}x",
+    "sanitized": "{\"type\":\"doc\",\"content\":[]}x"
+  },
+  {
+    "input": "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<p></p>"
+  },
+  {
+    "input": "<form><button formaction=javascript:alert(1)>b</button></form>",
+    "withheld": "b",
+    "normalized": "b",
+    "text": "b",
+    "sanitized": "<form><button>b</button></form>"
+  },
+  {
+    "input": "<iframe src=\"https://example.org\"></iframe><p>i</p>",
+    "withheld": "<p>i</p>",
+    "normalized": "<p>i</p>",
+    "text": "i",
+    "sanitized": "<p>i</p>"
+  },
+  {
+    "input": "<object data=\"x.swf\"></object><embed src=\"x.swf\">",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<audio src=x></audio><video src=x><track src=y></video>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<audio src=\"x\"></audio><video src=\"x\"><track src=\"y\"></video>"
+  },
+  {
+    "input": "<input type=image src=x>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<input type=\"image\" src=\"x\">"
+  },
+  {
+    "input": "<base href=\"https://evil.example/\"><a href=\"/x\">relative</a>",
+    "withheld": "<a>relative</a>",
+    "normalized": "<a>relative</a>",
+    "text": "relative",
+    "sanitized": "<a href=\"/x\">relative</a>"
+  },
+  {
+    "input": "<p id=\"x\" class=\"y\" data-a=\"1\" aria-label=\"z\">attrs</p>",
+    "withheld": "<p>attrs</p>",
+    "normalized": "<p>attrs</p>",
+    "text": "attrs",
+    "sanitized": "<p id=\"x\" class=\"y\" data-a=\"1\" aria-label=\"z\">attrs</p>"
+  },
+  {
+    "input": "<P>Upper</P><BR><STRONG>s</STRONG>",
+    "withheld": "<p>Upper</p><br><strong>s</strong>",
+    "normalized": "<p>Upper</p><br><strong>s</strong>",
+    "text": "Uppers",
+    "sanitized": "<p>Upper</p><br><strong>s</strong>"
+  },
+  {
+    "input": "<p>unterminated <a href=\"https://x.example/",
+    "withheld": "<p>unterminated </p>",
+    "normalized": "<p>unterminated </p>",
+    "text": "unterminated ",
+    "sanitized": "<p>unterminated </p>"
+  },
+  {
+    "input": "<h1>h</h1><h6>h</h6><pre><code>x</code></pre><blockquote>q</blockquote>",
+    "withheld": "<h1>h</h1><h6>h</h6><pre><code>x</code></pre><blockquote>q</blockquote>",
+    "normalized": "<h1>h</h1><h6>h</h6><pre><code>x</code></pre><blockquote>q</blockquote>",
+    "text": "hhxq",
+    "sanitized": "<h1>h</h1><h6>h</h6><pre><code>x</code></pre><blockquote>q</blockquote>"
+  },
+  {
+    "input": "<template><img src=x onerror=alert(1)></template>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<select><option><img src=x onerror=alert(1)></option></select>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<select><option></option></select>"
+  },
+  {
+    "input": "<textarea><img src=x onerror=alert(1)></textarea>",
+    "withheld": "&lt;img src=x onerror=alert(1)&gt;",
+    "normalized": "&lt;img src=x onerror=alert(1)&gt;",
+    "text": "<img src=x onerror=alert(1)>",
+    "sanitized": "<textarea>&lt;img src=x onerror=alert(1)&gt;</textarea>"
+  },
+  {
+    "input": "<title><img src=x onerror=alert(1)></title>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<xmp><img src=x onerror=alert(1)></xmp>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<p>line sep\u0000null\ttab</p>",
+    "withheld": "<p>line sepnull\ttab</p>",
+    "normalized": "<p>line sepnull\ttab</p>",
+    "text": "line sepnull\ttab",
+    "sanitized": "<p>line sepnull\ttab</p>"
+  },
+  {
+    "input": "<p>a</p\n><p\n>b</p>",
+    "withheld": "<p>a</p><p>b</p>",
+    "normalized": "<p>a</p><p>b</p>",
+    "text": "ab",
+    "sanitized": "<p>a</p><p>b</p>"
+  },
+  {
+    "input": "<a href=\"https://example.org/\"><a href=\"https://example.com/\">nested</a></a>",
+    "withheld": "<a href=\"https://example.org/\"></a><a href=\"https://example.com/\">nested</a>",
+    "normalized": "<a href=\"https://example.org/\"></a><a href=\"https://example.com/\">nested</a>",
+    "text": "nested",
+    "sanitized": "<a href=\"https://example.org/\"></a><a href=\"https://example.com/\">nested</a>"
+  },
+  {
+    "input": "<span><span><span>deep</span></span></span><s>gone</s><u>u</u><code>c</code>",
+    "withheld": "<span><span><span>deep</span></span></span><s>gone</s><u>u</u><code>c</code>",
+    "normalized": "<span><span><span>deep</span></span></span><s>gone</s><u>u</u><code>c</code>",
+    "text": "deepgoneuc",
+    "sanitized": "<span><span><span>deep</span></span></span><s>gone</s><u>u</u><code>c</code>"
+  },
+  {
+    "input": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}]}",
+    "withheld": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}]}",
+    "normalized": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}]}",
+    "text": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}]}",
+    "sanitized": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}]}"
+  },
+  {
+    "input": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"link\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"javascript:alert(1)\"}}]},{\"type\":\"text\",\"text\":\" ok\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" mail\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"mailto:x@example.org\"}}]},{\"type\":\"text\",\"text\":\" bare\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"example.org\"}}]},{\"type\":\"text\",\"text\":\" bold\",\"marks\":[{\"type\":\"bold\"}]}]}]}",
+    "withheld": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"link\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"javascript:alert(1)\"}}]},{\"type\":\"text\",\"text\":\" ok\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" mail\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"mailto:x@example.org\"}}]},{\"type\":\"text\",\"text\":\" bare\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"example.org\"}}]},{\"type\":\"text\",\"text\":\" bold\",\"marks\":[{\"type\":\"bold\"}]}]}]}",
+    "normalized": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"link\"},{\"type\":\"text\",\"text\":\" ok\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" mail\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"mailto:x@example.org\"}}]},{\"type\":\"text\",\"text\":\" bare\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" bold\",\"marks\":[{\"type\":\"bold\"}]}]}]}",
+    "text": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"link\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"javascript:alert(1)\"}}]},{\"type\":\"text\",\"text\":\" ok\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" mail\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"mailto:x@example.org\"}}]},{\"type\":\"text\",\"text\":\" bare\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"example.org\"}}]},{\"type\":\"text\",\"text\":\" bold\",\"marks\":[{\"type\":\"bold\"}]}]}]}",
+    "sanitized": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"link\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"javascript:alert(1)\"}}]},{\"type\":\"text\",\"text\":\" ok\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/\"}}]},{\"type\":\"text\",\"text\":\" mail\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"mailto:x@example.org\"}}]},{\"type\":\"text\",\"text\":\" bare\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"example.org\"}}]},{\"type\":\"text\",\"text\":\" bold\",\"marks\":[{\"type\":\"bold\"}]}]}]}"
+  },
+  {
+    "input": "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"src\":\"/storage/v1/object/public/post-images/a.png\"}},{\"type\":\"image\",\"attrs\":{\"src\":\"https://evil.example/x.png\"}},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"<script>alert(1)</script>\"}]}]}",
+    "withheld": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"<script>alert(1)</script>\"}]}]}",
+    "normalized": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"<script>alert(1)</script>\"}]}]}",
+    "text": "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"src\":\"/storage/v1/object/public/post-images/a.png\"}},{\"type\":\"image\",\"attrs\":{\"src\":\"https://evil.example/x.png\"}},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"\"}]}]}",
+    "sanitized": "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"src\":\"/storage/v1/object/public/post-images/a.png\"}},{\"type\":\"image\",\"attrs\":{\"src\":\"https://evil.example/x.png\"}},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"\"}]}]}"
+  },
+  {
+    "input": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"q\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"data:text/html,x\"}}]}]}]}]}",
+    "withheld": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"q\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"data:text/html,x\"}}]}]}]}]}",
+    "normalized": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"q\"}]}]}]}",
+    "text": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"q\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"data:text/html,x\"}}]}]}]}]}",
+    "sanitized": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"q\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"data:text/html,x\"}}]}]}]}]}"
+  },
+  {
+    "input": "{\"type\":\"paragraph\",\"content\":[]}",
+    "withheld": "{\"type\":\"paragraph\",\"content\":[]}",
+    "normalized": "{\"type\":\"paragraph\",\"content\":[]}",
+    "text": "{\"type\":\"paragraph\",\"content\":[]}",
+    "sanitized": "{\"type\":\"paragraph\",\"content\":[]}"
+  }
+]
