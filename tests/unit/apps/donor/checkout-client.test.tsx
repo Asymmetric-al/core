@@ -211,6 +211,10 @@ const {
   forgetPageGifts: newPage,
   giftKeyFor,
 } = await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+const { createGiftBook } =
+  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+const { CHECKOUT_WORDS, claimWords, repeatRecipient } =
+  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words");
 
 function browserLocks() {
   const held = new Set<string>();
@@ -2790,5 +2794,229 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
     const region = await alerted();
     expect(region.textContent).toMatch(/wasn't charged/);
     expect(stripe.confirms).toEqual([]);
+  });
+});
+
+describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and lock go, focus comes back to Give, and the words hold (R6, R7, R9)", () => {
+  const WORKER_ID = "44444444-4444-4444-8444-444444444444";
+  const paidPause: Answer = {
+    status: 200,
+    body: {
+      repeatCheck: {
+        state: "paid",
+        priorAmountCents: 2500,
+        minutesAgo: 5,
+        amountCents: 2500,
+      },
+    },
+  };
+  const region = () => screen.queryByRole("region", { name: /earlier gift/i });
+  const configWith = (body: Record<string, unknown>) => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        ...body,
+      },
+    };
+  };
+  const freshPage = () => {
+    cleanup();
+    window.localStorage.clear();
+    newPage();
+    pageLocks = browserLocks();
+    calls = [];
+  };
+
+  async function signedInGive(
+    over: Partial<React.ComponentProps<typeof CheckoutPageClient>> = {},
+  ) {
+    render(
+      <CheckoutPageClient
+        {...props({
+          isHome: true,
+          signedInEmail: "dana@example.test",
+          ...over,
+        })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    return screen.findByRole("region", { name: /earlier gift/i });
+  }
+
+  async function letGo(key: string) {
+    await waitFor(() => expect(region()).toBeNull());
+    await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+    await waitFor(() => expect(pageLocks.held.size).toBe(0));
+  }
+
+  it("R6: switching to give as a guest closes the panel and lets the key and the lock go; the guest's request carries no decision", async () => {
+    donateAnswers = [paidPause, created()];
+    await signedInGive();
+    const key = String(donates()[0]!.body.key);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Give as a guest instead" }),
+    );
+    await letGo(key);
+    await fillAndGive();
+    await waitFor(() => expect(donates()).toHaveLength(2));
+    expect(donates()[1]!.body.mode).toBe("guest");
+    expect(donates()[1]!.body).not.toHaveProperty("repeatDecision");
+  });
+
+  it("R6: an amount edited to one that cannot be given closes the panel and lets the key and the lock go", async () => {
+    for (const typed of ["", "0.10"]) {
+      freshPage();
+      donateAnswers = [paidPause];
+      await signedInGive();
+      const key = String(donates()[0]!.body.key);
+      typeInto(screen.getByLabelText("Amount (USD)"), typed);
+      await letGo(key);
+      expect(stripe.confirms).toEqual([]);
+    }
+  });
+
+  it("R6: a card error on Give again keeps the panel, so an edit, Stop or Escape still lets the key and the lock go", async () => {
+    for (const close of ["edit", "stop", "escape"] as const) {
+      freshPage();
+      donateAnswers = [paidPause, created()];
+      const panel = await signedInGive();
+      const key = String(donates()[0]!.body.key);
+      const again = within(panel).getByRole("button", {
+        name: /^Give \$25(\.00)? again$/,
+      });
+      await waitFor(() => expect(again).not.toHaveProperty("disabled", true));
+      stripe.submit.mockResolvedValueOnce({
+        error: {
+          type: "validation_error",
+          message: "Your card's security code is incomplete.",
+        },
+      });
+      fireEvent.click(again);
+      await screen.findByText("Your card's security code is incomplete.");
+      expect(region()).not.toBeNull();
+      expect(donates()).toHaveLength(1);
+      if (close === "edit")
+        typeInto(screen.getByLabelText("Amount (USD)"), "50");
+      else if (close === "stop")
+        fireEvent.click(
+          within(region()!).getByRole("button", { name: "Don't give again" }),
+        );
+      else fireEvent.keyDown(region()!, { key: "Escape" });
+      await letGo(key);
+      expect(stripe.confirms).toEqual([]);
+    }
+  });
+
+  it("R7: Don't give again and Escape give focus back to Give", async () => {
+    for (const close of ["button", "escape"] as const) {
+      freshPage();
+      donateAnswers = [paidPause];
+      const panel = await signedInGive();
+      if (close === "button")
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Don't give again" }),
+        );
+      else fireEvent.keyDown(panel, { key: "Escape" });
+      await screen.findByText(CHECKOUT_WORDS.repeatStopped);
+      await waitFor(() => expect(document.activeElement).toBe(giveButton()));
+    }
+  });
+
+  it("R7: Escape from another field of the form stops while the panel is open", async () => {
+    donateAnswers = [paidPause];
+    await signedInGive();
+    const key = String(donates()[0]!.body.key);
+    const box = screen.getByRole("checkbox", { name: /Give anonymously/ });
+    box.focus();
+    fireEvent.keyDown(box, { key: "Escape" });
+    await screen.findByText(CHECKOUT_WORDS.repeatStopped);
+    await letGo(key);
+    expect(stripe.confirms).toEqual([]);
+  });
+
+  it("R7: the stop sentence carries the link back to the host the person came from", async () => {
+    configWith({ wayBackHost: "ministry.example.test" });
+    donateAnswers = [paidPause];
+    const panel = await signedInGive();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Don't give again" }),
+    );
+    const alert = await alerted();
+    expect(alert.textContent).toContain(CHECKOUT_WORDS.repeatStopped);
+    expect(
+      within(alert)
+        .getByRole("link", { name: "Back to ministry.example.test" })
+        .getAttribute("href"),
+    ).toBe("https://ministry.example.test");
+  });
+
+  it("R9: Tab goes from the confirm button to the stop button, and both are reachable", async () => {
+    donateAnswers = [paidPause];
+    const panel = await signedInGive();
+    const buttons = within(panel).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/^Give \$25(\.00)? again$/),
+      "Don't give again",
+    ]);
+    for (const button of buttons) expect(button.tabIndex).toBe(0);
+  });
+
+  it("R9: while the panel holds the gift, a second tab with the same terms is told the gift is open in another tab", async () => {
+    donateAnswers = [paidPause];
+    await signedInGive();
+    const other = createGiftBook({
+      locks: navigator.locks as never,
+      events: null,
+    });
+    const claimed = await other.claim(
+      {
+        lines: [{ fundId: FUND, amountCents: 2500 }],
+        coverFees: false,
+        isAnonymous: false,
+        surface: "website",
+        mode: "signed_in",
+        contact: { email: "dana@example.test" },
+        sourceSiteId: null,
+      },
+      window.localStorage,
+      { tab: null },
+    );
+    expect(claimed).toEqual({ state: "busy" });
+    expect(claimWords({ state: "busy" })).toBe(CHECKOUT_WORDS.openElsewhere);
+  });
+
+  it("R9: a withheld name says this missionary or this fund, and control characters never reach the panel", async () => {
+    expect(repeatRecipient("missionary", null)).toBe("this missionary");
+    expect(repeatRecipient("fund", null)).toBe("this fund");
+    expect(repeatRecipient("missionary", "\u0007\u0085 \n")).toBe(
+      "this missionary",
+    );
+    expect(
+      repeatRecipient("fund", "Clean\u0000 Water\u009b\u007f Fund\n"),
+    ).toBe("Clean Water Fund");
+    const workerLink = {
+      ...props().link,
+      target: { kind: "missionary" as const, id: WORKER_ID },
+    };
+    configWith({ recipientName: null });
+    donateAnswers = [paidPause];
+    const withheld = await signedInGive({ link: workerLink });
+    expect(withheld.textContent).toMatch(
+      /We received a \$25(\.00)? gift to this missionary about 5 minutes ago\./,
+    );
+    freshPage();
+    configWith({ recipientName: "Field\u0007 Team\u009b North" });
+    donateAnswers = [paidPause];
+    const named = await signedInGive({ link: workerLink });
+    expect(named.textContent).toMatch(
+      /gift to Field Team North about 5 minutes ago\./,
+    );
   });
 });
