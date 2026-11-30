@@ -36,6 +36,7 @@ it("allows the reviewed CMS tenant-key debt to shrink, never to grow", () => {
   );
 });
 
+import * as tenantRlsCatalog from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   PARENT_SCOPED_TABLES,
   POSTED_IMMUTABLE_TABLES,
@@ -3158,6 +3159,17 @@ describe("W8-R41: one reviewed lookup may anchor a worker wrapper's tenant (AL-2
   });
 });
 
+const PINNED_REFUSE_POSTED_BODY = `BEGIN
+  RAISE EXCEPTION 'posted_fact_immutable'
+    USING ERRCODE = '23514',
+          DETAIL = pg_catalog.format(
+            '%s is refused on immutable table %I.%I.',
+            TG_OP,
+            TG_TABLE_SCHEMA,
+            TG_TABLE_NAME
+          );
+END;`;
+
 describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () => {
   const alwaysTriggersFor = (tables: readonly string[]) =>
     tables.flatMap((t) => [
@@ -3166,12 +3178,22 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         trigger: `${t}_no_mutate`,
         enabled: "A",
         definition: `CREATE TRIGGER ${t}_no_mutate BEFORE UPDATE OR DELETE ON public.${t} FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        function: "private.refuse_posted_fact_mutation()",
+        function_owner: "postgres",
+        function_language: "plpgsql",
+        function_search_path: '""',
+        function_body: PINNED_REFUSE_POSTED_BODY,
       },
       {
         table: t,
         trigger: `${t}_no_truncate`,
         enabled: "A",
         definition: `CREATE TRIGGER ${t}_no_truncate BEFORE TRUNCATE ON public.${t} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+        function: "private.refuse_posted_fact_mutation()",
+        function_owner: "postgres",
+        function_language: "plpgsql",
+        function_search_path: '""',
+        function_body: PINNED_REFUSE_POSTED_BODY,
       },
     ]);
 
@@ -3307,5 +3329,162 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         },
       ]).map((f: { code: string }) => f.code),
     ).toContain("MIGRATION_SETS_REPLICATION_ROLE");
+  });
+
+  it("refuses all five review I1 static probes and allows only the defining migration to create the refusal function (R1a)", () => {
+    expect(
+      evaluatePostedMigrationSources([
+        {
+          file: "20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql",
+          sql: `CREATE FUNCTION private.refuse_posted_fact_mutation() RETURNS TRIGGER LANGUAGE plpgsql AS $$ ${PINNED_REFUSE_POSTED_BODY} $$; ALTER FUNCTION private.refuse_posted_fact_mutation() OWNER TO postgres;`,
+        },
+      ]),
+    ).toEqual([]);
+
+    const probes: Array<[string, string, string]> = [
+      [
+        "ALTER TABLE IF EXISTS ... DISABLE TRIGGER",
+        "20261201000002_if_exists_disable.sql",
+        "ALTER TABLE IF EXISTS public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate;",
+      ],
+      [
+        "multi-action ALTER TABLE with DISABLE TRIGGER after another clause",
+        "20261201000003_multi_action_disable.sql",
+        "ALTER TABLE public.posted_gifts ALTER COLUMN site_id DROP DEFAULT, DISABLE TRIGGER posted_gifts_no_mutate;",
+      ],
+      [
+        "CREATE OR REPLACE FUNCTION private.refuse_posted_fact_mutation in a later migration",
+        "20261201000004_replace_refusal_fn.sql",
+        "CREATE OR REPLACE FUNCTION private.refuse_posted_fact_mutation() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RETURN COALESCE(NEW, OLD); END; $$;",
+      ],
+      [
+        "ALTER TABLE ... ALTER COLUMN ... TYPE rewrite on a posted table",
+        "20261201000005_rewrite_type.sql",
+        "ALTER TABLE public.posted_gifts ALTER COLUMN amount TYPE bigint USING amount * 2;",
+      ],
+      [
+        "ALTER TABLE ... ALTER COLUMN ... SET DATA TYPE rewrite on a posted table",
+        "20261201000006_rewrite_set_data_type.sql",
+        "ALTER TABLE IF EXISTS public.posted_gift_lines ALTER COLUMN amount SET DATA TYPE bigint;",
+      ],
+      [
+        "DROP TRIGGER on a posted table",
+        "20261201000007_drop_trigger.sql",
+        "DROP TRIGGER IF EXISTS posted_gift_entries_no_mutate ON public.posted_gift_entries;",
+      ],
+      [
+        "CREATE OR REPLACE TRIGGER on a posted table",
+        "20261201000008_replace_trigger.sql",
+        "CREATE OR REPLACE TRIGGER gift_receipt_facts_no_mutate BEFORE UPDATE OR DELETE ON public.gift_receipt_facts FOR EACH ROW EXECUTE FUNCTION private.noop();",
+      ],
+      [
+        "ALTER FUNCTION private.refuse_posted_fact_mutation in a later migration",
+        "20261201000009_alter_refusal_fn.sql",
+        "ALTER FUNCTION private.refuse_posted_fact_mutation() RENAME TO old_refuse;",
+      ],
+      [
+        "DROP FUNCTION private.refuse_posted_fact_mutation in a later migration",
+        "20261201000010_drop_refusal_fn.sql",
+        "DROP FUNCTION IF EXISTS private.refuse_posted_fact_mutation();",
+      ],
+      [
+        "multi-action ALTER TABLE downgrading trigger to ENABLE REPLICA TRIGGER",
+        "20261201000011_downgrade_replica.sql",
+        "ALTER TABLE IF EXISTS public.posted_gift_lines ALTER COLUMN amount SET NOT NULL, ENABLE REPLICA TRIGGER posted_gift_lines_no_mutate;",
+      ],
+    ];
+
+    for (const [label, file, sql] of probes) {
+      const failures = evaluatePostedMigrationSources([{ file, sql }]);
+      expect(failures.length, label).toBeGreaterThan(0);
+    }
+  });
+
+  it("fails the catalog check when a posted trigger calls another function or a replaced pass-through body (R1b)", () => {
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'function_body'");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'function_owner'");
+
+    const failCodes = (posted_triggers: unknown[]) =>
+      evaluateTenantRlsCatalog(
+        {
+          tables: POSTED_IMMUTABLE_TABLES.map((t) => table(t)),
+          definers: [],
+          commands: [],
+          wrappers: [],
+          grants: [],
+          policies: [],
+          published: [],
+          posted_triggers,
+          posted_mutation_grants: [],
+        },
+        listed(),
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    const passThroughBody = alwaysTriggersFor(POSTED_IMMUTABLE_TABLES).map(
+      (t) =>
+        t.table === "posted_gifts" && t.trigger.endsWith("_no_mutate")
+          ? { ...t, function_body: "BEGIN RETURN COALESCE(NEW, OLD); END;" }
+          : t,
+    );
+    expect(failCodes(passThroughBody)).toContain(
+      "POSTED_IMMUTABILITY_FUNCTION_CHANGED posted_gifts",
+    );
+
+    const wrongFunction = alwaysTriggersFor(POSTED_IMMUTABLE_TABLES).map((t) =>
+      t.table === "posted_gift_lines" && t.trigger.endsWith("_no_truncate")
+        ? { ...t, function: "private.noop()" }
+        : t,
+    );
+    expect(failCodes(wrongFunction)).toContain(
+      "POSTED_IMMUTABILITY_FUNCTION_CHANGED posted_gift_lines",
+    );
+  });
+
+  it("exports the migrate-job runtime owner immutability probe and plainly documents the dynamic-SQL scan limit (R1c/d)", () => {
+    const buildProbe = (tenantRlsCatalog as Record<string, unknown>)
+      .buildPostedImmutabilityProbe as (() => string) | undefined;
+    expect(typeof buildProbe).toBe("function");
+    const sql = buildProbe!();
+    for (const t of POSTED_IMMUTABLE_TABLES) {
+      expect(sql).toContain(t);
+    }
+    expect(sql).toContain("origin");
+    expect(sql).toContain("replica");
+    expect(sql).toContain("UPDATE");
+    expect(sql).toContain("DELETE");
+    expect(sql).toContain("TRUNCATE");
+    expect(sql).toContain("ROLLBACK");
+
+    const migrateScript = readFileSync(
+      "scripts/verify/supabase-migrations.mjs",
+      "utf8",
+    );
+    expect(migrateScript).toContain("buildPostedImmutabilityProbe");
+    expect(migrateScript).toContain("POSTED_IMMUTABILITY_SCAN_LIMIT");
+
+    const scanLimit = (tenantRlsCatalog as Record<string, unknown>)
+      .POSTED_IMMUTABILITY_SCAN_LIMIT as string | undefined;
+    expect(typeof scanLimit).toBe("string");
+    expect(scanLimit).toMatch(/dynamic SQL|EXECUTE/i);
+    expect(scanLimit).toMatch(/reviewer/i);
+
+    const failureDetail = evaluatePostedMigrationSources([
+      {
+        file: "20261201000000_bad_disable.sql",
+        sql: "ALTER TABLE public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate;",
+      },
+    ])[0]?.detail;
+    expect(failureDetail).toMatch(/dynamic SQL|EXECUTE/i);
+
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    expect(doc).toMatch(/dynamic SQL[\s\S]{0,160}posted/i);
   });
 });
