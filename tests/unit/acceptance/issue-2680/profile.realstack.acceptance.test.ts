@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { buildUpdatedReceiptHtml } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import {
@@ -692,5 +693,57 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       expect(row.comment ?? "", row.fn).toMatch(/do[-_ ]not[-_ ]publish/i);
     }
+  });
+
+  it("A5: executing 20261130010000 Down restores authz.ministry_update_asset_ids with identical grants and catalog entry", async () => {
+    const header = readFileSync(
+      "supabase/migrations/20261130010000_wp7_profile_update_image_nodes.sql",
+      "utf8",
+    );
+    const downBlock = /-- Down begins([\s\S]*?)-- Down ends/.exec(header)?.[1];
+    expect(downBlock).toBeTruthy();
+    const ref = /lines (\d+)-(\d+) of (20261129070000_wp7_2a_images\.sql)/.exec(
+      downBlock ?? "",
+    );
+    expect(ref).toBeTruthy();
+    const startLine = Number(ref![1]);
+    const endLine = Number(ref![2]);
+    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf8")
+      .split(/\r?\n/)
+      .slice(startLine - 1, endLine);
+    const downSql = sourceLines
+      .join("\n")
+      .replace(/^CREATE FUNCTION\b/m, "CREATE OR REPLACE FUNCTION");
+
+    const catalogSql = `select p.proowner::regrole::text as owner,
+        (select array_agg(entry::text order by entry::text) from unnest(p.proacl) as entry) as acl,
+        p.prosecdef as secdef,
+        p.proconfig::text as config,
+        has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth_exec,
+        has_function_privilege('tenant_guard', p.oid, 'EXECUTE') as guard_exec,
+        has_function_privilege('anon', p.oid, 'EXECUTE') as anon_exec,
+        has_function_privilege('service_role', p.oid, 'EXECUTE') as service_exec,
+        pg_catalog.pg_get_functiondef(p.oid) as def
+      from pg_catalog.pg_proc p
+     where p.oid = 'authz.ministry_update_asset_ids(text,jsonb)'::pg_catalog.regprocedure`;
+
+    const before = (await db.query(catalogSql)).rows[0]!;
+    expect(before.auth_exec).toBe(true);
+    expect(before.guard_exec).toBe(true);
+    expect(before.def).toContain("WITH RECURSIVE nodes");
+
+    await db.query(downSql);
+
+    const after = (await db.query(catalogSql)).rows[0]!;
+    expect(after.def).toContain("jsonb_path_query");
+    expect(after.def).not.toContain("WITH RECURSIVE nodes");
+    expect(after.owner).toBe(before.owner);
+    expect(after.acl).toEqual(before.acl);
+    expect(after.secdef).toBe(before.secdef);
+    expect(after.config).toBe(before.config);
+    expect(after.auth_exec).toBe(true);
+    expect(after.guard_exec).toBe(true);
+    expect(after.anon_exec).toBe(false);
+    expect(after.service_exec).toBe(false);
   });
 });

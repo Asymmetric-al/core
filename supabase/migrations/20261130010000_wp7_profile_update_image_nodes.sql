@@ -28,13 +28,15 @@
 --
 -- Down (after the calling build is rolled back; one transaction): restore
 -- authz.ministry_update_asset_ids(text, jsonb) from
--- 20261129070000_wp7_2a_images.sql (lines 229-256, with CREATE OR REPLACE
--- FUNCTION in place of CREATE FUNCTION). No rows or grants change.
+-- 20261129070000_wp7_2a_images.sql (lines 229-257, with CREATE OR REPLACE
+-- FUNCTION in place of CREATE FUNCTION, restoring line 257's GRANT EXECUTE TO
+-- authenticated, tenant_guard together with line 256's REVOKE). No rows or
+-- grants change.
 -- Down begins
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   -- Replace CREATE FUNCTION with CREATE OR REPLACE FUNCTION:
---   -- lines 229-256 of 20261129070000_wp7_2a_images.sql
+--   -- lines 229-257 of 20261129070000_wp7_2a_images.sql
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 -- Down ends
