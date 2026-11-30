@@ -561,6 +561,21 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
     ]);
   });
 
+  it("reads a landed landing of a recorded change as live, so pressing Confirm again can finish it", async () => {
+    admin.answer = {
+      status: "live",
+      state: "landed",
+      kind: "address_change_new",
+      surface: "staff",
+    };
+    expect(await readProtectedLanding(KEY)).toEqual({
+      status: "live",
+      state: "landed",
+      kind: "address_change_new",
+      surface: "staff",
+    });
+  });
+
   it("answers the login a sealable link was issued for", async () => {
     admin.answer = {
       status: "sealable",
