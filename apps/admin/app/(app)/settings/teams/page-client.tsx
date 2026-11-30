@@ -767,7 +767,9 @@ function InviteMemberDialog({
               ? "The invited person accepts from the email, on the organization’s own address."
               : created
                 ? "Share this one-time link with the invited person. It is shown once."
-                : "Invite a staff member or missionary who already has a Core account."}
+                : isServeUnderPathsEnabled()
+                  ? "Invite a staff member or missionary. We’ll email them a link to accept."
+                  : "Invite a staff member or missionary who already has a Core account."}
           </DialogDescription>
         </DialogHeader>
 
