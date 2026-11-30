@@ -68,6 +68,8 @@ function setup(
   const calls: Call[] = [];
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
+    if (fn === "check_signed_in_repeat_gift")
+      return { data: { state: "clear" }, error: null };
     if (fn === "take_intake_attempt")
       return {
         data:
@@ -466,7 +468,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const s = setup({ isHomeHost, resolveActor: async () => sessionActor });
     await s.handler(request(body({ mode: "signed_in", actor: forgedActor })));
     expect(isHomeHost).toHaveBeenCalledWith("give.example.test");
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = s.calls.find((c) => c.fn === "begin_checked_line_gift")!;
     expect(begin.args.p_entry_surface).toBe("website");
     expect(begin.args.p_actor).toEqual(sessionActor);
   });
@@ -482,7 +484,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         }),
       ),
     );
-    const begin = signed.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = signed.calls.find((c) => c.fn === "begin_checked_line_gift")!;
     expect(begin.args.p_entry_surface).toBe("donor_account");
     expect(begin.args.p_actor).toEqual(sessionActor);
 
