@@ -1,5 +1,5 @@
 import { custodyImagePath } from "@asym/database/media-address";
-import { withholdPostImages } from "@asym/lib/posts/link-policy";
+import { legacyPostText } from "@asym/lib/posts/link-policy";
 
 export { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
 
@@ -36,9 +36,5 @@ export function postContentHasSubstance(content: string): boolean {
   } catch {
     // Legacy HTML or plain text.
   }
-  return (
-    withholdPostImages(content)
-      .replace(/<[^>]*>?/g, "")
-      .trim() !== ""
-  );
+  return legacyPostText(content).trim() !== "";
 }

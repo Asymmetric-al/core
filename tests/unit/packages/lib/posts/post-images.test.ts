@@ -112,7 +112,7 @@ describe("legacy post formatting", () => {
   );
 
   it("keeps legacy text that resembles a document in the HTML renderer on subsequent reads", () => {
-    const original = '{"type":"doc","content":[]}';
+    const original = '{"type":"doc","caption":"<p>Notice</p>"}';
     const stored = normalizeStoredPostContent(original + "<img>");
     expect(() => JSON.parse(stored)).toThrow();
     expect(withholdPostImages(stored)).toBe(stored);
