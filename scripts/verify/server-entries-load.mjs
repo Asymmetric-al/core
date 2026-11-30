@@ -6,6 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,15 +63,37 @@ export function serverEntries(root = ROOT) {
     .filter((entry) => existsSync(entry.file));
 }
 
-const installedPackages = {
-  name: "installed-packages-stay-external",
+const FRAMEWORK = new Set(["next", "react", "react-dom"]);
+
+export function hostingExternals(root = ROOT) {
+  const listed = readFileSync(
+    path.join(
+      root,
+      "node_modules/next/dist/lib/server-external-packages.jsonc",
+    ),
+    "utf8",
+  )
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/,(\s*\])/g, "$1");
+  return new Set([...FRAMEWORK, ...JSON.parse(listed)]);
+}
+
+const packageName = (specifier) =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+const hostingLayout = (externals) => ({
+  name: "packages-the-hosting-build-keeps-external",
   setup(build) {
     build.onResolve({ filter: /^[^./]/ }, (args) => {
-      if (args.path.startsWith("@asym/")) return undefined;
       if (args.path === "server-only")
         return { path: "node:process", external: true };
-      if (args.path.startsWith("node:") || !args.resolveDir)
+      if (args.path.startsWith("node:") || builtinModules.includes(args.path))
         return { path: args.path, external: true };
+      if (!externals.has(packageName(args.path)) || !args.resolveDir)
+        return undefined;
       try {
         return {
           path: Bun.resolveSync(args.path, args.resolveDir),
@@ -81,7 +104,7 @@ const installedPackages = {
       }
     });
   },
-};
+});
 
 export async function loadServerEntries({ node = "node" } = {}) {
   const entries = serverEntries();
@@ -95,7 +118,7 @@ export async function loadServerEntries({ node = "node" } = {}) {
       format: "esm",
       splitting: true,
       conditions: ["node"],
-      plugins: [installedPackages],
+      plugins: [hostingLayout(hostingExternals())],
     });
     if (!built.success)
       return {
