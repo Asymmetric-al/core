@@ -14,7 +14,6 @@ const signedRoutes = new Set([
   "/api/email/webhooks/resend",
   "/api/inngest",
 ]);
-const uploads = new Set(["/api/upload/image", "/api/email/assets/upload"]);
 
 function isEmptyWrite(request: Request): boolean {
   if (request.headers.has("transfer-encoding")) return false;
@@ -25,7 +24,7 @@ function isEmptyWrite(request: Request): boolean {
 export async function admitApiMutation(
   request: NextRequest,
   path: string,
-  staffSurface = false,
+  surface: "staff" | "missionary" | "donor" | null = null,
 ): Promise<NextResponse | null> {
   if (!writes.has(request.method)) return null;
   let canonical: string;
@@ -66,8 +65,9 @@ export async function admitApiMutation(
   if (
     contentType === "multipart/form-data" &&
     (studio ||
-      uploads.has(canonical) ||
-      (staffSurface && canonical === "/api/upload/editor-image"))
+      canonical === "/api/email/assets/upload" ||
+      (surface === "donor" && canonical === "/api/upload/image") ||
+      (surface === "staff" && canonical === "/api/upload/editor-image"))
   )
     return null;
   return reject(415, UNSUPPORTED_MUTATION_TYPE);

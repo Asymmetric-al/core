@@ -363,7 +363,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
 | missionary | `/api/updates/media/start`                                     | Node.js (no `runtime` segment export) | Start an own-ministry image upload                                      |
 | missionary | `/api/updates/media/finalize`                                  | Node.js (no `runtime` segment export) | Finalize an own-ministry image upload                                   |
-| missionary | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
 
 AL-2681 retired admin `/api/donate/outbox` (part C-2a) and `/api/webhooks/stripe` on all three
 apps (part C-2b); donor `/api/donations` answers `GET` only.
