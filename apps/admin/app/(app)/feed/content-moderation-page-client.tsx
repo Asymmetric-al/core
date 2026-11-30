@@ -399,21 +399,36 @@ export default function ContentModerationPage() {
   const [actions] = useState(() => {
     const sent = new Map<string, number>();
     const reported = new Map<string, number>();
+    const dialogs = new Set<string>();
+    const pending = new Map<string, string>();
+    const announce = (key: string, text: string) =>
+      setNotices((current) =>
+        new Map(current).set(key, {
+          text,
+          times: (current.get(key)?.times ?? 0) + 1,
+        }),
+      );
     return {
-      announce: (key: string, notice: string) =>
-        setNotices((current) =>
-          new Map(current).set(key, {
-            text: notice,
-            times: (current.get(key)?.times ?? 0) + 1,
-          }),
-        ),
-      settle: (key: string) =>
+      dialogVisibility: (id: string, visible: boolean) => {
+        if (visible) dialogs.add(id);
+        else if (dialogs.delete(id) && dialogs.size === 0) {
+          for (const [key, text] of pending) announce(key, text);
+          pending.clear();
+        }
+      },
+      announce: (key: string, text: string) => {
+        if (dialogs.size > 0) pending.set(key, text);
+        else announce(key, text);
+      },
+      settle: (key: string) => {
+        pending.delete(key);
         setNotices((current) => {
           if (!current.has(key)) return current;
           const next = new Map(current);
           next.delete(key);
           return next;
-        }),
+        });
+      },
       begin: (key: string) => {
         const turn = (sent.get(key) ?? 0) + 1;
         sent.set(key, turn);

@@ -23,9 +23,17 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useRef, useState, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
+  ModerationNotice,
   authorName,
   useModerationActions,
   type ModerationPost,
@@ -69,6 +77,8 @@ function ReasonDialog({
   onOpen?: () => void;
 }) {
   const id = useId();
+  const { dialogVisibility } = useContext(ModerationNotice);
+  useEffect(() => () => dialogVisibility(id, false), [dialogVisibility, id]);
   const field = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -77,9 +87,13 @@ function ReasonDialog({
   return (
     <Dialog
       open={open}
+      onOpenChangeComplete={(open) => {
+        if (!open) dialogVisibility(id, false);
+      }}
       onOpenChange={(next) => {
         if (submit.pending) return;
         if (next) {
+          dialogVisibility(id, true);
           setReason("");
           setBlank(false);
           submit.setError(null);

@@ -123,10 +123,12 @@ export function authorName(author: ModerationAuthor | null) {
 export const ModerationNotice = createContext<{
   announce: (key: string, notice: string) => void;
   settle: (key: string) => void;
+  dialogVisibility: (id: string, visible: boolean) => void;
   begin: (key: string) => { latest: () => boolean; report: () => boolean };
 }>({
   announce: () => undefined,
   settle: () => undefined,
+  dialogVisibility: () => undefined,
   begin: () => ({ latest: () => true, report: () => true }),
 });
 
