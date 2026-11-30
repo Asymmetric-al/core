@@ -8,7 +8,7 @@
 -- 2. public.payment_event_cases keeps every row as it is and admits evidence
 --    the comparison found without an event: provenance 'reconciliation', no
 --    event_id, the account and mode compared, and the provider's PaymentIntent
---    as read (provider_object). Three kinds join for it: amount_mismatch,
+--    as read (provider_object: its eight named fields and nothing else). Three kinds join for it: amount_mismatch,
 --    effect_missing_in_core and effect_missing_at_provider; unmatched_payment
 --    serves both provenances. One open comparison case per account, mode,
 --    PaymentIntent and kind (a partial unique index); the rules trigger keeps
@@ -30,11 +30,41 @@
 --    or in progress (item 25); every answer carries the account's
 --    payments_cursor.
 --
--- Down:
+-- Locks: ACCESS EXCLUSIVE on public.payment_provider_accounts, then
+-- public.payment_event_cases, both taken first, once, at that strength and in
+-- that order, and held to COMMIT (their columns, constraints and index need
+-- it; no lock is raised after another table is locked); ROW EXCLUSIVE on
+-- public.field_policies for its ten rows; CREATE OR REPLACE takes each
+-- replaced function's object lock. lock_timeout = '5s' stops a run rather than
+-- let it queue behind live traffic.
+--
+-- Recovery. A run lost between its COMMIT and its ledger row stops on the next
+-- run at its first ALTER TABLE (ADD COLUMN payments_cursor, 42701 duplicate
+-- column), rolling back and changing nothing. This file has committed when
+-- this read-only check is true (false, never an error, before it has):
+--   SELECT to_regprocedure('public.compare_provider_payments(uuid, jsonb)') IS NOT NULL
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20261130020000.
+--
+-- Down, an operator's last resort, only after the build that calls these
+-- functions is rolled back:
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   LOCK TABLE public.payment_provider_accounts IN ACCESS EXCLUSIVE MODE;
+--   LOCK TABLE public.payment_event_cases IN ACCESS EXCLUSIVE MODE;
+--   DO $$ BEGIN
+--     IF EXISTS (SELECT 1 FROM public.payment_event_cases WHERE provenance = 'reconciliation') THEN
+--       RAISE EXCEPTION 'reconciliation_cases_exist'
+--         USING DETAIL = 'Export and resolve the comparison''s cases before their columns are dropped.';
+--     END IF;
+--   END $$;
 --   DROP FUNCTION public.compare_provider_payments(uuid, jsonb);
 --   DROP FUNCTION tenant_guard.compare_provider_payments(uuid, uuid, jsonb);
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;
 --   re-run, verbatim, the CREATE FUNCTION of tenant_guard.reconcile_payment_account
---     from 20261127050300 as CREATE OR REPLACE, owned by tenant_guard;
+--     from 20261127050300 as CREATE OR REPLACE;
+--   RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   re-run, verbatim, the CREATE FUNCTION of private.payment_event_cases_rules()
 --     from 20261127030200 as CREATE OR REPLACE;
 --   DROP INDEX public.payment_event_cases_one_open_comparison;
@@ -42,8 +72,8 @@
 --     DROP CONSTRAINT payment_event_cases_kind_check,
 --     ADD CONSTRAINT payment_event_cases_kind_check
 --       CHECK (kind IN ('unmatched_payment', 'paid_after_abandon', 'paid_while_parked'));
---   (only with no reconciliation row) ALTER TABLE public.payment_event_cases
---     ALTER COLUMN event_id SET NOT NULL, DROP COLUMN provider_object, DROP COLUMN livemode,
+--   ALTER TABLE public.payment_event_cases ALTER COLUMN event_id SET NOT NULL,
+--     DROP COLUMN provider_object, DROP COLUMN livemode,
 --     DROP COLUMN provider_account_ref, DROP COLUMN provenance;
 --   DELETE FROM public.field_policies WHERE record_type = 'payment_provider_accounts'
 --     AND field_key IN ('payments_cursor', 'payments_compared_at');
@@ -52,11 +82,13 @@
 --   ALTER TABLE public.payment_provider_accounts
 --     DROP CONSTRAINT payment_provider_accounts_payments_cursor_check,
 --     DROP COLUMN payments_compared_at, DROP COLUMN payments_cursor;
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.payment_provider_accounts IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.payment_provider_accounts IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE public.payment_event_cases IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE public.payment_provider_accounts
@@ -427,10 +459,12 @@ BEGIN
       AND pg_catalog.jsonb_typeof(p_page -> 'complete') = 'boolean'
       AND (pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'null'
            OR (pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'string'
-               AND (p_page ->> 'next_cursor') ~ '^pi_[A-Za-z0-9]+$'))) IS NOT TRUE THEN
+               AND (p_page ->> 'next_cursor') ~ '^pi_[A-Za-z0-9]+$'))
+      AND ((p_page -> 'complete') = 'true'::JSONB
+           OR pg_catalog.jsonb_typeof(p_page -> 'next_cursor') = 'string')) IS NOT TRUE THEN
     RAISE EXCEPTION 'comparison_page_malformed'
       USING ERRCODE = '22023',
-            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent.';
+            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent; a page that is not complete names its cursor.';
   END IF;
 
   v_opened := '[]'::JSONB;
@@ -526,7 +560,17 @@ BEGIN
       p_tenant_id, v_kind, NULL, v_pi,
       CASE WHEN v_found THEN v_intake.id END,
       CASE WHEN v_found THEN v_intake.legal_entity_id END,
-      'reconciliation', v_account.provider_account_id, false, v_payment
+      'reconciliation', v_account.provider_account_id, false,
+      pg_catalog.jsonb_build_object(
+        'id', v_payment -> 'id',
+        'object', v_payment -> 'object',
+        'status', v_payment -> 'status',
+        'amount', v_payment -> 'amount',
+        'amount_received', v_payment -> 'amount_received',
+        'currency', v_payment -> 'currency',
+        'livemode', v_payment -> 'livemode',
+        'created', v_payment -> 'created'
+      )
     )
     ON CONFLICT (tenant_id, provider_account_ref, livemode, payment_object_id, kind)
       WHERE provenance = 'reconciliation' AND resolved_at IS NULL

@@ -26,6 +26,7 @@ import {
   type GiftRequest,
   type Outcome,
 } from "./wp8a-rest2a-harness";
+import { claim, report } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -400,7 +401,20 @@ describe.skipIf(!ADMIN_URL)(
     it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
-        const gift = await openGift(db, w.A, w.hostsA.site);
+        const started = begun(
+          await begin(db, {
+            host: w.hostsA.site,
+            key: randomUUID(),
+            lines: [{ fund: w.A.fund, amount: AMOUNT }],
+            contact: guestContact(),
+          }),
+        );
+        const gift = { donationId: started.donation_id, pi: paymentIntent() };
+        const claimed = await claim(db, started.operation_id);
+        await report(db, started.operation_id, claimed.attempt as number, {
+          result: "succeeded",
+          provider_object_id: gift.pi,
+        });
         for (let n = 1; n <= 3; n += 1)
           await work(db, (await decline(w.A, gift.pi)).id);
         const closed = await accountClosedEvent(db, w.A);

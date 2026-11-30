@@ -14,11 +14,32 @@
 -- abandoned, key gift:<intake>:cancel_payment, ON CONFLICT DO NOTHING), writes
 -- one audit row, and answers outcome abandoned with the cancel request's id.
 -- The first three failures change nothing they did not change before. A
--- replay of the gift's key then answers 409 gift_closed.
+-- replay of the gift's key then answers 409 gift_closed. When the gift's
+-- binding is already disconnected the cancel cannot be sent: it is parked at
+-- once (last_error_code binding_disconnected) and linked to the binding's
+-- disconnect task as provider_request_parked_disconnected, as a queued
+-- request is parked when its account closes, and the answer names it as
+-- cancel_parked_operation_id with no cancel_operation_id to send.
 --
--- Down:
+-- Locks: no table. CREATE OR REPLACE takes the replaced function's object
+-- lock; lock_timeout = '5s' stops a run rather than let it queue behind a
+-- running apply.
+--
+-- Recovery. A run lost between its COMMIT and its ledger row reruns cleanly
+-- (one CREATE OR REPLACE). This file has committed when this read-only check
+-- is true (false, never an error, before it has):
+--   SELECT COALESCE(pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.money_apply_payment_event(uuid)')), 'fourth_decline') > 0, false)
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20261130020100.
+--
+-- Down, an operator's last resort, only after the build that reads its answer
+-- is rolled back (the function is postgres's, so no role change):
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
 --   re-run, verbatim, the CREATE OR REPLACE of tenant_guard.money_apply_payment_event
---     from 20261127050000.
+--     from 20261127050000;
+--   COMMIT;
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -80,6 +101,10 @@ DECLARE
   v_moved BIGINT;
   v_cancel_params JSONB;
   v_cancel_op UUID;
+  v_parked_op UUID;
+  v_binding_id UUID;
+  v_binding_status TEXT;
+  v_disconnect_task UUID;
   v_abandon_at TIMESTAMPTZ;
 BEGIN
   IF (pg_catalog.current_setting('transaction_isolation') = 'read committed') IS NOT TRUE THEN
@@ -770,6 +795,56 @@ BEGIN
         ON CONFLICT DO NOTHING
         RETURNING id INTO v_cancel_op;
 
+        SELECT b.id, b.status
+          INTO v_binding_id, v_binding_status
+          FROM public.donations AS d
+          JOIN public.payment_account_bindings AS b
+            ON b.tenant_id = d.tenant_id
+           AND b.id = d.payment_account_binding_id
+         WHERE d.id = v_intake.id;
+
+        IF v_cancel_op IS NOT NULL AND v_binding_status = 'disconnected' THEN
+          UPDATE public.donation_saga_outbox AS o
+             SET status = 'parked',
+                 last_error_code = 'binding_disconnected',
+                 updated_at = v_abandon_at
+           WHERE o.tenant_id = v_intake.tenant_id
+             AND o.id = v_cancel_op
+             AND o.status = 'queued';
+
+          SELECT l.task_id
+            INTO v_disconnect_task
+            FROM public.mission_control_task_links AS l
+           WHERE l.tenant_id = v_intake.tenant_id
+             AND l.record_type = 'payment_account_binding'
+             AND l.record_id = v_binding_id::TEXT
+             AND l.relationship = 'disconnected_binding'
+           ORDER BY l.created_at DESC, l.id DESC
+           LIMIT 1;
+
+          IF v_disconnect_task IS NOT NULL THEN
+            INSERT INTO public.mission_control_task_links (
+              tenant_id,
+              task_id,
+              record_type,
+              record_id,
+              relationship,
+              metadata
+            )
+            VALUES (
+              v_intake.tenant_id,
+              v_disconnect_task,
+              'donation_saga_outbox',
+              v_cancel_op::TEXT,
+              'provider_request_parked_disconnected',
+              pg_catalog.jsonb_build_object('binding_id', v_binding_id, 'event_id', p_event_id)
+            );
+          END IF;
+
+          v_parked_op := v_cancel_op;
+          v_cancel_op := NULL;
+        END IF;
+
         INSERT INTO public.audit_logs (
           tenant_id,
           user_id,
@@ -791,7 +866,8 @@ BEGIN
             'event_id', p_event_id,
             'status_before', v_intake.status,
             'abandoned_requests', pg_catalog.to_jsonb(v_abandoned),
-            'cancel_operation_id', v_cancel_op
+            'cancel_operation_id', COALESCE(v_cancel_op, v_parked_op),
+            'cancel_parked', v_parked_op IS NOT NULL
           )
         );
 
@@ -802,7 +878,8 @@ BEGIN
           'payment_object_id', v_pi,
           'donation_id', v_intake.id,
           'declines', v_declines,
-          'cancel_operation_id', v_cancel_op
+          'cancel_operation_id', v_cancel_op,
+          'cancel_parked_operation_id', v_parked_op
         );
       END IF;
     END IF;
