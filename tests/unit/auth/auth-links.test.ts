@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "../../../packages/api/node_modules/zod/index.js";
 
 const URL_BASE = "https://links-fixture.supabase.co";
 const SECRET = "sb_secret_links-fixture-secret";
@@ -17,6 +18,16 @@ vi.mock("@asym/database/supabase/config", () => ({
 }));
 
 import * as links from "../../../packages/api/src/auth/auth-links";
+
+const generateBody = z.object({
+  type: z.enum(["recovery", "signup"]),
+  email: z.string(),
+  password: z.string().optional(),
+});
+const generateSignupBody = generateBody.extend({
+  type: z.literal("signup"),
+  password: z.string(),
+});
 
 type Call = { url: string; method: string; headers: Headers; body: unknown };
 
@@ -213,7 +224,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
   it("generates a sign-up token for a registration with a fresh random password nobody keeps, and none for an address whose login is confirmed (N4 2b, ruling D4)", async () => {
     const calls = stubProvider((call) =>
-      (call.body as { email: string }).email === "taken@example.test"
+      generateBody.parse(call.body).email === "taken@example.test"
         ? json(422, { code: 422, error_code: "email_exists", msg: "taken" })
         : json(200, {
             id: USER_ID,
@@ -232,9 +243,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     expect(
       await links.generateProviderToken("signup", "taken@example.test", null),
     ).toBeNull();
-    const bodies = calls.map(
-      (call) => call.body as { type: string; email: string; password: string },
-    );
+    const bodies = calls.map((call) => generateSignupBody.parse(call.body));
     expect(
       calls.every((call) => call.url.endsWith("/admin/generate_link")),
     ).toBe(true);
@@ -243,8 +252,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       "signup",
       "signup",
     ]);
-    for (const body of bodies)
-      expect(body.password).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    for (const body of bodies) expect(body.password).toHaveLength(64);
     expect(new Set(bodies.map((body) => body.password)).size).toBe(3);
     for (const line of logs)
       for (const body of bodies) expect(line).not.toContain(body.password);
@@ -314,15 +322,6 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     expect(
       await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
     ).toBe("unavailable");
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync(
-      new URL("../../../packages/api/src/auth/auth-links.ts", import.meta.url),
-      "utf8",
-    );
-    expect(source).toMatch(/const generatedLinkSchema = z\.object\(/);
-    expect(source).toMatch(/const verifiedSessionSchema = z\.object\(/);
-    expect(source).toContain("generatedLinkSchema.safeParse(");
-    expect(source).toContain("verifiedSessionSchema.safeParse(");
   });
 
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {

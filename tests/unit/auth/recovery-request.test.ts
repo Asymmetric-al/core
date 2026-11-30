@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mailedLinkBody } from "../../../packages/api/src/auth/link-request";
+
 const h = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void> | void>,
   sender: vi.fn(),
@@ -330,5 +332,17 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
   it("is not served with the switch off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     expect((await ask("known@example.test")).status).toBe(404);
+  });
+});
+
+describe("AL-2671 N4 2c item 40: the mailed-link body", () => {
+  it("is parsed by its named schema: an object whose address is text, and nothing else", () => {
+    expect(mailedLinkBody.safeParse({ email: "a@example.test" }).success).toBe(
+      true,
+    );
+    for (const body of [["a@example.test"], "a@example.test", null, 7, {}])
+      expect(mailedLinkBody.safeParse(body).success, JSON.stringify(body)).toBe(
+        false,
+      );
   });
 });
