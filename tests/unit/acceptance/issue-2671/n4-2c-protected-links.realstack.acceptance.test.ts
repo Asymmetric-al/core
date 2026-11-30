@@ -1286,6 +1286,35 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toEqual(refused);
       });
+
+      it("admits no change of e-mail in a suspended organization, as its surfaces admit no one there (addendum A3, confirmation M-2)", async () => {
+        const who = await staff(tenantB);
+        const admits = () =>
+          call(
+            "select public.admit_link_recipient($1, 'staff', 'address_change_current', $2) as r",
+            [g.B, who.email],
+          );
+        expect(await admits()).toBe(true);
+        await admin.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [tenantB],
+        );
+        try {
+          expect(await admits()).toBe(false);
+          expect(
+            (
+              await f.issueAddressChange(who, newAddress(), {
+                generation: g.B,
+              })
+            ).answer,
+          ).toEqual({ issued: false });
+        } finally {
+          await admin.query(
+            "update public.tenants set status = 'active' where id = $1",
+            [tenantB],
+          );
+        }
+      });
     });
   },
 );

@@ -192,6 +192,48 @@ const BYPASSES: Array<[string, Record<string, string>]> = [
         'export const POST = async (request: Request) =>\n  (await import("@asym/api/auth/doorway")).POST(request, {\n    params: Promise.resolve({ selector: "" }),\n  });\n',
     },
   ],
+  [
+    "a request body to the provider's user route given as a shorthand property",
+    {
+      "packages/api/src/auth/shorthand-body.ts":
+        'export async function f(base: string, next: string) {\n  const body = JSON.stringify({ email: next });\n  return fetch(base + "/auth/v1/user", { method: "PUT", body });\n}\n',
+    },
+  ],
+  [
+    "a request body to the provider's user route given as a getter",
+    {
+      "packages/api/src/auth/getter-body.ts":
+        'export const f = (base: string, next: string) =>\n  fetch(base + "/auth/v1/user", {\n    method: "PUT",\n    get body() {\n      return JSON.stringify({ email: next });\n    },\n  });\n',
+    },
+  ],
+  [
+    "a request body to the provider's user route given as a string literal",
+    {
+      "packages/api/src/auth/literal-body.ts":
+        'export const f = (base: string) =>\n  fetch(base + "/auth/v1/user", {\n    method: "PUT",\n    body: \'{"email":"new@example.test"}\',\n  });\n',
+    },
+  ],
+  [
+    "a provider user path with no leading slash",
+    {
+      "packages/api/src/auth/relative-path.ts":
+        'export const f = (base: string, id: string, next: string) =>\n  fetch(new URL("admin/users/" + id, base + "/auth/v1/"), {\n    method: "PUT",\n    body: JSON.stringify({ email: next }),\n  });\n',
+    },
+  ],
+  [
+    "SQL whose address follows a semicolon inside a string literal",
+    {
+      "supabase/migrations/29990101000004_semicolon.sql":
+        "UPDATE auth.users SET raw_user_meta_data = '{\"a\":\";\"}', email = 'x@example.test';\n",
+    },
+  ],
+  [
+    "SQL whose address follows a subquery's FROM in the SET list",
+    {
+      "supabase/migrations/29990101000005_subquery.sql":
+        "UPDATE auth.users SET updated_at = (SELECT now() FROM pg_catalog.pg_class LIMIT 1), email = 'x@example.test';\n",
+    },
+  ],
 ];
 
 describe("AL-2671 N4 2c fix round R5: the rule-5 gate refuses each spelling the review tried", () => {
