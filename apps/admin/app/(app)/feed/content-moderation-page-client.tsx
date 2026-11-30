@@ -27,6 +27,7 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
+  PostContent,
   RichTextViewer,
   extractPlainText,
   parseContent,
@@ -331,7 +332,7 @@ function Posts({
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   {post.content ? (
-                    <RichTextViewer value={post.content} />
+                    <PostContent value={post.content} />
                   ) : (
                     <p className="text-sm text-muted-foreground">No content</p>
                   )}

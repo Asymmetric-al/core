@@ -1,6 +1,6 @@
 /**
  * #2407 PR (a) criteria 12 and 23 [A]: POST /api/upload/editor-image on the
- * admin and missionary mounts, through each app's route module (dynamic
+ * admin mount, the only one since WP7 2a, through its route module (dynamic
  * import, so the file loads on develop and each case fails on its own).
  * Seams (same as issue-2308/upload-image): @asym/auth/context getAuthContext
  * and createBearerSupabaseClient are mocked; storage is a recorder.
@@ -30,7 +30,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   createBearerSupabaseClient: h.client,
 }));
 
-const MOUNTS = ["admin", "missionary"] as const;
+const MOUNTS = ["admin"] as const;
 type Mount = (typeof MOUNTS)[number];
 const route = (mount: Mount) =>
   `apps/${mount}/app/api/upload/editor-image/route.ts`;
@@ -101,7 +101,7 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
 }
 function request({
   file = image() as File | null,
-  purpose = "feed" as string | null,
+  purpose = "care-thread" as string | null,
   token = TOKEN as string | null,
   length = undefined as string | undefined,
 } = {}) {
@@ -174,7 +174,7 @@ async function stored(
 
 beforeEach(() => {
   vi.resetAllMocks();
-  h.auth.mockImplementation(async () => ctxFor("missionary"));
+  h.auth.mockImplementation(async () => ctxFor("staff"));
   h.client.mockReturnValue({ storage: { from: h.from } });
   h.from.mockReturnValue({ upload: h.upload, getPublicUrl: h.publicUrl });
   h.upload.mockImplementation(async (path: string) => ({
@@ -215,13 +215,13 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     h.client.mockReturnValue(null);
     await rejected(mount, request(), 503);
   });
-  it.each([null, "avatars", "editor", "../feed", "FEED"])(
+  it.each([null, "avatars", "editor", "../feed", "FEED", "feed"])(
     "#2407a criterion 12: purpose %s returns 400",
     async (purpose) => {
       await rejected(mount, request({ purpose }), 400);
     },
   );
-  it("#2407a criterion 12: feed from a donor returns 403 without storage", async () => {
+  it("#2407a criterion 12: care-thread from a donor returns 403 without storage", async () => {
     h.auth.mockImplementation(async () => ctxFor("donor"));
     await rejected(mount, request(), 403);
     expect(h.from).not.toHaveBeenCalled();
@@ -292,7 +292,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     ["image/gif", "gif"],
     ["image/webp", "webp"],
   ] as const)(
-    "#2407a criterion 12: feed %s stores editor/{tenant}/{user}/{uuid}.%s from the detected type, never the client name, path, bucket or ids (M13)",
+    "#2407a criterion 12: care-thread %s stores editor/{tenant}/{user}/{uuid}.%s from the detected type, never the client name, path, bucket or ids (M13)",
     async (type, ext) => {
       const file = image(type);
       const req = request({ file });
@@ -305,7 +305,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     },
   );
   it.each(STAFFISH)(
-    "#2407a criterion 12: feed from %s succeeds",
+    "#2407a criterion 12: care-thread from %s succeeds",
     async (actor) => {
       h.auth.mockImplementation(async () => ctxFor(actor));
       await stored(
@@ -362,18 +362,13 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
   );
 });
 
-describe("#2407a criterion 23 [A] missionary mount refuses care purposes at the route (Chief condition d, M22)", () => {
-  it.each(
-    ACTORS.flatMap((a) =>
-      ["care-thread", "care-note"].map((p) => [p, a] as const),
-    ),
-  )(
-    "#2407a criterion 23: %s from %s returns 403 before any storage call",
-    async (purpose, actor) => {
-      h.auth.mockImplementation(async () => ctxFor(actor));
-      await rejected("missionary", request({ purpose }), 403);
-      expect(h.from).not.toHaveBeenCalled();
-      expect(h.upload).not.toHaveBeenCalled();
+describe("#2407a criterion 23 [A], since WP7 2a: the missionary app has no editor-image route at all", () => {
+  it.each(ACTORS)(
+    "#2407a criterion 23: no route takes a care or feed image from %s in the missionary app",
+    () => {
+      expect(
+        existsSync("apps/missionary/app/api/upload/editor-image/route.ts"),
+      ).toBe(false);
     },
   );
 });

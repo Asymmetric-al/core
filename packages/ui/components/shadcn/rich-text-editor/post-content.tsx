@@ -1,6 +1,9 @@
 "use client";
 
+import { withAppBasePath } from "@asym/database/app-base-path";
 import { SafeHtml } from "@asym/lib/components/safe-html";
+import { withholdPostImages } from "@asym/lib/posts/link-policy";
+import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
@@ -18,23 +21,26 @@ export function PostContent({
   richTextClassName,
   htmlClassName,
 }: PostContentProps) {
+  const shown = React.useMemo(
+    () => withholdPostImages(value, withAppBasePath),
+    [value],
+  );
   if (!value) return null;
 
   const richTextClasses = richTextClassName ?? htmlClassName;
   const htmlClasses = htmlClassName ?? richTextClassName;
 
-  if (isRichText(value)) {
-    return <RichTextViewer value={value} className={richTextClasses} />;
+  if (isRichText(shown)) {
+    return <RichTextViewer value={shown} className={richTextClasses} />;
   }
 
-  // Older posts stored as HTML get the same typography as rich text.
   return (
     <SafeHtml
       className={cn(
         "tiptap prose prose-sm sm:prose-base max-w-none dark:prose-invert",
         htmlClasses,
       )}
-      html={value}
+      html={shown}
     />
   );
 }

@@ -9,6 +9,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { EditorContent, EditorRoot } from "./rich-text-editor";
 import { EditorToolbar } from "./toolbar";
+import { uploadUpdateImage } from "./update-image-upload";
 
 export interface LegacyRichTextEditorProps {
   "aria-label"?: string;
@@ -25,7 +26,6 @@ export interface LegacyRichTextEditorProps {
   toolbarPosition?: "top" | "bottom";
   actions?: React.ReactNode;
   onImageClick?: () => void;
-  /** Turns on inline image upload through /api/upload/editor-image (#2407). */
   imagePurpose?: EditorImagePurpose;
   proseInvert?: boolean;
 }
@@ -55,6 +55,7 @@ export function LegacyRichTextEditor({
 }: LegacyRichTextEditorProps) {
   const onImageUpload = React.useMemo(() => {
     if (onImageClick || !imagePurpose) return undefined;
+    if (imagePurpose === "feed") return uploadUpdateImage;
     return async (file: File) => {
       const {
         data: { session },

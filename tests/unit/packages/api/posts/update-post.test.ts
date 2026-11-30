@@ -78,7 +78,12 @@ beforeEach(() => {
   s.rpc.mockReset();
   s.reads.length = 0;
   s.serviceKeyUsed.mockReset();
-  s.row = { id: postId, updated_at: "2026-11-11T12:00:01.000Z" };
+  s.row = {
+    image_url: "https://example.org/cover.jpg",
+    media: [{ type: "image", url: "https://example.org/old.jpg" }],
+    id: postId,
+    updated_at: "2026-11-11T12:00:01.000Z",
+  };
   s.auth = {
     userId: "user-1",
     profileId: "profile-1",
@@ -125,9 +130,11 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     expect(s.reads).toContainEqual(["from", "posts"]);
     expect(s.reads).toContainEqual(["eq", "id", postId]);
     expect(s.serviceKeyUsed).not.toHaveBeenCalled();
-    expect(((await response.json()) as { post: { id: string } }).post.id).toBe(
-      postId,
-    );
+    expect((await response.json()).post).toMatchObject({
+      id: postId,
+      image_url: null,
+      media: [],
+    });
   });
 
   it("WP7 1e (issue 2850 item 28): answers the revision its own save stored, whatever the read-back shows: the row, a row another tab has written since, or nothing", async () => {

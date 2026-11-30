@@ -27,6 +27,7 @@ export function UpdateRailThumbnail({
     return (
       <Image
         src={image}
+        unoptimized
         alt=""
         width={40}
         height={40}

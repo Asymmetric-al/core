@@ -141,8 +141,14 @@ it("names the photo carousel for its update", () => {
   renderCards(PublishedPostCard, [
     post({
       media: [
-        { url: "https://images.unsplash.com/photo-1", type: "image" },
-        { url: "https://images.unsplash.com/photo-2", type: "image" },
+        {
+          url: "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e",
+          type: "image",
+        },
+        {
+          url: "/api/media/1c0e9b63-4d2f-4e8b-8f32-6a7b8c9d0e1f",
+          type: "image",
+        },
       ],
     } as Partial<Post>),
   ]);

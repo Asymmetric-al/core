@@ -117,9 +117,31 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ...Object.keys(AUTHZ_DEFINER_GRANTS),
         ...Object.keys(REQUEST_TENANT_DEFINERS),
         ...Object.keys(IDENTITY_KEYS_DEFINERS),
+        "media_asset_candidates",
+        "post_comment_author_names",
       ].sort(),
     );
   });
+
+  it.each(["media_asset_candidates", "post_comment_author_names"])(
+    "limits authz.%s to the signed-in user role",
+    (name) => {
+      const migration = forwardMigrations().find(
+        ({ filename }) => filename === "20261129070000_wp7_2a_images.sql",
+      );
+      const sql = statements(migration!.sql);
+      const fn = `authz.${name}(UUID)`;
+      expect(sql).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
+      expect(sql).toContain(
+        `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role`,
+      );
+      expect(
+        sql.filter((statement) =>
+          statement.startsWith(`GRANT EXECUTE ON FUNCTION ${fn} `),
+        ),
+      ).toEqual([`GRANT EXECUTE ON FUNCTION ${fn} TO authenticated`]);
+    },
+  );
 
   it("grants the missionary own-row definer to authenticated and service_role only, revoked by name first (AL-2678)", () => {
     const migration = forwardMigrations().find(({ filename }) =>

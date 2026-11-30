@@ -31,7 +31,9 @@ const post: DonorFeedPost = {
   title: "Wells completed in Kajiado",
   post_type: "Milestone",
   content: "<p>Three new boreholes now serve 2,400 neighbours.</p>",
-  media: [{ type: "image", url: "/images/wells.jpg" }],
+  media: [
+    { type: "image", url: "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e" },
+  ],
   like_count: 0,
   prayer_count: 0,
   fires_count: 0,

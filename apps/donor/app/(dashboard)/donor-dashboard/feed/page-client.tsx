@@ -99,6 +99,7 @@ function PostPhoto({ src, alt }: { src: string; alt: string }) {
     <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-muted">
       <Image
         src={src}
+        unoptimized
         alt={alt}
         fill
         className="object-cover"

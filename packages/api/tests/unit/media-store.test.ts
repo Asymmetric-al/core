@@ -79,7 +79,37 @@ const fakeState = vi.hoisted(() => ({
   nextUploadError: null as null | { message: string; statusCode: string },
   nextUpdateError: null as null | { message: string; code?: string },
   nextStreamBody: null as null | ReadableStream<Uint8Array>,
+  ministryUploads: new Map<
+    string,
+    { tenant_id: string; asset_id: string; created_by: string }
+  >(),
 }));
+
+function ministryUploadsTable() {
+  const filters: Array<{ col: string; val: unknown }> = [];
+  const builder = {
+    select(_columns?: string) {
+      return builder;
+    },
+    eq(col: string, val: unknown) {
+      filters.push({ col, val });
+      return builder;
+    },
+    maybeSingle() {
+      const row = [...fakeState.ministryUploads.values()].find((entry) =>
+        filters.every(
+          (filter) =>
+            (entry as Record<string, unknown>)[filter.col] === filter.val,
+        ),
+      );
+      return Promise.resolve({
+        data: row ? structuredClone(row) : null,
+        error: null,
+      });
+    },
+  };
+  return builder;
+}
 
 function matchesFilters(
   row: AssetRow,
@@ -195,6 +225,7 @@ function createFakeAdminClient() {
       throw new Error(`Unexpected RPC: ${fnName}`);
     },
     from(table: string) {
+      if (table === "ministry_media_uploads") return ministryUploadsTable();
       if (table !== "media_assets") {
         throw new Error(`Unexpected table: ${table}`);
       }
@@ -1828,5 +1859,116 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
     await expect(reader.cancel("viewer left")).resolves.toBeUndefined();
     await expect(pending).resolves.toMatchObject({ done: true });
     await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+});
+
+describe("WP7 2a: finalize lanes (never-item 3)", () => {
+  const tenantA = randomUUID();
+  const authA = makeAuth(tenantA);
+
+  beforeEach(() => {
+    fakeState.rows.clear();
+    fakeState.objects.clear();
+    fakeState.ministryUploads.clear();
+    fakeState.uploadCalls = [];
+    fakeState.removeCalls = [];
+    fakeState.downloadCalls = [];
+    fakeState.onBeforeCasUpdate = null;
+    fakeState.onBeforeStagingDownload = null;
+    fakeState.onAfterUpload = null;
+    fakeState.nextDownloadError = null;
+    fakeState.nextUploadError = null;
+    fakeState.nextUpdateError = null;
+  });
+
+  async function staged(assetId: string, uploadedBy?: string) {
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(640, 480),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    if (uploadedBy)
+      fakeState.ministryUploads.set(assetId, {
+        tenant_id: tenantA,
+        asset_id: assetId,
+        created_by: uploadedBy,
+      });
+  }
+
+  it("Web Studio's lane refuses a missionary's upload with the missing-asset refusal and writes nothing", async () => {
+    const assetId = randomUUID();
+    await staged(assetId, randomUUID());
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
+      { status: 404 },
+    );
+    expect(fakeState.rows.get(assetId)!.status).toBe("uploading");
+    expect(fakeState.downloadCalls).toEqual([]);
+    expect(fakeState.uploadCalls).toEqual([]);
+  });
+
+  it("the ministry lane finalizes only the caller's own upload; another's, or one with no upload record, gets the missing-asset refusal", async () => {
+    const own = randomUUID();
+    const another = randomUUID();
+    const unmarked = randomUUID();
+    await staged(own, authA.userId);
+    await staged(another, randomUUID());
+    await staged(unmarked);
+    const assignmentId = randomUUID();
+    const missionary: AuthenticatedContext = {
+      ...authA,
+      role: "missionary",
+      memberships: [
+        {
+          tenantId: tenantA,
+          role: "missionary",
+          isActive: true,
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      ],
+      assignment: {
+        userId: authA.userId,
+        tenantId: tenantA,
+        assignmentId,
+        membershipRole: "missionary",
+        revision: "1",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+    };
+    const sessionClient = {
+      rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const ministry = { lane: "ministry", sessionClient } as const;
+    await expect(
+      finalizeMediaUpload(authA, { assetId: own, ...ministry }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
+    ).rejects.toMatchObject({ status: 404 });
+    sessionClient.rpc.mockResolvedValue({
+      data: [
+        {
+          id: assignmentId,
+          user_id: authA.userId,
+          tenant_id: tenantA,
+          role: "missionary",
+        },
+      ],
+      error: null,
+    });
+    for (const assetId of [another, unmarked])
+      await expect(
+        finalizeMediaUpload(missionary, { assetId, ...ministry }),
+      ).rejects.toMatchObject({ status: 404 });
+    expect(fakeState.downloadCalls).toEqual([]);
+    expect(fakeState.rows.get(another)!.status).toBe("uploading");
+    expect(
+      await finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
+    ).toMatchObject({ id: own, status: "ready" });
   });
 });

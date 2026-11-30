@@ -1,3 +1,6 @@
+import { custodyImagePath } from "@asym/database/media-address";
+import { legacyPostText } from "@asym/lib/posts/link-policy";
+
 export { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
 
 type RichTextRecord = Record<string, unknown>;
@@ -8,7 +11,10 @@ function isRichTextRecord(value: unknown): value is RichTextRecord {
 
 function nodeHasContent(node: unknown): boolean {
   if (!isRichTextRecord(node)) return false;
-  if (node.type === "image") return true;
+  if (node.type === "image")
+    return (
+      isRichTextRecord(node.attrs) && custodyImagePath(node.attrs.src) !== null
+    );
   if (typeof node.text === "string" && node.text.trim().length > 0) {
     return true;
   }
@@ -30,7 +36,5 @@ export function postContentHasSubstance(content: string): boolean {
   } catch {
     // Legacy HTML or plain text.
   }
-  return (
-    /<img\b/i.test(content) || content.replace(/<[^>]*>?/g, "").trim() !== ""
-  );
+  return legacyPostText(content).trim() !== "";
 }

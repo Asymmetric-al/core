@@ -307,6 +307,27 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
   expect(screen.queryByAltText(/Attached photo/)).toBeNull();
 });
 
+it("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
+  vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+  try {
+    render(
+      <AttachedMediaComposer
+        initial={[
+          {
+            url: "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e",
+            type: "image",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByAltText("Attached photo 1").getAttribute("src")).toBe(
+      "/missionary/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("offers no stand-in media control that attaches stock images", () => {
   // The composer's real image upload lives in the editor toolbar. The old
   // "Add media" action attached a random stock photo and reported a

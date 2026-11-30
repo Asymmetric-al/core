@@ -195,9 +195,8 @@ below record the set as #2256 froze it, not current authorization:
     too, because the release already running reads it there (plan 7.4). The
     column grants nothing under WP2a; the migration that drops it (WP5) ends
     the write.
-  - `post_comment_authors` (AL-2675, JB11): the commenters' display names and
-    avatars, given only to a caller with a live membership in the post's
-    tenant. It names profiles beside `posts.tenant_id` and
+  - `authz.post_comment_author_names` (called by `public.post_comment_authors`, WP7 2a): the commenters' display names and
+    avatars of a published, approved update. The helper checks the caller’s request tenant and the update’s audience before returning any identity. It names profiles beside `posts.tenant_id` and
     `authz.memberships.tenant_id`, so the lexical scan keeps it, and reads no
     profile's tenant. Since AL-2678 (WP5 part 2-r2a) it also reads the
     commenter's Parties by `account_links`, `missionaries.profile_id` and

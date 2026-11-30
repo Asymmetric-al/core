@@ -18,6 +18,7 @@ export const POST = withOperation(
 
     const asset = await finalizeMediaUpload(auth, {
       assetId: parsed.assetId,
+      lane: "cms",
       signal: request.signal,
     });
 
