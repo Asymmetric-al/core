@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -106,8 +107,18 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
 
   it("lists every route file of the three apps in this checkout, and names no route it cannot ask", () => {
     const listed = APPS.flatMap((app) => releaseRoutes(app));
-    expect(listed.length).toBeGreaterThanOrEqual(231);
-    expect(new Set(listed.map((route) => route.file)).size).toBe(listed.length);
+    const tracked = spawnSync("git", ["ls-files", "--", "apps"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .stdout.split("\n")
+      .filter((file) =>
+        /^apps\/(admin|donor|missionary)\/app\/(.*\/)?route\.(ts|tsx|js|jsx|mjs)$/.test(
+          file,
+        ),
+      );
+    expect(tracked.length).toBeGreaterThanOrEqual(230);
+    expect(listed.map((route) => route.file).sort()).toEqual(tracked.sort());
     expect(UNASKABLE).toEqual({});
     expect(Object.isFrozen(UNASKABLE)).toBe(true);
   });

@@ -9,7 +9,7 @@
 //
 //   node scripts/release/vercel-release.mjs <step> [--app <app>] ...
 //
-// Steps: plan, preflight, deploy, check (the preview workflow's), register-jobs.
+// Steps: plan, preflight, deploy, check (the preview workflow's), probe, register-jobs.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +17,11 @@ import { fileURLToPath } from "node:url";
 
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
+import {
+  describeFailures,
+  probeRoutes,
+  releaseRoutes,
+} from "./route-probe.mjs";
 import {
   deploymentPathPrefix,
   resolveServeUnderPaths,
@@ -603,6 +608,7 @@ export async function deployRelease({
   request = fetch,
   sleep,
   log = console.log,
+  routes = releaseRoutes,
 }) {
   const pathPrefixes = productionPathPrefixes(
     apps.length > 0 ? apps : Object.keys(APPS),
@@ -631,6 +637,19 @@ export async function deployRelease({
       sleep,
     });
     log(`${deployment.app}: migration health check passed.`);
+    const probed = await probeRoutes({
+      url: deployment.url,
+      routes: routes(deployment.app),
+      pathPrefix: pathPrefixes[deployment.app],
+      bypassSecret: env[BYPASS_SECRETS[deployment.app]],
+      request,
+    });
+    if (probed.failures.length > 0) {
+      stop(
+        `${deployment.app}: the route probe stopped the promotion: ${describeFailures(probed.failures)}; not promoted. See docs/ops/release-job.md, If the route probe stops a promotion.`,
+      );
+    }
+    log(`${deployment.app}: route probe passed (${probed.asked} routes).`);
   }
   const order = serveUnderPaths
     ? ["donor", "admin", "missionary"]
@@ -769,13 +788,20 @@ function readAppsMode(env) {
   return mode;
 }
 
-const STEPS = ["plan", "preflight", "deploy", "check", "register-jobs"];
+const STEPS = [
+  "plan",
+  "preflight",
+  "deploy",
+  "check",
+  "probe",
+  "register-jobs",
+];
 
 export async function runCli(
   argv,
   env = process.env,
   log = console.log,
-  { request = fetch, sleep, isAncestor, listChangedFiles } = {},
+  { request = fetch, sleep, isAncestor, listChangedFiles, routes } = {},
 ) {
   const [step, ...rest] = argv;
   if (!STEPS.includes(step))
@@ -870,6 +896,25 @@ export async function runCli(
     );
     return;
   }
+  if (step === "probe") {
+    const url = option(rest, "--url");
+    if (!url || !app) stop("probe needs --app and --url.");
+    projectFor(app);
+    const probed = await probeRoutes({
+      url,
+      routes: (routes ?? releaseRoutes)(app),
+      pathPrefix: deploymentPathPrefix(app, env),
+      bypassSecret: env[BYPASS_SECRETS[app]],
+      request,
+    });
+    if (probed.failures.length > 0) {
+      stop(
+        `${app}: the route probe found ${probed.failures.length} of ${probed.asked} routes failing: ${describeFailures(probed.failures)}.`,
+      );
+    }
+    log(`${app}: route probe passed (${probed.asked} routes).`);
+    return;
+  }
   productionPathPrefixes(Object.keys(APPS), env);
   const call = createVercelClient({ token: env.VERCEL_TOKEN, request });
   if (env.VERCEL_ORG_ID && env.VERCEL_ORG_ID !== TEAM) {
@@ -901,6 +946,7 @@ export async function runCli(
       call,
       request,
       sleep,
+      routes: routes ?? releaseRoutes,
     });
   }
 }

@@ -153,6 +153,8 @@ export function fakeHealth(
   });
 }
 
+export const noRoutes = () => [];
+
 export const healthy = (overrides: Record<string, unknown> = {}) => ({
   status: 200,
   body: {

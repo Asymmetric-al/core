@@ -183,7 +183,7 @@ describe("release job: Vercel steps", () => {
       await expect(
         runCli([step, "--app", "admin"], { VERCEL_TOKEN: "token-fixture" }),
       ).rejects.toThrow(
-        "Usage: vercel-release.mjs plan|preflight|deploy|check|register-jobs",
+        "Usage: vercel-release.mjs plan|preflight|deploy|check|probe|register-jobs",
       );
     },
   );

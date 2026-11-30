@@ -9,6 +9,7 @@ import {
   fakeVercel,
   forbidNetwork,
   healthy,
+  noRoutes,
   noSleep,
   silent,
 } from "./support/vercel-release-fixtures";
@@ -178,7 +179,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
         VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass",
       },
       silent,
-      { request: asFetch(request), sleep },
+      { request: asFetch(request), sleep, routes: noRoutes },
     );
     expect(health.mock.calls.map(([input]) => String(input))).toEqual([
       "https://admin-1.vercel.app/api/health/migrations",
@@ -508,6 +509,7 @@ describe("with the switch off the production steps read today's addresses", () =
         request: asFetch(request),
         sleep: noSleep,
         log: silent,
+        routes: noRoutes,
       });
       expect(urlsOf(request)).toEqual([
         "https://admin-1.vercel.app/api/health/migrations",
@@ -750,7 +752,11 @@ describe("release state convergence", () => {
           VERCEL_TOKEN: "fixture",
         },
         silent,
-        { request: asFetch(vercelThen(call, health)), sleep: noSleep },
+        {
+          request: asFetch(vercelThen(call, health)),
+          sleep: noSleep,
+          routes: noRoutes,
+        },
       );
       if (reason) {
         const error = await run.then(
