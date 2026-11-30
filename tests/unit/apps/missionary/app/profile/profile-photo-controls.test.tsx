@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -31,15 +31,27 @@ afterEach(() => {
 function show(
   avatarUrl: string,
   reviewState: typeof initialProfile.reviewState = "",
+  extra: {
+    revisionId?: string;
+    onWithdraw?: () => void;
+    isWithdrawing?: boolean;
+  } = {},
 ) {
   render(
     <ProfileFormColumn
-      profile={{ ...initialProfile, avatarUrl, reviewState }}
+      profile={{
+        ...initialProfile,
+        avatarUrl,
+        reviewState,
+        revisionId: extra.revisionId ?? "",
+      }}
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
       updateProfile={vi.fn()}
       onSave={vi.fn()}
+      onWithdraw={extra.onWithdraw}
+      isWithdrawing={extra.isWithdrawing}
     />,
   );
 }
@@ -67,3 +79,30 @@ it.each([
   show("", state);
   expect(screen.getByRole("status").textContent).toContain(label);
 });
+
+it.each(["submitted", "approved"] as const)(
+  "offers a withdraw control for a %s revision and calls onWithdraw",
+  (state) => {
+    const onWithdraw = vi.fn();
+    show("", state, {
+      revisionId: "50000000-0000-4000-8000-000000000001",
+      onWithdraw,
+    });
+    const button = screen.getByRole("button", { name: "Withdraw revision" });
+    fireEvent.click(button);
+    expect(onWithdraw).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(["rejected", "withdrawn", ""] as const)(
+  "omits the withdraw control for a %s revision",
+  (state) => {
+    show("", state, {
+      revisionId: "50000000-0000-4000-8000-000000000001",
+      onWithdraw: vi.fn(),
+    });
+    expect(
+      screen.queryByRole("button", { name: "Withdraw revision" }),
+    ).toBeNull();
+  },
+);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +10,7 @@ const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   submit: vi.fn(),
   readRevision: vi.fn(),
+  sessionRpc: vi.fn(),
   profileSelects: [] as string[],
   missionarySelects: [] as string[],
   missionaryPatches: [] as Record<string, unknown>[],
@@ -20,6 +22,12 @@ vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
   readOwnProfileRevision: state.readRevision,
   submitProfileChanges: state.submit,
 }));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({
+    createRequestSessionClient: async () => ({ rpc: state.sessionRpc }),
+  }),
+);
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => state.auth,
@@ -340,5 +348,117 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(missionary).not.toHaveProperty("last_check_in");
     expect(missionary).not.toHaveProperty("manual_attention");
     expect(missionary).not.toHaveProperty("health_signals");
+  });
+
+  it("GET withholds a withdrawn revision photo address so the profile editor does not request an unreadable asset", async () => {
+    state.readRevision.mockResolvedValue({
+      id: "50000000-0000-4000-8000-000000000001",
+      review_state: "withdrawn",
+      display_name: "Field worker",
+      story: "Withdrawn bio",
+      tagline: "Serving locally",
+      photo_asset_id: "60000000-0000-4000-8000-000000000001",
+    });
+    const { GET } =
+      await import("../../../../../packages/api/src/profile/index");
+    const response = await GET(new NextRequest("http://localhost/api/profile"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      profile: { avatar_url: string | null; public_revision: unknown };
+    };
+    expect(body.profile.avatar_url).toBeNull();
+    expect(body.profile.public_revision).toEqual({
+      id: "50000000-0000-4000-8000-000000000001",
+      state: "withdrawn",
+    });
+  });
+});
+
+describe("POST /api/profile/withdraw (WP7 2b)", () => {
+  const REVISION_ID = "50000000-0000-4000-8000-000000000001";
+
+  beforeEach(() => {
+    setActor("missionary");
+    state.sessionRpc.mockReset();
+    state.sessionRpc.mockResolvedValue({ data: null, error: null });
+  });
+
+  const withdrawRequest = (body: unknown) =>
+    new NextRequest("http://localhost/api/profile/withdraw", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer test-token",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify(body),
+    });
+
+  it("withdraws the missionary's own revision on their session token and mounts the thin missionary route", async () => {
+    const routeSource = readFileSync(
+      "apps/missionary/app/api/profile/withdraw/route.ts",
+      "utf8",
+    );
+    expect(routeSource).toContain("@asym/api/profile/withdraw");
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    const response = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ success: true });
+    expect(state.sessionRpc).toHaveBeenCalledWith(
+      "withdraw_own_profile_revision",
+      { p_tenant_id: TENANT_ID, p_revision_id: REVISION_ID },
+    );
+  });
+
+  it("refuses non-missionary callers with 403 and invalid revision ids with 400", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    setActor("donor");
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(403);
+    expect(state.sessionRpc).not.toHaveBeenCalled();
+
+    setActor("missionary");
+    expect(
+      (await POST(withdrawRequest({ revisionId: "not-a-uuid" }))).status,
+    ).toBe(400);
+    expect(state.sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it("maps unplaced, unauthorized and stale withdrawal database errors to 409, 404 and 409", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "42501",
+        hint: "worker_record_not_set_up",
+        message: "Not set up",
+      },
+    });
+    const notSetUp = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+    expect(notSetUp.status).toBe(409);
+    expect(await notSetUp.json()).toMatchObject({
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
+
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "Revision unavailable" },
+    });
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(404);
+
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "22023", message: "Revision no longer current" },
+    });
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(409);
   });
 });

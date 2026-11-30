@@ -45,6 +45,10 @@ const apiProfile = {
     last_name: "Lovelace",
     email: "ada@example.org",
     avatar_url: "",
+    public_revision: {
+      id: "50000000-0000-4000-8000-000000000001",
+      state: "submitted",
+    },
     missionary: {
       phone: "",
       location: "London",
@@ -152,6 +156,13 @@ it("keeps the photo uploads focusable but unusable, and says why", async () => {
   fireEvent.click(avatar);
 
   expect(screen.queryByRole("button", { name: /Cover photo/ })).toBeNull();
+
+  const withdraw = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Withdraw revision",
+  });
+  expect(withdraw.getAttribute("aria-disabled")).toBe("true");
+  expect(withdraw.disabled).toBe(false);
+  expect(describedBy(withdraw)).toContain(notice.id);
 
   await waitFor(() => expect(openPicker).not.toHaveBeenCalled());
 });

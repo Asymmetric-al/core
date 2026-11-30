@@ -889,4 +889,82 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isFetching).toBe(false));
   });
+
+  it("withdraws a submitted profile revision, clears its photo and refreshes the profile", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada",
+        avatar_url: avatarUrl,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada",
+        avatar_url: null,
+        public_revision: { id: revisionId, state: "withdrawn" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true }))
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.profile.reviewState).toBe("submitted");
+    expect(result.current.profile.avatarUrl).toBe(avatarUrl);
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/profile/withdraw",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ revisionId }),
+      }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Profile revision withdrawn");
+    await waitFor(() =>
+      expect(result.current.profile.reviewState).toBe("withdrawn"),
+    );
+    expect(result.current.profile.avatarUrl).toBe("");
+  });
+
+  it("handles withdraw not-set-up and write-revoked responses without a misleading toast", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error: "Not set up",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        }),
+      );
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });
