@@ -422,9 +422,13 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("two sessions: two ticks reading the same access loss at once open one drift task", () =>
+      it("two sessions (fix round R5 c): two ticks reading the same access loss at once on a restricted binding open one drift task that observed disconnected", () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
           const accountRow = await accountRowOf(db, fx.A.tenant);
+          await db.query(
+            "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
+            [fx.A.binding],
+          );
           const lost = JSON.stringify({
             id: fx.A.account,
             livemode: false,
@@ -453,6 +457,15 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "already_flagged",
             task_id: first.task_id,
           });
+          const observed = (
+            await db.query(
+              `SELECT l.metadata ->> 'observed' AS observed
+                 FROM public.mission_control_task_links AS l
+                WHERE l.task_id = $1 AND l.metadata ? 'observed'`,
+              [first.task_id],
+            )
+          ).rows.map((r) => r.observed);
+          expect(observed).toEqual(["disconnected"]);
           const tasks = (
             await db.query(
               `SELECT count(*)::int AS n FROM public.mission_control_tasks
@@ -463,5 +476,51 @@ describe.skipIf(!ADMIN_URL)(
           expect(tasks).toBe(1);
         }));
     });
+    it("fix rounds R6 and R7: the comparison stores only the eight named fields of a payment; a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const loaded = {
+          ...payment(),
+          client_secret: "pi_x_secret_y",
+          shipping: { name: "Gail Guest", address: { line1: "1 Main St" } },
+          metadata: { asym_gift: "x" },
+        };
+        expect(
+          await compare(accountRow, page([loaded as never])),
+        ).toMatchObject({
+          outcome: "compared",
+        });
+        const stored = (await comparisonCases(w.A.tenant))[0]!
+          .provider_object as Record<string, unknown>;
+        expect(Object.keys(stored).sort()).toEqual(
+          [
+            "amount",
+            "amount_received",
+            "created",
+            "currency",
+            "id",
+            "livemode",
+            "object",
+            "status",
+          ].sort(),
+        );
+
+        const before = await cursorOf(accountRow);
+        expect(await compare(accountRow, page([], false, null))).toEqual({
+          refusal: "22023 comparison_page_malformed",
+        });
+        expect(await cursorOf(accountRow)).toEqual(before);
+
+        for (const odd of [
+          { ...payment(), object: "charge" },
+          { ...payment(), livemode: "true" },
+          (({ livemode: _ignored, ...rest }) => rest)(payment()),
+        ])
+          expect(await compare(accountRow, page([odd as never]))).toEqual({
+            refusal: "22023 comparison_page_malformed",
+          });
+      }));
   },
 );

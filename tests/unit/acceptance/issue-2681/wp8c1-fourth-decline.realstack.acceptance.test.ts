@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  accountClosedEvent,
   ageIntake,
   begin,
   begun,
@@ -316,12 +317,197 @@ describe.skipIf(!ADMIN_URL)(
             first: "committed",
             second: "committed",
           });
+          const own = (a: typeof first) =>
+            a.ok ? (a.rows[0]!.r as Outcome) : null;
+          const [swept, declined] =
+            order === "sweep first"
+              ? [own(first), own(answer)]
+              : [own(answer), own(first)];
+          if (order === "decline first") {
+            expect(declined).toMatchObject({
+              outcome: "abandoned",
+              reason: "fourth_decline",
+            });
+            expect(swept?.outcome).not.toBe("abandoned");
+          } else {
+            expect(swept).toMatchObject({ outcome: "abandoned" });
+            expect(declined?.outcome).not.toBe("abandoned");
+          }
           expect(await intakeState(db, gift.donationId)).toEqual({
             status: "abandoned",
             abandoned_by: "sweep",
           });
           expect(await cancels(db, gift.donationId)).toHaveLength(1);
           expect(await stagedCount(db, gift.donationId)).toBe(0);
+        }));
+    for (const order of ["decline first", "success first"] as const)
+      it(`two sessions, ${order} (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift`, () =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          await db.query("BEGIN");
+          const gift = await openGift(db, fx.A, hosts.site);
+          for (let n = 1; n <= 3; n += 1)
+            await work(db, (await decline(fx.A, gift.pi)).id);
+          const fourth = await decline(fx.A, gift.pi);
+          const success = await storeEvent(db, fx.A, {
+            type: "payment_intent.succeeded",
+            pi: gift.pi,
+            amount: AMOUNT,
+          });
+          await role(db, null);
+          await db.query("COMMIT");
+
+          const [firstId, secondId] =
+            order === "decline first"
+              ? [fourth.id, success.id]
+              : [success.id, fourth.id];
+          const pid2 = await pidOf(s2);
+          const first = await guardSession(s1, fx.A.tenant, CORE, [firstId]);
+          const second = guardSession(s2, fx.A.tenant, CORE, [secondId]);
+          const waited = await blockedBy(db, pid2);
+          await s1.query("COMMIT");
+          const answer = await second;
+          await s2.query("COMMIT");
+          expect({ waited, first: said(first), second: said(answer) }).toEqual({
+            waited: true,
+            first: "committed",
+            second: "committed",
+          });
+          const own = (a: typeof first) =>
+            a.ok ? (a.rows[0]!.r as Outcome) : null;
+          const [declined, paid] =
+            order === "decline first"
+              ? [own(first), own(answer)]
+              : [own(answer), own(first)];
+          if (order === "decline first") {
+            expect(declined).toMatchObject({
+              outcome: "abandoned",
+              reason: "fourth_decline",
+            });
+            expect(paid).toMatchObject({ effect: "succeeded" });
+            const queued = await cancels(db, gift.donationId);
+            expect(queued.map((c) => c.status)).toEqual(["abandoned"]);
+          } else {
+            expect(paid).toMatchObject({ effect: "succeeded" });
+            expect(declined?.outcome).not.toBe("abandoned");
+            expect(await cancels(db, gift.donationId)).toEqual([]);
+          }
+          expect((await intakeState(db, gift.donationId)).status).toBe(
+            "completed",
+          );
+          expect(await stagedCount(db, gift.donationId)).toBe(1);
+        }));
+
+    it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await openGift(db, w.A, w.hostsA.site);
+        for (let n = 1; n <= 3; n += 1)
+          await work(db, (await decline(w.A, gift.pi)).id);
+        const closed = await accountClosedEvent(db, w.A);
+        await role(db, "service_role");
+        await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
+          closed,
+        ]);
+        await role(db, null);
+        const binding = (
+          await db.query(
+            "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+            [w.A.binding],
+          )
+        ).rows[0].status;
+        expect(binding).toBe("disconnected");
+
+        const outcome = await work(db, (await decline(w.A, gift.pi)).id);
+        expect(outcome).toMatchObject({
+          outcome: "abandoned",
+          reason: "fourth_decline",
+          cancel_operation_id: null,
+        });
+        await role(db, null);
+        const cancel = (
+          await db.query(
+            `SELECT id, status, last_error_code FROM public.donation_saga_outbox
+              WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
+            [gift.donationId],
+          )
+        ).rows;
+        expect(cancel).toEqual([
+          expect.objectContaining({
+            status: "parked",
+            last_error_code: "binding_disconnected",
+          }),
+        ]);
+        const links = (
+          await db.query(
+            `SELECT l.relationship, t.id = d.task_id AS on_disconnect_task
+               FROM public.mission_control_task_links AS l
+               JOIN public.mission_control_tasks AS t ON t.id = l.task_id
+               JOIN (SELECT task_id FROM public.mission_control_task_links
+                      WHERE record_type = 'payment_account_binding'
+                        AND record_id = $2
+                        AND relationship = 'disconnected_binding') AS d ON true
+              WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
+            [cancel[0].id, w.A.binding],
+          )
+        ).rows;
+        expect(links).toEqual([
+          {
+            relationship: "provider_request_parked_disconnected",
+            on_disconnect_task: true,
+          },
+        ]);
+      }));
+
+    for (const winner of ["first session", "second session"] as const)
+      it(`fix round R10, two sessions, the ${winner} first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once`, () =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+          await db.query("BEGIN");
+          const gift = await openGift(db, fx.A, hosts.site);
+          const event = await storeEvent(db, fx.A, {
+            type: "payment_intent.succeeded",
+            pi: gift.pi,
+            amount: AMOUNT,
+          });
+          await role(db, null);
+          await db.query("COMMIT");
+
+          const [a, b] = winner === "first session" ? [s1, s2] : [s2, s1];
+          const claim = "SELECT public.claim_provider_event($1::uuid, 60) AS r";
+          const pidB = await pidOf(b);
+          await a.query("BEGIN");
+          await a.query("SET LOCAL ROLE service_role");
+          const won = (await a.query(claim, [event.id])).rows[0].r as Outcome;
+          await b.query("BEGIN");
+          await b.query("SET LOCAL ROLE service_role");
+          const racing = launch(b, claim, [event.id]);
+          const waited = await blockedBy(db, pidB);
+          await a.query("COMMIT");
+          const lost = await racing;
+          await b.query("COMMIT");
+          expect(waited).toBe(true);
+          expect(won).toMatchObject({ claimed: true });
+          expect(lost.ok && lost.rows[0]!.r).toMatchObject({
+            claimed: false,
+            terminal: false,
+          });
+
+          await role(db, "service_role");
+          await db.query(
+            "SELECT public.apply_payment_outcome($1::uuid, $2::int) AS r",
+            [event.id, Number(won.attempt)],
+          );
+          const after = (await db.query(claim, [event.id])).rows[0]
+            .r as Outcome;
+          await role(db, null);
+          expect(after).toMatchObject({ claimed: false, terminal: true });
+          const observed = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
+              [event.id],
+            )
+          ).rows[0].n;
+          expect(observed).toBe(1);
+          expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
   },
 );
