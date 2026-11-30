@@ -72,17 +72,75 @@ type AcceptRpcResult = {
   error: { code?: string; message?: string } | null;
 };
 
-interface AcceptInvitationClient {
+interface AcceptRpcClient {
+  rpc: (
+    fn: "accept_membership_invitation",
+    args: { p_selector: string; p_verifier: string },
+  ) => AcceptRpcCall;
+}
+
+interface AcceptInvitationClient extends AcceptRpcClient {
   auth: {
     getUser: () => Promise<{
       data: { user: { id: string } | null };
       error: unknown;
     }>;
   };
-  rpc: (
-    fn: "accept_membership_invitation",
-    args: { p_selector: string; p_verifier: string },
-  ) => AcceptRpcCall;
+}
+
+export type AcceptOutcome =
+  | { ok: true; data: AcceptInvitationRpcPayload }
+  | { ok: false; status: number; code: string; error: string };
+
+const INVITATION_INVALID = {
+  ok: false,
+  status: 403,
+  code: "INVITATION_INVALID",
+  error: "Invitation is invalid or no longer available",
+} as const;
+
+export async function acceptMembershipInvitation(
+  client: unknown,
+  selector: string,
+  verifier: string,
+  nameTenantId: string | null,
+): Promise<AcceptOutcome> {
+  const call = (client as AcceptRpcClient).rpc("accept_membership_invitation", {
+    p_selector: selector,
+    p_verifier: verifier,
+  });
+  const { data, error } = await (nameTenantId
+    ? call.setHeader(TENANT_HEADER, nameTenantId)
+    : call);
+  if (!error && data) return { ok: true, data };
+  const pgCode = error?.code;
+  if (pgCode === "42501") return INVITATION_INVALID;
+  if (pgCode === "55000")
+    return {
+      ok: false,
+      status: 409,
+      code: "TENANT_INACTIVE",
+      error:
+        error?.message ||
+        "This organization is not currently active and cannot accept invitations",
+    };
+  if (pgCode === "23505")
+    return {
+      ok: false,
+      status: 409,
+      code: "ALREADY_MEMBER",
+      error:
+        error?.message ||
+        "You already hold this active membership in this organization",
+    };
+  const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
+  if (worker) return { ok: false, ...worker };
+  return {
+    ok: false,
+    status: 500,
+    code: "INVITATION_ACCEPT_FAILED",
+    error: "Could not accept invitation",
+  };
 }
 
 interface AcceptRpcCall extends PromiseLike<AcceptRpcResult> {
@@ -93,11 +151,8 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 function invitationInvalid(): NextResponse {
   return NextResponse.json(
-    {
-      error: "Invitation is invalid or no longer available",
-      code: "INVITATION_INVALID",
-    },
-    { status: 403, headers: NO_STORE_HEADERS },
+    { error: INVITATION_INVALID.error, code: INVITATION_INVALID.code },
+    { status: INVITATION_INVALID.status, headers: NO_STORE_HEADERS },
   );
 }
 
@@ -172,54 +227,18 @@ export async function POST(request: NextRequest) {
   if (isNameTenantRefused(name)) return invitationInvalid();
   const nameTenantId = nameTenantIdOf(name);
 
-  const call = sessionClient.rpc("accept_membership_invitation", {
-    p_selector: parsed.data.selector,
-    p_verifier: parsed.data.verifier,
-  });
-  const { data, error } = await (nameTenantId
-    ? call.setHeader(TENANT_HEADER, nameTenantId)
-    : call);
-
-  if (error || !data) {
-    const pgCode = error?.code;
-    if (pgCode === "42501") return invitationInvalid();
-    if (pgCode === "55000") {
-      return NextResponse.json(
-        {
-          error:
-            error?.message ||
-            "This organization is not currently active and cannot accept invitations",
-          code: "TENANT_INACTIVE",
-        },
-        { status: 409, headers: NO_STORE_HEADERS },
-      );
-    }
-    if (pgCode === "23505") {
-      return NextResponse.json(
-        {
-          error:
-            error?.message ||
-            "You already hold this active membership in this organization",
-          code: "ALREADY_MEMBER",
-        },
-        { status: 409, headers: NO_STORE_HEADERS },
-      );
-    }
-    const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
-    if (worker) {
-      return NextResponse.json(
-        { error: worker.error, code: worker.code },
-        { status: worker.status, headers: NO_STORE_HEADERS },
-      );
-    }
+  const outcome = await acceptMembershipInvitation(
+    sessionClient,
+    parsed.data.selector,
+    parsed.data.verifier,
+    nameTenantId,
+  );
+  if (!outcome.ok)
     return NextResponse.json(
-      {
-        error: "Could not accept invitation",
-        code: "INVITATION_ACCEPT_FAILED",
-      },
-      { status: 500, headers: NO_STORE_HEADERS },
+      { error: outcome.error, code: outcome.code },
+      { status: outcome.status, headers: NO_STORE_HEADERS },
     );
-  }
+  const data = outcome.data;
 
   return markSharedOriginSessionChange(
     NextResponse.json(

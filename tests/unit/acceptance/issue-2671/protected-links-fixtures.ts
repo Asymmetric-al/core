@@ -1,0 +1,394 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { expect } from "vitest";
+
+export type Answer = Record<string, unknown>;
+export type Login = { user: string; email: string };
+export type Link = { selector: string; verifier: Buffer; surface: string };
+
+export const digest = (text: string) =>
+  createHash("sha256").update(text).digest();
+export const newSelector = () => randomBytes(32).toString("base64url");
+const hexDigest = (text: string) =>
+  createHash("sha256").update(text, "utf8").digest("hex");
+
+export function protectedLinkFixtures(adminUrl: string, label: string) {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const tenantC = randomUUID();
+  const tenants = [tenantA, tenantB, tenantC];
+  const hostA = `${label}-a-${tenantA.slice(0, 8)}.example.test`;
+  const hostA2 = `${label}-a2-${tenantA.slice(0, 8)}.example.test`;
+  const hostB = `${label}-b-${tenantB.slice(0, 8)}.example.test`;
+  const hostC = `${label}-c-${tenantC.slice(0, 8)}.example.test`;
+  const hostClaimed = `${label}-k-${tenantA.slice(0, 8)}.example.test`;
+  const users: string[] = [];
+  const windowKeys = new Set<string>();
+  const leaseAccounts = new Set<string>();
+  const g = { A: 0, A2: 0, B: 0, C: 0, claimed: 0 };
+
+  async function name(
+    host: string,
+    tenant: string,
+    surfaces: string[],
+    state: "claimed" | "ready" | "active",
+    home: boolean,
+  ): Promise<number> {
+    const proofs =
+      state === "claimed"
+        ? ""
+        : `, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at${state === "active" ? ", activation_proved_at" : ""}`;
+    const values =
+      state === "claimed"
+        ? ""
+        : `, now(), now(), now(), now()${state === "active" ? ", now()" : ""}`;
+    const row = await admin.query(
+      `insert into public.site_domains (host, tenant_id, surfaces, expected_project, control_proved_at${proofs})
+       values ($1, $2, $3, 'donor', now()${values}) returning generation`,
+      [host, tenant, surfaces],
+    );
+    if (home)
+      await admin.query(
+        `insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)
+         on conflict (tenant_id) do update set primary_domain = excluded.primary_domain`,
+        [tenant, host],
+      );
+    return Number(row.rows[0].generation);
+  }
+
+  async function login(options: { confirmed?: boolean } = {}): Promise<Login> {
+    const user = randomUUID();
+    const email = `${label}-${user}@example.test`;
+    await admin.query(
+      `insert into auth.users (id, email, email_confirmed_at)
+       values ($1, $2, case when $3 then now() end)`,
+      [user, email, options.confirmed ?? true],
+    );
+    users.push(user);
+    return { user, email };
+  }
+
+  async function member(
+    who: Login,
+    tenant = tenantA,
+    live = true,
+  ): Promise<Login> {
+    await admin.query(
+      `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active, revoked_at)
+       values ($1, $2, 'staff', 'development', $3, case when $3 then null else now() end)`,
+      [who.user, tenant, live],
+    );
+    return who;
+  }
+
+  const staff = async (tenant = tenantA) => member(await login(), tenant);
+
+  async function asService<T>(run: (c: pg.Client) => Promise<T>) {
+    const c = new pg.Client({ connectionString: adminUrl });
+    await c.connect();
+    try {
+      await c.query("set role service_role");
+      return await run(c);
+    } finally {
+      await c.end().catch(() => undefined);
+    }
+  }
+
+  const call = (sql: string, params: unknown[]) =>
+    asService(async (c) => (await c.query(sql, params)).rows[0].r as Answer);
+
+  const callCode = (sql: string, params: unknown[]) =>
+    asService(async (c) => {
+      try {
+        await c.query(sql, params);
+        return null;
+      } catch (error) {
+        return (error as { code?: string }).code ?? "unknown";
+      }
+    });
+
+  async function issue(
+    who: Login,
+    options: {
+      generation?: number;
+      surface?: string;
+      kind?: string;
+      lifetime?: number;
+      email?: string;
+    } = {},
+  ) {
+    const surface = options.surface ?? "staff";
+    const link: Link = {
+      selector: newSelector(),
+      verifier: randomBytes(32),
+      surface,
+    };
+    const answer = await call(
+      "select public.issue_protected_link($1, $2, $3, $4, $5, $6, $7, $8, $9) as r",
+      [
+        options.generation ?? g.A,
+        surface,
+        options.kind ?? "recovery",
+        who.user,
+        options.email ?? who.email,
+        link.selector,
+        digest(`v:${link.verifier.toString("hex")}`),
+        randomBytes(60),
+        options.lifetime ?? 1800,
+      ],
+    );
+    return { ...link, answer };
+  }
+
+  const redeem = (
+    link: Link,
+    generation: number,
+    fresh: Buffer,
+    options: { existing?: Buffer; verifier?: Buffer; surface?: string } = {},
+  ) =>
+    call("select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r", [
+      link.selector,
+      options.surface ?? link.surface,
+      digest(`v:${(options.verifier ?? link.verifier).toString("hex")}`),
+      generation,
+      options.existing ?? null,
+      fresh,
+    ]);
+
+  const landingCall =
+    (fn: string) =>
+    (
+      link: Link,
+      mine: Buffer,
+      generation: number,
+      extra: unknown[] = [],
+      options: { selector?: string; surface?: string } = {},
+    ) =>
+      call(
+        `select public.${fn}(${[1, 2, 3, 4, ...extra.map((_, i) => i + 5)].map((n) => `$${n}`).join(", ")}) as r`,
+        [
+          options.selector ?? link.selector,
+          options.surface ?? link.surface,
+          mine,
+          generation,
+          ...extra,
+        ],
+      );
+
+  const seal = landingCall("seal_protected_landing");
+  const read = landingCall("read_protected_landing");
+  const open = landingCall("open_protected_landing");
+  const confirm = landingCall("confirm_protected_landing");
+  const consume = landingCall("consume_protected_landing");
+
+  const landing = () => digest(randomUUID());
+
+  const stored = async (link: Link) =>
+    (
+      await admin.query(
+        "select status, landing_digest, sealed_credential, seal_version from public.protected_action_links where selector = $1",
+        [link.selector],
+      )
+    ).rows[0];
+
+  const admit = (generation: number, email: string) =>
+    asService(
+      async (c) =>
+        (
+          await c.query("select public.admit_recovery_recipient($1, $2) as r", [
+            generation,
+            email,
+          ])
+        ).rows[0].r as boolean,
+    );
+
+  async function redeemedAndSealed(who: Login) {
+    const link = await issue(who);
+    const mine = landing();
+    expect(await redeem(link, g.A, mine)).toMatchObject({
+      status: "redeemed",
+    });
+    const resealed = randomBytes(70);
+    expect(await seal(link, mine, g.A, [resealed])).toEqual({
+      status: "sealed",
+    });
+    return { link, mine, resealed };
+  }
+
+  async function invitation(
+    email: string,
+    role: "staff" | "missionary",
+    options: {
+      tenant?: string;
+      status?: "issued" | "revoked";
+      delivery?: "email" | "operator_handoff";
+      expiresIn?: string;
+      createdAgo?: string;
+    } = {},
+  ) {
+    const { rows } = await admin.query(
+      `insert into public.membership_invitations
+         (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
+          selector, verifier_digest, reason, created_at, expires_at, status, revoked_at)
+       values ($1, $2, $3::authz.membership_role,
+               case when $3 = 'staff' then 'development'::authz.staff_role end,
+               $4 = 'operator_handoff',
+               case when $4 = 'operator_handoff' then 'operator_admin_invite' else 'member_invite' end,
+               $4, $5, $6, 'n4 2b fixture', now() - $7::interval, now() + $8::interval, $9,
+               case when $9 = 'revoked' then now() end)
+       returning selector`,
+      [
+        options.tenant ?? tenantA,
+        email,
+        role,
+        options.delivery ?? "email",
+        newSelector(),
+        randomBytes(32),
+        options.createdAgo ?? "0 seconds",
+        options.expiresIn ?? "3 days",
+        options.status ?? "issued",
+      ],
+    );
+    return rows[0].selector as string;
+  }
+
+  const trackWindowKey = (key: string) => windowKeys.add(key.trim());
+  const trackLeaseAccount = (account: string) =>
+    leaseAccounts.add(account.trim().toLowerCase());
+
+  async function setup() {
+    await admin.connect();
+    for (const [tenant, tag] of [
+      [tenantA, "a"],
+      [tenantB, "b"],
+      [tenantC, "c"],
+    ] as const)
+      await admin.query(
+        `insert into public.tenants (id, name, slug) values ($1::uuid, $2, '${label}-' || $1::text)`,
+        [tenant, `${label} ${tag}`],
+      );
+    g.A = await name(
+      hostA,
+      tenantA,
+      ["donor_account", "staff", "missionary"],
+      "active",
+      true,
+    );
+    g.A2 = await name(
+      hostA2,
+      tenantA,
+      ["donor_account", "staff", "missionary"],
+      "active",
+      false,
+    );
+    g.B = await name(
+      hostB,
+      tenantB,
+      ["donor_account", "staff"],
+      "active",
+      true,
+    );
+    g.C = await name(
+      hostC,
+      tenantC,
+      ["donor_account", "staff", "missionary"],
+      "ready",
+      true,
+    );
+    g.claimed = await name(hostClaimed, tenantA, ["staff"], "claimed", false);
+  }
+
+  async function teardown() {
+    try {
+      await admin.query(
+        "delete from private.link_issuance_windows where key_digest = any($1::text[])",
+        [[...windowKeys].map(hexDigest)],
+      );
+      await admin.query(
+        "delete from private.link_issuance_leases where account_digest = any($1::text[])",
+        [[...leaseAccounts].map(hexDigest)],
+      );
+      await admin.query(
+        "delete from public.protected_action_links where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
+        "delete from private.login_link_epochs where user_id = any($1::uuid[])",
+        [users],
+      );
+      await admin.query(
+        "delete from authz.platform_operators where user_id = any($1::uuid[])",
+        [users],
+      );
+      await admin.query(
+        "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
+        "delete from authz.memberships where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
+        "delete from public.donor_portal_hosts where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
+        "delete from public.site_domains where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query("delete from auth.users where id = any($1::uuid[])", [
+        users,
+      ]);
+      await admin.query(
+        "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
+        "delete from public.tenants where id = any($1::uuid[])",
+        [tenants],
+      );
+    } finally {
+      await admin.end();
+    }
+  }
+
+  return {
+    admin,
+    tenantA,
+    tenantB,
+    tenantC,
+    tenants,
+    hostA,
+    hostA2,
+    hostB,
+    hostC,
+    hostClaimed,
+    users,
+    g,
+    name,
+    login,
+    member,
+    staff,
+    asService,
+    call,
+    callCode,
+    issue,
+    redeem,
+    seal,
+    read,
+    open,
+    confirm,
+    consume,
+    landing,
+    invitation,
+    stored,
+    admit,
+    redeemedAndSealed,
+    trackWindowKey,
+    trackLeaseAccount,
+    setup,
+    teardown,
+  };
+}

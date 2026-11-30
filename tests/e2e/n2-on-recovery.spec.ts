@@ -1,5 +1,4 @@
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
 
 import {
   expect,
@@ -11,76 +10,21 @@ import {
 
 import { NAME, Q_EMAIL, TA, proofReady, sql } from "./helpers/n2-on";
 import {
+  SENDER,
+  SENDER_NAME,
+  accountDigest,
+  quote,
+  sessionEmail,
+  organizationSender,
+} from "./helpers/n2-on-mail";
+import {
   DOORWAY_HEADERS,
   doorwayPolicy,
 } from "../../packages/api/src/auth/doorway-page";
 
 test.skip(!proofReady(), "run through bun run test:e2e:n2-on");
 
-const SENDER = "accounts@give-hope-demo.test";
-const SENDER_NAME = "Give Hope Demo";
 const DONOR_EMAIL = "two-organizations@donors.test";
-
-interface SentMail {
-  authorization: string | undefined;
-  idempotencyKey: string | undefined;
-  body: {
-    from: string;
-    to: string[];
-    subject: string;
-    text: string;
-    html: string;
-  };
-}
-
-async function mailStub(address: string) {
-  const sent: SentMail[] = [];
-  const server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      if (request.method !== "POST" || request.url !== "/emails") {
-        response.writeHead(404).end();
-        return;
-      }
-      sent.push({
-        authorization: request.headers.authorization,
-        idempotencyKey: request.headers["idempotency-key"] as
-          string | undefined,
-        body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
-      });
-      response
-        .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ id: `n2-on-${sent.length}` }));
-    });
-  });
-  const url = new URL(address);
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(Number(url.port), url.hostname, () => resolve());
-  });
-  return {
-    sent,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
-}
-
-function sealSenderKey(plain: string, runKey: string): string {
-  const key = createHash("sha256").update(runKey).digest();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return [
-    "v1",
-    iv.toString("base64url"),
-    cipher.getAuthTag().toString("base64url"),
-    payload.toString("base64url"),
-  ].join(":");
-}
-
-const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
-const accountDigest = (email: string) =>
-  `encode(sha256(convert_to(${quote(email)}, 'UTF8')), 'hex')`;
 
 function linkRow(selector: string) {
   const [status, email, surface, kind, row] = sql(
@@ -164,37 +108,7 @@ async function signInWith(
   }
 }
 
-let stub: Awaited<ReturnType<typeof mailStub>>;
-let savedSender = "";
-const senderKey = `re_n2on_${randomBytes(12).toString("hex")}`;
-
-test.beforeAll(async () => {
-  const mailUrl = process.env.N2_ON_MAIL_URL ?? "";
-  const runKey = process.env.N2_ON_RESEND_ENCRYPTION_KEY ?? "";
-  expect(mailUrl, "the runner gives the mail stub's address").toMatch(
-    /^http:\/\/localhost:\d+$/,
-  );
-  expect(runKey, "the runner gives the run's sender key").not.toBe("");
-  stub = await mailStub(mailUrl);
-  savedSender = sql(
-    `SELECT coalesce((SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE tenant_id = '${TA}'), '')`,
-  );
-  const sealed = sealSenderKey(senderKey, runKey);
-  sql(
-    savedSender
-      ? `UPDATE public.tenant_email_settings SET is_connected = true, domain_authenticated = true, default_from_email = ${quote(SENDER)}, default_from_name = ${quote(SENDER_NAME)}, reply_to_email = NULL, resend_api_key_encrypted = ${quote(sealed)} WHERE tenant_id = '${TA}'`
-      : `INSERT INTO public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted) VALUES ('${TA}', true, true, ${quote(SENDER)}, ${quote(SENDER_NAME)}, ${quote(sealed)})`,
-  );
-});
-
-test.afterAll(async () => {
-  await stub?.close();
-  sql(
-    savedSender
-      ? `UPDATE public.tenant_email_settings AS s SET is_connected = saved.is_connected, domain_authenticated = saved.domain_authenticated, default_from_email = saved.default_from_email, default_from_name = saved.default_from_name, reply_to_email = saved.reply_to_email, resend_api_key_encrypted = saved.resend_api_key_encrypted FROM json_populate_record(NULL::public.tenant_email_settings, ${quote(savedSender)}::json) AS saved WHERE s.tenant_id = '${TA}'`
-      : `DELETE FROM public.tenant_email_settings WHERE tenant_id = '${TA}'`,
-  );
-});
+const mail = organizationSender();
 
 async function recoverOnName(
   browser: Browser,
@@ -221,14 +135,15 @@ async function recoverOnName(
   ).toBeVisible();
 
   const mine = () =>
-    stub.sent.filter((mail) => mail.body.to[0] === person.email);
+    mail.stub.sent.filter((sent) => sent.body.to[0] === person.email);
   await expect.poll(() => mine().length, { timeout: 60_000 }).toBe(1);
-  const [mail] = mine();
-  expect(mail!.authorization).toBe(`Bearer ${senderKey}`);
-  expect(mail!.body.to).toEqual([person.email]);
-  expect(mail!.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
-  expect(mail!.body.subject).toBe("Reset your password");
-  const link = /open this link: (\S+)/.exec(mail!.body.text)?.[1] ?? "";
+  expect(mail.stub.refused, "every mail request was well formed").toEqual([]);
+  const [sent] = mine();
+  expect(sent!.authorization).toBe(`Bearer ${mail.senderKey}`);
+  expect(sent!.body.to).toEqual([person.email]);
+  expect(sent!.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
+  expect(sent!.body.subject).toBe("Reset your password");
+  const link = /open this link: (\S+)/.exec(sent!.body.text)?.[1] ?? "";
   const url = new URL(link);
   expect(url.origin).toBe(new URL(process.env.N2_ON_BASE_URL!).origin);
   expect(url.hostname).toBe(NAME);
@@ -238,8 +153,8 @@ async function recoverOnName(
   expect(selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const [, verifier] = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash) ?? [];
   expect(verifier, "the fragment carries the verifier").toBeTruthy();
-  expect(mail!.idempotencyKey).toBe(`auth-link:${selector}`);
-  expect(mail!.body.html).toContain(`href="${link}"`);
+  expect(sent!.idempotencyKey).toBe(`auth-link:${selector}`);
+  expect(sent!.body.html).toContain(`href="${link}"`);
 
   const issued = linkRow(selector);
   expect(issued).toMatchObject({
@@ -320,17 +235,20 @@ async function recoverOnName(
     ),
   ).toBe(undefined);
   expect(
-    (await pressing.cookies()).some(
-      (cookie) =>
-        cookie.name.startsWith("sb-") && cookie.name.includes("auth-token"),
-    ),
-    "the person is signed in",
-  ).toBe(true);
+    sessionEmail(await pressing.cookies()),
+    "the browser that pressed holds a session for the person",
+  ).toBe(person.email);
   const stored = await press.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
   );
   expect(stored).not.toContain(verifier!);
   expect(stored).not.toContain(password);
+  await press.goto(person.home);
+  expect(
+    new URL(press.url()).pathname,
+    "the person's home admits the session without asking to sign in",
+  ).not.toMatch(/\/login$/);
+  expect(sessionEmail(await pressing.cookies())).toBe(person.email);
 
   const replay = await (await fresh()).newPage();
   await replay.goto(link);
