@@ -1,5 +1,7 @@
 # Donation Saga Outbox Operations
 
+> **Retired.** AL-2681 (WP8a part 2) retired every TypeScript part of this flow: the legacy `POST /api/donate` in part 2b; `POST /api/donations`, GraphQL `createDonation`, `POST /api/donate/outbox` and the saga recovery job in part C-2a; the legacy `/api/webhooks/stripe` route and its Stripe event job in part C-2b. The legacy SQL (`begin_donation_saga` and the rest) stays callable until WP8b's contract step; this runbook is kept as a record of it.
+
 ## Purpose
 
 This runbook documents the Stripe donation saga/outbox flow used by `POST /api/donate`, `POST /api/donations`, GraphQL `createDonation`, and the outbox processor endpoint `POST /api/donate/outbox`, which Mission Control (the admin app) serves.

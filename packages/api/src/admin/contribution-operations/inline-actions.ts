@@ -106,13 +106,7 @@ export function buildInlineContributionActions(
   const allEntries: CrmGiftInlineActionEntry[] = [
     ...correctionEntries,
     ...workflowEntries,
-    {
-      ...stripeReplayAvailability(
-        input.providerPaymentIntentId,
-        input.providerChargeId ?? null,
-      ),
-      actionType: "stripe_replay",
-    },
+    { ...stripeReplayAvailability(), actionType: "stripe_replay" },
   ];
 
   const entries = allEntries.filter((entry) =>

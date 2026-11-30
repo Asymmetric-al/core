@@ -230,11 +230,14 @@ describe("on: the front admits a dashboard by the verified-name lookup, with no 
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     vi.stubEnv("FRONT_STAMP_KEY", adminKey);
     const response = await adminModule.proxy(
-      new NextRequest(`${ADMIN_INTERNAL}/admin/api/webhooks/stripe`, {
-        method: "POST",
-        headers: { [GENERATION]: "7", "stripe-signature": "t=1,v1=x" },
-        nextConfig: { basePath: "/admin" },
-      }),
+      new NextRequest(
+        `${ADMIN_INTERNAL}/admin/api/webhooks/stripe-payment-events`,
+        {
+          method: "POST",
+          headers: { [GENERATION]: "7", "stripe-signature": "t=1,v1=x" },
+          nextConfig: { basePath: "/admin" },
+        },
+      ),
     );
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(response, GENERATION)).toBeNull();

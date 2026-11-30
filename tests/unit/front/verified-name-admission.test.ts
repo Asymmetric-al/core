@@ -368,8 +368,8 @@ describe("on: a lookup that fails is a 503 no-store and is never forwarded", () 
 describe("on: exempt paths make no lookup and forward no name", () => {
   it.each([
     [
-      "POST /api/webhooks/stripe",
-      "/api/webhooks/stripe",
+      "POST /api/webhooks/stripe-payment-events",
+      "/api/webhooks/stripe-payment-events",
       {
         method: "POST",
         headers: { [NAME]: TB, "stripe-signature": "t=1,v1=x" },

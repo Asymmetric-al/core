@@ -100,7 +100,6 @@ afterEach(() => {
 
 describe("on: exact exempt paths and playwright-ready source pin", () => {
   const EXEMPT = [
-    "/api/webhooks/stripe",
     "/api/health",
     "/api/health/migrations",
     "/api/playwright-ready",
@@ -137,7 +136,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
   it("never treats prefixes of exempt paths as exempt: runs lookup and account rules", async () => {
     for (const path of [
       "/api/health/x",
-      "/api/webhooks/stripe/x",
+      "/api/health/migrations/x",
       "/api/playwright-ready/x",
     ]) {
       state.lookups = [];

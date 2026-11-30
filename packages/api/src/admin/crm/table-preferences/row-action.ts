@@ -65,6 +65,12 @@ export function normalizeCrmPinnedActionId(
   if (!migrated) {
     throw new ApiHttpError(400, `Unknown operation id "${actionId}".`);
   }
+  if (migrated === "stripe_replay") {
+    throw new ApiHttpError(
+      400,
+      "Replay Stripe event was retired, so it can't be pinned.",
+    );
+  }
 
   return migrated;
 }

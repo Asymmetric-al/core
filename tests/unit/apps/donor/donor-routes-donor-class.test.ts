@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
-  resolveTenantStripe: vi.fn(),
   touched: [] as string[],
   drafts: [] as Array<[string, unknown]>,
 }));
@@ -31,9 +30,6 @@ vi.mock(
     createRequestSessionClient: async () => postsClient(),
   }),
 );
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: h.resolveTenantStripe,
-}));
 vi.mock("@asym/database/supabase/post-interactions", () => ({
   fetchUserPostInteractions: vi.fn(async () => []),
   toUserPostInteractionSets: () => ({
@@ -143,11 +139,6 @@ beforeEach(() => {
     client: throwingClient(),
     error: null,
   }));
-  h.resolveTenantStripe.mockReset();
-  h.resolveTenantStripe.mockImplementation(async () => {
-    h.touched.push("stripe");
-    throw new Error("Stripe was called");
-  });
   h.getAuthContext.mockReset();
 });
 

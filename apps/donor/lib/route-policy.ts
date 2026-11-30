@@ -31,7 +31,6 @@ export const DONOR_ROUTED_FIRST_SEGMENTS = [
 ] as const;
 
 export const DONOR_EXEMPT_PATHS = [
-  "/api/webhooks/stripe",
   "/api/health",
   "/api/health/migrations",
   "/api/playwright-ready",

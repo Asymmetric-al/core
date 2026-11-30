@@ -43,7 +43,6 @@ const PROTECTION_BYPASS_HEADERS = [
 
 export const STAFF_EXEMPT_PATHS = [
   "/api/health/migrations",
-  "/api/webhooks/stripe",
   "/api/webhooks/stripe-connect",
   "/api/webhooks/stripe-payment-events",
   "/api/email/webhooks/resend",
@@ -53,10 +52,7 @@ export const STAFF_EXEMPT_PATHS = [
 
 export const STAFF_READ_ONLY_EXEMPT_PREFIXES = [] as const;
 
-export const MISSIONARY_EXEMPT_PATHS = [
-  "/api/health/migrations",
-  "/api/webhooks/stripe",
-] as const;
+export const MISSIONARY_EXEMPT_PATHS = ["/api/health/migrations"] as const;
 
 export interface FrontDashboard {
   prefix: string;

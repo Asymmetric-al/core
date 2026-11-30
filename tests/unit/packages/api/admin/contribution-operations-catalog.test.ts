@@ -137,13 +137,14 @@ describe("OPERATION_DEFINITIONS", () => {
     ).toEqual({});
   });
 
-  it("keeps provider replay copy and an empty payload", () => {
+  it("keeps provider replay copy and an empty payload (AL-2681 part C-2b fix round F5: the copy says the action is retired)", () => {
     const definition = OPERATION_DEFINITIONS.stripe_replay;
 
     expect(definition.title).toBe("Replay provider webhook");
     expect(definition.description).toBe(
-      "Replays the stored provider event for technical recovery. Role-gated and audited.",
+      "Retired: stored Stripe events can no longer be replayed here. Record any change with a contribution correction.",
     );
+    expect(definition.downstreamEffects).toEqual([]);
     expect(definition.category).toBe("provider");
     expect(definition.requiresReason).toBe(true);
     expect(definition.requiresConfirmation).toBe(true);

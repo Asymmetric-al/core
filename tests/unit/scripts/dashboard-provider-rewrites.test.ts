@@ -35,7 +35,7 @@ const today = (app: string) => ({
   },
 });
 
-const DASHBOARDS = ["admin", "missionary"] as const;
+const DASHBOARDS = ["admin"] as const;
 
 const EXPECTED_SOURCES = {
   admin: STAFF_EXEMPT_PATHS.filter(
@@ -58,21 +58,17 @@ const without = (config: VercelConfig, key: string) =>
   Object.fromEntries(Object.entries(config).filter(([name]) => name !== key));
 
 describe("the dashboards' vercel.json rewrite providers' root paths under the base path, and change nothing else", () => {
-  it("lists, in order, each dashboard's exempt paths without the release check and the assistant's /eve/v1/github (D-18, AL-2681: the admin list gains the payment-event destination of W8-R39)", () => {
+  it("lists, in order, each dashboard's exempt paths without the release check and the assistant's /eve/v1/github (D-18, AL-2681: the admin list gains the payment-event destination of W8-R39; part C-2b retires the legacy webhook, the missionary dashboard's only rewrite)", () => {
     expect(rewritesOf("admin").map((rule) => rule.source)).toEqual(
       EXPECTED_SOURCES.admin,
     );
     expect(EXPECTED_SOURCES.admin).toEqual([
-      "/api/webhooks/stripe",
       "/api/webhooks/stripe-connect",
       "/api/webhooks/stripe-payment-events",
       "/api/email/webhooks/resend",
       "/api/inngest",
     ]);
-    expect(rewritesOf("missionary").map((rule) => rule.source)).toEqual(
-      EXPECTED_SOURCES.missionary,
-    );
-    expect(EXPECTED_SOURCES.missionary).toEqual(["/api/webhooks/stripe"]);
+    expect(EXPECTED_SOURCES.missionary).toEqual([]);
   });
 
   it.each(DASHBOARDS)(
@@ -156,5 +152,9 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
 
   it("leaves the donor's vercel.json as it is", () => {
     expect(readConfig("donor")).toEqual(today("donor"));
+  });
+
+  it("leaves the missionary's vercel.json with no rewrites once the legacy webhook is retired (AL-2681 part C-2b)", () => {
+    expect(readConfig("missionary")).toEqual(today("missionary"));
   });
 });

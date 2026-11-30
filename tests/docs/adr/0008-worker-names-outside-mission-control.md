@@ -165,9 +165,9 @@ NULL` on `public.parties`) and the fourth
    `worker-names.postgrest` mocks only
    `getAuthContext` and the admin client (a real service-key client on the
    stack) to call `GET /api/donations` and the GraphQL handler, as
-   `issue-2269/donations-embed.postgrest` does; for `POST /api/donations` it
-   also mocks the Stripe client, the saga and the gift intake, which inserts
-   the gift directly.
+   `issue-2269/donations-embed.postgrest` does (its `POST /api/donations`
+   case, with the Stripe, saga and gift-intake mocks it needed, retired with
+   that route in AL-2681 part C-2a).
 9. **The safety text's classes are derived, not trusted (fix round, F3).**
    `tests/unit/acceptance/issue-2678/safety-text-classes.static.acceptance.test.ts`
    reads both patterns from the migration and checks them against the
@@ -302,7 +302,8 @@ NULL` on `public.parties`) and the fourth
       recognised by its module (`@asym/api/donations/select`) and exported
       name however it is imported (under another name, or through a
       namespace), is selected in the roots only directly inside
-      `Query.myDonations` or `Mutation.createDonation` of the resolvers object
+      `Query.myDonations` of the resolvers object (`Mutation.createDonation`
+      left the list when AL-2681 part C-2a retired it)
       that the same file gives to `createSchema` (the object itself, or a
       variable given exactly one object), the caller's own gifts; a local
       variable of the same name is not the constant. Thirty-five planted cases
@@ -333,9 +334,8 @@ NULL` on `public.parties`) and the fourth
       text a colleague wrote earlier, such as a task's title. S3 checks every
       `restrictedParty:` property in non-test source under `apps/` and
       `packages/`, not only one inside a call of `isAnonymousToRecipient`, so
-      it is stricter than the seam needs. S4 trusts the two fields it allows:
-      that the select inside `Query.myDonations` or `Mutation.createDonation`
-      reads only the caller's own gifts is the resolver's own filter, held by
+      it is stricter than the seam needs. S4 trusts the one field it allows:
+      that the select inside `Query.myDonations` reads only the caller's own gifts is the resolver's own filter, held by
       its unit tests, not by the contract.
 
 ## Readers closed by WP5 part 2-r2a
