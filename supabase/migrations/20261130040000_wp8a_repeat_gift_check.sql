@@ -33,7 +33,9 @@
 --    (host, ..., decision). Under the same lock: a key that already began a
 --    gift replays it; clear refuses repeat_check_stale when a recorded match,
 --    a late-payment case or a first send whose outcome is unknown now exists
---    for the login's own gifts (the gifts and their requests locked FOR SHARE); confirmed_repeat and
+--    for the login's own gifts (their requests and then the gifts locked FOR
+--    SHARE: the request row first and the intake row second, the order every
+--    writer of both keeps, docs/security/tenant-guard.md); confirmed_repeat and
 --    confirmed_unchecked need the unexpired pause row of this key, login and
 --    terms with the matching outcome (repeat_check_missing, _expired,
 --    _mismatch otherwise, 22023, nothing written). It then begins the gift
@@ -701,18 +703,6 @@ BEGIN
     END IF;
 
     PERFORM 1
-       FROM public.donations AS d
-       JOIN public.donation_intake_contacts AS c
-         ON c.tenant_id = d.tenant_id
-        AND c.donation_id = d.id
-      WHERE d.tenant_id = p_tenant_id
-        AND d.intake_format = 'line_based'
-        AND d.created_at >= v_now - INTERVAL '24 hours'
-        AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
-      ORDER BY d.id
-        FOR SHARE OF d;
-
-    PERFORM 1
        FROM public.donation_saga_outbox AS o
        JOIN public.donations AS d
          ON d.tenant_id = o.tenant_id
@@ -727,6 +717,18 @@ BEGIN
         AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
       ORDER BY o.id
         FOR SHARE OF o;
+
+    PERFORM 1
+       FROM public.donations AS d
+       JOIN public.donation_intake_contacts AS c
+         ON c.tenant_id = d.tenant_id
+        AND c.donation_id = d.id
+      WHERE d.tenant_id = p_tenant_id
+        AND d.intake_format = 'line_based'
+        AND d.created_at >= v_now - INTERVAL '24 hours'
+        AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
+      ORDER BY d.id
+        FOR SHARE OF d;
 
     SELECT d.id
       INTO v_stale
