@@ -76,18 +76,20 @@ person meets changes: the provider's mail, the browser's sign-up,
 
 4. **Recovery at the landing step.** Pressing the link proves the mailbox; the
    password is typed only at the landing step (ruling D4). Saving it unseals
-   the token, redeems it with the provider, and confirms the landing only once
-   that session stands, so an outage before then can be tried again. It then
-   saves the password through that session, uses the landing and advances the
-   epoch, and signs the person in afresh on the surface they asked from. A
-   password the provider refuses is asked for again with its true reason; an
-   outage reads as an outage and keeps the landing. Whatever fails after the
-   save, the recovery session ends, the landing cookie is cleared and the epoch
-   advances. A session the provider verified is kept sealed under the landing
-   until the landing is confirmed (`public.stash_protected_landing_session`), so
-   a failed session write is tried again without the spent token. The step
-   that signs the person in marks the shared origin's session change, as every
-   sign-in does.
+   the token and redeems it with the provider; the session the provider
+   verifies is kept sealed under the landing
+   (`public.stash_protected_landing_session`) and held only on the server, never
+   written to the browser, so a refusal or an outage leaves no session there
+   and the same landing can be tried again without the spent token; a stash the
+   records refuse stops the step at once. The password is saved through that
+   session first; only then is the landing confirmed and used, the epoch
+   advanced, the verified session ended, and the person signed in afresh on the
+   surface they asked from, which marks the shared origin's session change as
+   every sign-in does. A password the provider refuses is asked for again with
+   its true reason; an outage reads as an outage and keeps the landing.
+   Whatever fails after the save, the landing cookie is cleared and the epoch
+   advances; a landing the records refuse after the save ends the verified
+   session.
 
 5. **Asking for a link.** `POST <surface base>/api/auth/recovery` answers
    known, unknown and unconfirmed addresses with one body and status, decided
@@ -129,29 +131,39 @@ person meets changes: the provider's mail, the browser's sign-up,
    asked and again when the link is stored; the provider's sign-up token is
    made with a random password no one keeps, and a confirmed address gets no
    token and no mail. Pressing the link proves the mailbox; the landing step
-   asks for the password, redeems the token, saves the password typed there and
-   signs the person in, so whatever password an unconfirmed login held before
-   is gone, and a landing left unfinished confirms nothing and sets nothing.
+   asks for the password, redeems the token, first replaces whatever password
+   the login held with one no one keeps, then saves the password typed there and
+   signs the person in. So a squatter's earlier password is gone even when the
+   typed one is refused, and a landing left unfinished before the token is
+   redeemed confirms nothing and sets nothing.
    The register screen asks for the address alone with the switch on. It asks
    no names: a name typed before the press would be applied to the login, and
    the person's session cannot write the profile.
 
 9. **Invitations.** With the switch on, inviting a member or a worker first
-   needs the organization's ready sender, then mails the invitation from it as
-   an `invitation` doorway link on the organization's home name for the
-   invited surface, read from the stored name of the invitation's own
-   organization by the invitation's selector
-   (`public.invitation_home_generation`), never from a request. Staff get no link, only whether it was mailed. A link
+   needs the organization's ready sender and a home name ready for the invited
+   surface (active for missionaries; ready or active for staff), checked before
+   any row is written (ruling Q1). It then mails the invitation from that sender
+   as an `invitation` doorway link on that home name, read from the stored home
+   of the verified name's organization by the name's generation
+   (`public.name_home_generation`). Staff get no link, only whether it was
+   mailed. Every step of the link, from the press to the confirmation, refuses
+   it once its invitation is revoked or lapsed, before any provider call, unless
+   its recipient accepted it after the link was issued. A link
    goes only to an address holding a live emailed invitation of the surface's
    role in the organization, to the login that address has; a new address gets
    an unconfirmed login whose token is dropped. The link seals the invitation's
-   own selector and verifier. At the landing step a login still awaiting
-   confirmation types a password: a fresh sign-up token is redeemed there, the
-   invitation is accepted as that login with the organization named
-   (`accept_membership_invitation`, the accept route's own call), and only then
-   is the landing confirmed and the password saved. An existing login is asked
-   to sign in in that browser and open the link again, then only to accept; its
-   password is never touched.
+   own selector and verifier, and lives up to seven days, ending with its
+   invitation. At the landing step a login still awaiting confirmation types a
+   password: a fresh sign-up token is redeemed there, the earlier password is
+   replaced with one no one keeps, the typed one is saved, and only then is the
+   invitation accepted as that login with the organization named
+   (`accept_membership_invitation`, the accept route's own call) and the landing
+   confirmed and used. A refused password or invitation grants nothing and
+   leaves no session in the browser. An existing login is asked to sign in in
+   that browser and open the link again, then only to accept; its password is
+   never touched. A membership the login already holds is refused, not taken
+   as an acceptance.
 
 ## Consequences
 
