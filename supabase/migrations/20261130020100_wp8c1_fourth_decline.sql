@@ -27,10 +27,10 @@
 -- 'closed' only when Core knows nothing was taken: a cancellation of its
 -- PaymentIntent was observed, its cancel request was performed by the
 -- provider (linked), or no PaymentIntent was ever created (its create
--- request refused or abandoned). A gift that is closed in Core but whose
+-- request refused, abandoned, or dead-lettered with its outcome known: never
+-- performed). A gift that is closed in Core but whose
 -- PaymentIntent may still be paid (abandoned by the fourth decline, the
--- sweep or staff with its cancel not yet confirmed, or a create request
--- dead-lettered with its outcome unknown) answers 'unconfirmed', and the
+-- sweep or staff with its cancel not yet confirmed) answers 'unconfirmed', and the
 -- intake answers 409 payment_unconfirmed: the page keeps the key and starts
 -- no new gift. 'paid' wins over both, as before.
 --
@@ -1394,6 +1394,7 @@ DECLARE
   v_number INTEGER;
   v_operation UUID;
   v_operation_status TEXT;
+  v_operation_unknown BOOLEAN;
   v_replay RECORD;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -1805,8 +1806,8 @@ BEGIN
    WHERE d.tenant_id = p_tenant_id
      AND d.id = v_existing.donation_id;
 
-  SELECT o.id, o.status
-    INTO v_operation, v_operation_status
+  SELECT o.id, o.status, o.outcome_unknown
+    INTO v_operation, v_operation_status, v_operation_unknown
     FROM public.donation_saga_outbox AS o
    WHERE o.tenant_id = p_tenant_id
      AND o.donation_id = v_existing.donation_id
@@ -1855,6 +1856,9 @@ BEGIN
                          )
                       OR (v_replay.stripe_payment_intent_id IS NULL
                           AND v_operation_status IN ('refused', 'abandoned'))
+                      OR (v_replay.stripe_payment_intent_id IS NULL
+                          AND v_operation_status = 'dead_letter'
+                          AND v_operation_unknown IS FALSE)
                     THEN 'closed'
                     WHEN v_replay.status = 'abandoned'
                       OR v_operation_status IN ('refused', 'dead_letter', 'abandoned')
