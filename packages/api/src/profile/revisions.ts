@@ -19,6 +19,7 @@ type PublicPatch = {
   tagline?: string | null;
   displayName?: string | null;
   avatarUrl?: string | null;
+  submitPublicProfile?: boolean;
 };
 
 export async function readOwnProfileRevision(
@@ -80,14 +81,15 @@ export async function submitProfileChanges(
     patch.tagline !== undefined ||
     patch.displayName !== undefined ||
     patch.avatarUrl !== undefined;
-  if (
-    !hasPublicPatch ||
-    (previous?.review_state !== "withdrawn" &&
-      story === (previous?.story ?? null) &&
-      tagline === (previous?.tagline ?? null) &&
-      name === (previous?.display_name ?? null) &&
-      assetId === previousPhoto)
-  )
+  const previousStory = previous?.story?.trim() || null;
+  const previousTagline = previous?.tagline?.trim() || null;
+  const previousName = previous?.display_name?.trim() || null;
+  const publicChanged =
+    story !== previousStory ||
+    tagline !== previousTagline ||
+    name !== previousName ||
+    assetId !== previousPhoto;
+  if (!patch.submitPublicProfile && (!hasPublicPatch || !publicChanged))
     return previous;
   const session = await createRequestSessionClient(
     request,

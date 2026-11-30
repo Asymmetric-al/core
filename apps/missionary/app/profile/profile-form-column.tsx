@@ -61,6 +61,8 @@ export type ProfileFormColumnProps = {
   initials: string;
   updateProfile: (field: keyof ProfileData, value: string) => void;
   onSave: () => void | Promise<void>;
+  onSubmitPublicProfile?: () => void | Promise<void>;
+  isSaving?: boolean;
   onWithdraw?: () => void | Promise<void>;
   isWithdrawing?: boolean;
 };
@@ -75,6 +77,8 @@ export function ProfileFormColumn({
   initials,
   updateProfile,
   onSave,
+  onSubmitPublicProfile,
+  isSaving = false,
   onWithdraw,
   isWithdrawing = false,
 }: ProfileFormColumnProps) {
@@ -137,6 +141,20 @@ export function ProfileFormColumn({
                     onClick={() => void onWithdraw()}
                   >
                     {isWithdrawing ? "Withdrawing…" : "Withdraw revision"}
+                  </Button>
+                ) : onSubmitPublicProfile &&
+                  (profile.reviewState === "withdrawn" ||
+                    profile.reviewState === "rejected") ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={readOnly || isSaving}
+                    focusableWhenDisabled
+                    aria-describedby={readOnlyNoticeId}
+                    onClick={() => void onSubmitPublicProfile()}
+                  >
+                    {isSaving ? "Submitting…" : "Submit for review"}
                   </Button>
                 ) : null}
               </div>

@@ -38,6 +38,7 @@ const profilePatchSchema = z
     avatarUrl: z.string().min(1).max(2048).nullable().optional(),
     coverUrl: z.string().url().nullable().optional(),
     socialLinks: z.record(z.string(), z.unknown()).optional(),
+    submitPublicProfile: z.boolean().optional(),
   })
   .strict();
 

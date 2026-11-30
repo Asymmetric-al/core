@@ -126,6 +126,7 @@ type ProfilePageViewModel = {
   setPreviewMode: (value: React.SetStateAction<PreviewMode>) => void;
   updateProfile: (field: keyof ProfileData, value: string) => void;
   handleSave: () => Promise<void>;
+  handleSubmitPublicProfile: () => Promise<void>;
   handleWithdraw: () => Promise<void>;
   handleDiscard: () => void;
 };
@@ -253,6 +254,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveInFlightRef = useRef(false);
   const saveQueuedRef = useRef(false);
   const saveCancelledRef = useRef(false);
+  const submitPublicRef = useRef(false);
   const [notSetUpBySave, setNotSetUpBySave] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const withdrawInFlightRef = useRef(false);
@@ -384,6 +386,8 @@ export function useProfilePageView(): ProfilePageViewModel {
         const requestId = ++saveRequestIdRef.current;
         // fetchResult never throws, so no try/finally is needed here (the React
         // Compiler cannot lower those yet); HTTP error payloads arrive as data.
+        const submitPublicProfile = submitPublicRef.current;
+        submitPublicRef.current = false;
         const result = await fetchResult("/api/profile", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -404,6 +408,7 @@ export function useProfilePageView(): ProfilePageViewModel {
               youtube: snapshot.youtube,
               website: snapshot.website,
             },
+            ...(submitPublicProfile ? { submitPublicProfile: true } : {}),
           }),
         });
 
@@ -495,6 +500,11 @@ export function useProfilePageView(): ProfilePageViewModel {
     ],
   );
 
+  const handleSubmitPublicProfile = useCallback(async () => {
+    submitPublicRef.current = true;
+    await handleSave();
+  }, [handleSave]);
+
   const handleWithdraw = useCallback(async () => {
     if (!canWrite || !isCurrent() || withdrawInFlightRef.current) return;
     const current = originalProfileRef.current;
@@ -585,6 +595,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     setPreviewMode,
     updateProfile,
     handleSave,
+    handleSubmitPublicProfile,
     handleWithdraw,
     handleDiscard,
   };

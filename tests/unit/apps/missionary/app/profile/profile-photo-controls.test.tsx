@@ -34,6 +34,7 @@ function show(
   extra: {
     revisionId?: string;
     onWithdraw?: () => void;
+    onSubmitPublicProfile?: () => void;
     isWithdrawing?: boolean;
   } = {},
 ) {
@@ -50,6 +51,7 @@ function show(
       initials="JH"
       updateProfile={vi.fn()}
       onSave={vi.fn()}
+      onSubmitPublicProfile={extra.onSubmitPublicProfile}
       onWithdraw={extra.onWithdraw}
       isWithdrawing={extra.isWithdrawing}
     />,
@@ -106,3 +108,13 @@ it.each(["rejected", "withdrawn", ""] as const)(
     ).toBeNull();
   },
 );
+
+it("offers an explicit Submit for review control when withdrawn or rejected", () => {
+  const onSubmitPublicProfile = vi.fn();
+  show("", "withdrawn", {
+    revisionId: "50000000-0000-4000-8000-000000000001",
+    onSubmitPublicProfile,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+});
