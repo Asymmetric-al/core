@@ -155,21 +155,24 @@ describe("mission control automation POST route", () => {
     expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
   });
 
-  it("rejects unsupported contribution execution actions before calling the store", async () => {
-    const POST = await loadPostRoute();
+  it.each(["refund", "stripe_replay"])(
+    "rejects unsupported %s contribution execution before calling the store (AL-2681 part C-2b fix round F1: stripe_replay is retired)",
+    async (actionType) => {
+      const POST = await loadPostRoute();
 
-    const response = await POST(
-      createJsonRequest({
-        rule: {
-          ...validAutomationRule,
-          actions: [{ kind: "contribution_action", actionType: "refund" }],
-        },
-      }),
-    );
+      const response = await POST(
+        createJsonRequest({
+          rule: {
+            ...validAutomationRule,
+            actions: [{ kind: "contribution_action", actionType }],
+          },
+        }),
+      );
 
-    expect(response.status).toBe(400);
-    expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(400);
+      expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not pass client-supplied activation readiness to the store", async () => {
     const POST = await loadPostRoute();

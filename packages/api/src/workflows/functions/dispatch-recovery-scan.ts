@@ -1,3 +1,4 @@
+import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -22,7 +23,15 @@ export const dispatchRecoveryScan = inngest.createFunction(
     return await step.run("scan-dispatch-ledger", async () => {
       try {
         const client = requireWorkflowAdminClient("workflow_recovery");
-        return await runDispatchRecoveryScan({ client });
+        const [dispatch, refunds] = await Promise.all([
+          runDispatchRecoveryScan({ client }).then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          ),
+          sweepAgedPendingContributionRefunds({ supabaseAdmin: client }),
+        ]);
+        if (!dispatch.ok) throw dispatch.error;
+        return { ...dispatch.value, refunds };
       } finally {
         await trimEndedSignInWindows();
       }

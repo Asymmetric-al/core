@@ -10,7 +10,6 @@ export const AUTOMATION_CONTRIBUTION_ACTION_TYPES = [
   "designation_correction",
   "fund_correction",
   "payment_state_correction",
-  "stripe_replay",
 ] as const satisfies readonly ContributionActionType[];
 
 // Donor notifications can describe provider-backed outcomes without granting

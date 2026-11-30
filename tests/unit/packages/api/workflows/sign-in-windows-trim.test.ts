@@ -16,6 +16,15 @@ vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
 vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
   trimSignInWindows: state.trim,
 }));
+vi.mock(
+  "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep",
+  () => ({
+    sweepAgedPendingContributionRefunds: async () => ({
+      scanned: 0,
+      outcomes: [],
+    }),
+  }),
+);
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
@@ -32,19 +41,22 @@ async function oneTick() {
 }
 
 describe("the sign-in limits' ended windows go on a schedule that already runs (AL-2671 N4, Y8)", () => {
-  it("trims them within one tick of the half-hourly dispatch recovery scan, in the same step", async () => {
+  it("trims them within one tick of the half-hourly dispatch recovery scan, in the same step (AL-2681 part C-2b fix round F2: the tick's result also carries the aged pending refund sweep)", async () => {
     const { result } = await oneTick();
     expect(state.trim).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ retried: 0 });
+    expect(result).toEqual({
+      retried: 0,
+      refunds: { scanned: 0, outcomes: [] },
+    });
   });
 
-  it("a trim that fails does not fail the scan, and is logged with a countable code", async () => {
+  it("a trim that fails does not fail the scan, and is logged with a countable code (AL-2681 part C-2b fix round F2: the result also carries the refund sweep)", async () => {
     state.trim.mockRejectedValueOnce(new Error("unavailable"));
     const errors = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
     const { result } = await oneTick();
-    expect(result).toEqual({ retried: 0 });
+    expect(result).toMatchObject({ retried: 0 });
     expect(JSON.stringify(errors.mock.calls)).toContain(
       "sign_in_windows_trim_failed",
     );
