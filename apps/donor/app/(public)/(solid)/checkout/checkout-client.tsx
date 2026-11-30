@@ -95,6 +95,7 @@ type Outcome = {
   signInOnly?: boolean;
   cancelled?: boolean;
   key?: string;
+  wayBack?: boolean;
 };
 
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
@@ -296,6 +297,8 @@ function GiveForm(props: {
     null,
   );
   const openRepeatKey = useRef<string | null>(null);
+  const giveRef = useRef<HTMLButtonElement>(null);
+  const focusGive = useRef(false);
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
   const signedIn = props.mode === "signed_in";
@@ -421,6 +424,9 @@ function GiveForm(props: {
 
   useEffect(() => {
     openRepeatKey.current = repeat?.key ?? null;
+    if (repeat || !focusGive.current) return;
+    focusGive.current = false;
+    giveRef.current?.focus();
   }, [repeat]);
 
   const termsKey = JSON.stringify([
@@ -445,6 +451,7 @@ function GiveForm(props: {
   const stopRepeat = () => {
     if (!repeat) return;
     openRepeatKey.current = null;
+    focusGive.current = true;
     setRepeat(null);
     void forgetGiftKey(
       safeStorage("local"),
@@ -455,6 +462,7 @@ function GiveForm(props: {
     setOutcome({
       notice: { tone: "info", text: CHECKOUT_WORDS.repeatStopped },
       final: false,
+      wayBack: true,
     });
   };
 
@@ -691,6 +699,11 @@ function GiveForm(props: {
         event.preventDefault();
         void give();
       }}
+      onKeyDown={(event) => {
+        if (!repeat || event.key !== "Escape") return;
+        event.preventDefault();
+        stopRepeat();
+      }}
     >
       {signedIn ? (
         <div className="flex flex-col items-start gap-2">
@@ -764,6 +777,17 @@ function GiveForm(props: {
             role="none"
           >
             <AlertDescription>{shown.notice.text}</AlertDescription>
+            {shown.wayBack && props.config.wayBackHost ? (
+              <div className="mt-3">
+                <a
+                  className="text-sm underline"
+                  href={`https://${props.config.wayBackHost}`}
+                  rel="noreferrer"
+                >
+                  Back to {props.config.wayBackHost}
+                </a>
+              </div>
+            ) : null}
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Link className="text-sm underline" href={props.signInHref}>
@@ -797,6 +821,7 @@ function GiveForm(props: {
         />
       ) : null}
       <Button
+        ref={giveRef}
         type="submit"
         disabled={
           busy || !stripe || !elements || !props.amountValid || repeat !== null

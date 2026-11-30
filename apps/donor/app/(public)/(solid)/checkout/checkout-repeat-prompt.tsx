@@ -33,11 +33,6 @@ export function CheckoutRepeatPrompt(props: {
       aria-labelledby={titleId}
       tabIndex={-1}
       className="scroll-mt-28 outline-none"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        props.onStop();
-      }}
     >
       <Alert variant="default" role="none">
         <AlertTitle id={titleId}>{props.title}</AlertTitle>
