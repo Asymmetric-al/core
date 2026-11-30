@@ -401,6 +401,7 @@ const REAL_DATABASE_FILES = [
     "issue-2679/site-presentations.realstack",
     "issue-2680/images.realstack",
     "issue-2680/post-key-lock.realstack",
+    "issue-2680/profile.realstack",
     "issue-2680/review-fixes.realstack",
     "issue-2680/review-migration.realstack",
     "issue-2680/review-races.realstack",

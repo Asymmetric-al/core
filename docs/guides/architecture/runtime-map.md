@@ -203,6 +203,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
 | admin      | `/api/admin/posts/[postId]`                                    | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
 | admin      | `/api/admin/posts/[postId]/review`                             | Node.js (no `runtime` segment export) | Request-scoped review command (updates.review)                          |
+| admin      | `/api/admin/profile-revisions`                                 | Node.js (no `runtime` segment export) | Request-scoped profile revision review (`updates.review`)               |
 | admin      | `/api/admin/publication-policies`                              | Node.js (no `runtime` segment export) | Request-scoped publication policy (staff)                               |
 | admin      | `/api/admin/sites`                                             | Node.js (no `runtime` segment export) | Caller-token Sites read and create (`withOperation`)                    |
 | admin      | `/api/admin/sites/brand`                                       | Node.js (no `runtime` segment export) | Caller-token donor account name (`withOperation`)                       |
@@ -362,9 +363,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/withdraw`                                 | Node.js (no `runtime` segment export) | Request-scoped own-ministry withdrawal                                  |
 | missionary | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
+| missionary | `/api/profile/withdraw`                                        | Node.js (no `runtime` segment export) | Request-scoped own-ministry profile revision withdrawal                 |
 | missionary | `/api/updates/media/start`                                     | Node.js (no `runtime` segment export) | Start an own-ministry image upload                                      |
 | missionary | `/api/updates/media/finalize`                                  | Node.js (no `runtime` segment export) | Finalize an own-ministry image upload                                   |
-| missionary | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
 
 AL-2681 retired admin `/api/donate/outbox` (part C-2a) and `/api/webhooks/stripe` on all three
 apps (part C-2b); donor `/api/donations` answers `GET` only.

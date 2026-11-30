@@ -9,6 +9,8 @@ import {
   type GivingPreferences,
 } from "./redaction";
 
+import type { RawProfileForPublic } from "../public-giving/types";
+
 const SETTLED_DONATION_STATUSES = new Set([
   "completed",
   "succeeded",
@@ -23,23 +25,24 @@ export type MissionaryPortalProfileRow = {
   full_name: string | null;
   display_name: string | null;
   phone: string | null;
-  avatar_url: string | null;
+  avatar_url?: string | null;
 };
 
 export type MissionaryPortalMissionaryRow = {
   id: string;
   tenant_id: string;
   profile_id: string;
-  bio: string | null;
+  worker_public_profile?: RawProfileForPublic | null;
+  bio?: string | null;
   mission_field: string | null;
   funding_goal: number | null;
   current_funding: number | null;
-  tagline: string | null;
+  tagline?: string | null;
   location: string | null;
   phone: string | null;
   timezone: string | null;
   region: string | null;
-  cover_url: string | null;
+  cover_url?: string | null;
   social_links: Record<string, unknown> | null;
 };
 
@@ -490,15 +493,17 @@ export function buildMissionaryPortalSnapshot(input: {
       displayName,
       email: input.profile.email,
       phone: input.profile.phone || input.missionary.phone,
-      avatarUrl: input.profile.avatar_url,
+      avatarUrl: custodyImagePath(
+        input.missionary.worker_public_profile?.photo_url,
+      ),
     },
     publicPage: {
       missionaryId: input.missionary.id,
-      tagline: input.missionary.tagline,
-      bio: input.missionary.bio,
+      tagline: input.missionary.worker_public_profile?.tagline ?? null,
+      bio: input.missionary.worker_public_profile?.story ?? null,
       missionField: input.missionary.mission_field,
       location: input.missionary.location,
-      coverUrl: input.missionary.cover_url,
+      coverUrl: null,
       socialLinks: input.missionary.social_links ?? {},
     },
     support: {

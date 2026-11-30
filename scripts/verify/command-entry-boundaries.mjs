@@ -67,7 +67,23 @@ const saveMinistryUpdate =
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
 const saveMinistryUpdateReason =
   "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument";
+const submitProfileRevision =
+  "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
+const submitProfileRevisionReason =
+  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds.";
+const withdrawOwnProfileRevision =
+  "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)";
+const withdrawOwnProfileRevisionReason =
+  "AL-2680 WP7 Profile: the live missionary withdraws only their own submitted or approved revision, under the same Party lock and without a reason. The action records the actor and assignment.";
 export const reviewedOwnMinistry = Object.freeze({
+  [withdrawOwnProfileRevision]: Object.freeze({
+    reason: withdrawOwnProfileRevisionReason,
+    digest: "319cbe99c86e6671d511adfe0b45df81ea4d2d9842d7deac2baad1dc7e1637d9",
+  }),
+  [submitProfileRevision]: Object.freeze({
+    reason: submitProfileRevisionReason,
+    digest: "6bda89acda68f4af0da021982261c489d3cdbcddf04fbe572920672183a1c903",
+  }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
     digest: "588e2384e5460c008f250a6be37fde3c1e0a8f51441d8597cef8917514260d7f",
@@ -90,6 +106,14 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
 });
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: withdrawOwnProfileRevision,
+    reason: withdrawOwnProfileRevisionReason,
+  }),
+  Object.freeze({
+    function: submitProfileRevision,
+    reason: submitProfileRevisionReason,
+  }),
   Object.freeze({
     function: submitMinistryUpdate,
     reason: submitMinistryUpdateReason,

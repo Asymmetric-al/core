@@ -13,9 +13,7 @@ const NAME_COLUMNS = new Set([
 ]);
 const AUTHOR_COLUMNS = new Set(["id", "avatar_url"]);
 const MISSION_CONTROL = [/^apps\/admin\//, /^packages\/api\/src\/admin\//];
-const ALLOWLIST: { file: string; owner: string }[] = [
-  { file: "packages/api/src/public-giving/columns.ts", owner: "WP7" },
-];
+const ALLOWLIST: { file: string; owner: string }[] = [];
 const RESOLVE_EXTS = ["", ".ts", ".tsx", ".mts", ".mjs", ".js", "/index.ts"];
 
 type Item = {

@@ -27,16 +27,8 @@ export const FORBIDDEN_PUBLIC_COLUMNS: readonly string[] = [
   "last_name",
 ];
 
-/**
- * Public missionary select. Joins ONLY public-safe profile fields
- * (display_name / first_name for a title, avatar_url for the image).
- * NOTE: runtime feasibility (anon RLS / a public-read endpoint / a `is_public`
- * flag / tenant resolution) is a separate, unresolved architecture decision —
- * see the Item 3a wiring note. This constant only fixes the column contract.
- */
 export const PUBLIC_WORKER_SELECT =
-  "id, tagline, bio, mission_field, location, current_funding, funding_goal, " +
-  "profile:profiles!profile_id(display_name, first_name, avatar_url)";
+  "id, worker_public_name, worker_public_profile, mission_field, location, current_funding, funding_goal";
 
 /** Public post (field update) select — content + engagement counts + media only. */
 export const PUBLIC_POST_SELECT =

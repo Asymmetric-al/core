@@ -112,6 +112,47 @@ export function useModerationFeed() {
   return { posts, review, comments, policies };
 }
 
+export interface ModerationProfileWorker {
+  display_name: string;
+  public_alias: string | null;
+  security_level: "standard" | "sensitive" | "restricted" | "high_risk";
+  security_level_source: "manual" | "country_default" | "unreviewed_default";
+  do_not_publish: boolean;
+}
+
+export interface ModerationProfile {
+  id: string;
+  ministry_assignment_id: string;
+  display_name: string | null;
+  story: string | null;
+  tagline: string | null;
+  photo_asset_id: string | null;
+  review_state: "submitted" | "approved" | "rejected" | "withdrawn";
+  worker?: ModerationProfileWorker | null;
+}
+
+export function useProfileReviews(offset: number) {
+  const { tenant, user, role } = useMC();
+  return useQuery({
+    queryKey: [
+      "moderation",
+      tenant?.id,
+      user?.id,
+      user?.role,
+      role,
+      "profiles",
+      offset,
+    ],
+    retry: false,
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      getJson<{ revisions: ModerationProfile[]; hasMore: boolean }>(
+        `/api/admin/profile-revisions?offset=${offset}`,
+        signal,
+      ),
+  });
+}
+
 export function authorName(author: ModerationAuthor | null) {
   return (
     author?.full_name?.trim() ||
@@ -123,11 +164,13 @@ export function authorName(author: ModerationAuthor | null) {
 export const ModerationNotice = createContext<{
   announce: (key: string, notice: string) => void;
   settle: (key: string) => void;
-  begin: (key: string) => () => boolean;
+  dialogVisibility: (id: string, visible: boolean) => void;
+  begin: (key: string) => { latest: () => boolean; report: () => boolean };
 }>({
   announce: () => undefined,
   settle: () => undefined,
-  begin: () => () => true,
+  dialogVisibility: () => undefined,
+  begin: () => ({ latest: () => true, report: () => true }),
 });
 
 type Sent = { status: number | null; error: string | null; unknown: boolean };
@@ -191,7 +234,7 @@ export function useModerationActions() {
     reason?: string,
   ): Promise<Sent> => {
     const key = `post:${post.id}`;
-    const latest = notices.begin(key);
+    const request = notices.begin(key);
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
       "POST",
@@ -204,19 +247,21 @@ export function useModerationActions() {
           },
       "Nothing was changed. Reload the update and try again.",
     );
-    if (!latest()) {
-      await refresh();
-      return { status: null, error: null, unknown: false };
-    }
-    if (sent.unknown)
+    if (sent.unknown && request.report())
       notices.announce(
         key,
         `Couldn’t confirm whether your decision on “${post.name}” went through. Check the update before you try again.`,
       );
-    else if (sent.status !== null && (sent.status < 300 || sent.status === 409))
+    else if (
+      sent.status !== null &&
+      (sent.status < 300 || sent.status === 409) &&
+      request.report()
+    )
       notices.settle(key);
     await refresh();
-    return sent;
+    return request.latest()
+      ? sent
+      : { status: null, error: null, unknown: false };
   };
   return {
     review: async (
@@ -235,35 +280,59 @@ export function useModerationActions() {
             : null,
       };
     },
+    decideProfile: async (
+      revision: ModerationProfile,
+      decision: "approve" | "reject" | "withdraw",
+      reason?: string,
+    ) => {
+      const key = `profile:${revision.id}`;
+      const request = notices.begin(key);
+      const result = await sendJson(
+        "/api/admin/profile-revisions",
+        "POST",
+        { revisionId: revision.id, decision, reason },
+        "The profile decision failed.",
+      );
+      if (result.unknown && request.report())
+        notices.announce(
+          key,
+          `Couldn’t confirm your decision on ${revision.worker?.display_name?.trim() || revision.display_name || "this profile"}. Check its status before trying again.`,
+        );
+      else if (
+        result.status !== null &&
+        (result.status < 300 || result.status === 409) &&
+        request.report()
+      )
+        notices.settle(key);
+      await refresh();
+      return request.latest() ? result.error : null;
+    },
     setPolicy: async (
       policy: {
         ministryAssignmentId: string;
-        path: "update";
+        path: PublicationPolicy["path"];
         mode: PublicationMode;
         reason: string;
       },
       author: string,
     ) => {
-      const key = `policy:${policy.ministryAssignmentId}`;
-      const latest = notices.begin(key);
+      const key = `policy:${policy.ministryAssignmentId}:${policy.path}`;
+      const request = notices.begin(key);
       const sent = await sendJson(
         "/api/admin/publication-policies",
         "PUT",
         policy,
         "Nothing was changed. Reload the policy and try again.",
       );
-      if (!latest()) {
-        await refresh();
-        return null;
-      }
-      if (sent.unknown)
+      if (sent.unknown && request.report())
         notices.announce(
           key,
           `Couldn’t confirm whether your change to ${author}’s publication policy went through. Check the policy before you try again.`,
         );
-      else if (sent.status !== null && sent.status < 300) notices.settle(key);
+      else if (sent.status !== null && sent.status < 300 && request.report())
+        notices.settle(key);
       await refresh();
-      return sent.error;
+      return request.latest() ? sent.error : null;
     },
   };
 }

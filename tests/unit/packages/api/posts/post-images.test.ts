@@ -84,6 +84,8 @@ describe("WP7 2a: an update names custody images only, and readers are given not
 it.each([
   ["<p>&nbsp;<br></p>", false],
   ["<picture><source></picture>", false],
+  ["<video>Video fallback</video><audio>Audio fallback</audio>", false],
+  ["<!-- from <a<b --> <p>Real update</p>", true],
   ["<video></video><input type=image>", false],
   ["<img alt=it's>", false],
   ["<fo<fo<bar>o>o>", false],

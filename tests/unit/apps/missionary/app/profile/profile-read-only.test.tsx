@@ -45,6 +45,10 @@ const apiProfile = {
     last_name: "Lovelace",
     email: "ada@example.org",
     avatar_url: "",
+    public_revision: {
+      id: "50000000-0000-4000-8000-000000000001",
+      state: "submitted",
+    },
     missionary: {
       phone: "",
       location: "London",
@@ -128,7 +132,7 @@ it("makes every text field read-only once write access is revoked", async () => 
   const fields = within(form).getAllByRole<
     HTMLInputElement | HTMLTextAreaElement
   >("textbox");
-  expect(fields).toHaveLength(11);
+  expect(fields).toHaveLength(12);
   for (const field of fields) expect(field.readOnly).toBe(true);
   // The kept draft is still shown.
   expect(
@@ -151,13 +155,14 @@ it("keeps the photo uploads focusable but unusable, and says why", async () => {
   expect(document.activeElement).toBe(avatar);
   fireEvent.click(avatar);
 
-  const cover = screen.getByRole("button", { name: /Cover photo/ });
-  expect(cover.getAttribute("aria-disabled")).toBe("true");
-  expect(cover.tabIndex).toBe(0);
-  expect(describedBy(cover)).toContain(notice.id);
-  expect(describedBy(cover)).toHaveLength(2);
-  fireEvent.click(cover);
-  fireEvent.keyDown(cover, { key: "Enter" });
+  expect(screen.queryByRole("button", { name: /Cover photo/ })).toBeNull();
+
+  const withdraw = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Withdraw revision",
+  });
+  expect(withdraw.getAttribute("aria-disabled")).toBe("true");
+  expect(withdraw.disabled).toBe(false);
+  expect(describedBy(withdraw)).toContain(notice.id);
 
   await waitFor(() => expect(openPicker).not.toHaveBeenCalled());
 });

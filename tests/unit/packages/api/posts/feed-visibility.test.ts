@@ -139,6 +139,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       {
         id: "post-1",
         post_author_public_name: "Cedar",
+        post_author_photo: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
         author: { id: "profile-9", avatar_url: "https://img.test/a.png" },
       },
       {
@@ -161,7 +162,10 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       expect.objectContaining({
         id: "post-1",
         post_author_public_name: "Cedar",
-        author: { id: "profile-9", avatar_url: "https://img.test/a.png" },
+        author: {
+          id: "profile-9",
+          avatar_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+        },
       }),
       expect.objectContaining({
         id: "post-2",
@@ -296,7 +300,7 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
 
 it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
   const content =
-    '<p style="color:red">News <strong>today</strong><video></video></p>';
+    '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
   const expected = "<p>News <strong>today</strong></p>";
   s.getAuthContext.mockResolvedValue(signedIn("missionary"));
   const response = await POST(

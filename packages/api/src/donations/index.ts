@@ -6,7 +6,7 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { DONATION_WITH_PARTIES_SELECT } from "./select";
+import { DONATION_WITH_PARTIES_SELECT, giftWorker } from "./select";
 import { toErrorResponse } from "../shared/http-errors";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 
@@ -73,7 +73,16 @@ export async function GET(request: NextRequest) {
         { status: 500 },
       );
     }
-    return NextResponse.json({ donations: data });
+    const donations = (data ?? []).map((donation) => ({
+      ...donation,
+      missionary: donation.missionary
+        ? giftWorker(donation.missionary as unknown as Record<string, unknown>)
+        : null,
+    }));
+    return NextResponse.json(
+      { donations },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (e) {
     return toErrorResponse(e);
   }

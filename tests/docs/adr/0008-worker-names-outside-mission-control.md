@@ -388,7 +388,10 @@ the publishing effect of "Do not publish", which arrives with WP7:
 > comments (with no photo), updated receipts made from now on and receipt
 > PDFs downloaded again, and colleagues' Partners, Home, tasks, follow
 > requests and giving figures when this person gives to or follows a
-> colleague.
+> colleague. Their ministry updates leave every feed but their own and a
+> reviewer's, and the public site, at once, and return when the restriction
+> is lifted. Their public profile is withdrawn. Their story and photo need
+> fresh approval after a lift.
 >
 > **What it does not change.**
 >
@@ -397,19 +400,14 @@ the publishing effect of "Do not publish", which arrives with WP7:
 > 2. A fund named after the worker keeps its name. A restriction does not
 >    rename a fund; staff rename it.
 > 3. Notes staff typed on gift allocations stay as written.
-> 4. The worker's login photo on posts and gift rows, and photos or media
->    already attached to their posts, still show until a later publishing
->    update.
-> 5. Emails already sent cannot be recalled.
-> 6. A donor record entered without a link to this worker, and tasks or
+> 4. Emails already sent cannot be recalled.
+> 5. A donor record entered without a link to this worker, and tasks or
 >    notes colleagues wrote before, can still name them. The donor app's
->    data interface still returns their biography, mission field, funding
->    figures and login photo.
-> 7. A page already open elsewhere keeps what it shows until it reloads.
-> 8. A request already under way finishes with what it read.
-> 9. Turning on "Do not publish" saves the setting now, but does not hide
->    posts, profiles or giving pages yet; that enforcement comes in a later
->    publishing update.
+>    data interface still returns their mission field and funding figures.
+> 6. A page already open elsewhere keeps what it shows until it reloads.
+> 7. A request already under way finishes with what it read.
+
+_(Updated by AL-2680 WP7 pull requests 1, 2a and 2b: former item 4 on login photos and post media, biography/login photo in former item 6, and former item 9 on "Do not publish" enforcement for posts and profiles are closed.)_
 
 `tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts`
 T4 restricts a worker through the route and reads every surface r1, r2a and
@@ -418,7 +416,7 @@ one module, `worker-record.postgrest-fixture.ts`.
 
 ## Readers left open, with owners
 
-Thirteen were listed; WP5 part 2-r2b1 closed row 4, so twelve stay open. Short paths are under `packages/api/src/` (receipt files under
+Thirteen were listed; WP5 part 2-r2b1 closed row 4 and AL-2680 (WP7 pull requests 2a and 2b) closed rows 6 and 7 (and biography/login-photo reads in rows 11–12), so ten stay open. Short paths are under `packages/api/src/` (receipt files under
 `admin/contribution-operations/`, `staged-gifts.ts` under
 `admin/contributions/`); `handler.ts` is `packages/graphql/handler.ts`;
 `checkout-client.tsx` is under `apps/donor/app/(public)/(solid)/checkout/`.
@@ -441,20 +439,19 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4, so twelve stay open. Short p
    and updates the row, names no one, and lets a colleague link a task made
    before a restriction to the anonymous row after it. Owner: WP4b.
 6. **A restricted worker's photo (`profiles.avatar_url`) and post media,
-   outside comments.** Readers: the feed (`posts/select.ts:2` →
-   `posts/index.ts:53`, `packages/database/hooks/donor-feed-posts.ts:373-374`);
-   the donor portal (`donor-portal/service.ts:73,94` →
-   `model.ts:275,303,329`, `checkout-client.tsx:1540`); `/api/donations`
-   (`donations/select.ts:11`); GraphQL
-   (`handler.ts:262,281,303,332,536,814,854`, `:376,411,727`); public giving
-   (`public-giving/columns.ts:39`, `projection.ts:62`); and the `profiles`
-   bucket (`profile/image-url.ts:7`). Owners: WP7 (approved profile
-   revisions, WP6/WP7 private media custody, admitted media route; plan
-   `:345, :357-359, :1053-1054, :1066`); WP4b (GraphQL); WP14
-   (`private.party_restricted.real_photo_ref`; plan `:984, :1335`).
-7. **Public giving** (`public-giving/columns.ts:37-39`,
-   `projection.ts:36-66`): the one allowlist entry, no caller. Owner: WP7,
-   applying `worker_public_name`, the approved photo and `do_not_publish`.
+   outside comments**: closed for donor-facing readers by AL-2680 (WP7 pull
+   requests 2a and 2b). Feed authors, comments, donor portal, gift history,
+   `/api/donations`, public giving and GraphQL now read only approved
+   custody photos (`worker_public_profile`, `post_author_photo`,
+   `post_comment_author_names`) and approved update media uses, never
+   `profiles.avatar_url`; the missionary `profiles` bucket upload route is
+   retired. Remaining owner: WP14 (`private.party_restricted.real_photo_ref`;
+   plan `:984, :1335`).
+7. **Public giving** (`public-giving/columns.ts`, `projection.ts`): closed
+   by AL-2680 (WP7 pull request 2b). `toPublicWorker` and
+   `toPublicWorkerUpdate` now project `worker_public_name`, the approved
+   profile story/tagline/custody photo (`worker_public_profile`) and apply
+   `do_not_publish`.
 8. **The CMS template writer**
    (`apps/admin/src/cms/create-from-template-endpoint.ts:402-438`) puts a
    worker's profile name in a giving page's title and slug; nothing public
@@ -497,10 +494,13 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4, so twelve stay open. Short p
     `post_author_public_name` and no worker record, and the photo moves
     with WP7 (the approved photo or none).
 12. **GraphQL `Query.missionaries` and `Query.missionary`**
-    (`handler.ts:249-288`) show any member every worker's `bio`,
-    `mission_field`, `funding_goal`, `current_funding` and
-    `profile.avatar_url`, restricted included; no page calls them. Owners:
-    WP4b (handler), WP7 (`do_not_publish`, approved photo).
+    (`handler.ts:249-288`) still show `mission_field`, `funding_goal` and
+    `current_funding`; no page calls them. AL-2680 (WP7 pull request 2b)
+    closed `bio` and `avatarUrl`: both now read approved
+    `worker_public_profile` only (withheld for restricted, high-risk and
+    `do_not_publish` workers, never unreviewed `missionaries.bio` or
+    `profiles.avatar_url`), and `worker_public_name` applies
+    `do_not_publish`. Remaining owner: WP4b (handler).
 13. **The `missionary_name` merge tags** (`packages/email/merge-tags.ts:157`,
     `packages/config/pdf-studio.ts:301-303`): not a reader today, since no
     code fills them; whoever wires them reads `worker_public_name`. Owner:

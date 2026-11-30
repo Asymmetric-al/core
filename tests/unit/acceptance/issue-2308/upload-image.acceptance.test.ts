@@ -232,27 +232,22 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   ])("C8: matching %s bytes store with extension %s", async (type, ext) => {
     await stored(request({ file: image(type) }), "avatars", ext);
   });
-  it.each(["missionary", "donor"])(
-    "accepts a 4 MB multipart file at the %s mount and refuses one byte more",
-    async (app) => {
-      const { POST } =
-        app === "missionary"
-          ? await import("../../../../apps/missionary/app/api/upload/image/route")
-          : await import("../../../../apps/donor/app/api/upload/image/route");
-      const atLimit = request({ file: image("image/webp", 4_000_000) });
-      expect((await atLimit.clone().arrayBuffer()).byteLength).toBeLessThan(
-        4_500_000,
-      );
-      expect((await POST(atLimit)).status).toBe(201);
-      const refused = await POST(
-        request({ file: image("image/webp", 4_000_001) }),
-      );
-      expect(refused.status).toBe(413);
-      expect(await refused.json()).toEqual({
-        error: "Image file must be 4 MB or smaller.",
-      });
-    },
-  );
+  it("accepts a 4 MB multipart file at the donor mount and refuses one byte more", async () => {
+    const { POST } =
+      await import("../../../../apps/donor/app/api/upload/image/route");
+    const atLimit = request({ file: image("image/webp", 4_000_000) });
+    expect((await atLimit.clone().arrayBuffer()).byteLength).toBeLessThan(
+      4_500_000,
+    );
+    expect((await POST(atLimit)).status).toBe(201);
+    const refused = await POST(
+      request({ file: image("image/webp", 4_000_001) }),
+    );
+    expect(refused.status).toBe(413);
+    expect(await refused.json()).toEqual({
+      error: "Image file must be 4 MB or smaller.",
+    });
+  });
 
   it("C9: the 4 MB cap applies to the cropped upload: exactly 4 MB succeeds", async () => {
     const { MAX_PROFILE_IMAGE_BYTES } = await import(

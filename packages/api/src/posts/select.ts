@@ -12,7 +12,7 @@ export interface FeedPostRow extends Record<string, unknown> {
 }
 
 export const FEED_POST_AUTHOR_SELECT =
-  "id, author:profiles!missionary_id(id, avatar_url), post_author_public_name";
+  "id, author:profiles!missionary_id(id), post_author_public_name, post_author_photo";
 
 function custodyMedia(media: unknown): unknown {
   if (!Array.isArray(media)) return media;
