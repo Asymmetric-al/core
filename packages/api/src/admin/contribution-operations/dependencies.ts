@@ -37,9 +37,9 @@ export function createContributionActionDependencies(
           providerRefundId: linkInput.providerReferenceId,
         });
       } catch {
-        // The durable link is the recovery boundary. A transient provider read
-        // must not make an action retry create a second correction; the bounded
-        // aged-pending sweep will retry this same linked attempt.
+        // The durable link is the recovery boundary: a failed read must not make a
+        // retry create a second correction; the dispatch recovery scan's aged
+        // pending refund sweep retries this same linked attempt each half hour.
       }
     },
     createCorrectionRequest: async (request) => {

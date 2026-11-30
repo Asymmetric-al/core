@@ -7,6 +7,7 @@ import {
   CRM_POSTING_UNAVAILABLE_REASON,
   isContributionCrmPostingSupported,
 } from "../contribution-operations/crm-retry-support";
+import { STRIPE_REPLAY_RETIRED_REASON } from "../contribution-operations/viewer-action-availability";
 
 import type {
   ContributionBatchStatus,
@@ -35,6 +36,13 @@ function isRetiredCrmBatchAction(actionType: string): boolean {
     RETIRED_CRM_BATCH_ACTION_TYPES.has(actionType)
   );
 }
+
+function retiredBatchActionReason(actionType: string): string | null {
+  if (actionType === "stripe_replay") return STRIPE_REPLAY_RETIRED_REASON;
+  if (isRetiredCrmBatchAction(actionType))
+    return `${CRM_POSTING_UNAVAILABLE_REASON} ${CRM_POSTING_UNAVAILABLE_NEXT_STEP}`;
+  return null;
+}
 const RUNNING_ITEM_STALE_AFTER_MS = 5 * 60 * 1000;
 const OPEN_ITEM_STALE_AFTER_MS = 30 * 60 * 1000;
 
@@ -55,6 +63,21 @@ interface BatchItemSummary {
 export async function processContributionBatch(
   input: ProcessContributionBatchInput,
 ) {
+  if (input.actionType === "stripe_replay") {
+    const results = input.records.map((record) => ({
+      batchItemId: record.batchItemId,
+      contributionId: record.id,
+      action: input.actionType,
+      status: "failed" as const,
+      failureReason: STRIPE_REPLAY_RETIRED_REASON,
+      taskId: null,
+      timestamp: new Date().toISOString(),
+    }));
+    const { status, ...summaryCounts } =
+      summarizeContributionBatchResults(results);
+    return { results, summary: summaryCounts, status };
+  }
+
   const preview = createContributionBatchPreview({
     actionType: input.actionType,
     records: input.records,
@@ -568,12 +591,13 @@ export async function processPersistedContributionBatch(input: {
   // Retire persisted batches for retired CRM posting operations without
   // claiming their items: executing them would fail every item on a missing
   // CRM dependency and spawn provider-failed follow-up tasks.
-  if (isRetiredCrmBatchAction(actionType)) {
+  const retiredReason = retiredBatchActionReason(actionType);
+  if (retiredReason) {
     await markOpenBatchItemsFailed({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       batchId: input.batchId,
-      reason: `${CRM_POSTING_UNAVAILABLE_REASON} ${CRM_POSTING_UNAVAILABLE_NEXT_STEP}`,
+      reason: retiredReason,
     });
 
     const summary = await readBatchItemSummary({

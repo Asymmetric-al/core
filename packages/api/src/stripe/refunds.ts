@@ -299,7 +299,7 @@ export async function reconcileStripeRefundLifecycle(params: {
   const localOutcome = await applyRefundedChargeToDonation(
     supabaseAdmin,
     charge,
-    { tenantId },
+    { tenantId, knownRefundIds: [refund.id] },
   );
   if (
     localOutcome.action === "charge_refund_missing_payment_intent" ||
