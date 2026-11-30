@@ -34,6 +34,13 @@
 -- intake answers 409 payment_unconfirmed: the page keeps the key and starts
 -- no new gift. 'paid' wins over both, as before.
 --
+-- The cancel this file queues is sent under its request's frozen
+-- idempotency key. If the provider refuses it because an attempt on the
+-- PaymentIntent is in flight, every retry reuses that key, the provider
+-- replays its first refusal, and the cancel ends parked with its task (a
+-- person is told); it is not cancelled by a retry, and the PaymentIntent
+-- stays uncancelled until that task is worked or the attempt settles it.
+--
 -- Locks: no table. Each CREATE OR REPLACE takes the replaced function's
 -- object lock; lock_timeout = '5s' stops a run rather than let it queue behind a
 -- running apply.
