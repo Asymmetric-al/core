@@ -961,7 +961,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     expect(shared.store.size).toBe(0);
   });
 
-  it("fix round F3: a forget that waits for the lock still removes nothing when the record now holds a newer key", async () => {
+  it("fix round F3: a forget that waits for the lock still removes nothing when the record now holds a newer key (AL-2681 part C-3, issue 2857 item 71: the forget sees k1 before the newer claim replaces it under the held lock, so it waits for newer.release)", async () => {
     const shared = memory();
     const locks = lockManager();
     const stale = book(locks);
@@ -970,14 +970,42 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     stale.release("k1");
     await settled(0);
     const name = await giftName();
+    const k1Record = shared.getItem(name);
     shared.store.delete(name);
     await newer.claim(inputs(), shared, { newKey: () => "k2" });
-    const forgetting = stale.forget(shared, "k1");
+    const k2Record = shared.getItem(name);
+    expect(locks.held.has(name)).toBe(true);
+    shared.setItem(name, k1Record ?? "");
+    let forgot = false;
+    const forgetting = stale.forget(shared, "k1").then(() => {
+      forgot = true;
+    });
+    await settled(0);
+    expect(forgot).toBe(false);
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toMatchObject({
+      key: "k1",
+    });
+    shared.setItem(name, k2Record ?? "");
     newer.release("k2");
     await forgetting;
+    expect(forgot).toBe(true);
     expect(JSON.parse(shared.getItem(name) ?? "null")).toMatchObject({
       key: "k2",
     });
+  });
+
+  it("AL-2681 part C-3 fix round R1 (b), issue 2857 item 72: a claim asked with an aborted signal never touches the claim another form holds for the same gift", async () => {
+    const shared = memory();
+    const tab = book(lockManager());
+    expect(
+      await tab.claim(inputs(), shared, { newKey: () => "k1" }),
+    ).toMatchObject({ state: "held", key: "k1" });
+    const gone = new AbortController();
+    gone.abort();
+    expect(await tab.claim(inputs(), shared, { signal: gone.signal })).toEqual({
+      state: "busy",
+    });
+    expect(tab.holds("k1")).toBe(true);
   });
 
   it("item 68: a lock API that refuses the request is a browser that cannot take a payment, never a gift open elsewhere", async () => {

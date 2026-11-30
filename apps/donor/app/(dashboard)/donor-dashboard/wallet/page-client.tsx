@@ -34,6 +34,9 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+const BILLING_UNAVAILABLE_SENTENCE =
+  "Saved payment methods and billing settings aren't available here yet.";
+
 const FREQUENCY_WORDS: Record<string, string> = {
   weekly: "a week",
   monthly: "a month",
@@ -166,6 +169,7 @@ export default function WalletPage() {
   );
   const data = wallet.data;
   const linked = data?.status === "linked";
+  const unavailable = data?.status === "unavailable";
 
   const pageRef = useRef<HTMLDivElement>(null);
   // Offline, a first load waits for the connection without fetching; it is
@@ -183,8 +187,9 @@ export default function WalletPage() {
   const openPortal = async () => {
     setPortalError(false);
     try {
-      const { url } = await portal.mutateAsync();
-      window.location.assign(url);
+      const session = await portal.mutateAsync();
+      if ("url" in session) window.location.assign(session.url);
+      else void wallet.refetch();
     } catch {
       setPortalError(true);
     }
@@ -200,7 +205,11 @@ export default function WalletPage() {
     >
       <PageHeader
         title="Payment methods"
-        description="View cards and US bank accounts, or manage all saved methods in Stripe."
+        description={
+          unavailable
+            ? undefined
+            : "View cards and US bank accounts, or manage all saved methods in Stripe."
+        }
       >
         {linked ? (
           <div className="flex flex-col items-start gap-1.5 sm:items-end">
@@ -221,6 +230,14 @@ export default function WalletPage() {
           </div>
         ) : null}
       </PageHeader>
+
+      <p
+        role="status"
+        aria-atomic="true"
+        className={unavailable ? "text-sm text-muted-foreground" : "sr-only"}
+      >
+        {unavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
 
       {portalError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -262,7 +279,7 @@ export default function WalletPage() {
             </Button>
           </CardContent>
         </Card>
-      ) : data.methods.length === 0 ? (
+      ) : unavailable ? null : data.methods.length === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -317,14 +334,7 @@ export default function WalletPage() {
       {linked && data && data.methods.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Gift links reflect our records. Confirm or change which method will be
-          charged in Stripe, through{" "}
-          <Link
-            href="/donor-dashboard/pledges"
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            Recurring gifts
-          </Link>
-          .
+          charged with Manage payment methods.
         </p>
       ) : null}
     </div>

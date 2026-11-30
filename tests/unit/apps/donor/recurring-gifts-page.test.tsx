@@ -3,9 +3,26 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import React, { type ComponentType } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+const LINKED_WALLET = {
+  status: "linked",
+  methods: [
+    {
+      id: "pm_visa",
+      kind: "card",
+      brand: "visa",
+      last4: "4242",
+      expMonth: 12,
+      expYear: 2030,
+      isDefault: true,
+      recurringGiftIds: ["gift-jordan"],
+    },
+  ],
+};
+
 const state = vi.hoisted(() => ({
   gifts: [] as unknown[],
   giftsComplete: undefined as boolean | undefined,
+  wallet: null as unknown,
 }));
 
 vi.mock("next/link", () => ({
@@ -28,28 +45,7 @@ vi.mock("../../../../packages/database/hooks/index", () => ({
     isLoading: false,
     error: null,
   }),
-  useDonorWallet: () => ({
-    data: {
-      status: "linked",
-      methods: [
-        {
-          id: "pm_visa",
-          kind: "card",
-          brand: "visa",
-          last4: "4242",
-          expMonth: 12,
-          expYear: 2030,
-          isDefault: true,
-          recurringGiftIds: ["gift-jordan"],
-        },
-      ],
-    },
-  }),
-  useCreateDonorBillingPortalSession: () => ({
-    isPending: false,
-    error: null,
-    mutateAsync: vi.fn(),
-  }),
+  useDonorWallet: () => ({ data: state.wallet ?? LINKED_WALLET }),
 }));
 
 let RecurringGiftsPage: ComponentType;
@@ -62,6 +58,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   state.gifts = [];
+  state.wallet = null;
 });
 
 const gift = (overrides: Record<string, unknown>) => ({
@@ -131,8 +128,42 @@ describe("Recurring gifts", () => {
     expect(within(team).getByText("Saved payment method")).toBeTruthy();
 
     expect(
-      screen.getByRole("button", { name: "Change or stop a gift" }),
+      screen.queryByRole("button", { name: "Change or stop a gift" }),
+    ).toBeNull();
+    expect(screen.queryByText(/change the amount, card or date/)).toBeNull();
+  });
+
+  it("AL-2681 part C-3, ruling 4: with billing unavailable no button leads to it, the page says so, and each gift keeps its recorded payment label", () => {
+    state.wallet = { status: "unavailable", methods: [] };
+    state.gifts = [
+      gift({ id: "gift-jordan", paymentMethodLabel: "Visa ending in 1111" }),
+    ];
+    render(<RecurringGiftsPage />);
+
+    expect(
+      screen.getByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
     ).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.queryByText(/change the amount, card or date/)).toBeNull();
+    const jordan = screen.getByRole("listitem", { name: "Jordan Hale" });
+    expect(within(jordan).getByText("Visa ending in 1111")).toBeTruthy();
+  });
+
+  it("AL-2681 part C-3 fix round B6: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
+    state.gifts = [gift({ id: "gift-jordan" })];
+    const view = render(<RecurringGiftsPage />);
+    const regionsBefore = screen.getAllByRole("status");
+    state.wallet = { status: "unavailable", methods: [] };
+    view.rerender(<RecurringGiftsPage />);
+    const sentence = screen.getAllByText(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
+    expect(sentence).toHaveLength(1);
+    const region = sentence[0]!.closest('[role="status"]');
+    expect(region).not.toBeNull();
+    expect(regionsBefore).toContain(region);
   });
 
   it.each([

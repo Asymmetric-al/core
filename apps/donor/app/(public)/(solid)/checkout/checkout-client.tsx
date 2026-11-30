@@ -343,6 +343,7 @@ function GiveForm(props: {
     clientSecret: string,
     key: string,
     replayed = false,
+    gone: () => boolean = () => false,
   ) => {
     if (!stripe || !elements) return setOutcome(LOST);
     if (!pageGifts.holds(key))
@@ -362,6 +363,7 @@ function GiveForm(props: {
       },
       redirect: "if_required",
     });
+    if (gone()) return;
     if (!confirmed.error)
       return settle(
         heldOf(confirmed.paymentIntent) ?? { status: "processing" },
@@ -374,6 +376,7 @@ function GiveForm(props: {
     if (type === "validation_error")
       return setOutcome(say(message ?? CHECKOUT_WORDS.unconfirmed));
     const current = await retrieve(stripe, clientSecret).catch(() => null);
+    if (gone()) return;
     if (current && paymentOver(current.status))
       return settle(current, key, replayed);
     setOutcome(LOST);
@@ -385,17 +388,21 @@ function GiveForm(props: {
       props.onAmountRefused();
       return;
     }
+    const signal = mounted.current?.signal;
+    const gone = () => signal?.aborted === true;
     giving.current = true;
     setBusy(true);
     setTouched(true);
     setOutcome(null);
     try {
       const submitted = await elements.submit();
+      if (gone()) return;
       if (submitted.error) {
         const mayExist = await pageGifts.paymentMayExistFor(
           giftInputs(),
           safeStorage("local"),
         );
+        if (gone()) return;
         setOutcome(
           say(
             submitted.error.message ??
@@ -411,8 +418,9 @@ function GiveForm(props: {
       const claimed = await pageGifts.claim(giftInputs(), shared, {
         tab,
         target: targetId(props.client.link.target),
-        signal: mounted.current?.signal,
+        signal,
       });
+      if (gone()) return;
       if (claimed.state !== "held") {
         setOutcome(say(claimWords(claimed)));
         return;
@@ -421,6 +429,7 @@ function GiveForm(props: {
       const held = rememberedPayment(tab);
       if (held?.key === key) {
         const current = await readHeld(held).catch(() => null);
+        if (gone()) return;
         if (!current) {
           setOutcome(LOST);
           return;
@@ -436,11 +445,13 @@ function GiveForm(props: {
           return;
         }
         if (OPEN_STATES.has(current.status)) {
-          if (!(await pageGifts.markHandedOut(shared, key))) {
+          const handedOut = await pageGifts.markHandedOut(shared, key);
+          if (gone()) return;
+          if (!handedOut) {
             refusePayment(shared, tab, key);
             return;
           }
-          await confirmWith(held.clientSecret, key);
+          await confirmWith(held.clientSecret, key, false, gone);
           return;
         }
         settle(current, key);
@@ -472,7 +483,9 @@ function GiveForm(props: {
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
         }),
       }).finally(freshChallenge);
+      if (gone()) return;
       const raw: unknown = await response.json().catch(() => ({}));
+      if (gone()) return;
       const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
       if (!response.ok) {
         const refusal = readRefusal(response.status, answer);
@@ -519,7 +532,9 @@ function GiveForm(props: {
         setOutcome(say(CHECKOUT_WORDS.accountChanged));
         return;
       }
-      if (!(await pageGifts.markHandedOut(shared, key))) {
+      const marked = await pageGifts.markHandedOut(shared, key);
+      if (gone()) return;
+      if (!marked) {
         refusePayment(shared, tab, key);
         return;
       }
@@ -539,6 +554,7 @@ function GiveForm(props: {
           publishableKey: props.config.publishableKey,
           target: props.client.link.target,
         }).catch(() => null);
+        if (gone()) return;
         if (!replayed) setOutcome(LOST);
         else if (paymentOver(replayed.status)) settle(replayed, key, true);
         else {
@@ -548,7 +564,7 @@ function GiveForm(props: {
         }
         return;
       }
-      await confirmWith(clientSecret, key, reused);
+      await confirmWith(clientSecret, key, reused, gone);
     } catch {
       setOutcome(LOST);
     } finally {
