@@ -4,7 +4,7 @@
 
 Organizations need one or more organization-level funds (such as a general fund or ministry-wide fund) so donors can deliberately support the sending organization itself and leadership and staff can inspect those funds quickly in Mission Control. Today `public.funds` has no explicit marker for organization-level funds, `deriveFundType` guesses from columns, `checkout_giving_config` omits the fund name when `missionary_id` is null, public giving routes list no organization funds, and no governed command or Mission Control screen creates or manages them.
 
-On 30 November 2026 the owner decided that every organization has one or more organization-level funds structured as ordinary funds with their own Fund IDs, with fast staff shortcuts in Mission Control, and accepted all five recommended decisions of the organization-level funds proposal (`org-funds-proposal.md`). This change records that durable product intent before any code or migration is built.
+On 30 November 2026 the owner decided that every organization has one or more organization-level funds structured as ordinary funds with their own Fund IDs, with fast staff shortcuts in Mission Control, and accepted all five recommended decisions of the organization-level funds proposal. This change records that durable product intent before any code or migration is built.
 
 ## What Changes
 
