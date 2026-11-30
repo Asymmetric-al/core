@@ -504,25 +504,44 @@ describe.skipIf(!ADMIN_URL)(
       const revoked = await login();
       const handed = await login();
       const lapsed = await login();
-      await f.invitation(newcomer.email, "staff", { expiresIn: "3 days" });
-      await f.invitation(existing.email, "missionary", { expiresIn: "2 days" });
-      await f.invitation(revoked.email, "staff", { status: "revoked" });
-      await f.invitation(handed.email, "staff", {
-        delivery: "operator_handoff",
+      const newcomerInvitation = await f.invitation(newcomer.email, "staff", {
+        expiresIn: "3 days",
       });
-      await f.invitation(lapsed.email, "staff", {
-        createdAgo: "2 days",
-        expiresIn: "-1 day",
-      });
+      const existingInvitation = await f.invitation(
+        existing.email,
+        "missionary",
+        { expiresIn: "2 days" },
+      );
+      const unusable = new Map<Login, string>([
+        [
+          revoked,
+          await f.invitation(revoked.email, "staff", { status: "revoked" }),
+        ],
+        [
+          handed,
+          await f.invitation(handed.email, "staff", {
+            delivery: "operator_handoff",
+          }),
+        ],
+        [
+          lapsed,
+          await f.invitation(lapsed.email, "staff", {
+            createdAgo: "2 days",
+            expiresIn: "-1 day",
+          }),
+        ],
+      ]);
       const day = 24 * 60 * 60;
       expect(
-        (await issue(newcomer, { kind: "invitation", lifetime: 2 * day }))
-          .answer,
+        (
+          await f.issueInvitation(newcomer, newcomerInvitation, {
+            lifetime: 2 * day,
+          })
+        ).answer,
       ).toMatchObject({ issued: true });
       expect(
         (
-          await issue(existing, {
-            kind: "invitation",
+          await f.issueInvitation(existing, existingInvitation, {
             surface: "missionary",
             lifetime: 3 * day,
           })
@@ -540,20 +559,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(clamped.rows).toEqual([{ same: true }]);
       expect(
         (
-          await issue(existing, {
-            kind: "invitation",
+          await f.issueInvitation(existing, existingInvitation, {
             surface: "staff",
-            lifetime: 3600,
           })
         ).answer,
         "only the invitation's own role",
       ).toEqual({ issued: false });
       const byAddress = await call(
-        "select public.issue_protected_link($1, $2, 'invitation', null, $3, $4, $5, $6, $7) as r",
+        "select public.issue_invitation_link($1, $2, null, $3, $4, $5, $6, $7, $8) as r",
         [
           g.A,
           "missionary",
           existing.email,
+          existingInvitation,
           newSelector(),
           digest("v:address"),
           randomBytes(60),
@@ -568,39 +586,44 @@ describe.skipIf(!ADMIN_URL)(
         [existing.email],
       );
       expect(recipient.rows).toEqual([{ recipient_user_id: existing.user }]);
-      for (const who of [revoked, handed, lapsed])
+      for (const [who, selector] of unusable)
         expect(
-          (await issue(who, { kind: "invitation", lifetime: 3600 })).answer,
+          (await f.issueInvitation(who, selector)).answer,
           who.email,
         ).toEqual({ issued: false });
       expect(
         (
-          await issue(newcomer, {
-            kind: "invitation",
+          await f.issueInvitation(newcomer, newcomerInvitation, {
             surface: "donor_account",
-            lifetime: 3600,
           })
         ).answer,
       ).toEqual({ issued: false });
       expect(
         (
-          await issue(existing, {
-            kind: "invitation",
+          await f.issueInvitation(existing, existingInvitation, {
             surface: "missionary",
             email: newcomer.email,
-            lifetime: 3600,
           })
         ).answer,
       ).toEqual({ issued: false });
       const seven = await login();
-      await f.invitation(seven.email, "staff", { expiresIn: "10 days" });
+      const sevenInvitation = await f.invitation(seven.email, "staff", {
+        expiresIn: "10 days",
+      });
       expect(
-        (await issue(seven, { kind: "invitation", lifetime: 7 * day + 60 }))
-          .answer,
+        (
+          await f.issueInvitation(seven, sevenInvitation, {
+            lifetime: 7 * day + 60,
+          })
+        ).answer,
         "never past seven days",
       ).toEqual({ issued: false });
       expect(
-        (await issue(seven, { kind: "invitation", lifetime: 7 * day })).answer,
+        (
+          await f.issueInvitation(seven, sevenInvitation, {
+            lifetime: 7 * day,
+          })
+        ).answer,
       ).toMatchObject({ issued: true });
       const member = await staff();
       expect(
@@ -655,9 +678,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("issues an invitation link whose asked lifetime runs a little past its invitation, ending with the invitation; one with less than a minute left is refused (fix round F4)", async () => {
       const who = await login({ confirmed: false });
-      await f.invitation(who.email, "staff", { expiresIn: "120 seconds" });
+      const soon = await f.invitation(who.email, "staff", {
+        expiresIn: "120 seconds",
+      });
       expect(
-        (await issue(who, { kind: "invitation", lifetime: 125 })).answer,
+        (await f.issueInvitation(who, soon, { lifetime: 125 })).answer,
       ).toMatchObject({ issued: true });
       const ends = await admin.query(
         `select l.expires_at <= i.expires_at as within
@@ -669,10 +694,12 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(ends.rows).toEqual([{ within: true }]);
       const late = await login({ confirmed: false });
-      await f.invitation(late.email, "staff", { expiresIn: "30 seconds" });
-      expect(
-        (await issue(late, { kind: "invitation", lifetime: 3600 })).answer,
-      ).toEqual({ issued: false });
+      const lapsing = await f.invitation(late.email, "staff", {
+        expiresIn: "30 seconds",
+      });
+      expect((await f.issueInvitation(late, lapsing)).answer).toEqual({
+        issued: false,
+      });
     });
 
     it("stops an invitation link at press, read, open, stash and confirm once its invitation is revoked, before any provider call; a link whose invitation its recipient accepted keeps its landing to the end (fix round F2)", async () => {
@@ -684,20 +711,14 @@ describe.skipIf(!ADMIN_URL)(
         );
       const early = await login({ confirmed: false });
       const earlyInvitation = await f.invitation(early.email, "staff");
-      const earlyLink = await issue(early, {
-        kind: "invitation",
-        lifetime: 3600,
-      });
+      const earlyLink = await f.issueInvitation(early, earlyInvitation);
       expect(earlyLink.answer).toMatchObject({ issued: true });
       await revoke(earlyInvitation);
       expect(await press(earlyLink, landing())).toEqual(refused);
 
       const late = await login({ confirmed: false });
       const lateInvitation = await f.invitation(late.email, "staff");
-      const lateLink = await issue(late, {
-        kind: "invitation",
-        lifetime: 3600,
-      });
+      const lateLink = await f.issueInvitation(late, lateInvitation);
       const mine = landing();
       expect(
         await press(lateLink, mine, { sealed: randomBytes(70) }),
@@ -717,10 +738,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const joined = await login({ confirmed: false });
       const joinedInvitation = await f.invitation(joined.email, "staff");
-      const joinedLink = await issue(joined, {
-        kind: "invitation",
-        lifetime: 3600,
-      });
+      const joinedLink = await f.issueInvitation(joined, joinedInvitation);
       const theirs = landing();
       expect(
         await press(joinedLink, theirs, { sealed: randomBytes(70) }),
@@ -817,8 +835,8 @@ describe.skipIf(!ADMIN_URL)(
         [waiting, true],
         [known, false],
       ] as const) {
-        await f.invitation(who.email, "staff");
-        const link = await issue(who, { kind: "invitation", lifetime: 3600 });
+        const invitation = await f.invitation(who.email, "staff");
+        const link = await f.issueInvitation(who, invitation);
         const mine = landing();
         expect(await f.redeem(link, g.A, mine)).toMatchObject({
           status: "redeemed",

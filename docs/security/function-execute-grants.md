@@ -901,3 +901,35 @@ longer live, unless its recipient accepted it after the link was issued
 emailed membership invitation of the surface's role
 (`private.live_invitation_expiry`), a registration link only on the donor
 account surface for an address with no confirmed login.
+
+## Functions added by AL-2671 (N4 2c, change of e-mail)
+
+| Function                                                                                                                   | Security | EXECUTE grantees (exact)               |
+| -------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.issue_address_change(bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.record_address_change(text, text, bytea, bigint, text, uuid)`                                                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.finish_address_change(text, text, bytea, bigint, text, uuid, uuid, boolean)`                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text, text, text, bytea, bytea, integer)`                    | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.issue_address_change(uuid, bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.record_address_change(uuid, text, text, bytea, bigint, text, uuid)`                                          | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.finish_address_change(uuid, text, text, bytea, bigint, text, uuid, uuid, boolean)`                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.bound_invitation_admits_link(uuid, uuid, text, text, uuid, timestamptz)`                                          | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.open_address_change(uuid, uuid, text, bigint, uuid, uuid)`                                                        | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.record_address_change_side(uuid, text, uuid, bigint, timestamptz)`                                                | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz)`                                            | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261130030000_n4_2c_change_of_email_and_link_rules.sql` revokes `PUBLIC`,
+`anon`, `authenticated` and `service_role` by name before granting. It replaces
+`public.extend_link_issuance_lease` and the 2b link commands (`issue`, `press`,
+`redeem`, `seal`, `read`, `open`, `stash` and `confirm`) with their signatures,
+owners, security and grantees unchanged. The wrappers take no organization:
+issuance reads it from the verified name's generation, recording and finishing
+from the link's row by its selector. An invitation link records its own
+invitation (`public.protected_action_links.invitation_id`), and every later call
+admits it through `private.bound_invitation_admits_link`; the older
+`tenant_guard.issue_protected_link` no longer issues invitation links. A change
+of address issues two links of one request in `private.login_address_changes`
+(row security forced, no grant to any API role), records each pressed side, and
+marks the request used when both are recorded; no function here sets a login's
+address.
