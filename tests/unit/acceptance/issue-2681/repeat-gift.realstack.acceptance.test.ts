@@ -7,6 +7,7 @@ import { attempt, claim } from "./wp8a-p2r1a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  accountClosedEvent,
   ageIntake,
   begin,
   beginArgs,
@@ -1320,6 +1321,41 @@ describe.skipIf(!ADMIN_URL)(
           /^55000 organization_inactive/,
         );
         expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+      }));
+    it("last list C4, two sessions: an account event that disconnects holds the binding first, clear holds its first lock before the event asks for the request; nothing is aborted as a deadlock and each answers its rule", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await db.query("BEGIN");
+        const login = await person(db, fx.A);
+        const r = signed(hosts.home, fx.A.fund, login);
+        begun(await begin(db, { ...r, key: randomUUID() }));
+        const closed = await accountClosedEvent(db, fx.A);
+        await role(db, null);
+        await db.query("COMMIT");
+
+        await s1.query("BEGIN");
+        await s1.query(
+          "SELECT 1 FROM public.payment_account_bindings WHERE id = $1 FOR NO KEY UPDATE",
+          [fx.A.binding],
+        );
+        const pid2 = await pidOf(s2);
+        const racing = continueIn(s2, r, "clear");
+        const waited = await blockedBy(db, pid2);
+        await s1.query("SET LOCAL ROLE service_role");
+        const first = await launch(
+          s1,
+          "SELECT public.apply_account_event($1, 1, NULL) AS r",
+          [closed],
+        );
+        await s1.query(first.ok ? "COMMIT" : "ROLLBACK");
+        const second = await racing;
+        await s2.query(second.ok ? "COMMIT" : "ROLLBACK");
+        const code = (a: typeof first) => (a.ok ? "ok" : `${a.code}`);
+        expect(waited).toBe(true);
+        expect([code(first), code(second)]).not.toContain("40P01");
+        expect(code(first)).toBe("ok");
+        expect(
+          second.ok ? "answered" : `${second.code} ${second.message}`,
+        ).toBe("55000 binding_unavailable");
       }));
   },
 );

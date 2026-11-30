@@ -3146,3 +3146,192 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
     });
 });
+
+describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's controls are inert while it is given, and the terms are everything the gift sends (C1, C2, C3)", () => {
+  const ALREADY_RECEIVED =
+    "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.";
+  const paidPause: Answer = {
+    status: 200,
+    body: {
+      repeatCheck: {
+        state: "paid",
+        priorAmountCents: 2500,
+        minutesAgo: 5,
+        amountCents: 2500,
+      },
+    },
+  };
+  const region = () => screen.queryByRole("region", { name: /earlier gift/i });
+  const inert = (el: Element) =>
+    el.hasAttribute("disabled") ||
+    el.getAttribute("aria-disabled") === "true" ||
+    el.hasAttribute("data-disabled");
+
+  function gateDonate(which: number) {
+    const original = globalThis.fetch;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const state = { calls: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/donate") return original(url, init);
+        state.calls += 1;
+        const mine = state.calls;
+        const response = await original(url, init);
+        if (mine === which) await gate;
+        return response;
+      }),
+    );
+    return { open: () => open(), state };
+  }
+
+  it("C1: a fresh tab replays a handed-out key; the answer is dropped when the anonymity box changes in flight; the key is kept, the next press replays it and shows the 409's own sentence, and no second key is minted", async () => {
+    const gated = gateDonate(2);
+    donateAnswers = [
+      created(),
+      { status: 409, body: { error: "gift_already_completed" } },
+      { status: 409, body: { error: "gift_already_completed" } },
+    ];
+    await secondTab();
+    await waitFor(() => expect(gated.state.calls).toBe(2));
+    const key = String(donates()[0]!.body.key);
+    expect(donates()[1]!.body.key).toBe(key);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Give anonymously/ }));
+    gated.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const box = screen.queryByRole("checkbox", { name: /Give anonymously/ });
+    if (box && box.getAttribute("aria-checked") === "true")
+      fireEvent.click(box);
+    if (screen.queryByRole("button", { name: /^Give( \$\S+)?$/ })) {
+      await waitFor(() =>
+        expect(giveButton()).not.toHaveProperty("disabled", true),
+      );
+      fireEvent.click(giveButton());
+    }
+    expect(await screen.findByText(ALREADY_RECEIVED)).toBeTruthy();
+    expect(donates().every((d) => d.body.key === key)).toBe(true);
+    expect(storedGiftKeys()).toEqual([key]);
+  });
+
+  it("C2: while the card step is awaited every control that feeds the gift is inert, the checkout says it is busy, and Give keeps focus; a card error brings them all back with focus on Give", async () => {
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    let release: (value: unknown) => void = () => undefined;
+    stripe.submit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }) as never,
+    );
+    const give = giveButton();
+    give.focus();
+    fireEvent.click(give);
+    const root = document.querySelector("[data-checkout-gift]")!;
+    await waitFor(() => expect(root.getAttribute("aria-busy")).toBe("true"));
+    const controls = [
+      "checkout-amount",
+      "checkout-cover",
+      "checkout-anonymous",
+      "checkout-email",
+      "checkout-first-name",
+      "checkout-last-name",
+    ].map((id) => document.getElementById(id)!);
+    for (const control of controls)
+      expect(inert(control), control.id).toBe(true);
+    expect(give.getAttribute("aria-disabled")).toBe("true");
+    expect(give).not.toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(give);
+    release({
+      error: {
+        type: "validation_error",
+        message: "Your card number is incomplete.",
+      },
+    });
+    await screen.findByText("Your card number is incomplete.");
+    for (const control of controls)
+      expect(inert(control), control.id).toBe(false);
+    expect(root.getAttribute("aria-busy")).not.toBe("true");
+    expect(document.activeElement).toBe(giveButton());
+  });
+
+  it("C2: while the request is in flight the controls stay inert, and a refusal brings them back", async () => {
+    const gated = gateDonate(1);
+    donateAnswers = [{ status: 503, body: { error: "giving_unavailable" } }];
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(gated.state.calls).toBe(1));
+    const amount = document.getElementById("checkout-amount")!;
+    expect(inert(amount)).toBe(true);
+    gated.open();
+    await alerted();
+    await waitFor(() => expect(inert(amount)).toBe(false));
+  });
+
+  it("C2: Confirm keeps focus through its card step, and after a card error focus is still on Confirm", async () => {
+    donateAnswers = [paidPause, created()];
+    render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    const panel = await screen.findByRole("region", { name: /earlier gift/i });
+    const confirm = within(panel).getByRole("button", {
+      name: /^Give \$25(\.00)? again$/,
+    });
+    await waitFor(() => expect(confirm).not.toHaveProperty("disabled", true));
+    let release: (value: unknown) => void = () => undefined;
+    stripe.submit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }) as never,
+    );
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(confirm.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(confirm).not.toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(confirm);
+    release({
+      error: { type: "validation_error", message: "Your card expired." },
+    });
+    await screen.findByText("Your card expired.");
+    expect(document.activeElement).toBe(confirm);
+    expect(confirm.getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("C3: an answer that arrives after the signed-in address changed is dropped and its lock let go", async () => {
+    const gated = gateDonate(1);
+    donateAnswers = [paidPause];
+    const view = render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(gated.state.calls).toBe(1));
+    view.rerender(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "other@example.test" })}
+      />,
+    );
+    gated.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(region()).toBeNull();
+    await waitFor(() => expect(pageLocks.held.size).toBe(0));
+  });
+});

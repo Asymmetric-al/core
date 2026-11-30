@@ -960,6 +960,21 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     expect(answers[0]).toEqual(answers[1]);
   });
 
+  it("last list C5: an organization that is not active (55000 from the check) answers 503 giving_unavailable, never payment_not_started", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        {
+          data: null,
+          error: { code: "55000", message: "organization_inactive" },
+        },
+      ],
+    });
+    const res = await s.handler(signedIn());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "giving_unavailable" });
+    expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
+  });
+
   it("a clear check begins the gift through the checked command, decision clear, and answers as before", async () => {
     const s = repeatSetup({
       check_signed_in_repeat_gift: [{ data: { state: "clear" }, error: null }],

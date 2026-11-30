@@ -72,4 +72,17 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
     );
     expect(test).not.toContain("vi.stubEnv(");
   });
+  it("last list C4: the sweep never shares rows with clear only because the sweep abandons intakes seven days old and clear reads the last 24 hours; both intervals are pinned here together", () => {
+    const sweep = readFileSync(
+      "supabase/migrations/20261127030200_wp8a2_rest_unpaid_and_unmatched.sql",
+      "utf8",
+    );
+    expect(sweep).toContain(
+      "(v_intake.created_at <= v_now - interval '7 days') IS NOT TRUE",
+    );
+    const checked = body.slice(
+      body.indexOf("CREATE FUNCTION tenant_guard.begin_checked_line_gift"),
+    );
+    expect(checked).toContain("d.created_at >= v_now - INTERVAL '24 hours'");
+  });
 });
