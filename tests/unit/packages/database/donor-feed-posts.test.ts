@@ -32,7 +32,7 @@ function makePost(overrides: Partial<DonorFeedPost> = {}): DonorFeedPost {
     updated_at: "2026-07-03T09:00:00.000Z",
     author: {
       id: "profile-1",
-      avatar_url: "https://cdn.example/grace.jpg",
+      avatar_url: `/api/media/${PHOTO_C}`,
     },
     post_author_public_name: "Grace Miller",
     user_liked: true,
@@ -213,8 +213,22 @@ describe("mapToRecentUpdate", () => {
       time: "3h ago",
       image: `/api/media/${PHOTO_A}`,
       avatar: "GM",
-      authorAvatar: "https://cdn.example/grace.jpg",
+      authorAvatar: `/api/media/${PHOTO_C}`,
     });
+  });
+
+  it("WP7 2b: withholds a non-custody author photo address from RecentUpdate", () => {
+    const now = new Date("2026-07-03T12:00:00.000Z");
+    const update = mapToRecentUpdate(
+      makePost({
+        author: {
+          id: "profile-1",
+          avatar_url: "https://cdn.example/grace.jpg",
+        },
+      }),
+      now,
+    );
+    expect(update.authorAvatar).toBeUndefined();
   });
 
   it("omits the image when the post has none", () => {

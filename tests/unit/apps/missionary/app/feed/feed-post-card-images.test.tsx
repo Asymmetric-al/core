@@ -148,3 +148,46 @@ it("WP7 2a: an older update's HTML shows its text without its images", () => {
   expect(screen.getByText(/Old\s+words/)).toBeTruthy();
   expect(sources()).toEqual([]);
 });
+
+it("WP7 2b: renders a custody author avatar at the missionary app path and withholds a legacy author address", async () => {
+  const loadedSources: string[] = [];
+  vi.stubGlobal(
+    "Image",
+    class {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      referrerPolicy = "";
+      crossOrigin: string | null = null;
+      #src = "";
+      get src() {
+        return this.#src;
+      }
+      set src(value: string) {
+        this.#src = value;
+        loadedSources.push(value);
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
+  show(
+    post({
+      author: {
+        id: "profile-1",
+        avatar_url: "https://cdn.example/legacy.jpg",
+      },
+    }),
+  );
+  expect(loadedSources).toEqual([]);
+  cleanup();
+  show(
+    post({
+      author: {
+        id: "profile-1",
+        avatar_url: `/api/media/${PHOTO_A}`,
+      },
+    }),
+  );
+  await waitFor(() =>
+    expect(loadedSources).toEqual([`/missionary/api/media/${PHOTO_A}`]),
+  );
+});
