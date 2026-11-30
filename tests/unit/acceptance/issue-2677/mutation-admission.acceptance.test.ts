@@ -31,6 +31,17 @@ it.each([
   );
 });
 
+it("admits multipart editor uploads only on the care editor's surface", async () => {
+  const write = () =>
+    request(
+      "/api/upload/editor-image",
+      { origin, "content-type": "multipart/form-data; boundary=test" },
+      "test",
+    );
+  expect((await admin(write())).headers.get("x-middleware-next")).toBe("1");
+  expect((await missionary(write())).status).toBe(415);
+});
+
 it("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
   const path = "/web-studio/api/media";
   const form = { origin, "content-type": "application/x-www-form-urlencoded" };

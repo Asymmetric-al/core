@@ -1,3 +1,4 @@
+import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
 import { postContentHasSubstance } from "../posts/content";
@@ -51,11 +52,16 @@ const postVisibilitySchema = z.preprocess(
 const postMediaSchema = z
   .array(
     z.object({
-      url: z
-        .string()
-        .url()
-        .refine((url) => /^https?:\/\//i.test(url), "Media must be a web URL"),
-      type: z.enum(["image", "video"]),
+      url: z.string().transform((url, context) => {
+        const path = custodyImagePath(url);
+        if (path) return path;
+        context.addIssue({
+          code: "custom",
+          message: "Media must be an image uploaded for this update",
+        });
+        return z.NEVER;
+      }),
+      type: z.literal("image"),
       width: z.number().int().positive().optional(),
       height: z.number().int().positive().optional(),
     }),

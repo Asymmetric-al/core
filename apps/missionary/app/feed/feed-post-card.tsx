@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { useLocaleFormat } from "@asym/lib/hooks";
 import {
   MinistryUpdateMediaUnavailable,
@@ -72,6 +73,7 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
       ) : (
         <Image
           src={url}
+          unoptimized
           alt={alt}
           fill
           className="object-cover"
@@ -84,20 +86,23 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
 }
 
 function PostMedia({ post, name }: { post: Post; name: string }) {
-  const media = (post.media ?? []).filter((item) => item.type === "image");
+  const media = (post.media ?? []).flatMap((item) => {
+    const src = item.type === "image" ? custodyImageSource(item.url) : null;
+    return src ? [src] : [];
+  });
   if (media.length === 0) return null;
   const alt = post.title?.trim() || "Photo from this update";
   return (
     <div className="overflow-hidden rounded-xl border border-border">
       {media.length === 1 ? (
-        <MediaImage url={media[0]!.url} alt={alt} />
+        <MediaImage url={media[0]!} alt={alt} />
       ) : (
         <Carousel aria-label={`Photos from ${name}`}>
           <CarouselContent>
-            {media.map((item, index) => (
-              <CarouselItem key={`${item.type}-${item.url}`}>
+            {media.map((src, index) => (
+              <CarouselItem key={`${src}-${index}`}>
                 <MediaImage
-                  url={item.url}
+                  url={src}
                   alt={`${alt} (${index + 1} of ${media.length})`}
                 />
               </CarouselItem>

@@ -34,7 +34,9 @@ const post = {
   status: "published",
   author: { id: "profile-1", avatar_url: null },
   post_author_public_name: "Anna Lee",
-  media: [{ url: "https://images.unsplash.com/photo-1", type: "image" }],
+  media: [
+    { url: "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e", type: "image" },
+  ],
 } as unknown as Post;
 
 function follows(earlier: Node, later: Node) {

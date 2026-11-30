@@ -142,6 +142,7 @@
     "./cms/media/finalize": "./src/cms/media/finalize.ts",
     "./cms/media/delete": "./src/cms/media/delete.ts",
     "./media/route": "./src/media/route.ts",
+    "./media/own-upload": "./src/media/own-upload.ts",
     "./storage/media-constants": "./src/storage/media-constants.ts",
     "./storage/media-store": "./src/storage/media-store.ts",
     "./email/connect": "./src/email/connect.ts",

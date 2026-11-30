@@ -160,6 +160,7 @@ export function FeaturedUpdateHero({
     <article className="relative flex min-h-80 flex-col justify-end overflow-hidden rounded-xl border border-background/5 bg-invert text-media-foreground shadow-sm sm:min-h-87.5 lg:min-h-100">
       <Image
         src={image}
+        unoptimized
         alt=""
         fill
         sizes="(max-width: 1024px) 100vw, 66vw"

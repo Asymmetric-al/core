@@ -21,7 +21,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
-import { RichTextViewer } from "@asym/ui/components/shadcn/rich-text-editor";
+import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useId, useRef, useState, type ReactNode } from "react";
 
@@ -215,7 +215,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
             This update changed after you opened it. Its words now:
           </p>
           {bound.content ? (
-            <RichTextViewer value={bound.content} />
+            <PostContent value={bound.content} />
           ) : (
             <p className="text-sm text-muted-foreground">No content</p>
           )}

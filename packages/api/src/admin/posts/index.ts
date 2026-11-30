@@ -7,6 +7,7 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
+import { withheldImages } from "../../posts/select";
 import { toErrorResponse } from "../../shared/http-errors";
 import { createRequestSessionClient } from "../../shared/request-session-client";
 
@@ -39,7 +40,7 @@ export async function withStaffPostAuthors<T extends { id: string }>(
     ]),
   );
   return posts.map((post) => ({
-    ...post,
+    ...withheldImages(post),
     author: authors.get(post.id) ?? null,
   }));
 }

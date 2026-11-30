@@ -27,6 +27,7 @@ import {
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
+import type { CommandClient } from "../posts/command-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 sharp.cache(false);
@@ -794,9 +795,71 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
   };
 }
 
+export type MediaFinalizeLane = "cms" | "ministry";
+
+type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
+  { lane?: "cms" } | { lane: "ministry"; sessionClient: CommandClient }
+);
+
+async function requireFinalizeLane(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  auth: AuthenticatedContext,
+  tenantId: string,
+  assetId: string,
+  input: FinalizeInput,
+): Promise<void> {
+  const { data, error } = await admin
+    .from("ministry_media_uploads")
+    .select("created_by")
+    .eq("tenant_id", tenantId)
+    .eq("asset_id", assetId)
+    .maybeSingle();
+  if (error) {
+    throw new ApiHttpError(500, "Failed to read media asset custody record");
+  }
+  const uploadedBy =
+    data && typeof data === "object" && "created_by" in data
+      ? data.created_by
+      : null;
+  if (input.lane !== "ministry") {
+    if (data != null) throw new ApiHttpError(404, "Media asset not found");
+    return;
+  }
+  const assignment = auth.assignment;
+  if (
+    uploadedBy !== auth.userId ||
+    assignment?.membershipRole !== "missionary" ||
+    assignment.tenantId !== tenantId ||
+    assignment.userId !== auth.userId
+  ) {
+    throw new ApiHttpError(404, "Media asset not found");
+  }
+  const { data: live, error: readError } = await input.sessionClient.rpc(
+    "current_user_assignments",
+    {},
+  );
+  if (readError)
+    throw new ApiHttpError(
+      500,
+      "Failed to read the active missionary assignment",
+    );
+  if (
+    !Array.isArray(live) ||
+    !live.some(
+      (row) =>
+        row?.id === assignment.assignmentId &&
+        row.user_id === auth.userId &&
+        row.tenant_id === tenantId &&
+        row.role === "missionary",
+    )
+  ) {
+    throw new ApiHttpError(404, "Media asset not found");
+  }
+}
+
 export async function finalizeMediaUpload(
   auth: AuthenticatedContext,
-  input: { assetId: string; signal?: AbortSignal },
+  input: FinalizeInput,
 ): Promise<MediaAssetRecord> {
   const tenantId = requireAdmittedTenantId(auth);
   const assetId = requireValidUuid(input.assetId);
@@ -804,6 +867,7 @@ export async function finalizeMediaUpload(
     throw createCancelledTransformError();
   }
   const admin = requireMediaAdminClient();
+  await requireFinalizeLane(admin, auth, tenantId, assetId, input);
 
   const existing = await fetchMediaAssetRow(admin, tenantId, assetId);
   if (!existing) {

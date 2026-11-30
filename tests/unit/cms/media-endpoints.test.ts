@@ -14,7 +14,12 @@ const ASSIGNMENT = "00000000-0000-4000-8000-000000000201";
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 const FIXTURE_ASSET = "a1b2c3d4-0000-1111-2222-333344445555";
 
-type CustodyRow = { id: string; tenant_id: string; status: string };
+type CustodyRow = {
+  id: string;
+  tenant_id: string;
+  status: string;
+  ministry?: boolean;
+};
 
 const store = vi.hoisted(() => ({
   session: true,
@@ -52,6 +57,10 @@ vi.mock("@supabase/ssr", () => ({
               filters[column] = value;
               return chain;
             },
+            is: (column: string, value: unknown) => {
+              filters[column] = value;
+              return chain;
+            },
             maybeSingle: async () => {
               store.reads.push({ ...filters });
               if (store.readError)
@@ -60,6 +69,10 @@ vi.mock("@supabase/ssr", () => ({
                 (candidate) =>
                   table === "media_assets" &&
                   candidate.id === filters.id &&
+                  !(
+                    candidate.ministry &&
+                    filters.ministry_media_uploads === null
+                  ) &&
                   candidate.tenant_id === filters.tenant_id,
               );
               return { data: row ?? null, error: null };
@@ -150,6 +163,16 @@ describe("the media library's registration and removal under /web-studio/api (WP
       "post /web-studio/media/register",
       "post /web-studio/media/remove",
     ]);
+  });
+
+  it("excludes ready ministry uploads from library registration", async () => {
+    store.rows = [
+      { id: ASSET, tenant_id: TENANT_A, status: "ready", ministry: true },
+    ];
+    expect(
+      (await call(register, { assetId: ASSET, alt: "Update photo" })).status,
+    ).toBe(404);
+    expect(store.register).not.toHaveBeenCalled();
   });
 
   it("registers an asset the person's own token reads as ready in this organization, ids and tenant lower-cased", async () => {

@@ -11,7 +11,7 @@ import {
   type CommandRefusal,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
-import { FEED_POST_SELECT } from "./select";
+import { FEED_POST_SELECT, forReader } from "./select";
 
 import type { FeedPostRow } from "./select";
 import type { PostWriteInput } from "../schemas/posts";
@@ -88,5 +88,9 @@ export async function createMissionaryPost({
     return { ok: true, post: { id: saved.id }, revision };
   }
 
-  return { ok: true, post: post as unknown as FeedPostRow, revision };
+  return {
+    ok: true,
+    post: forReader(post as unknown as FeedPostRow, auth.userId),
+    revision,
+  };
 }

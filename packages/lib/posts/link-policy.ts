@@ -1,3 +1,6 @@
+import { custodyImagePath } from "@asym/database/media-address";
+import DOMPurify from "isomorphic-dompurify";
+
 const ALLOWED_POST_LINK_PROTOCOLS = new Set(["http:", "https:"]);
 
 const PLAIN_MAILTO =
@@ -109,14 +112,133 @@ function sanitizeRichTextNode(node: unknown): unknown {
   return sanitizedNode;
 }
 
-export function normalizeStoredPostContent(content: string): string {
-  let parsed: unknown;
+export function mapPostImages(
+  node: unknown,
+  source: (path: string) => string,
+): unknown {
+  if (!isRichTextRecord(node) || !Array.isArray(node.content)) return node;
+  return {
+    ...node,
+    content: node.content.flatMap((child) => {
+      if (!isRichTextRecord(child) || child.type !== "image")
+        return [mapPostImages(child, source)];
+      const attrs = isRichTextRecord(child.attrs) ? child.attrs : {};
+      const path = custodyImagePath(attrs.src);
+      return path ? [{ ...child, attrs: { ...attrs, src: source(path) } }] : [];
+    }),
+  };
+}
+
+function parsedDoc(content: string): RichTextRecord | null {
   try {
-    parsed = JSON.parse(content);
+    const parsed: unknown = JSON.parse(content);
+    return isRichTextRecord(parsed) && parsed.type === "doc" ? parsed : null;
   } catch {
-    return content;
+    return null;
   }
-  return isRichTextRecord(parsed) && parsed.type === "doc"
-    ? JSON.stringify(sanitizeRichTextNode(parsed))
-    : content;
+}
+
+const canonicalPath = (path: string) => path;
+
+export function normalizeStoredPostContent(content: string): string {
+  const doc = parsedDoc(content);
+  return doc
+    ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
+    : legacyPostHtml(content);
+}
+
+const legacyPostTags = [
+  "p",
+  "div",
+  "span",
+  "br",
+  "strong",
+  "b",
+  "em",
+  "i",
+  "u",
+  "s",
+  "code",
+  "pre",
+  "ol",
+  "ul",
+  "li",
+  "blockquote",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "a",
+];
+
+function discardBrokenTagNames(content: string): string {
+  const brokenName = /<[a-z][^\s/<>]*(?=<)/gi;
+  const delimiter = /[<>]|=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))/g;
+  const parts: string[] = [];
+  let offset = 0;
+  let start;
+  while ((start = brokenName.exec(content))) {
+    parts.push(content.slice(offset, start.index), "<!---->");
+    delimiter.lastIndex = brokenName.lastIndex;
+    let depth = 1;
+    let token;
+    while (depth && (token = delimiter.exec(content))) {
+      if (token[0] === "<") depth++;
+      if (token[0] === ">") depth--;
+    }
+    offset = depth ? content.length : delimiter.lastIndex;
+    brokenName.lastIndex = offset;
+  }
+  return parts.length ? parts.join("") + content.slice(offset) : content;
+}
+
+function parseLegacyPost(content: string) {
+  const fragment = DOMPurify.sanitize(discardBrokenTagNames(content), {
+    ALLOWED_TAGS: legacyPostTags,
+    ALLOWED_ATTR: ["href"],
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_DATA_ATTR: false,
+    ADD_FORBID_CONTENTS: ["audio", "video", "picture"],
+    FORCE_BODY: true,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  const body = fragment.ownerDocument.createElement("div");
+  body.append(fragment);
+  for (const element of body.querySelectorAll("[href]")) {
+    const href = element.getAttribute("href")!;
+    if (
+      element.localName !== "a" ||
+      !/^(?:https?:|mailto:)/i.test(href) ||
+      !isAllowedPostLinkHref(href)
+    ) {
+      element.removeAttribute("href");
+    }
+  }
+  return body;
+}
+
+export function legacyPostText(content: string): string {
+  return parseLegacyPost(content).textContent;
+}
+
+function legacyPostHtml(content: string): string {
+  const body = parseLegacyPost(content);
+  let html = body.innerHTML;
+  if (html !== content && parseLegacyPost(html).innerHTML !== html) {
+    body.textContent = body.textContent;
+    html = body.innerHTML;
+  }
+  return parsedDoc(html) ? html.replace("{", "&#123;") : html;
+}
+
+export function withholdPostImages(
+  content: string,
+  source = canonicalPath,
+): string {
+  const doc = parsedDoc(content);
+  return doc
+    ? JSON.stringify(mapPostImages(doc, source))
+    : legacyPostHtml(content);
 }

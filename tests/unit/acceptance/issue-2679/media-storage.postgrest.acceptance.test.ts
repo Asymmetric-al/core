@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
@@ -28,6 +29,15 @@ const anonKey = process.env.WP6_MEDIA_IT_ANON_KEY;
 const serviceKey = process.env.WP6_MEDIA_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const configured = Boolean(url || database || anonKey || serviceKey);
+
+const requestScope = new AsyncLocalStorage<NextRequest>();
+vi.mock("next/headers", async (importOriginal) => {
+  const original = await importOriginal<typeof import("next/headers")>();
+  return {
+    ...original,
+    cookies: async () => requestScope.getStore()?.cookies ?? original.cookies(),
+  };
+});
 
 let realAdminClient: SupabaseClient | null = null;
 
@@ -1034,9 +1044,13 @@ describe.skipIf(!required && !configured)(
         { headers: { cookie: missionaryA.cookieHeader } },
       );
       const missionaryProxyRes = await missionaryProxy(missionaryIncoming);
-      const missionaryMountRes = await missionaryMediaMount(
-        applyProxyForwardedHeaders(missionaryIncoming, missionaryProxyRes),
-        { params: Promise.resolve({ assetId: assetA.id }) },
+      const missionaryMountRes = await requestScope.run(
+        missionaryIncoming,
+        () =>
+          missionaryMediaMount(
+            applyProxyForwardedHeaders(missionaryIncoming, missionaryProxyRes),
+            { params: Promise.resolve({ assetId: assetA.id }) },
+          ),
       );
       expect(missionaryMountRes.status).toBe(404);
       expect(await missionaryMountRes.arrayBuffer()).toHaveProperty(
@@ -1070,9 +1084,11 @@ describe.skipIf(!required && !configured)(
         { headers: { cookie: donorA.cookieHeader } },
       );
       const donorProxyRes = await donorProxy(donorIncoming);
-      const donorMountRes = await donorMediaMount(
-        applyProxyForwardedHeaders(donorIncoming, donorProxyRes),
-        { params: Promise.resolve({ assetId: assetA.id }) },
+      const donorMountRes = await requestScope.run(donorIncoming, () =>
+        donorMediaMount(
+          applyProxyForwardedHeaders(donorIncoming, donorProxyRes),
+          { params: Promise.resolve({ assetId: assetA.id }) },
+        ),
       );
       expect(donorMountRes.status).toBe(404);
       expect(await donorMountRes.arrayBuffer()).toHaveProperty("byteLength", 0);
