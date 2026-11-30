@@ -37,8 +37,9 @@
 -- request in private.login_address_changes naming both addresses. It issues
 -- only for a member the surface admits (private.address_change_admits: an
 -- active membership whose role is the surface's, staff, missionary or donor,
--- and no platform operator), and never to the login's own address. The new
--- address's link is issued ended (status 'replaced', with no seal, so nothing
+-- in an active organization, and no platform operator), and never to the
+-- login's own address. The new address's link is issued ended (status
+-- 'replaced', with no seal, so nothing
 -- can press it and the request never completes) when the caller says it is not
 -- to be mailed (a hard-suppressed address) or another login's live request
 -- names that address; the answer says only whether to mail it (deliver_new),
@@ -226,10 +227,13 @@ CREATE FUNCTION private.address_change_admits(p_tenant_id UUID, p_user_id UUID, 
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT private.recovery_recipient_eligible(p_tenant_id, p_user_id)
+     AND EXISTS (
+           SELECT 1 FROM public.tenants AS t
+            WHERE t.id = p_tenant_id AND t.status = 'active')
      AND EXISTS (
            SELECT 1 FROM authz.memberships AS m
             WHERE m.tenant_id = p_tenant_id
