@@ -694,6 +694,16 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION
+  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
+  tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION
+  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
+  tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
+  TO service_role;
+
 RESET ROLE;
 
 CREATE FUNCTION public.check_signed_in_repeat_gift(
@@ -772,15 +782,11 @@ ALTER FUNCTION public.begin_checked_line_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, T
   OWNER TO postgres;
 
 REVOKE ALL ON FUNCTION
-  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
-  tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT),
   public.check_signed_in_repeat_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
   public.begin_checked_line_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
-  tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
-  tenant_guard.begin_checked_line_gift(UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT),
   public.check_signed_in_repeat_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB),
   public.begin_checked_line_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT)
   TO service_role;
