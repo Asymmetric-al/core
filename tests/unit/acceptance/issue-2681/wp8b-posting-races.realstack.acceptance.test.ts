@@ -370,35 +370,38 @@ describe.skipIf(!ADMIN_URL)(
           const { paid, gift, rev } = await committedPaidGift(fx.A, {
             lines: [{ amount: 5500 }],
           });
-          const refundEv = await storeEvent(db, fx.A, {
-            type: "charge.refunded",
-            payload: (e) => ({
-              ...e,
-              data: {
-                object: {
-                  id: `ch_${randomUUID().replaceAll("-", "").slice(0, 18)}`,
-                  object: "charge",
-                  amount: 5500,
-                  amount_refunded: 5500,
-                  currency: "usd",
-                  payment_intent: paid.pi,
-                  livemode: false,
+          const storeAndClaimRefund = async () => {
+            const refundEv = await storeEvent(db, fx.A, {
+              type: "charge.refunded",
+              payload: (e) => ({
+                ...e,
+                data: {
+                  object: {
+                    id: `ch_${randomUUID().replaceAll("-", "").slice(0, 18)}`,
+                    object: "charge",
+                    amount: 5500,
+                    amount_refunded: 5500,
+                    currency: "usd",
+                    payment_intent: paid.pi,
+                    livemode: false,
+                  },
                 },
-              },
-            }),
-          });
-          await db.query("BEGIN");
-          let claimed: Awaited<ReturnType<typeof claimEvent>>;
-          try {
-            claimed = await claimEvent(db, refundEv.id);
-            await db.query("COMMIT");
-          } catch (error) {
-            await db.query("ROLLBACK").catch(() => undefined);
-            throw error;
-          }
+              }),
+            });
+            await db.query("BEGIN");
+            try {
+              const claimed = await claimEvent(db, refundEv.id);
+              await db.query("COMMIT");
+              return { refundEv, claimed };
+            } catch (error) {
+              await db.query("ROLLBACK").catch(() => undefined);
+              throw error;
+            }
+          };
           const pid2 = await pidOf(s2);
 
           if (order === "defer_first") {
+            const { refundEv, claimed } = await storeAndClaimRefund();
             await s1.query("BEGIN");
             await s1.query("SET LOCAL ROLE service_role");
             await s1.query("SELECT public.defer_payment_event($1, $2) AS r", [
@@ -431,6 +434,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
               [fx.A.tenant, gift.id, rev, randomUUID(), "Approve before defer"],
             );
+            const { refundEv, claimed } = await storeAndClaimRefund();
             await s2.query("BEGIN");
             await s2.query("SET LOCAL ROLE service_role");
             const pending = launch(

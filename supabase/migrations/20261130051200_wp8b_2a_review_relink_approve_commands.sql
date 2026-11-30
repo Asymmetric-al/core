@@ -1080,7 +1080,7 @@ BEGIN
       SELECT 1
         FROM public.stripe_connect_events AS e
        WHERE e.tenant_id = v_ctx.tenant_id
-         AND e.processing_status = 'deferred'
+         AND e.processing_status NOT IN ('processed', 'ignored')
          AND e.provider_account_id = v_donation.provider_account_ref
          AND e.livemode = v_donation.livemode
          AND (
