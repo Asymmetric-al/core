@@ -2614,3 +2614,181 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
       expect(stripe.confirms).toHaveLength(confirmed);
     });
 });
+
+describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about first, on this page, with one key", () => {
+  const paused = (repeatCheck: Record<string, unknown>): Answer => ({
+    status: 200,
+    body: { repeatCheck },
+  });
+  const paidPause = paused({
+    state: "paid",
+    priorAmountCents: 2500,
+    minutesAgo: 5,
+    amountCents: 2500,
+  });
+
+  async function signedInGive() {
+    render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    return screen.findByRole("region", { name: /earlier gift/i });
+  }
+
+  it("a recent paid gift: a neutral panel names it, keeps the card field, takes focus, is announced politely, disables Give, and nothing is charged", async () => {
+    donateAnswers = [paidPause];
+    const panel = await signedInGive();
+    expect(panel.textContent).toMatch(
+      /We received a \$25(\.00)? gift to this fund about 5 minutes ago\. This page hasn't taken another payment\. Would you like to give \$25(\.00)? again\?/,
+    );
+    expect(
+      within(panel).getByRole("button", { name: /^Give \$25(\.00)? again$/ }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Don't give again" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("payment-element")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    const status = screen
+      .getAllByRole("status")
+      .find((el) => el.getAttribute("aria-live") === "polite");
+    expect(status?.textContent).toMatch(/We received a \$25/);
+    expect(giveButton()).toHaveProperty("disabled", true);
+    expect(stripe.confirms).toEqual([]);
+    expect(donates()).toHaveLength(1);
+    expect(pageLocks.held.size).toBe(1);
+  });
+
+  it("Give again sends the same key, a fresh challenge and the decision, then confirms the payment once", async () => {
+    donateAnswers = [paidPause, created()];
+    const panel = await signedInGive();
+    const again = within(panel).getByRole("button", {
+      name: /^Give \$25(\.00)? again$/,
+    });
+    await waitFor(() => expect(again).not.toHaveProperty("disabled", true));
+    fireEvent.click(again);
+    await screen.findByText("Your gift was received.");
+    const [first, second] = donates();
+    expect(second!.body.key).toBe(first!.body.key);
+    expect(second!.body.challengeToken).not.toBe(first!.body.challengeToken);
+    expect(second!.body.repeatDecision).toBe("confirmed_repeat");
+    expect(first!.body.repeatDecision).toBeUndefined();
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("Don't give again (or Escape) closes the panel, lets go of the gift and its key, and says this page took no payment", async () => {
+    for (const close of ["button", "escape"] as const) {
+      cleanup();
+      window.localStorage.clear();
+      newPage();
+      pageLocks = browserLocks();
+      calls = [];
+      donateAnswers = [paidPause];
+      const panel = await signedInGive();
+      const key = String(donates()[0]!.body.key);
+      if (close === "button")
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Don't give again" }),
+        );
+      else fireEvent.keyDown(panel, { key: "Escape" });
+      await screen.findByText("This page didn't take another payment.");
+      expect(
+        screen.queryByRole("region", { name: /earlier gift/i }),
+      ).toBeNull();
+      await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+      await waitFor(() => expect(pageLocks.held.size).toBe(0));
+      expect(stripe.confirms).toEqual([]);
+    }
+  });
+
+  it("an earlier payment that could not be checked asks to continue or stop, and Continue sends confirmed_unchecked", async () => {
+    donateAnswers = [
+      paused({ state: "unavailable", amountCents: 2500 }),
+      created(),
+    ];
+    const panel = await signedInGive();
+    expect(panel.textContent).toMatch(
+      /We couldn't check your earlier payment\. This page hasn't taken another payment\. Continue with this \$25(\.00)? gift or stop here\./,
+    );
+    expect(
+      within(panel).getByRole("button", { name: "Stop here" }),
+    ).toBeTruthy();
+    const go = within(panel).getByRole("button", {
+      name: /^Continue with this \$25(\.00)? gift$/,
+    });
+    await waitFor(() => expect(go).not.toHaveProperty("disabled", true));
+    fireEvent.click(go);
+    await screen.findByText("Your gift was received.");
+    expect(donates()[1]!.body.repeatDecision).toBe("confirmed_unchecked");
+  });
+
+  it("a processing gift says it is still processing, with its age in words", async () => {
+    for (const [minutes, age] of [
+      [0, "just now"],
+      [1, "about a minute ago"],
+    ] as const) {
+      cleanup();
+      window.localStorage.clear();
+      newPage();
+      pageLocks = browserLocks();
+      calls = [];
+      donateAnswers = [
+        paused({
+          state: "processing",
+          priorAmountCents: 2500,
+          minutesAgo: minutes,
+          amountCents: 2500,
+        }),
+      ];
+      const panel = await signedInGive();
+      expect(panel.textContent).toMatch(
+        new RegExp(
+          `A \\$25(\\.00)? gift to this fund from ${age} is still processing\\. This page hasn't taken another payment\\.`,
+        ),
+      );
+    }
+  });
+
+  it("changing the gift while the panel is open closes it and drops its key", async () => {
+    donateAnswers = [paidPause];
+    await signedInGive();
+    const key = String(donates()[0]!.body.key);
+    fireEvent.click(screen.getByLabelText(/Give anonymously/));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: /earlier gift/i }),
+      ).toBeNull(),
+    );
+    await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+    expect(stripe.confirms).toEqual([]);
+  });
+
+  it("a limit on Give again says nothing was charged and keeps the gift", async () => {
+    donateAnswers = [
+      paidPause,
+      {
+        status: 429,
+        body: {
+          error: "too_many_requests",
+          retryAfterSeconds: 40,
+          bucket: "person",
+        },
+      },
+    ];
+    const panel = await signedInGive();
+    const again = within(panel).getByRole("button", {
+      name: /^Give \$25(\.00)? again$/,
+    });
+    await waitFor(() => expect(again).not.toHaveProperty("disabled", true));
+    fireEvent.click(again);
+    const region = await alerted();
+    expect(region.textContent).toMatch(/wasn't charged/);
+    expect(stripe.confirms).toEqual([]);
+  });
+});
