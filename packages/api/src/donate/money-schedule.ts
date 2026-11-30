@@ -286,7 +286,8 @@ export async function runMoneySchedule(
         else result.failures += 1;
       } catch (error) {
         result.failures += 1;
-        result.error = message(error);
+        if (!result.error?.startsWith("comparison_refused"))
+          result.error = message(error);
       }
     }
     return result;
