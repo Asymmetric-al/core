@@ -3111,7 +3111,7 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
   });
 
   for (const change of ["an amount edited", "a switch to give as a guest"])
-    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, and the first key and its lock are let go`, async () => {
+    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, the lock is let go and the key is kept as the store held it (last list C1)`, async () => {
       const gated = gateFirstDonate();
       donateAnswers = [paidPause];
       await ready();
@@ -3127,7 +3127,7 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       gated.open();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(region()).toBeNull();
-      await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+      expect(storedGiftKeys()).toContain(key);
       await waitFor(() => expect(pageLocks.held.size).toBe(0));
       expect(stripe.confirms).toEqual([]);
     });

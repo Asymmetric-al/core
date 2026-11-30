@@ -594,7 +594,7 @@ function GiveForm(props: {
       const raw: unknown = await response.json().catch(() => ({}));
       if (gone()) return;
       if (termsNow.current !== sentTerms) {
-        void forgetGiftKey(shared, key, tab);
+        pageGifts.release(key);
         return;
       }
       const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
