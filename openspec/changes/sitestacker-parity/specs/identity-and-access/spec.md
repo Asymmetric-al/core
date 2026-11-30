@@ -38,7 +38,7 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-af71db6fdfc6
 
 Phase 3 narrow-surface reads, writes and governed export MUST use one server-side, subtract-only projection decision under the validated context above.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-1b5c3c717cb6ed5ee0a6` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-1d455995bbcb2670bfe6` MUST apply without exception.
 
 #### Scenario: An authorized donor reads and edits their own admitted profile
 
@@ -46,6 +46,19 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-1b5c3c717cb6
 - **WHEN** the donor reads or updates explicitly visible and editable fields
 - **THEN** the server returns or accepts only those admitted fields
 - **AND** a capability does not bypass field or record restrictions
+
+#### Scenario: A missionary uses default micro-CRM supporter access bounded by tenant toggles
+
+- **GIVEN** a direct, non-anonymous supporter gave to the missionary's assigned
+  fund or project
+- **WHEN** the missionary reads or updates permitted supporter fields under
+  default policy or after the organization disables a specific field
+- **THEN** default policy exposes normal supporter details (name, email, phone,
+  mailing address, fund giving history, recurring schedule, next giving date,
+  end date) and allows basic contact edits without altering donor login,
+  billing, tax receipt history, or do-not-contact flags
+- **AND** any field turned off by the organization's tenant field policy is
+  withheld server-side, while permanent safety floors remain non-toggleable
 
 #### Scenario: A missionary reads only their own split-gift support
 
@@ -66,7 +79,7 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-1b5c3c717cb6
 - **GIVEN** staff can inspect the Phase 3 registry and role bundles
 - **WHEN** they view the foundation capability page or attempt to alter a bundle
 - **THEN** the page shows the code registry read-only and rejects grant changes
-- **AND** no capability table or Tenant override becomes an active authority source
+- **AND** no capability table becomes an active authority source before Phase 12
 
 ### Requirement: Phase 3 Sensitive Fields Fail Closed On Every Surface
 
@@ -104,9 +117,9 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-055842524c3d
 
 ### Requirement: Phase 3 Projection Widening Requires A Distinct Human
 
-Projection changes MUST be classified server-side as narrow, neutral or widen.
+Projection changes MUST be classified server-side as narrow, neutral or widen, distinguishing platform-baseline widening from tenant-level missionary field toggles.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-029692d18ea3835deea8` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-436d46a3230201d507bc` MUST apply without exception.
 
 #### Scenario: A narrowing takes effect immediately
 
@@ -115,16 +128,27 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-029692d18ea3
 - **THEN** subsequent projections enforce the restriction immediately
 - **AND** an identifiers-only audit records the change
 
-#### Scenario: A widening waits for independent approval
+#### Scenario: One authorized organization admin toggles missionary supporter fields
 
-- **GIVEN** an authorized editor proposes new external visibility
+- **GIVEN** an organization has one authorized administrator and has not opted
+  into optional two-person approval for tenant field toggles
+- **WHEN** that admin turns a permitted supporter field's missionary visibility
+  or editability off or back on
+- **THEN** the tenant field policy updates immediately with identifiers-only
+  audit logging and takes effect server-side without waiting for a second human
+- **AND** permanent hard-locked safety floors remain non-toggleable
+
+#### Scenario: A platform-baseline widening waits for independent approval
+
+- **GIVEN** an authorized super-admin proposes new platform-wide external
+  visibility across tenants
 - **WHEN** the request is saved and the requester tries to approve under another hat
 - **THEN** it remains pending and self-approval is denied
-- **AND** projections keep serving the old policy until a distinct authorized human approves
+- **AND** projections keep serving the old baseline policy until a distinct authorized human approves
 
-#### Scenario: An approved request has a stale base
+#### Scenario: An approved platform widening has a stale base
 
-- **GIVEN** a pending widening was reviewed against an earlier policy fingerprint
+- **GIVEN** a pending platform-baseline widening was reviewed against an earlier policy fingerprint
 - **WHEN** the live policy changes before apply or another decision wins concurrently
 - **THEN** the stale or conflicting apply is rejected without publishing
 - **AND** ambiguity or an incomparable surface move cannot auto-publish as narrowing

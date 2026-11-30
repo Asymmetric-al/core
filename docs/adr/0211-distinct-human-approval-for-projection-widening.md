@@ -1,31 +1,51 @@
-# ADR-0211: Distinct-human approval for projection widening
+# ADR-0211: Distinct-human approval for platform projection widening and single-admin tenant missionary toggles
 
-**Status:** Accepted (Phase 3 A8 / ADR-C, with explicit later owner amendments).
+**Status:** Accepted (Phase 3 A8 / ADR-C, amended 2026-11-30 by founder ruling).
 
 This records accepted target intent for [AL-490](https://github.com/Asymmetric-al/core/issues/490),
 not implementation, provider qualification or activation evidence.
 
 ## Context
 
-A projection change can disclose previously hidden data. The existing contribution
-correction engine supplies decision/audit primitives, but its unresolved financial
-approval mode cannot determine the minimum disclosure safety floor.
+A platform-wide projection change can disclose previously hidden schema fields
+across every tenant, while an individual sending organization also needs to
+manage which permitted supporter fields its own missionaries can view or edit
+without locking out a one-admin organization.
 
 ## Decision
 
-Reuse correction maker-checker primitives with mandatory distinct-human separation
-of duties for every widening. Narrow and neutral changes apply immediately with
-audit. A widening creates a pending request; projections retain the old policy
-until an independently authorized human approves and apply succeeds. Switching
-roles cannot let the same profile/human act as both maker and checker. This rule
-is independent of C-01 and any Tenant financial ownership-mode enum.
+Distinguish **platform baseline projection widening** from **tenant-level
+missionary field toggles** (2026-11-30 founder amendment):
 
-Classify direction server-side; unknown/ambiguous changes and moves between
-incomparable donor and missionary surfaces are widening. Recheck a mandatory base
-fingerprint and server-owned editable-tuple allowlist on apply; stale/concurrent
-decisions fail without publishing. Baseline rows require super-admin authority,
-hard-locked processor fields cannot widen, and inverse-edit rollback passes the
-same classifier and approval. Record identifiers-only audit.
+1. **Platform baseline widening (cross-tenant defaults and newly classified
+   fields):** Reuse correction maker-checker primitives with mandatory
+   distinct-human separation of duties for every platform-baseline widening.
+   Narrow and neutral baseline changes apply immediately with audit. A baseline
+   widening creates a pending request; projections retain the old policy until
+   an independently authorized super-admin human approves and apply succeeds.
+   Switching roles cannot let the same profile/human act as both maker and
+   checker.
+2. **Tenant-level missionary field toggles (within admitted supporter fields):**
+   An organization may granularly toggle visibility and editability of
+   permitted supporter fields off or back on for its missionaries. **One
+   authorized organization administrator** may apply those tenant toggles
+   immediately with identifiers-only audit logging, without requiring a second
+   human approver (organizations that prefer stricter governance may optionally
+   enable two-person approval). Tenant toggles can never override permanent
+   hard-locked safety floors (other missionaries' donors/split lines, anonymous
+   donor identities, payment credentials / processor IDs / raw bank error codes,
+   staff/member-care notes, or indirect church-remittance members who never
+   gave directly).
+
+Classify direction server-side; unknown/ambiguous platform changes and moves
+between incomparable donor and missionary surfaces are widening. Recheck a
+mandatory base fingerprint and server-owned editable-tuple allowlist on apply;
+stale/concurrent decisions fail without publishing. Hard-locked processor and
+internal fields cannot widen, and platform-baseline rollback passes the same
+classifier and approval. Record identifiers-only audit for every change. _(Dated
+history, superseded 2026-11-30 for tenant missionary toggles: the earlier draft
+required distinct-human maker-checker approval for every widening without
+distinguishing single-admin tenant toggles inside admitted supporter fields.)_
 
 ## Trade-offs and rejected alternatives
 

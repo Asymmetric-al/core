@@ -299,9 +299,9 @@ The retired CRM shadow-sync stack supplies no runtime dependency.
 
 Canonical accepted decisions record intent, not implementation:
 
-- [ADR-A / 0209](../../../docs/adr/0209-static-field-policies-and-subtract-only-projection.md): field-only policies and one subtract-only resolver.
+- [ADR-A / 0209](../../../docs/adr/0209-static-field-policies-and-subtract-only-projection.md): field-only policies (with tenant-scoped missionary field overrides) and one subtract-only resolver.
 - [ADR-B / 0210](../../../docs/adr/0210-code-authoritative-capability-foundation.md): typed code registry and read-only foundation; future-additive tables remain deferred.
-- [ADR-C / 0211](../../../docs/adr/0211-distinct-human-approval-for-projection-widening.md): immediate narrowing, mandatory distinct-human maker-checker widening.
+- [ADR-C / 0211](../../../docs/adr/0211-distinct-human-approval-for-projection-widening.md): immediate narrowing, single-admin audited tenant toggles for admitted missionary supporter fields (optional two-person approval), and mandatory distinct-human maker-checker approval for platform-baseline widening.
 - [ADR-D / 0212](../../../docs/adr/0212-one-export-policy-and-shared-csv-safe-cell.md): exportable authority and one shared CSV cell serializer.
 
 Communications consume Phase 17 preparation and Phase 6 intent/dispatch; official

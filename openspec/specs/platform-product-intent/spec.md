@@ -196,27 +196,42 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-649d3bf8
 
 ### Requirement: AI Assistance Is A Core Product Direction
 
-AI assistance SHALL be a core differentiator of the platform, woven through staff, donor, missionary, and public experiences wherever it reduces ministry friction: drafting, suggesting, summarizing, routing, and preparing work so people stay focused on ministry rather than on the tool.
+AI assistance and first-class agent operability SHALL be a core foundation of the platform, enabling staff, missionaries, donors, and their authorized agents to work safely across the connected ministry system through web UIs, a Remote MCP Server, and an Agent-Native CLI.
 
-Every clause in `openspec/contracts/platform-product-intent.md#contract-79d05e9fd14bd05f6279` MUST apply without exception.
+Every clause in `openspec/contracts/platform-product-intent.md#contract-0ab10eb699a2ea91683a` MUST apply without exception.
 
-#### Scenario: An AI feature could act without human review
+#### Scenario: A user brings their own AI subscription to work with Core
 
-- GIVEN an AI-assisted flow could autonomously complete a donor-facing send, a
-  money effect, or an operational record mutation
-- WHEN an agent designs that flow
-- THEN the AI contribution stops at a clearly-labeled draft, suggestion, or
-  prepared action awaiting explicit human approval
-- AND the approved effect is attributed and auditable like any staff action
-- AND AI-initiated publication follows the tenant's configured publication
-  boundary rather than a blanket gate
+- GIVEN a staff member or missionary already subscribes to an external AI agent
+  (such as Claude, Codex, T3 Code, Cursor, or a future autonomous agent)
+- WHEN they connect their agent to Core via OAuth 2.1 on Core's Remote MCP
+  Server or via `asym auth login`
+- THEN the agent discovers Core's typed tools, schemas, and `SKILL.md`
+  guardrails and operates inside that user's exact tenant, role, and autonomy
+  boundaries
+- AND Core carries zero third-party inference cost and never proxies or spoofs
+  consumer subscription OAuth tokens on hosted servers
 
-#### Scenario: A roadmap choice weighs AI investment against parity features
+#### Scenario: An agent executes work across risk tiers
 
-- GIVEN two directions of comparable cost, one adding AI assistance that
-  reduces ministry friction and one adding conventional feature parity
+- GIVEN an authorized agent token operates under Core's default risk-tiered
+  autonomy policy
+- WHEN the agent reads records, creates drafts, performs a scoped Tier 2 update
+  with an idempotency key, and proposes a Tier 3 Stripe refund or external donor
+  send
+- THEN Tier 1 reads/drafts and scoped Tier 2 updates execute directly with
+  `acted_by_agent` + `human_owner` audit attribution
+- AND the Tier 3 action stops at a resumable HITL confirmation / MCP Elicitation
+  checkpoint with an exact before/after diff unless that organization and agent
+  token explicitly authorized bounded autonomous execution for that scope
+
+#### Scenario: A roadmap choice weighs AI and agent-first investment against conventional parity
+
+- GIVEN two directions of comparable cost, one strengthening Core's agent-first
+  command/MCP/CLI foundation or AI assistance and one adding conventional
+  UI-only parity
 - WHEN an agent evaluates alignment with product direction
-- THEN they treat AI assistance as core product direction rather than an
-  optional experiment
-- AND they still reject AI work that would weaken trust, honesty of states, or
-  tenant safety
+- THEN they treat AI and first-class agent operability as core product direction
+  rather than an optional late experiment
+- AND they still reject AI work that would weaken trust, financial truth,
+  Phase 10 safety, or tenant isolation

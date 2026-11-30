@@ -207,3 +207,31 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-e1ca9b06ec7937
 - THEN it calls the Ministry Update Comment Command
 - AND it selects and maps the comment after the command returns
 - AND HTTP comments POST remains a read-only demo no-op
+
+### Requirement: Agent Programmatic Access Through Remote MCP And CLI Is First-Class
+
+Core SHALL expose a governed Remote Multi-Tenant MCP Server and an Agent-Native CLI (`asym`) with an official `SKILL.md` / `llms.txt` discovery pack as first-class programmatic channels over the same canonical domain commands and projections used by the web surfaces.
+
+Every clause in `openspec/contracts/platform-surfaces.md#contract-1c179417981876bc378c` MUST apply without exception.
+
+#### Scenario: An external agent discovers and runs a safe dry-run then mutation
+
+- GIVEN an authorized user connects an external agent (such as Claude, Codex,
+  T3 Code, Cursor, or a future autonomous agent) via Core's Remote MCP Server
+  or `asym` CLI
+- WHEN the agent searches available tools, previews a mutating operation with
+  `--dry-run` (or dry-run tool parameter), and submits the mutation with an
+  idempotency key
+- THEN Core returns bounded structured JSON with exact before/after impact,
+  executes idempotently without duplicating side effects on retry, and records
+  both agent identity and delegating human owner in audit history
+
+#### Scenario: A long-running agent workflow runs asynchronously without timing out
+
+- GIVEN an authorized agent initiates a long-running operation (such as a
+  reconciliation, import validation, or batch preview) through MCP or `asym`
+- WHEN the operation exceeds synchronous response latency
+- THEN Core returns a high-entropy, tenant- and principal-bound durable MCP
+  Task / async job handle (and emits signed Phase 31 webhooks where subscribed)
+- AND every subsequent status poll or cancellation re-proves current tenant and
+  principal authorization before returning bounded structured state

@@ -83,6 +83,54 @@ email-only completion of selected scope is approved.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-0ab10eb699a2ea91683a"></a>
+
+## AI Assistance Is A Core Product Direction
+
+<!-- BEGIN CONTRACT {"id":"0ab10eb699a2ea91683a","name":"AI Assistance Is A Core Product Direction"} -->
+
+AI assistance and first-class agent operability SHALL be a core foundation of
+the platform, enabling staff, missionaries, donors, and their authorized agents
+to work safely across the connected ministry system through web UIs, a Remote
+MCP Server, and an Agent-Native CLI.
+
+Under the 2026-11-30 founder ruling (`ADR-0240`), AI and agent readiness SHALL
+sit at Core's foundation rather than as a late bolt-on. Organizations and their
+people MAY bring their own AI in two provider-ToS-compliant ways: (1)
+**outside-in ("bring your own subscription / agent")**, connecting their own
+subscription-backed or local/enterprise agents (Claude, ChatGPT/Codex, T3 Code,
+Cursor, Gemini CLI, and future autonomous agents) directly to Core's **Remote
+Multi-Tenant MCP Server** or **Agent-Native CLI (`asym`)** with official
+`SKILL.md` / `llms.txt` discovery; and (2) **inside-out**, supplying **Tenant
+BYOK API keys** (`ADR-0099`) or officially provider-sanctioned commercial OAuth
+connections for built-in in-app AI features (receipt extraction, writing and
+translation help, and operator assistance). Core MUST NOT proxy or spoof
+consumer AI subscription logins on hosted Asym servers.
+
+Core SHALL apply **risk-tiered autonomy by default**, configurable per tenant
+and per agent token (`ADR-0240`): Tier 1 reads, search, reporting, dry-runs,
+and creating drafts execute immediately; Tier 2 routine low-risk mutations
+execute directly within granted token scopes with `--dry-run`, mandatory
+idempotency keys, and `acted_by_agent` attribution; Tier 3 high-risk and
+irreversible actions (money movement, refunds, posted-gift corrections,
+external donor sends, bulk PII export, permission/policy changes) stage for
+explicit human-in-the-loop confirmation or MCP Elicitation by default, while
+organizations MAY deliberately grant scoped autonomous execution on specific
+agent tokens with explicit capability scopes, dollar caps, rate limits, expiry,
+and instant kill-switch revocation as agent reliability matures. AI-initiated
+publication MUST respect the tenant's configured publication and moderation
+boundary (`platform-boundaries`). Permanent non-negotiable safety floors —
+tenant and Legal Entity isolation, live human-owner capability ceilings,
+Phase 3 permanent field-projection floors, and Phase 10 restricted-worker and
+member-care firewalls — MUST NEVER be weakened by tenant or token autonomy
+settings.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-124061655f11836c2178"></a>
 
 ## Offline Money Enters Only Through the Governed Batch-Commit Path

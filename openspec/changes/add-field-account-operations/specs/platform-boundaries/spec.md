@@ -4,18 +4,20 @@
 
 ### Requirement: Field Accounts Preserve Organization-Controlled Support Truth Without Becoming Accounting Or Payroll
 
-Phase 21 MUST own organization-controlled Support Assignments, currency-scoped Field Account occurrences, exact source coverage, Support Cycle close facts, derived Finance-confirmed Field Account Balances, expense-claim operational truth, and the Phase 21 packages handed to owning downstream systems.
+Phase 21 MUST own organization-controlled Support Assignments, currency-scoped Field Account occurrences, exact source coverage, one live derived Field Account balance per currency, Support Cycle period close facts, expense-claim truth, and downstream handoff packages.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-c669c207c2a508e8e183` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-fa38d450959e22db118b` MUST apply without exception.
 
 #### Scenario: A missionary dashboard requests a support balance
 
 - GIVEN source-owned contribution activity exists for a Support Assignment
 - WHEN the missionary opens Support balances
-- THEN the product reads an authorized Phase 21 projection of the latest
-  Finance-confirmed Field Account Balance and separately labelled provisional
-  activity
-- AND it does not calculate the balance from contribution rows or describe the
+- THEN the product reads an authorized Phase 21 projection of the single live
+  Field Account balance (including approved gifts and immediate clearly labeled
+  Gift reversals, with separate labeled lines for any admin fees, approved
+  expenses, or payouts/transfers)
+- AND it does not split the balance into provisional versus Finance-confirmed
+  buckets, calculate the balance from bare donation rows, or describe the
   amount as available, withdrawable, payroll-ready, payable, or paid
 
 #### Scenario: Phase 21 prepares an accounting handoff
