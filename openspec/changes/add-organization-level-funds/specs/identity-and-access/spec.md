@@ -4,7 +4,7 @@
 
 ### Requirement: Organization-Level Fund Access Enforces Caller-Token Reads, Operator Grant Limits, And Tenant Isolation
 
-Staff reads of organization-level funds and totals MUST run on the caller's token under tenant-scoped RLS, never a service-role cache. Public and donor views MUST use host-resolved projections exposing only public-classified display fields, never internal or care columns. Platform operators MAY seed hidden starter funds at provisioning and read funds only under an active read-only support grant, never writing; missionaries and other organizations MUST have zero access.
+Staff reads of organization-level funds and totals MUST run on the caller's token under tenant-scoped RLS, never a service-role cache. Public and donor views MUST use host-resolved projections exposing only public-classified display fields, never internal or care columns. Platform operators MAY run tenant provisioning. They MUST have an active support grant to read funds and MUST NOT manage funds through that grant; missionaries and other organizations MUST have zero access.
 
 #### Scenario: Home and Reports read organization-level fund totals on the caller's token
 
@@ -24,7 +24,7 @@ Staff reads of organization-level funds and totals MUST run on the caller's toke
 
 - GIVEN a platform operator on `authz.platform_operators` with MFA
 - WHEN they run tenant provisioning, read organization-level funds under an active unexpired WP10 support grant, or attempt a tenant fund write or ungranted read
-- THEN provisioning creates one hidden starter organization-level fund per Legal Entity
+- THEN provisioning follows "Organization-Level Funds Are Ordinary Funds With Explicit Visibility And Restriction Class" in the donation-lifecycle delta
 - AND the active support grant admits read-only views of organization-level funds while any ungranted read and any fund edit, hide, pin, or close command is refused
 
 #### Scenario: A missionary or a person of another organization attempts access
@@ -37,9 +37,9 @@ Staff reads of organization-level funds and totals MUST run on the caller's toke
 
 ### Requirement: Sensitive Actions Enforce Capabilities Server-Side
 
-Sensitive and high-risk actions MUST resolve fine-grained capabilities server-side from the actor's role, staff subrole, and tenant memberships, and MUST deny on mismatch; UI hiding MUST NOT be treated as sufficient protection. Organization-level fund management MUST require `contributions.manage_settings` (`tenant_admin` only), with no new role.
+Sensitive and high-risk actions MUST resolve fine-grained capabilities server-side from the actor's role, staff subrole, and tenant memberships, and MUST deny on mismatch; UI hiding MUST NOT be treated as sufficient protection. Organization-level fund management MUST require `contributions.manage_settings`, held today only by `tenant_admin`.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-b17832f6692565948454` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-d5b1944180548d20688d` MUST apply without exception.
 
 #### Scenario: Non-finance staff attempts a refund
 

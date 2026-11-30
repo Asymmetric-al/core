@@ -4,9 +4,9 @@
 
 ### Requirement: Mission Control As The Staff Operations Surface
 
-Mission Control SHALL be the main staff operations console and the most heavily used daily surface in the platform. It MUST own organization-level fund setup and one curated shortcut set (4 to 6 funds) on Reports, Home, and `Mod+K`, never individual funds in the global sidebar; missionary workspaces MUST exclude organization-level fund views and setup.
+Mission Control SHALL be the main staff operations console and the most heavily used daily surface in the platform. It MUST show one curated set on Reports, Home and first in `Mod+K`. The set contains four to six funds unless the organization has fewer than four active organization-level funds.
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-d7751393e2d5158f854e` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-c6778c013983cbcf2566` MUST apply without exception.
 
 #### Scenario: A new capability carries operational depth
 
@@ -24,8 +24,21 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-d7751393e2d515
 - WHEN authorized staff with `admin.reports.view` open Reports, Home, or `Mod+K` search
 - THEN Reports displays the Organization funds strip above charts and the fund grid with an All / Organization funds filter
 - AND Home displays a compact Organization funds shortcut strip beside QuickActionsRow linking to Reports and filtered contributions
-- AND `Mod+K` search indexes active organization-level funds by name and by `"general fund"`
+- AND `Mod+K` offers the same curated funds first, then lets staff search all active organization-level funds by name or "general fund"
 - AND the global left sidebar contains no individual fund entries
+
+#### Scenario: A seventh pin is refused
+
+- GIVEN the organization already has six pinned active organization-level funds
+- WHEN an authorized administrator tries to pin another
+- THEN the governed command refuses the seventh pin and keeps the existing six in order
+
+#### Scenario: Fewer than four funds are pinned
+
+- GIVEN an organization has three active organization-level funds
+- WHEN the administrator pins all three
+- THEN all three shortcuts are allowed
+- AND once a fourth fund is active, saving a set of only three is refused
 
 #### Scenario: Organization-level fund cards remain accessible on keyboard and narrow screens
 
@@ -45,7 +58,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-d7751393e2d515
 
 The public tenant website SHALL be the public face of the ministry. Its public giving choice surface MUST show active listed organization-level funds in a separate section with Fund ID links; template giving buttons MUST lead to that choice list; Web Studio single-fund bindings use the Fund ID (ADR-0124) and hide Give when closed or hidden.
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-31f7d1c749c3160ca2b2` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-6c69f76e2259695be6c0` MUST apply without exception.
 
 #### Scenario: A public website change starts to behave like an operational surface
 
@@ -93,4 +106,4 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-31f7d1c749c316
 - GIVEN staff with `web_studio.publish` bind a public page or single-fund button in Web Studio to an active organization-level fund's Fund ID
 - WHEN the fund is active and not hidden, and then later closed or set to `hidden`
 - THEN the published page links explicitly to that Fund ID while eligible under ADR-0124 and ADR-0237
-- AND once the fund is closed or hidden, the page remains public, its Give action hides fail-closed with no fallback to another fund, and the condition is reported
+- AND once the fund is closed or hidden, the page remains public, its Give action hides fail-closed with no fallback to another fund, and Web Studio reports the unavailable binding to authorized staff

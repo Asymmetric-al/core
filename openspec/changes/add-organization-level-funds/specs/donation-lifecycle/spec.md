@@ -25,32 +25,69 @@ Every organization-level fund MUST be an ordinary fund with its own Fund ID, an 
 - GIVEN an authorized organization administrator creates an organization-level fund
 - WHEN no restriction class override is chosen, or when `purpose_restricted` is explicitly selected
 - THEN the fund defaults to `unrestricted` when not overridden and persists `purpose_restricted` when selected
-- AND reporting and official receipt preparation can rely on the recorded restriction class without backfilling intent later
+- AND official receipt preparation and reporting use that class for a gift to the fund
 
-### Requirement: Closing An Organization-Level Fund Fails Closed Without Silent Redirection
+### Requirement: A Fund Keeps Its Restriction Class After Its First Gift
 
-Closing an organization-level fund MUST mark it inactive without deleting it when any gift history exists. Once closed, new checkouts MUST fail closed without redirecting or falling back to another fund, public pages bound to the fund MUST hide their giving action, past gifts and receipts MUST keep that Fund ID, in-flight paid gifts MUST still stage and post, and recurring commitments MUST reuse the fund's active rule and never redirect silently.
+An authorized administrator MAY change an organization-level fund's restriction class before its first gift. Once the fund receives a gift, the governed command MUST refuse any class change and explain how to use a different class for future gifts. Official receipt preparation and reports MUST use the fund's recorded class for each gift.
 
-#### Scenario: A donor follows a checkout link to a closed organization-level fund
+#### Scenario: An administrator changes the class before the first gift
 
-- GIVEN an organization-level fund has been closed (`is_active = false`)
-- WHEN a donor opens checkout or submits a donation naming that Fund ID
-- THEN the server rejects the gift before any payment intent is created
-- AND checkout never silently falls back or redirects the gift to another fund
+- GIVEN an organization-level fund has received no gift
+- WHEN an authorized administrator changes its class from `unrestricted` to `purpose_restricted`
+- THEN the governed command saves and audits the change
+- AND the first gift's receipt and reports use `purpose_restricted`
 
-#### Scenario: An organization-level fund with gift history is closed
+#### Scenario: A class change is refused after a gift
 
-- GIVEN an organization-level fund has posted gifts, issued receipts, and one already-paid gift still in flight
-- WHEN an authorized administrator closes the fund with a reason
-- THEN the fund becomes inactive while deletion of the fund remains refused
-- AND historical gifts and issued receipts keep that Fund ID unchanged
-- AND the already-paid in-flight gift still stages and posts to that Fund ID
+- GIVEN an organization-level fund has received a gift
+- WHEN an authorized administrator requests a different restriction class
+- THEN the command refuses and explains, "This fund has received a gift. Close this fund and open another to use a different restriction class."
+- AND the gift's receipt and reports still use the original class
 
-#### Scenario: A recurring commitment targets a later-closed organization-level fund
+### Requirement: Closed Fund Rule
 
-- GIVEN a recurring commitment (WP12) names an organization-level fund that is later closed
-- WHEN recurring eligibility evaluates that closed fund
-- THEN the commitment reuses the fund's inactive rule without silently redirecting future renewals to another organization-level fund
+A closed organization-level fund MUST refuse new gifts without a fallback. A gift begun before closure MUST still stage and post to that Fund ID when payment succeeds. At renewal, a recurring gift to a closed fund MUST incur no charge or redirection, and the donor and staff MUST be told so the donor can choose how to proceed. A correction MUST refuse a closed or hidden destination fund, while an authorized correction MAY move a posted line out under the usual append-only rules.
+
+#### Scenario: A new gift names a closed fund
+
+- GIVEN an administrator has closed an organization-level fund with a reason
+- WHEN a donor starts checkout for its Fund ID
+- THEN intake refuses before creating a payment intent and offers no substitute target
+- AND historical gifts and issued receipts keep their original Fund ID
+
+#### Scenario: A gift begins before closure
+
+- GIVEN intake accepted a gift while its fund was open
+- WHEN the fund closes before payment confirmation or posting
+- THEN successful payment still stages and posts the gift to its original Fund ID
+
+#### Scenario: A recurring gift comes up for renewal
+
+- GIVEN a recurring commitment names a fund that has since closed
+- WHEN its next renewal falls due
+- THEN the donor incurs no charge and no other fund receives the renewal
+- AND the donor and staff are told why the renewal did not go through, leaving the choice of a future designation to the donor
+
+#### Scenario: Staff correct a posted line
+
+- GIVEN a staff member has correction authority and the posted line is eligible for reallocation
+- WHEN the proposed destination fund is closed or hidden
+- THEN the correction is refused and the line keeps its designation
+- AND a correction out of a closed or hidden fund to an eligible destination follows the usual append-only rules
+
+### Requirement: An Organization-Level Fund Locks Its Legal Entity
+
+Each organization-level fund MUST belong to exactly one Legal Entity.
+
+Every clause in `openspec/contracts/donation-lifecycle.md#contract-4a40220f3346282bd83b` MUST apply without exception.
+
+#### Scenario: An organization-level fund's Legal Entity locks at the first gift
+
+- GIVEN an organization-level fund belongs to Legal Entity A and at least one gift or money record has named that Fund ID
+- WHEN an administrator attempts to reassign the fund to Legal Entity B
+- THEN the server and database lock refuse the change
+- AND moving future giving to Legal Entity B requires a separate organization-level fund pinned to Legal Entity B
 
 ## MODIFIED Requirements
 
@@ -93,50 +130,8 @@ explicitly; no fallback.
 - THEN the server accepts the line with that Fund ID as its exact fund designation
 - AND the line stays immutable on staging and posting, subject only to append-only staff correction
 
-#### Scenario: Checkout has no target or names a hidden, closed, or reserved fee-cover fund
+#### Scenario: Checkout has no target or names a hidden or reserved fee-cover fund
 
-- WHEN a checkout or donation request omits a giving target or names a `hidden`, closed (`is_active = false`), or reserved `fee_cover` fund
+- WHEN a checkout or donation request omits a giving target or names a `hidden` or reserved `fee_cover` fund
 - THEN the server rejects the request before any payment intent is created
 - AND no silent fallback selects an organization-level fund or another designation
-
-### Requirement: Financial Execution Is Pinned To One Exact Legal Entity
-
-A Legal Entity is the organization-owned legal issuer and financial reporting boundary for a gift. Each organization-level fund MUST pin one exact Legal Entity, immutable once any gift or money record names it; multi-entity tenants hold separate organization-level funds per entity, and cross-entity checkouts fail closed before payment groups exist.
-
-Every clause in `openspec/contracts/donation-lifecycle.md#contract-dc94c04915c4c62ff355` MUST apply without exception.
-
-#### Scenario: A tenant changes its default settlement account
-
-- GIVEN an accepted gift is pinned to one Legal Entity and Settlement Account
-  Binding
-- WHEN the tenant later changes its default processor account
-- THEN retries, events, refunds, and reconciliation for the accepted gift
-  continue to use the frozen binding
-- AND the new default applies only prospectively
-
-#### Scenario: A cart crosses Legal Entities
-
-- WHEN valid allocation lines belong to different Legal Entities
-- THEN the server forms separate payment groups for those entities
-- AND checkout discloses the charge count, amount, currency, and entity-facing
-  meaning before authorization
-
-#### Scenario: An organization-level fund's Legal Entity locks at the first gift
-
-- GIVEN an organization-level fund belongs to Legal Entity A and at least one gift or money record has named that Fund ID
-- WHEN an administrator attempts to reassign the fund to Legal Entity B
-- THEN the server and database lock refuse the change
-- AND moving future giving to Legal Entity B requires a separate organization-level fund pinned to Legal Entity B
-
-#### Scenario: A multi-entity checkout mixes an organization-level fund with another Legal Entity before payment groups exist
-
-- GIVEN separate payment groups are not yet built (ADR-0237) and a tenant has Legal Entity A and Legal Entity B
-- WHEN a donor submits allocation lines combining Legal Entity A's organization-level fund with a target on Legal Entity B
-- THEN gift intake refuses the checkout before any payment intent is created
-- AND neither target crosses Legal Entities inside one charge
-
-#### Scenario: An organization-level fund's Legal Entity has no active Settlement Account Binding
-
-- GIVEN an active listed organization-level fund belongs to a Legal Entity with no active Settlement Account Binding
-- WHEN a donor starts checkout for that Fund ID
-- THEN checkout fails closed with no provider object created

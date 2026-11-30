@@ -27,7 +27,7 @@ Every create, edit, visibility change, shortcut-pin change, and close of an orga
 #### Scenario: An organization administrator creates, edits, lists, or pins an organization-level fund
 
 - GIVEN an actor whose active assignment holds `contributions.manage_settings`
-- WHEN they create, rename, set restriction class, list, or pin an organization-level fund within the curated shortcut cap
+- WHEN they create, rename, list, or pin an organization-level fund within the curated shortcut cap
 - THEN the governed `tenant_guard` SQL command persists the change atomically under the caller's tenant
 - AND an audit event records actor, tenant, fund ID, action, and before/after summary
 
@@ -79,14 +79,14 @@ MUST lead into this same hub.
 
 - GIVEN a finance staff member selects an organization-level fund shortcut on Reports, on Home, or in `Mod+K`
 - WHEN they follow View gifts into the Contribution Hub filtered to that Fund ID
-- THEN Mission Control displays canonical gifts and lines for that fund and permits authorized review or append-only reallocation
+- THEN Mission Control displays canonical gifts and lines for that fund and permits authorized review or append-only reallocation under the Closed Fund Rule
 - AND posted financial rows remain immutable and reserved fee-cover lines cannot be moved
 
 ### Requirement: Staff Contribution Search Supports Gift Operations
 
 The Contribution Hub MUST support gift-first contribution search and filtering for operational investigation. Fund filtering MUST support an organization-level funds filter and exact Fund ID filtering across posted allocation lines rather than legacy header fund fields, excluding reserved fee-cover lines from ordinary fund filters.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-63aeaec7af83662208d1` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-2683929f9007c62a7463` MUST apply without exception.
 
 #### Scenario: Staff has incomplete donor information
 

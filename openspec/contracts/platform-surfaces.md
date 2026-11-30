@@ -447,6 +447,46 @@ in a toast, color, animation, hover state or provider term.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-6c69f76e2259695be6c0"></a>
+
+## Public Tenant Website As The Public Ministry Surface
+
+<!-- BEGIN CONTRACT {"id":"6c69f76e2259695be6c0","name":"Public Tenant Website As The Public Ministry Surface"} -->
+
+The public tenant website SHALL be the public face of the ministry. A Tenant
+MAY operate one or more Sites, each with its own domains, branding,
+language/locale policy, public content, and giving entry points. Every Tenant
+MUST have at least one Site and exactly one Default Site. Each Site MUST be
+tenant-branded, highly customizable, content-managed, and tightly connected to
+missionary pages, project pages, public storytelling, and giving flows.
+
+Gifts entered through a public Site MUST retain attribution to that entry Site
+without changing their Designation or financial ownership. The Default Site
+SHALL be a workspace/default-attribution convenience, never a fallback for an
+unknown public host. Public Site presentation SHALL follow the explicit Phase
+24 amendments: operational Domain authority governs host bindings (D72), public
+routes and content use exact admitted locales without cross-language fallback
+(D15/D66), the applicable release authority pins complete immutable Site Brand
+Versions (D59), and payment owners independently qualify donor presentment
+currency (D61). Site count SHALL NOT determine payment-account count.
+
+The public tenant website MUST remain a public-facing ministry experience. It
+MUST NOT drift into a logged-in operational surface or become a disguised staff
+tool.
+
+Public giving MUST feel native to the tenant website rather than like a
+disconnected external tool. Missionary and project pages SHALL conceptually
+belong to the public tenant website surface even when authorized users initiate
+or edit related changes from other surfaces.
+
+The public giving choice surface MUST show active listed organization-level funds in a distinct section with explicit Fund ID links. Template giving buttons MUST lead to that choice list. Web Studio MUST bind a single-fund page or button by Fund ID under ADR-0124 and ADR-0237. If the fund closes or becomes hidden, the published page MUST stay public, hide Give without a fallback, and report the unavailable binding to staff.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-7e18ff4f714f8cc8ecd3"></a>
 
 ## Authenticated Participant Journey Experience
@@ -726,6 +766,36 @@ The Page editor SHALL organize only compatible tenant-enabled roles into the
 five quiet groups `Basics`, `Story`, `Media`, `Support & giving`, and `Updates`.
 It SHALL NOT expose generic layout, schema, permission, workflow, or publication
 controls to contributors.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-c6778c013983cbcf2566"></a>
+
+## Mission Control As The Staff Operations Surface
+
+<!-- BEGIN CONTRACT {"id":"c6778c013983cbcf2566","name":"Mission Control As The Staff Operations Surface"} -->
+
+Mission Control SHALL be the main staff operations console and the most heavily
+used daily surface in the platform. It MUST serve as the control center for the
+organization's operations and the conceptual home of operational depth.
+Mission Control MUST NOT be modeled as a Site.
+
+Mission Control MUST carry the deepest staff capabilities across CRM,
+contributions, Support Hub, communications, reporting, content administration,
+documents, mobilization, automations, and tenant configuration. Support Hub
+SHALL be conceptually anchored in Mission Control as the staff home for
+support conversations and inbound email routing.
+
+Mission Control MUST NOT be treated as optional back-office overflow. When a
+capability carries organization-wide operational depth, staff control,
+exception-handling, or administrative truth, its first conceptual home SHALL be
+Mission Control.
+
+Mission Control MUST own organization-level fund setup and show the same organization-curated set of four to six active organization-level funds on Reports, Home, and first in `Mod+K`. Fewer than four shortcuts are allowed only while the organization has fewer than four active organization-level funds. The governed pin command MUST refuse a seventh pin. After the curated set, staff MAY search all active organization-level funds by name or "general fund" in `Mod+K`. The global sidebar MUST exclude individual fund entries, and the missionary workspace MUST exclude organization-level fund views and setup.
 
 <!-- END CONTRACT -->
 
