@@ -36,8 +36,11 @@
 -- An invitation link goes only to an address with a live issued membership
 -- invitation of the surface's role in the organization
 -- (private.live_invitation_expiry), on the organization's home name for that
--- surface (public.home_name_generation, read from the stored name, never from
--- a request), to the login its address already has. It may live up to seven
+-- surface (public.invitation_home_generation, read from the stored name of the
+-- invitation's own organization by the invitation's selector, never from a
+-- request or a caller's argument; service_role reads only the selector and
+-- organization of public.membership_invitations), to the login its address
+-- already has. It may live up to seven
 -- days and never past its invitation; every other link keeps the one-hour
 -- bound. Opening a landing also answers whether its login still awaits
 -- confirmation, so the invitation's landing step asks a new person for a
@@ -62,8 +65,9 @@
 -- version, 20261129080000.
 --
 -- Down (only after the build that calls them is rolled back; in one
--- transaction): DELETE the invitation links (kind 'invitation'); DROP FUNCTION
--- public.home_name_generation(uuid, text),
+-- transaction): DELETE the invitation links (kind 'invitation'); REVOKE SELECT
+-- (selector, tenant_id) ON public.membership_invitations FROM service_role; DROP
+-- FUNCTION public.invitation_home_generation(text, text),
 -- tenant_guard.home_name_generation(uuid, text),
 -- public.extend_link_issuance_lease(text, uuid,
 -- integer), public.stash_protected_landing_session(text,
@@ -914,20 +918,33 @@ GRANT EXECUTE ON FUNCTION tenant_guard.home_name_generation(UUID, TEXT) TO servi
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.home_name_generation(p_tenant_id UUID, p_surface TEXT)
+GRANT SELECT (selector, tenant_id) ON public.membership_invitations TO service_role;
+
+CREATE FUNCTION public.invitation_home_generation(
+  p_invitation_selector TEXT,
+  p_surface TEXT
+)
 RETURNS BIGINT
-LANGUAGE sql
+LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.home_name_generation(p_tenant_id, p_surface);
+DECLARE
+  v_tenant UUID;
+BEGIN
+  SELECT i.tenant_id INTO v_tenant FROM public.membership_invitations AS i WHERE i.selector = p_invitation_selector;
+  IF v_tenant IS NULL THEN
+    RETURN NULL;
+  END IF;
+  RETURN tenant_guard.home_name_generation(v_tenant, p_surface);
+END;
 $$;
 
-ALTER FUNCTION public.home_name_generation(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.home_name_generation(UUID, TEXT)
+ALTER FUNCTION public.invitation_home_generation(TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.invitation_home_generation(TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.home_name_generation(UUID, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.invitation_home_generation(TEXT, TEXT) TO service_role;
 
 CREATE FUNCTION public.admit_link_recipient(
   p_name_generation BIGINT,

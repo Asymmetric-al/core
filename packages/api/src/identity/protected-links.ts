@@ -266,12 +266,12 @@ export async function openProtectedLanding(
   return { status: "refused" };
 }
 
-export async function homeNameGeneration(
-  tenantId: string,
+export async function invitationHomeGeneration(
+  invitationSelector: string,
   surface: ProtectedSurface,
 ): Promise<number | null> {
-  const answer = await callLinks("home_name_generation", {
-    p_tenant_id: tenantId,
+  const answer = await callLinks("invitation_home_generation", {
+    p_invitation_selector: invitationSelector,
     p_surface: surface,
   });
   const generation =

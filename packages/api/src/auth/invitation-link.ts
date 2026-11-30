@@ -13,7 +13,7 @@ import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
-  homeNameGeneration,
+  invitationHomeGeneration,
   issueProtectedLink,
   releaseLinkIssuanceLease,
   takeLinkIssuanceLease,
@@ -72,7 +72,10 @@ export async function mailInvitationLink(
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
   if (lifetimeSeconds < 60) return "not-sent";
   try {
-    const generation = await homeNameGeneration(delivery.tenantId, surface);
+    const generation = await invitationHomeGeneration(
+      delivery.invitation.selector,
+      surface,
+    );
     if (!generation) return "not-sent";
     if (await hasHardSuppression(delivery.tenantId, delivery.email))
       return "not-sent";

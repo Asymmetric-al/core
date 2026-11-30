@@ -139,8 +139,9 @@ person meets changes: the provider's mail, the browser's sign-up,
 9. **Invitations.** With the switch on, inviting a member or a worker first
    needs the organization's ready sender, then mails the invitation from it as
    an `invitation` doorway link on the organization's home name for the
-   invited surface, read from the stored name (`public.home_name_generation`),
-   never from a request. Staff get no link, only whether it was mailed. A link
+   invited surface, read from the stored name of the invitation's own
+   organization by the invitation's selector
+   (`public.invitation_home_generation`), never from a request. Staff get no link, only whether it was mailed. A link
    goes only to an address holding a live emailed invitation of the surface's
    role in the organization, to the login that address has; a new address gets
    an unconfirmed login whose token is dropped. The link seals the invitation's
