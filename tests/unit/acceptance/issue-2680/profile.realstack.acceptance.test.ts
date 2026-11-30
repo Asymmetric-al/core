@@ -97,6 +97,33 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   });
   afterEach(() => db.query("rollback"));
 
+  it("projects only an approved name, story and custody address on the worker", async () => {
+    const asset = await ready(author);
+    const revision = await submit("Public story", asset);
+    const project = async () =>
+      (
+        await db.query(
+          "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
+          [id.mA],
+        )
+      ).rows[0];
+    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+    await act(reviewer, decision(revision, "approve"));
+    expect(await project()).toEqual({
+      name: "Field name",
+      profile: {
+        story: "Public story",
+        tagline: "Serving locally",
+        photo_url: `/api/media/${asset}`,
+      },
+    });
+    await act(
+      reviewer,
+      decision(revision, "withdraw", "Public ministry paused"),
+    );
+    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+  });
+
   it("keeps the waiting story and photo with author and reviewer, then exposes only the approved revision and its live photo", async () => {
     const firstPhoto = await ready(author);
     const first = await submit("First story", firstPhoto);
