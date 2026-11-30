@@ -904,20 +904,27 @@ account surface for an address with no confirmed login.
 
 ## Functions added by AL-2681 (WP8b PR 2a, posting core)
 
-| Function                                                       | Security | EXECUTE grantees (exact)                |
-| -------------------------------------------------------------- | -------- | --------------------------------------- |
-| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
-| `private.refuse_posted_fact_mutation()` (trigger)              | INVOKER  | `postgres` (owner)                      |
-| `private.posted_gifts_insert_guard()` (trigger)                | DEFINER  | `postgres` (owner)                      |
-| `private.posted_gift_lines_balance_check()` (trigger)          | DEFINER  | `postgres` (owner)                      |
-| `private.receipt_sequence_monotonic()` (trigger)               | INVOKER  | `postgres` (owner)                      |
-| `private.gift_receipt_facts_insert_guard()` (trigger)          | DEFINER  | `postgres` (owner)                      |
+| Function                                                                            | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_auto_posting_enabled(uuid, boolean, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_auto_posting_enabled(uuid, boolean, text)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.staged_gift_is_legacy(uuid, uuid)`                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.worker_public_name_in_tenant(uuid, uuid)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.refuse_posted_fact_mutation()` (trigger)                                   | INVOKER  | `postgres` (owner)                      |
+| `private.posted_gifts_insert_guard()` (trigger)                                     | DEFINER  | `postgres` (owner)                      |
+| `private.posted_gift_lines_balance_check()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+| `private.receipt_sequence_monotonic()` (trigger)                                    | INVOKER  | `postgres` (owner)                      |
+| `private.gift_receipt_facts_insert_guard()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
 
-`20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql` and
-`20261130051100_wp8b_2a_receipt_facts_and_tax_id.sql` revoke `PUBLIC`, `anon`,
-`authenticated` and `service_role` by name before granting. `tenant_guard.set_legal_entity_tax_id`
-opens with `tenant_guard.begin_human_command(p_tenant_id, 'payments.manage_account')`,
-requires `READ COMMITTED`, trims issuer tax ID and reason in the kernel, updates
-`public.legal_entities.tax_id`, and writes a SHA-256 digest-only `crm_command_logs` row
-plus an audit row without storing raw tax ID values.
+Migrations `20261130051000`–`20261130051300` revoke `PUBLIC`, `anon`, `authenticated`
+and `service_role` by name before granting. Every new human command opens with
+`tenant_guard.begin_human_command`, requires `READ COMMITTED`, re-checks the locked
+assignment, and writes SHA-256 digest-only `crm_command_logs` rows.

@@ -338,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
         }));
 
-      it("resolution: refused without contributions.apply_corrections, without x-asym-tenant, from organization B, with a reason blank after the trim or outside 3 to 500 characters; then the command clears it, audits it, records the re-check, and the gift may move on", () =>
+      it("resolution: refused without contributions.apply_corrections, without x-asym-tenant, from organization B, with a reason blank after the trim or outside 3 to 500 characters; then the command clears it, audits it, records the re-check, and the gift may move on (D-18, AL-2681 WP8b PR 2a: ready_to_post is retired on line-based staged gifts, so the cleared gift moves directly to posted)", () =>
         inTx(db, async () => {
           const { fx, gift, hold } = await heldGift();
           const resolve = (
@@ -422,10 +422,10 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, "service_role");
           const promoted = await attempt(
             db,
-            "UPDATE public.staged_gifts SET status = 'ready_to_post' WHERE id = $1 RETURNING status",
+            "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1 RETURNING status",
             [gift.id],
           );
-          expect(promoted.rows).toEqual([{ status: "ready_to_post" }]);
+          expect(promoted.rows).toEqual([{ status: "posted" }]);
           await role(db, null);
         }));
 

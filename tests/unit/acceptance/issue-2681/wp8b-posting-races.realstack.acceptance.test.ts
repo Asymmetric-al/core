@@ -87,10 +87,10 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       return (
         await db.query(
-          "SELECT updated_at FROM public.staged_gifts WHERE id = $1",
+          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
           [giftId],
         )
-      ).rows[0]!.updated_at as Date;
+      ).rows[0]!.updated_at as string;
     }
 
     async function committedPaidGift(
