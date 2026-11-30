@@ -65,4 +65,11 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
     expect(fn.slice(0, fn.indexOf(")\nRETURNS"))).not.toContain("p_host");
     expect(fn).not.toMatch(/v_match RECORD/);
   });
+  it("R11: the repeat reader's test sets no environment stub that a failure could leave behind", () => {
+    const test = readFileSync(
+      "tests/unit/packages/api/workflows/money-schedule.test.ts",
+      "utf8",
+    );
+    expect(test).not.toContain("vi.stubEnv(");
+  });
 });
