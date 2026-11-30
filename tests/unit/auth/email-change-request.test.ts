@@ -255,6 +255,56 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     expect(h.after).toEqual([]);
   });
 
+  it("answers in the change of e-mail's own words, with the same status, when the password check is unavailable or refused, and passes the limit and the current-password answers on as they are (T4)", async () => {
+    for (const refusal of [
+      {
+        status: 503,
+        code: "PASSWORD_UNAVAILABLE",
+        error:
+          "Your password can’t be changed right now. Try again in a few minutes.",
+      },
+      {
+        status: 403,
+        code: "PASSWORD_CHECK_REFUSED",
+        error:
+          "We couldn’t check your current password, so your password wasn’t changed.",
+      },
+    ]) {
+      h.check.mockResolvedValue(refusal);
+      const response = await change();
+      expect(response.status, refusal.code).toBe(refusal.status);
+      const body = (await response.json()) as { code: string; error: string };
+      expect(body.code, refusal.code).toMatch(/^EMAIL_CHANGE_/);
+      expect(body.error, refusal.code).toMatch(/links/);
+      expect(body.error, refusal.code).not.toMatch(
+        /password (can’t be|wasn’t) changed/,
+      );
+    }
+    for (const refusal of [
+      {
+        status: 429,
+        code: "PASSWORD_CHECK_LIMITED",
+        error:
+          "Too many attempts. Try again in a few minutes, or reset your password.",
+      },
+      {
+        status: 403,
+        code: "CURRENT_PASSWORD_REFUSED",
+        error: "That isn’t your current password.",
+      },
+    ]) {
+      h.check.mockResolvedValue(refusal);
+      const response = await change();
+      expect(response.status, refusal.code).toBe(refusal.status);
+      expect(await response.json(), refusal.code).toEqual({
+        ok: false,
+        code: refusal.code,
+        error: refusal.error,
+      });
+    }
+    expect(h.after).toEqual([]);
+  });
+
   it("answers alike in body whether or not the new address already has a login, issuing nothing before the answer (rule 4)", async () => {
     const first = await change("free@example.test");
     const second = await change("someone-else@example.test");
