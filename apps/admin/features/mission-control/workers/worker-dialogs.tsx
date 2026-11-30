@@ -1214,11 +1214,13 @@ export function InviteDialog({ worker }: { worker: Worker }) {
               : `Invite ${worker.displayName} to sign in`
       }
       description={
-        mailed
+        mailed === "mailed"
           ? "They accept from the email, on the organization’s own address."
-          : created
-            ? "Share this one-time link with the invited person. It is shown once."
-            : "They accept with the account of this address and open their own record, with no claim step."
+          : mailed === "not-mailed"
+            ? "No email was sent."
+            : created
+              ? "Share this one-time link with the invited person. It is shown once."
+              : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       pending={latch.pending}
@@ -1266,9 +1268,17 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         });
       }}
     >
-      {mailed === "mailed" ? (
-        <p className="text-sm">{`We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`}</p>
-      ) : mailed === "not-mailed" ? (
+      {pathOnly ? null : (
+        <p
+          role="status"
+          className={mailed === "mailed" ? "text-sm" : "sr-only"}
+        >
+          {mailed === "mailed"
+            ? `We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`
+            : ""}
+        </p>
+      )}
+      {mailed === "mailed" ? null : mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
             {

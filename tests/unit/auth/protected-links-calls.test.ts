@@ -24,7 +24,7 @@ import {
   consumeProtectedLanding,
   extendLinkIssuanceLease,
   nameHomeGeneration,
-  issueProtectedLink,
+  issueInvitationLink,
   openProtectedLanding,
   pressProtectedLink,
   ProtectedLinksUnavailableError,
@@ -370,17 +370,17 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
 });
 
 describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
-  it("issues an invitation for the login its address has by naming no recipient", async () => {
+  it("issues an invitation for the login its address has by naming no recipient, and names the invitation it is for (N4 2c item 42)", async () => {
     admin.answer = {
       issued: true,
       host: "a.example.test",
       expires_at: "2026-12-01T00:00:00Z",
     };
     expect(
-      await issueProtectedLink({
+      await issueInvitationLink({
         nameGeneration: 7,
         surface: "staff",
-        kind: "invitation",
+        invitationSelector: "i".repeat(43),
         recipientUserId: null,
         recipientEmail: "a@example.test",
         selector: SELECTOR,
@@ -389,8 +389,9 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
         lifetimeSeconds: 86400,
       }),
     ).toEqual({ host: "a.example.test", expiresAt: "2026-12-01T00:00:00Z" });
+    expect(admin.calls[0]![0]).toBe("issue_invitation_link");
     expect(admin.calls[0]![1]).toMatchObject({
-      p_kind: "invitation",
+      p_invitation_selector: "i".repeat(43),
       p_recipient_user_id: null,
       p_lifetime_seconds: 86400,
     });

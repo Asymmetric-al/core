@@ -73,6 +73,35 @@ export async function issueProtectedLink(link: {
   return { host, expiresAt };
 }
 
+export async function issueInvitationLink(link: {
+  nameGeneration: number;
+  surface: ProtectedSurface;
+  recipientUserId: string | null;
+  recipientEmail: string;
+  invitationSelector: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  lifetimeSeconds: number;
+}): Promise<{ host: string; expiresAt: string } | null> {
+  const answer = await answerOf("issue_invitation_link", {
+    p_name_generation: link.nameGeneration,
+    p_surface: link.surface,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_invitation_selector: link.invitationSelector,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  });
+  if (answer.issued !== true) return null;
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+  return { host, expiresAt };
+}
+
 export type Redemption =
   | {
       status: "redeemed";

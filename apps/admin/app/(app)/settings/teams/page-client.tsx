@@ -763,21 +763,31 @@ function InviteMemberDialog({
                   : "Invite member"}
           </DialogTitle>
           <DialogDescription>
-            {created?.delivery
+            {created?.delivery === "mailed"
               ? "The invited person accepts from the email, on the organization’s own address."
-              : created
-                ? "Share this one-time link with the invited person. It is shown once."
-                : isServeUnderPathsEnabled()
-                  ? "Invite a staff member or missionary. We’ll email them a link to accept."
-                  : "Invite a staff member or missionary who already has a Core account."}
+              : created?.delivery === "not-mailed"
+                ? "No email was sent."
+                : created
+                  ? "Share this one-time link with the invited person. It is shown once."
+                  : isServeUnderPathsEnabled()
+                    ? "Invite a staff member or missionary. We’ll email them a link to accept."
+                    : "Invite a staff member or missionary who already has a Core account."}
           </DialogDescription>
         </DialogHeader>
 
+        {isServeUnderPathsEnabled() ? (
+          <p
+            role="status"
+            className={created?.delivery === "mailed" ? "text-sm" : "sr-only"}
+          >
+            {created?.delivery === "mailed"
+              ? `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`
+              : ""}
+          </p>
+        ) : null}
         {created?.delivery ? (
           <div className="flex flex-col gap-4">
-            {created.delivery === "mailed" ? (
-              <p className="text-sm">{`We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`}</p>
-            ) : (
+            {created.delivery === "mailed" ? null : (
               <Alert variant="destructive" role="alert">
                 <AlertDescription>
                   {

@@ -1,6 +1,8 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { z } from "zod";
 
+import { unkeptPassword } from "./unkept-password";
+
 export type ProviderTokenKind = "recovery" | "signup";
 
 const TIMEOUT_MS = 8000;
@@ -51,9 +53,6 @@ async function callProvider(
     return null;
   }
 }
-
-const unkeptPassword = () =>
-  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 
 const refusedByProvider = (status: number) =>
   status >= 400 && status < 500 && status !== 401 && status !== 429;

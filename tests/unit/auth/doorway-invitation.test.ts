@@ -152,7 +152,7 @@ beforeEach(() => {
   h.verified.getUser.mockResolvedValue({ data: { user: USER }, error: null });
   h.verified.updateUser.mockImplementation(
     async ({ password }: { password: string }) => {
-      h.order.push(password.length === 43 ? "save:unkept" : `save:${password}`);
+      h.order.push(password.length === 64 ? "save:unkept" : `save:${password}`);
       return { data: { user: { id: USER.id } }, error: null };
     },
   );
@@ -272,7 +272,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     h.open.mockResolvedValue(opening(true));
     h.verified.updateUser.mockImplementation(
       async ({ password }: { password: string }) =>
-        password.length === 43
+        password.length === 64
           ? { data: { user: { id: USER.id } }, error: null }
           : {
               data: { user: null },
