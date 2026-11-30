@@ -398,6 +398,7 @@ export default function ContentModerationPage() {
   >(() => new Map());
   const [actions] = useState(() => {
     const sent = new Map<string, number>();
+    const reported = new Map<string, number>();
     return {
       announce: (key: string, notice: string) =>
         setNotices((current) =>
@@ -416,7 +417,14 @@ export default function ContentModerationPage() {
       begin: (key: string) => {
         const turn = (sent.get(key) ?? 0) + 1;
         sent.set(key, turn);
-        return () => sent.get(key) === turn;
+        return {
+          latest: () => sent.get(key) === turn,
+          report: () => {
+            if ((reported.get(key) ?? 0) >= turn) return false;
+            reported.set(key, turn);
+            return true;
+          },
+        };
       },
     };
   });

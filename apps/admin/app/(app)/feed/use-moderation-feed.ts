@@ -123,11 +123,11 @@ export function authorName(author: ModerationAuthor | null) {
 export const ModerationNotice = createContext<{
   announce: (key: string, notice: string) => void;
   settle: (key: string) => void;
-  begin: (key: string) => () => boolean;
+  begin: (key: string) => { latest: () => boolean; report: () => boolean };
 }>({
   announce: () => undefined,
   settle: () => undefined,
-  begin: () => () => true,
+  begin: () => ({ latest: () => true, report: () => true }),
 });
 
 type Sent = { status: number | null; error: string | null; unknown: boolean };
@@ -191,7 +191,7 @@ export function useModerationActions() {
     reason?: string,
   ): Promise<Sent> => {
     const key = `post:${post.id}`;
-    const latest = notices.begin(key);
+    const request = notices.begin(key);
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
       "POST",
@@ -204,19 +204,21 @@ export function useModerationActions() {
           },
       "Nothing was changed. Reload the update and try again.",
     );
-    if (!latest()) {
-      await refresh();
-      return { status: null, error: null, unknown: false };
-    }
-    if (sent.unknown)
+    if (sent.unknown && request.report())
       notices.announce(
         key,
         `Couldn’t confirm whether your decision on “${post.name}” went through. Check the update before you try again.`,
       );
-    else if (sent.status !== null && (sent.status < 300 || sent.status === 409))
+    else if (
+      sent.status !== null &&
+      (sent.status < 300 || sent.status === 409) &&
+      request.report()
+    )
       notices.settle(key);
     await refresh();
-    return sent;
+    return request.latest()
+      ? sent
+      : { status: null, error: null, unknown: false };
   };
   return {
     review: async (
@@ -245,25 +247,22 @@ export function useModerationActions() {
       author: string,
     ) => {
       const key = `policy:${policy.ministryAssignmentId}`;
-      const latest = notices.begin(key);
+      const request = notices.begin(key);
       const sent = await sendJson(
         "/api/admin/publication-policies",
         "PUT",
         policy,
         "Nothing was changed. Reload the policy and try again.",
       );
-      if (!latest()) {
-        await refresh();
-        return null;
-      }
-      if (sent.unknown)
+      if (sent.unknown && request.report())
         notices.announce(
           key,
           `Couldn’t confirm whether your change to ${author}’s publication policy went through. Check the policy before you try again.`,
         );
-      else if (sent.status !== null && sent.status < 300) notices.settle(key);
+      else if (sent.status !== null && sent.status < 300 && request.report())
+        notices.settle(key);
       await refresh();
-      return sent.error;
+      return request.latest() ? sent.error : null;
     },
   };
 }
