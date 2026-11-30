@@ -109,6 +109,34 @@ it("classifies derived CRM report fields for bulk Mission Control export, not as
     "DERIVED crm_report_groups is also a physical record type",
   );
 });
+
+it("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
+  const m = manifest();
+  const rows = gate
+    .expectedFieldPolicyRows(m)
+    .filter((row) => row.record_type === "ministry_profile_revisions");
+  const visibleOn = (surface: string) =>
+    rows
+      .filter((row) => row.surface === surface && row.visible)
+      .map((row) => row.field_key)
+      .sort();
+  const projected = ["display_name", "photo_asset_id", "story", "tagline"];
+  for (const surface of ["donor", "missionary", "public"]) {
+    expect(visibleOn(surface), surface).toEqual(projected);
+  }
+  expect(visibleOn("export")).toEqual([]);
+  expect(rows.filter((row) => row.editable || row.exportable)).toEqual([]);
+  for (const field of ["story", "tagline", "photo_asset_id"]) {
+    expect(m.record_types.ministry_profile_revisions?.[field]?.category).toBe(
+      "public",
+    );
+  }
+  expect(
+    m.record_types.ministry_profile_revisions?.display_name?.category,
+  ).toBe("contact");
+  expect(gate.manifestProblems(m)).toEqual([]);
+  expect(gate.catalogProblems(m, catalogOf(m))).toEqual([]);
+});
 /** The catalog a database migrated from this tree would return. */
 function catalogOf(m: Manifest): Catalog {
   return {

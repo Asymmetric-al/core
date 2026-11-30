@@ -593,6 +593,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             [createdDonorIds],
           );
           await db.query(
+            "delete from public.ministry_profile_revisions where ministry_assignment_id = any($1::uuid[])",
+            [createdMissionaryIds],
+          );
+          await db.query(
             "delete from public.missionaries where id = any($1::uuid[])",
             [createdMissionaryIds],
           );
@@ -1607,10 +1611,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         };
         expect(Object.keys(getBody.profile).sort()).toEqual([
           "avatar_url",
+          "display_name",
           "email",
           "first_name",
           "last_name",
           "missionary",
+          "public_revision",
         ]);
         const gotMis = getBody.profile.missionary as Record<string, unknown>;
         expect(Object.keys(gotMis).sort()).toEqual([
@@ -1645,10 +1651,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         };
         expect(Object.keys(patchBody.profile).sort()).toEqual([
           "avatar_url",
+          "display_name",
           "email",
           "first_name",
           "last_name",
           "missionary",
+          "public_revision",
         ]);
         const patchedMis = patchBody.profile.missionary as Record<
           string,

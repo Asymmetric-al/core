@@ -357,7 +357,7 @@ right skill is unclear, start with `docs/ai/skills/inngest/SKILL.md`.
       or dependencies.
 - [ ] Existing workflows were audited before introducing or changing durable
       workflow behavior.
-- [ ] Any MCP usage is backed by a running Inngest dev server on the configured
+- [ ] Local dev-server MCP usage is backed by a running Inngest dev server on the configured
       port.
 - [ ] Upstream source and license attribution remain documented in
       `docs/ai/skills/inngest/references/upstream.md`.

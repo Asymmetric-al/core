@@ -30,22 +30,20 @@ type SupabaseResult<T> = {
 };
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone, avatar_url";
+  "id, email, first_name, last_name, full_name, display_name, phone";
 
 const MISSIONARY_SELECT = `
   id,
   tenant_id,
   profile_id,
-  bio,
+  worker_public_profile,
   mission_field,
   funding_goal,
   current_funding,
-  tagline,
   location,
   phone,
   timezone,
   region,
-  cover_url,
   social_links
 `;
 

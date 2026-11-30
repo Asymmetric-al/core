@@ -178,7 +178,7 @@ test("accepts requests with valid CSRF token", async ({ page }) => {
 test("session expires after timeout", async ({ page, context }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill("user@example.com");
-  await page.getByLabel("Password").fill("password"); // pragma: allowlist secret
+  await page.getByLabel("Password").fill("password");
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page).toHaveURL("/dashboard");
@@ -205,7 +205,7 @@ test("handles concurrent session limit", async ({ browser }) => {
 
   await page1.goto("/login");
   await page1.getByLabel("Email").fill("user@example.com");
-  await page1.getByLabel("Password").fill("password"); // pragma: allowlist secret
+  await page1.getByLabel("Password").fill("password");
   await page1.getByRole("button", { name: "Sign in" }).click();
   await expect(page1).toHaveURL("/dashboard");
 
@@ -215,7 +215,7 @@ test("handles concurrent session limit", async ({ browser }) => {
 
   await page2.goto("/login");
   await page2.getByLabel("Email").fill("user@example.com");
-  await page2.getByLabel("Password").fill("password"); // pragma: allowlist secret
+  await page2.getByLabel("Password").fill("password");
   await page2.getByRole("button", { name: "Sign in" }).click();
 
   // First session should be invalidated (or warning shown)
@@ -229,15 +229,12 @@ test("handles concurrent session limit", async ({ browser }) => {
 });
 ```
 
-### Test Password Reset Security <!-- pragma: allowlist secret -->
+### Test Password Reset Security
 
 ```typescript
-test("password reset token is single-use", async ({ page, request }) => { // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // Request password reset // pragma: allowlist secret
-  await page.goto("/forgot-password"); // pragma: allowlist secret
+test("password reset token is single-use", async ({ page, request }) => {
+  // Request password reset
+  await page.goto("/forgot-password");
   await page.getByLabel("Email").fill("user@example.com");
   await page.getByRole("button", { name: "Reset" }).click();
 
@@ -245,14 +242,14 @@ test("password reset token is single-use", async ({ page, request }) => { // pra
   const resetToken = "mock-reset-token";
 
   // Use token first time
-  await page.goto(`/reset-password?token=${resetToken}`); // pragma: allowlist secret
-  await page.getByLabel("New Password").fill("NewPassword123"); // pragma: allowlist secret
+  await page.goto(`/reset-password?token=${resetToken}`);
+  await page.getByLabel("New Password").fill("NewPassword123");
   await page.getByRole("button", { name: "Reset" }).click();
 
-  await expect(page.getByText("Password updated")).toBeVisible(); // pragma: allowlist secret
+  await expect(page.getByText("Password updated")).toBeVisible();
 
   // Try to use same token again
-  await page.goto(`/reset-password?token=${resetToken}`); // pragma: allowlist secret
+  await page.goto(`/reset-password?token=${resetToken}`);
 
   await expect(page.getByText("Invalid or expired token")).toBeVisible();
 });

@@ -2,17 +2,17 @@
 source_url: https://github.com/expo/skills
 source_type: github
 upstream_path: plugins/expo/skills/expo-dom
-reviewed_commit: 3d1ca4e2a3c5ffc14817a85dde0bf1b188e9753d
-skills_lock_hash: b388777e22619b24bed4b0dc76afa52e1f8c0fe23cb1e90d869d0159ba5167dd
+reviewed_commit: a5c29057480a82ed62a83d3a4cf44218f5678ccb
+skills_lock_hash: f4532edf7c4dcbb8ab094070c93235c7435db5145ddcb08b3d867771ea1cc651
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream source
 
-This complete skill tree is vendored from [expo/skills](https://github.com/expo/skills/tree/3d1ca4e2a3c5ffc14817a85dde0bf1b188e9753d/plugins/expo/skills/expo-dom) at the immutable reviewed commit above. The installed Core slug is `use-dom`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
+This complete skill tree is vendored from [expo/skills](https://github.com/expo/skills/tree/a5c29057480a82ed62a83d3a4cf44218f5678ccb/plugins/expo/skills/expo-dom) at the immutable reviewed commit above. The installed Core slug is `use-dom`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
 
 ## Core adaptations
 

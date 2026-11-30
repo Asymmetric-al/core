@@ -1,0 +1,6 @@
+interface:
+  display_name: "Minimalist UI"
+  short_description: "Warm monochrome editorial prototype exploration direction"
+
+policy:
+  allow_implicit_invocation: false

@@ -1,6 +1,64 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-11-25
+Last updated: 2026-12-01
+
+## Catalog expansion, upstream refresh, and prompt-injection audit - 2026-12-01
+
+Added 37 newly requested skills (9 canonical under `docs/ai/skills/`, 28 ecosystem under `.agents/skills/`), refreshed 48 existing skills from immutable upstream commits while preserving Core overlays, version pins, and security boundaries, and audited all 271 installed skills (3,170 text files) for prompt injection.
+
+### Newly added skills (37)
+
+- **Canonical (`docs/ai/skills/`, 9):**
+  - `vercel-labs/ui` (`9e68edf3d89722224cb721e284423fa553fec470`, Apache-2.0, explicit-only): `ui-sdk-unslop`, `ui-sdk-expert-review`, `ui-sdk-write-code`, `ui-sdk-write-docs` (rewrote out-of-package relative links in `ui-sdk-write-docs` to pinned GitHub URLs; core `ui-sdk` remains pinned to `@ui-sdk/core@0.1.0-beta.17` commit `d850982b`).
+  - `emilkowalski/skills` (`cdc447ac47ade70daa931b5134a56f9ba0b26e95`, MIT, explicit-only): `break-ui` (stripped blocking `## Initial Response`), `learn-taste`.
+  - `mattpocock/skills` (`adadb05629fd2a12717e1db6b4aa698116b6c3c9`, MIT): `implement-spec` (explicit-only), `pr` (`GLOSSARY.md` → `CONTEXT.md`), `retro` (explicit-only, `writing-for-agents` → `writing-great-skills`).
+- **Ecosystem (`.agents/skills/`, 28 — all with marked Core overlays in `ecosystem-core-overlays.json`, provenance in `references/upstream.md`, preserved license notices, and explicit-only policies where applicable):**
+  - `wshobson/agents` (`c96b5f65`): `interaction-design`, `wcag-audit-patterns`, `screen-reader-testing`.
+  - `shadcn-ui/ui` (`c1ead5c9`): `migrate-radix-to-base` (explicit-only).
+  - `anthropics/skills` (`e4bb5d96`): `brand-guidelines`, `canvas-design` (both explicit-only).
+  - `millionco/react-doctor` (`b6ba66ef`): `improve-react`.
+  - `uxpilot-ai/frontend-design-skill` (`bb66c42c`): `ui-design` (explicit-only).
+  - `nolanperk/rad-spacing` (`15e91123`): `rad-spacing` (explicit-only).
+  - `jalaalrd/anti-ai-slop-writing` (`63255f9b`): `anti-ai-slop-writing` (explicit-only).
+  - `GoogleChrome/modern-web-guidance` (`9eb7c288`): `modern-web-guidance` (softened `MANDATORY: Execute FIRST`, prefers locally vendored `guides/`).
+  - `felipebasurto/unslop-ui` (`78cf65d3`): `unslop-ui` (explicit-only).
+  - `ericzakariasson/scandinavian-design` (`29574230`): `scandinavian-design` (explicit-only).
+  - `coreyhaines31/marketingskills` (`2bf95edb`): `signup` (explicit-only).
+  - `Aboudjem/humanizer-skill` (`ae6ce564`): `humanizer` (explicit-only).
+  - `1weiho/cinematic-shot` (`32d50673`): `cinematic-shot`, `clean-ui-shot` (both explicit-only).
+  - `nexu-io/openmotion` (`895ce6ba`): `minimalist-ui`, `login-flow`, `reference-design-contract` (all explicit-only).
+  - `cathrynlavery/diagram-design` (`795eec47`): `diagram-design` (explicit-only).
+  - `addyosmani/agent-skills` (`e997ac5b`): `browser-testing-with-devtools`, `accessibility-engineering`.
+  - `addyosmani/web-quality-skills` (`afa8da94`): `web-quality-audit` (rewrote 6 package-escaping sibling links to pinned GitHub URLs).
+  - `smixs/creative-director-skill` (`ac06eb25`, CC-BY-4.0): `creative-director` (explicit-only; resolved from OpenDesign wrapper).
+  - `garrytan/gstack` (`dac70abd`, MIT): `design-review` (explicit-only; resolved from OpenDesign wrapper; removed both load-time `` !`gstack-skill-load ...` `` shell executions and `Bash(~/.claude/skills/gstack/bin/gstack-skill-load:*)`, disabled binary downloads/telemetry).
+  - `heydamir/unslop` (`620163ee`, CC-BY-4.0): `heydamir-unslop` (explicit-only; renamed from upstream `unslop` to avoid colliding with `p3-stack` `unslop`).
+  - `zeke/swiss-design-skill` (`285009f3`, MIT): `swiss-design` (explicit-only).
+
+### Skipped duplicates and hollow catalog stubs
+
+- `nexu-io/emilkowalski-motion`, `nexu-io/impeccable-design-polish`, `nexu-io/frontend-design`: skipped OpenDesign duplicate wrappers of official `emilkowalski/skills`, `pbakaus/impeccable`, and `anthropics/skills` (`frontend-design`) already maintained in Core.
+- `nexu-io/frontend-skill`: skipped 1.1 KB hollow catalog stub pointing to `openai/skills`, which no longer contains `frontend-skill`.
+- 17 requested URLs mapped to skills already installed in Core (`ui-sdk`, `web-design-guidelines`, `principle-experience-first`, `principle-exhaust-the-design-space`, `playwright-cli`, `improve`, `shadcn`, `next-bundle-optimizer`, `next-partial-prefetching-adoption`, `next-dev-loop`, `next-partial-prefetching-optimizer`, `turborepo`, `frontend-design`, `better-colors`, `diagnosing-bugs`, `emil-design-eng`, `impeccable`, `animate`, `review-animations`, `improve-animations`, `pick-ui-library`, `mobile-native`, `ask-sonner`, `emil-prototype`, `better-ui`, `better-typography`, `better-layout`, `better-accessibility`, `better-writing`, `better-interface`, `interface-review`) and were kept as single copies and refreshed in place where applicable.
+
+### Refreshed existing skills
+
+- **Emil Kowalski (12 existing + 2 new = 14):** `emilkowalski/skills` → `cdc447ac47ade70daa931b5134a56f9ba0b26e95`; updated `scripts/refresh-upstream-skills.mjs`, `managed-core-guidance.json`, and `tests/fixtures/managed-skill-refresh/`.
+- **Jakub Krehel (8):** `jakubkrehel/skills` → `672ae44ace6aaed65b86cbb1e2fd6fbea0e79578` (`better-ui` moved motion files to upstream `better-motion`, added `reporting.md` across `better-*` and `patterns.md` in `better-writing`).
+- **Matt Pocock (9 changed + `ask-matt` router):** `mattpocock/skills` → `adadb05629fd2a12717e1db6b4aa698116b6c3c9`; refreshed `code-review`, `codebase-design`, `domain-modeling`, `grilling`, `improve-codebase-architecture`, `research`, `setup-matt-pocock-skills`, `to-tickets`, `wayfinder`, and updated `ask-matt` so newly installed `/implement-spec`, `/pr`, and `/retro` are routed (while `to-questionnaire`, `wait-what`, and `writing-for-agents` remain excluded).
+- **Inngest Codex plugin skills (5):** bumped `INNGEST_CODEX_PLUGIN_REF` → `c6fb94699c9ead893170cc510721fdcf3471460a` via `bun run skills:refresh-inngest`.
+- **Canonical skills (6):** `impeccable` (`pbakaus/impeccable` → `e133001fee`, v4.12.1), `playwright-best-practices` (`0b75b583`), `playwright-cli` (`0083b63c`), `resend-cli` (`198a52f1`), `vercel-react-view-transitions` (`5a37a632`, preserving rebased `AGENTS.md` links), `eve` (`859d6dbe`, added `defineDynamic` / `ctx.memo` rule with `packages/eve-runtime/node_modules/eve/docs/` path), and `council` (`11e37a74`).
+- **Ecosystem skills (12):** `web-design-guidelines` (`5a37a632`, v1.1.0 with bundled `references/command.md`), `resend` (`7135798c`, v3.18.3), `agent-email-inbox` (`7135798c`, v4.1.1), `react-email` (`e1c0044a`), `agent-browser` (`f70fe8d9`), `playwright-skill` (`301af1e4`, Playwright 1.65), `use-dom` (`a5c29057`), `shadcn-ui` (`39e9ba29`, Tailwind v4 setup check), `api-design-principles` / `architecture-patterns` / `deployment-pipeline-design` (`c96b5f65`), and `stripe-best-practices` (`4c8c92ec`, `2026-11-18.endive` snapshot; Core product pins unchanged).
+- **Kept pinned / untouched:** `ui-sdk` (`@ui-sdk/core@0.1.0-beta.17`), 6 `next-*` skills (`next@16.4.5`), 8 `openspec*` skills (`@fission-ai/openspec@2.2.0`), `vitest` (checked `0ecc25a6`, Core stays on stable `vitest@5.0.5`), `design-taste-frontend` (kept at security-reviewed `6010f91a` instead of unreviewed ~1,500-file upstream v2.5.1), `pdf` (explicit owner exclusion, zero bytes changed), and retained snapshots (`emil-design-engineering`, `create-agent`, `clean-code`, `remotion-best-practices`, `redesign-existing-projects`, `resolving-merge-conflicts`, `writing-great-skills`).
+
+### Prompt-injection audit (all 271 skills / 3,170 text files)
+
+Scanned every text file across `docs/ai/skills/` and `.agents/skills/` for instruction overrides, jailbreaks, hidden directives, load-time shell execution (`` !`...` ``), `curl|wget|base64 ... | sh`, credential exfiltration commands, bidi/tag/zero-width Unicode characters, and suspicious HTML comments.
+
+- **Remediated during import:** removed both load-time `` !`gstack-skill-load ...` `` executions and `Bash(~/.claude/skills/gstack/bin/gstack-skill-load:*)` from `design-review/SKILL.md` (via `ecosystem-core-guidance.json`), and softened `MANDATORY: Execute FIRST` in `modern-web-guidance/SKILL.md`.
+- **Residual findings:** 0 true prompt-injection payloads, 0 active load-time shell executions, 0 bidi/tag Unicode sequences, and 0 hidden directives. All 108 raw regex hits were verified benign (6 defensive anti-injection rules instructing agents to treat repo/browser content as inert data, 6 markdown exclamation-before-backtick strings, 4 documented install snippets, 7 Playwright `fetch(process.env.API_URL/...)` test examples, 1 pre-existing `U+2060` word joiner in retained snapshot `remotion-best-practices/rules/maps.md:85`, and 84 ordinary HTML/SVG/overlay comments).
+
+Counts moved from 183 to 192 canonical skills, 234 to 271 runtime skills per client, and 194 to 231 lock entries.
 
 ## UI SDK 0.1.0-beta.17 and OpenSpec 2.2.0 upgrade - 2026-11-25
 

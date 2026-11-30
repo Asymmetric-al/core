@@ -36,7 +36,12 @@ const WORKER_ROW: Row = {
   party_id: "party-m",
   legal_entity_id: "entity-a",
   import_batch_id: null,
-  bio: "Bio",
+  bio: "Unreviewed biography",
+  worker_public_profile: {
+    story: "Approved biography",
+    tagline: null,
+    photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+  },
   mission_field: "Field",
   funding_goal: 100,
   current_funding: 50,
@@ -228,20 +233,24 @@ describe("AL-2678 r2a (gate g): the projecting stub refuses a select part it can
     ).toThrow();
   });
 
-  it("guard (passes on the base): the stub still projects DONATION_WITH_PARTIES_SELECT's worker", () => {
+  it("reads the approved profile and the login id for gift history", () => {
     expect(
       project(WORKER_ROW, workerSelect(DONATION_WITH_PARTIES_SELECT)),
     ).toEqual({
       id: "missionary-1",
       tenant_id: "tenant-a",
-      bio: "Bio",
+      worker_public_profile: {
+        story: "Approved biography",
+        tagline: null,
+        photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+      },
       mission_field: "Field",
       funding_goal: 100,
       current_funding: 50,
       created_at: "2026-10-24T00:00:00.000Z",
       updated_at: "2026-10-24T00:00:00.000Z",
       worker_public_name: "Cedar",
-      profile: { id: "profile-m", avatar_url: null },
+      profile: { id: "profile-m" },
     });
   });
 });

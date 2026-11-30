@@ -41,6 +41,7 @@ export function UpdateRailThumbnail({
     return (
       <Image
         src={authorAvatar}
+        unoptimized
         alt=""
         width={40}
         height={40}

@@ -213,7 +213,7 @@ describe.each([admin, donor, missionary])(
 
     it("admits a zero-length POST stream but not an untyped payload", async () => {
       const write = (length: string, body: Uint8Array) =>
-        new NextRequest(`${origin}/api/upload/image`, {
+        new NextRequest(`${origin}/api/profile`, {
           method: "POST",
           headers: { origin, "content-length": length },
           body: new Blob([new Uint8Array(body)]),
@@ -222,6 +222,19 @@ describe.each([admin, donor, missionary])(
       expect(empty.body).not.toBeNull();
       expect((await proxy(empty)).headers.get("x-middleware-next")).toBe("1");
       expect((await proxy(write("1", Uint8Array.of(1)))).status).toBe(415);
+    });
+
+    it("admits multipart profile uploads only at the donor mount", async () => {
+      const response = await proxy(
+        request(
+          "/api/upload/image",
+          { origin, "content-type": "multipart/form-data; boundary=piece" },
+          "--piece--",
+        ),
+      );
+      if (proxy === donor)
+        expect(response.headers.get("x-middleware-next")).toBe("1");
+      else expect(response.status).toBe(415);
     });
 
     it("uses the browser's request authority rather than Next's bind address", async () => {
@@ -282,11 +295,6 @@ describe.each([admin, donor, missionary])(
         "{}",
       ],
       ["/api/auth/signout", { "sec-fetch-site": "same-origin" }, undefined],
-      [
-        "/api/upload/image",
-        { origin, "content-type": "multipart/form-data; boundary=piece" },
-        "--piece--",
-      ],
       [
         "/api/webhooks/stripe-payment-events",
         { "content-type": "application/json" },

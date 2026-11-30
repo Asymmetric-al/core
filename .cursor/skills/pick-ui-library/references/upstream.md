@@ -5,9 +5,9 @@ source_path: skills/pick-ui-library/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 675fdce308683256ed617351a9b74d23457a5fbd0a562d9831b9c764b8c5e682
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 23dbdc242132eda133f2fc960267010b326de32351f2b571b8d7de98e396a60d
 ---
 
 # Upstream: pick-ui-library
@@ -53,5 +53,5 @@ Canonical copy in this repo: `docs/ai/skills/pick-ui-library/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/pick-ui-library/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `675fdce308683256ed617351a9b74d23457a5fbd0a562d9831b9c764b8c5e682`.
+- Raw upstream `SKILL.md` SHA-256: `23dbdc242132eda133f2fc960267010b326de32351f2b571b8d7de98e396a60d`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

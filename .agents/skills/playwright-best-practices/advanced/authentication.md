@@ -24,7 +24,7 @@ await page.context().storageState({ path: ".auth/session.json" });
 // Reuse in config — every test starts authenticated
 {
   use: {
-    storageState: ".auth/session.json";
+    storageState: ".auth/session.json"
   }
 }
 
@@ -58,7 +58,7 @@ async function generateAuthState() {
   await page.getByLabel("Username").fill("testuser@example.com");
   await page.getByLabel("Password").fill("secretPass123"); // pragma: allowlist secret
   await page.getByRole("button", { name: "Log in" }).click();
-  await page.waitForURL("/home");
+  await page.waitForURL("**/home");
 
   await context.storageState({ path: ".auth/session.json" });
   await browser.close();
@@ -106,7 +106,7 @@ async function globalSetup(config: FullConfig) {
 
   await page.goto(`${baseURL}/login`);
   await page.getByLabel("Username").fill(process.env.TEST_USER_EMAIL!);
-  await page.getByLabel("Password").fill(process.env.TEST_USER_PASSWORD!); // pragma: allowlist secret
+  await page.getByLabel("Password").fill(process.env.TEST_USER_PASSWORD!);
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL("**/home");
 
@@ -157,7 +157,7 @@ export const test = base.extend<{}, AuthFixtures>({
       await page
         .getByLabel("Username")
         .fill(`worker-${test.info().parallelIndex}@example.com`);
-      await page.getByLabel("Password").fill("secretPass123"); // pragma: allowlist secret
+      await page.getByLabel("Password").fill("secretPass123");
       await page.getByRole("button", { name: "Log in" }).click();
       await page.waitForURL("/home");
       await page.close();
@@ -216,17 +216,13 @@ async function globalSetup(config: FullConfig) {
   const { baseURL } = config.projects[0].use;
 
   for (const { role, email, password } of accounts) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     const browser = await chromium.launch();
     const context = await browser.newContext();
     const page = await context.newPage();
 
     await page.goto(`${baseURL}/login`);
     await page.getByLabel("Username").fill(email);
-    await page.getByLabel("Password").fill(password); // pragma: allowlist secret
+    await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL("**/home");
 
@@ -276,7 +272,7 @@ import { test, expect } from "@playwright/test";
 test("admin can access user management", async ({ page }) => {
   await page.goto("/admin/users");
   await expect(
-    page.getByRole("heading", { name: "User Management" }),
+    page.getByRole("heading", { name: "User Management" })
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove user" })).toBeEnabled();
 });
@@ -311,7 +307,7 @@ export const test = base.extend<RoleFixtures>({
       const statePath = `.auth/${role}.json`;
       if (!fs.existsSync(statePath)) {
         throw new Error(
-          `Auth state for role "${role}" not found at ${statePath}`,
+          `Auth state for role "${role}" not found at ${statePath}`
         );
       }
       const context = await browser.newContext({ storageState: statePath });
@@ -337,7 +333,7 @@ test("admin sees remove button, guest does not", async ({ loginAs }) => {
   const adminPage = await loginAs("admin");
   await adminPage.goto("/admin/users");
   await expect(
-    adminPage.getByRole("button", { name: "Remove user" }),
+    adminPage.getByRole("button", { name: "Remove user" })
   ).toBeVisible();
 
   const guestPage = await loginAs("guest");
@@ -388,7 +384,9 @@ test("login via mocked OAuth flow", async ({ page }) => {
 // tests/oauth-login.spec.ts — API-based session injection
 import { test, expect } from "@playwright/test";
 
-test("bypass OAuth entirely via API session injection", async ({ page }) => {
+test("bypass OAuth entirely via API session injection", async ({
+  page,
+}) => {
   // Call a test-only endpoint that creates a session without OAuth
   const response = await page.request.post("/api/test/create-session", {
     data: {
@@ -529,10 +527,6 @@ export class LoginPage {
     this.loginButton = page.getByRole("button", { name: "Log in" });
     this.errorMessage = page.getByRole("alert");
     this.forgotPasswordLink = page.getByRole("link", { // pragma: allowlist secret
-      // pragma: allowlist secret
-      // pragma: allowlist secret
-      // pragma: allowlist secret
-      // pragma: allowlist secret
       name: "Forgot password", // pragma: allowlist secret
     });
   }
@@ -543,20 +537,12 @@ export class LoginPage {
   }
 
   async login(username: string, password: string) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     await this.usernameInput.fill(username);
     await this.passwordInput.fill(password); // pragma: allowlist secret
     await this.loginButton.click();
   }
 
   async loginAndWaitForHome(username: string, password: string) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     await this.login(username, password); // pragma: allowlist secret
     await this.page.waitForURL("/home");
   }
@@ -566,10 +552,6 @@ export class LoginPage {
   }
 
   async expectFieldError(field: "username" | "password", message: string) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     const input =
       field === "username" ? this.usernameInput : this.passwordInput; // pragma: allowlist secret
     await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -599,16 +581,12 @@ test.describe("login page", () => {
   test("successful login redirects to home", async ({ page }) => {
     await loginPage.loginAndWaitForHome(
       "testuser@example.com",
-      "secretPass123",
+      "secretPass123"
     );
     await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   });
 
   test("wrong password shows error", async () => { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     await loginPage.login("testuser@example.com", "wrong-password"); // pragma: allowlist secret
     await loginPage.expectError("Invalid username or password"); // pragma: allowlist secret
   });
@@ -619,14 +597,10 @@ test.describe("login page", () => {
   });
 
   test("forgot password link navigates correctly", async ({ page }) => { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
     await loginPage.forgotPasswordLink.click(); // pragma: allowlist secret
     await page.waitForURL("/forgot-password"); // pragma: allowlist secret
     await expect(
-      page.getByRole("heading", { name: "Reset password" }), // pragma: allowlist secret
+      page.getByRole("heading", { name: "Reset password" }) // pragma: allowlist secret
     ).toBeVisible();
   });
 });
@@ -657,7 +631,7 @@ async function globalSetup(config: FullConfig) {
 
   if (!response.ok()) {
     throw new Error(
-      `API login failed: ${response.status()} ${await response.text()}`,
+      `API login failed: ${response.status()} ${await response.text()}`
     );
   }
 
@@ -738,8 +712,8 @@ test.describe("unauthenticated access", () => {
     await page.goto("/signup");
     await page.getByLabel("Name").fill("New User");
     await page.getByLabel("Email").fill(`test-${Date.now()}@example.com`);
-    await page.getByLabel("Password", { exact: true }).fill("secretPass123"); // pragma: allowlist secret
-    await page.getByLabel("Confirm password").fill("secretPass123"); // pragma: allowlist secret
+    await page.getByLabel("Password", { exact: true }).fill("secretPass123");
+    await page.getByLabel("Confirm password").fill("secretPass123");
     await page.getByRole("button", { name: "Create account" }).click();
 
     await page.waitForURL("/onboarding");
@@ -806,7 +780,7 @@ Need to test the login page itself?
 const response = await page.waitForResponse("**/api/auth/**");
 if (!response.ok()) {
   throw new Error(
-    `Login failed in global setup: ${response.status()} ${await response.text()}`,
+    `Login failed in global setup: ${response.status()} ${await response.text()}`
   );
 }
 ```

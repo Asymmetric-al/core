@@ -506,17 +506,52 @@ test.describe("the missionary workspace", () => {
       async (db) =>
         (
           await db.query(
-            `select c.id::text as id, coalesce(a.name, '') as name, '' as last, a.avatar
+            `select c.id::text as id, coalesce(a.name, '') as name, '' as last,
+                    case
+                      when exists (
+                        select 1
+                          from public.missionaries m
+                         where m.profile_id = a.profile_id
+                            or exists (
+                              select 1
+                                from public.account_links al
+                               where al.user_id = c.user_id
+                                 and al.tenant_id = m.tenant_id
+                                 and al.party_id = m.party_id
+                            )
+                      ) then (
+                        select '/api/media/' || r.photo_asset_id::text
+                          from public.missionaries m
+                          join public.ministry_profile_revisions r
+                            on r.tenant_id = m.tenant_id
+                           and r.ministry_assignment_id = m.id
+                           and r.review_state = 'approved'
+                           and not r.safety_withdrawn
+                         where m.tenant_id = $2
+                           and (
+                             m.profile_id = a.profile_id
+                             or exists (
+                               select 1
+                                 from public.account_links al
+                                where al.user_id = c.user_id
+                                  and al.tenant_id = m.tenant_id
+                                  and al.party_id = m.party_id
+                             )
+                           )
+                         limit 1
+                      )
+                      else a.avatar
+                    end as avatar
                from public.post_comments c
                left join lateral (
-                 select nullif(btrim(p.display_name), '') as name, p.avatar_url as avatar
+                 select p.id as profile_id, nullif(btrim(p.display_name), '') as name, p.avatar_url as avatar
                    from public.profiles p
                   where p.user_id = c.user_id or p.id = c.user_id
                   order by (p.user_id is not distinct from c.user_id) desc
                   limit 1) a on true
               where c.post_id = $1
               order by 1`,
-            [post],
+            [post, DEMO],
           )
         ).rows as Shown[],
     );

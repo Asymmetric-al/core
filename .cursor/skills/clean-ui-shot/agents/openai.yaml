@@ -1,0 +1,6 @@
+interface:
+  display_name: "Clean UI Shot"
+  short_description: "Capture framed, cropped screenshots of a web app UI"
+
+policy:
+  allow_implicit_invocation: false

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ministry-image-upload": "./components/shadcn/rich-text-editor/update-image-upload.ts",
     "./fonts": "./fonts/index.ts",
     ".": "./index.ts",
     "./components/shadcn": "./components/shadcn/index.ts",

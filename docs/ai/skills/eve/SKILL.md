@@ -27,6 +27,13 @@ relevant guide there first, and read `packages/eve-runtime/AGENTS.md`:
 product-runtime eve stays disabled by default and gains models, tools or
 effects only through an accepted OpenSpec change.
 
+## One rule to know before reading
+
+A `defineDynamic` function runs before every model call, not once per turn.
+Wrap every network request, database query, API call, and sandbox read inside
+it in `ctx.memo(key, fn)`, or that work repeats on every model call. See
+`packages/eve-runtime/node_modules/eve/docs/dynamic-configuration/index.md`.
+
 eve is already installed at the version pinned in
 `packages/eve-runtime/package.json`. Do not install it with another package
 manager or at the repository root; changing that version is a dependency

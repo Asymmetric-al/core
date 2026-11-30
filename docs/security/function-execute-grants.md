@@ -598,6 +598,26 @@ security and grantees unchanged.
 | `private.posts_review_on_write()`, `private.parties_withhold_posts()`, `private.post_child_tenant()` (triggers)                                                                                               | DEFINER  | `postgres` (owner)                      |
 | `private.ministry_update_mode(uuid, uuid)`, `private.ministry_assignment_withheld(uuid, uuid)`                                                                                                                | INVOKER  | `postgres` (owner)                      |
 
+## Functions added by AL-2680 (WP7 pull request 2b, profile)
+
+`20261130010000_wp7_profile_update_image_nodes.sql` and `20261130010100_wp7_profile_revisions.sql`. Profile revisions and approved profile photos follow the same split: signed-in callers reach `public` wrappers and `authz` helpers; `private` stays owned by `postgres` (granted to `tenant_guard` only where commands need it).
+
+| Function                                                                                                                                      | Security | EXECUTE grantees (exact)                |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.submit_profile_revision(uuid, text, text, text, uuid)`, `tenant_guard.withdraw_own_profile_revision(uuid, uuid)` (own-ministry) | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.review_profile_revision(uuid, uuid, text, text)` (`updates.review`)                                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.submit_profile_revision(uuid, text, text, text, uuid)`, `public.withdraw_own_profile_revision(uuid, uuid)` (wrappers)                 | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.review_profile_revision(uuid, uuid, text, text)` (wrapper)                                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.worker_public_profile(public.missionaries)`, `public.post_author_photo(public.posts)` (computed columns)                              | DEFINER  | `postgres` (owner), `service_role`      |
+| `authz.approved_profile_photo_uses(uuid)`                                                                                                     | DEFINER  | `postgres` (owner), `authenticated`     |
+| `private.lock_profile_party(uuid, uuid)`, `private.approve_profile_revision(uuid, uuid, uuid, uuid)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.approved_worker_profile(uuid, uuid)`                                                                                                 | INVOKER  | `postgres` (owner)                      |
+| `private.withdraw_restricted_profile_revisions()` (trigger function for `parties_withdraw_profile` on `public.parties`)                       | DEFINER  | `postgres` (owner)                      |
+
+`authz.approved_profile_photo_uses(uuid)` is not listed in `docs/security/identity-person-anchor.md` because it does not read `public.profiles` (it joins `media_uses`, `media_assets`, `tenants`, `ministry_profile_revisions`, `missionaries` and `parties`), and `#2256` keeps that file to the exact set of `profiles` readers.
+
+Changed in place, with owner and grantees unchanged: `authz.ministry_update_asset_ids(text, jsonb)` (`20261130010000`, walks `content` arrays from a `type='doc'` root only), `private.worker_public_name_for(uuid, uuid)` (uses approved profile `display_name` and applies `parties.do_not_publish`), `authz.media_asset_candidates(uuid)`, `public.resolve_signed_in_media_access(uuid)` (adds approved profile photos and reviewer/author profile candidates), and `authz.post_comment_author_names(uuid)` (serves only a worker's approved custody photo, never `profiles.avatar_url`).
+
 ## Functions added by AL-2680 (WP7 pull request 2a, images)
 
 `20261129070000_wp7_2a_images.sql`. The helpers a signed-in caller reaches live in `authz`, where `authenticated` holds USAGE and PostgREST serves nothing; `private` stays the command role's.

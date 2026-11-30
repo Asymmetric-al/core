@@ -37,28 +37,6 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-// profilePatchSchema treats avatarUrl/coverUrl as z.string().url().nullable().
-// Empty string is "Invalid URL"; omit or null are accepted.
-function isSchemaValidPhotoUrl(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value !== "string" || value.length === 0) return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function isSchemaValidPhotoPatch(body: unknown): boolean {
-  if (!body || typeof body !== "object") return false;
-  const record = body as Record<string, unknown>;
-  return (
-    isSchemaValidPhotoUrl(record.avatarUrl) &&
-    isSchemaValidPhotoUrl(record.coverUrl)
-  );
-}
-
 function patchInits(): RequestInit[] {
   return fetchMock.mock.calls.flatMap((call) => {
     const init = call[1];
@@ -335,7 +313,7 @@ describe("useProfilePageView", () => {
     expect(result.current.profile.location).toBe("Paris");
   });
 
-  it("persists a cover photo that is saved in the same tick as the upload", async () => {
+  it("persists a custody photo that is saved in the same tick as the upload", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, apiProfile));
 
     const { result } = renderHook(() => useProfilePageView(), {
@@ -343,23 +321,23 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
     // The photo uploader calls updateProfile(field, url); handleSave() in one
     // event. The save must read that pending edit, not the previous render.
     await act(async () => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("avatarUrl", avatarUrl);
       await result.current.handleSave();
     });
 
     const body = patchBodies().at(-1);
     expect(body).toMatchObject({
-      coverUrl,
+      avatarUrl,
       location: "London",
     });
-    expect(isSchemaValidPhotoPatch(body)).toBe(true);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(body).not.toHaveProperty("coverUrl");
+    expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.hasChanges).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Profile saved");
   });
@@ -372,7 +350,7 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
 
     await act(async () => {
@@ -382,29 +360,19 @@ describe("useProfilePageView", () => {
 
     const body = patchBodies().at(-1);
     expect(body).toMatchObject({ avatarUrl });
-    expect(
-      body &&
-        typeof body === "object" &&
-        "coverUrl" in body &&
-        (body as { coverUrl: unknown }).coverUrl === "",
-    ).toBe(false);
-    expect(isSchemaValidPhotoPatch(body)).toBe(true);
+    expect(body).not.toHaveProperty("coverUrl");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.hasChanges).toBe(false);
   });
 
   it("does not let an older overlapping photo save overwrite a newer one", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -414,8 +382,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -438,18 +406,15 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
-    // The older PATCH still includes the previous cover URL. If it were allowed
-    // to stay in flight, a slower first response would restore that cover on
-    // the server after the UI had already toasted the newer save.
     expect(patchResolvers).toHaveLength(1);
     expect(patchBodies()).toHaveLength(1);
     expect(patchBodies()[0]).toMatchObject({
       avatarUrl,
-      coverUrl: existingCover,
+      displayName: "Former name",
     });
 
     await act(async () => {
@@ -460,7 +425,7 @@ describe("useProfilePageView", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
-      coverUrl,
+      displayName,
     });
 
     await act(async () => {
@@ -470,9 +435,9 @@ describe("useProfilePageView", () => {
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
     expect(cached?.avatarUrl).toBe(avatarUrl);
-    expect(cached?.coverUrl).toBe(coverUrl);
+    expect(cached?.displayName).toBe(displayName);
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(result.current.profile.displayName).toBe(displayName);
     expect(result.current.hasChanges).toBe(false);
     expect(patchInits()[0]?.signal?.aborted).toBe(false);
     expect(patchInits()[1]?.signal?.aborted).toBe(false);
@@ -530,17 +495,13 @@ describe("useProfilePageView", () => {
   });
 
   it("does not toast Profile saved when discard aborts a queued follow-up PATCH", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -550,8 +511,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -574,7 +535,7 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
@@ -588,9 +549,8 @@ describe("useProfilePageView", () => {
     });
 
     expect(patchInits()[1]?.signal?.aborted).toBe(true);
-    // PATCH 1 already committed the avatar; discard only drops unsaved cover.
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(existingCover);
+    expect(result.current.profile.displayName).toBe("Former name");
 
     await act(async () => {
       patchResolvers[1](jsonResponse(200, { ok: true }));
@@ -600,16 +560,17 @@ describe("useProfilePageView", () => {
     expect(patchResolvers).toHaveLength(2);
     expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
-    expect(result.current.profile.coverUrl).toBe(existingCover);
+    expect(result.current.profile.displayName).toBe("Former name");
     expect(result.current.isSaving).toBe(false);
   });
 
   it("does not resume a discarded drain when a later save is queued during abort", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
         },
       }),
@@ -620,8 +581,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const firstAvatar = "https://cdn.example/first-avatar.jpg";
-    const secondAvatar = "https://cdn.example/second-avatar.jpg";
+    const firstAvatar = "/api/media/11111111-1111-4111-8111-111111111112";
+    const secondAvatar = "/api/media/11111111-1111-4111-8111-111111111113";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -670,17 +631,13 @@ describe("useProfilePageView", () => {
   });
 
   it("retries a queued photo save after the in-flight PATCH fails", async () => {
-    const existingAvatar = "https://cdn.example/old-avatar.jpg";
-    const existingCover = "https://cdn.example/old-cover.jpg";
+    const existingAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, {
         profile: {
           ...apiProfile.profile,
+          display_name: "Former name",
           avatar_url: existingAvatar,
-          missionary: {
-            ...apiProfile.profile.missionary,
-            cover_url: existingCover,
-          },
         },
       }),
     );
@@ -690,8 +647,8 @@ describe("useProfilePageView", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const avatarUrl = "https://cdn.example/new-avatar.jpg";
-    const coverUrl = "https://cdn.example/new-cover.jpg";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const displayName = "New name";
     const patchResolvers: Array<(value: Response) => void> = [];
     fetchMock.mockImplementation((input, init) => {
       if (
@@ -717,7 +674,7 @@ describe("useProfilePageView", () => {
     });
 
     act(() => {
-      result.current.updateProfile("coverUrl", coverUrl);
+      result.current.updateProfile("displayName", displayName);
       void result.current.handleSave();
     });
 
@@ -731,7 +688,7 @@ describe("useProfilePageView", () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
-      coverUrl,
+      displayName,
     });
 
     await act(async () => {
@@ -741,8 +698,8 @@ describe("useProfilePageView", () => {
 
     const cached = getQueryClient().getQueryData<ProfileData>(["profile"]);
     expect(cached?.avatarUrl).toBe(avatarUrl);
-    expect(cached?.coverUrl).toBe(coverUrl);
-    expect(result.current.profile.coverUrl).toBe(coverUrl);
+    expect(cached?.displayName).toBe(displayName);
+    expect(result.current.profile.displayName).toBe(displayName);
     expect(result.current.hasChanges).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Profile saved");
     expect(toast.error).not.toHaveBeenCalled();
@@ -931,5 +888,471 @@ describe("useProfilePageView", () => {
       await refetch;
     });
     await waitFor(() => expect(result.current.isFetching).toBe(false));
+  });
+
+  it("withdraws a submitted profile revision, clears its photo and refreshes the profile", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada",
+        avatar_url: avatarUrl,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada",
+        avatar_url: null,
+        public_revision: { id: revisionId, state: "withdrawn" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true }))
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.profile.reviewState).toBe("submitted");
+    expect(result.current.profile.avatarUrl).toBe(avatarUrl);
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/profile/withdraw",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ revisionId }),
+      }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Profile revision withdrawn");
+    await waitFor(() =>
+      expect(result.current.profile.reviewState).toBe("withdrawn"),
+    );
+    expect(result.current.profile.avatarUrl).toBe("");
+  });
+
+  it("handles withdraw not-set-up and write-revoked responses without a misleading toast", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error: "Not set up",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        }),
+      );
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+    expect(result.current.notSetUp).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("R8: saves personal fields and announces a restriction notice without making the page read-only", async () => {
+    const notice =
+      "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.";
+    const savedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          phone: "+1 555 0199",
+        },
+      },
+      code: "PROFILE_RESTRICTED",
+      public_profile_notice: notice,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(jsonResponse(200, savedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 0199");
+      result.current.updateProfile("bio", "Attempted update");
+    });
+
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.profile.phone).toBe("+1 555 0199");
+    expect(result.current.publicProfileNotice).toBe(notice);
+    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
+    expect(toast.error).toHaveBeenCalledWith(notice);
+  });
+
+  it("A4: keeps write access and announces why the public profile was not changed when another sign-in has a waiting revision", async () => {
+    const partialNotice =
+      "Your personal details were saved, but your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+    const publicOnlyMessage =
+      "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+    const savedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          phone: "+1 555 0244",
+        },
+      },
+      code: "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+      public_profile_notice: partialNotice,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(jsonResponse(200, savedProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error: publicOnlyMessage,
+          code: "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+        }),
+      );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 0244");
+      result.current.updateProfile("bio", "Second login bio");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.profile.phone).toBe("+1 555 0244");
+    expect(result.current.publicProfileNotice).toBe(partialNotice);
+
+    act(() => {
+      result.current.updateProfile("bio", "Second login public only");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.publicProfileNotice).toBe(publicOnlyMessage);
+    expect(toast.error).toHaveBeenCalledWith(publicOnlyMessage);
+  });
+
+  it("R10: reports a lost withdrawal answer as unconfirmed with a check-again action, never as a failure toast", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "withdrawn" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.withdrawNotice).toMatch(/confirm/i);
+
+    await act(async () => {
+      await result.current.checkWithdrawStatus();
+    });
+
+    await waitFor(() =>
+      expect(result.current.profile.reviewState).toBe("withdrawn"),
+    );
+    expect(result.current.withdrawNotice).toBeNull();
+  });
+
+  it("A2: Submit for review sends a PATCH with submitPublicProfile and says what happened even with no unsaved edits (withdrawn and pre-release states)", async () => {
+    const withdrawnRevisionId = "50000000-0000-4000-8000-000000000011";
+    const submittedRevisionId = "50000000-0000-4000-8000-000000000012";
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada Field",
+        public_revision: { id: withdrawnRevisionId, state: "withdrawn" },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Withdrawn story text",
+          tagline: "Serving locally",
+        },
+      },
+    };
+    const submittedProfile = {
+      profile: {
+        ...withdrawnProfile.profile,
+        public_revision: { id: submittedRevisionId, state: "submitted" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.hasChanges).toBe(false);
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toEqual([
+      {
+        displayName: "Ada Field",
+        bio: "Withdrawn story text",
+        tagline: "Serving locally",
+        avatarUrl: null,
+        submitPublicProfile: true,
+      },
+    ]);
+    expect(result.current.profile.reviewState).toBe("submitted");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Public profile submitted for review",
+    );
+  });
+
+  it("A2: Submit for review submits pre-release stored text with no edits and submits unsaved edits together when present", async () => {
+    const preReleaseProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: null,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Stored before this release",
+          tagline: "Existing tagline",
+        },
+      },
+    };
+    const approvedProfile = {
+      profile: {
+        ...preReleaseProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000013",
+          state: "approved",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, preReleaseProfile))
+      .mockResolvedValueOnce(jsonResponse(200, approvedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({
+      bio: "Stored before this release",
+      tagline: "Existing tagline",
+      submitPublicProfile: true,
+    });
+    expect(toast.success).toHaveBeenCalledWith("Public profile published");
+
+    const rejectedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000014",
+          state: "rejected",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Needs edits",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    const resubmittedProfile = {
+      profile: {
+        ...rejectedProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000015",
+          state: "submitted",
+        },
+        missionary: {
+          ...rejectedProfile.profile.missionary,
+          bio: "Edited story",
+          phone: "+1 555 0200",
+        },
+      },
+    };
+    fetchMock.mockReset();
+    getQueryClient().clear();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, rejectedProfile))
+      .mockResolvedValueOnce(jsonResponse(200, resubmittedProfile));
+
+    const second = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false));
+    act(() => {
+      second.result.current.updateProfile("phone", "+1 555 0200");
+      second.result.current.updateProfile("bio", "Edited story");
+    });
+    await act(async () => {
+      await second.result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({
+      phone: "+1 555 0200",
+      bio: "Edited story",
+      submitPublicProfile: true,
+    });
+    expect(second.result.current.hasChanges).toBe(false);
+    expect(second.result.current.profile.reviewState).toBe("submitted");
+  });
+
+  it("A2: a press that cannot submit says why and never leaks submitPublicProfile onto a later unrelated phone save", async () => {
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000021",
+          state: "withdrawn",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Withdrawn story",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    const phoneSavedProfile = {
+      profile: {
+        ...withdrawnProfile.profile,
+        missionary: {
+          ...withdrawnProfile.profile.missionary,
+          phone: "+1 555 9999",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error:
+            "Your public profile can’t be changed while a publication restriction is in place.",
+          code: "PROFILE_RESTRICTED",
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, phoneSavedProfile));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({ submitPublicProfile: true });
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.publicProfileNotice).toMatch(/restriction/i);
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 9999");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(patchBodies()).toHaveLength(2);
+    expect(patchBodies()[1]).not.toHaveProperty("submitPublicProfile");
+    expect(result.current.profile.phone).toBe("+1 555 9999");
+
+    fetchMock.mockReset();
+    getQueryClient().clear();
+    const alreadySubmitted = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000022",
+          state: "submitted",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Already waiting",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted))
+      .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted));
+
+    const waiting = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(waiting.result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await waiting.result.current.handleSubmitPublicProfile();
+    });
+    expect(patchBodies()).toHaveLength(0);
+    expect(waiting.result.current.publicProfileNotice).toMatch(
+      /already waiting for review/i,
+    );
+
+    act(() => {
+      waiting.result.current.updateProfile("phone", "+1 555 8888");
+    });
+    await act(async () => {
+      await waiting.result.current.handleSave();
+    });
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).not.toHaveProperty("submitPublicProfile");
   });
 });

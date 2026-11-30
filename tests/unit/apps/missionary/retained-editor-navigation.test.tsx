@@ -333,6 +333,12 @@ it("saves the retained revision when an old profile drain continues after remoun
         return new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
+      return response({
+        profile: {
+          first_name: "Ada",
+          missionary: { location: patches.at(-1)?.location },
+        },
+      });
     }
     return response({
       profile: { first_name: "Ada", missionary: { location: "London" } },

@@ -3,10 +3,10 @@ source_name: mattpocock/skills
 source_url: https://github.com/mattpocock/skills
 source_type: github
 upstream_path: skills/engineering/setup-matt-pocock-skills/SKILL.md
-skills_lock_hash: f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4
-last_reviewed: 2026-10-22
+skills_lock_hash: 1e8407ab295ef731364e81941a09437588c31620c17914ccb3abbcada3e8963b
+last_reviewed: 2026-12-01
 source_path: skills/engineering/setup-matt-pocock-skills/
-reviewed_commit: 5beb35b040e3de97e54fa9e386d7e42d15c295c2
+reviewed_commit: adadb05629fd2a12717e1db6b4aa698116b6c3c9
 license: MIT
 ---
 
@@ -31,6 +31,6 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
 
 - Source: `mattpocock/skills` at `5beb35b040e3de97e54fa9e386d7e42d15c295c2`.
 - Complete upstream skill tree: `skills/engineering/setup-matt-pocock-skills/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4`.
+- Raw upstream `SKILL.md` SHA-256: `b01e05bfe8c323171275c6ceec78b12f1bd4c62dfd26c2cfe8be806d3883f1ed`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.
 - Core keeps CONTEXT.md, CONTEXT-MAP.md and CONTEXT-FORMAT.md; upstream glossary filenames are remapped without renaming repository documents. Core TDD and authorization rules override generic seam, refactor and commit instructions.

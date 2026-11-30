@@ -5,9 +5,9 @@ source_path: skills/improve-animations/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 73962447464433476343e2c12cd08ab39cc99a9e5f3c118c5fb54ed897574ef6
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 632be90e04261192112571b05abd5708fbb846808a4a7780717ee206daa6c6f6
 ---
 
 # Upstream: improve-animations
@@ -58,5 +58,5 @@ Canonical copy in this repo: `docs/ai/skills/improve-animations/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/improve-animations/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `73962447464433476343e2c12cd08ab39cc99a9e5f3c118c5fb54ed897574ef6`.
+- Raw upstream `SKILL.md` SHA-256: `632be90e04261192112571b05abd5708fbb846808a4a7780717ee206daa6c6f6`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

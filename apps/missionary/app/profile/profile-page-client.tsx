@@ -215,6 +215,29 @@ export function ProfilePageClient() {
                 returnFocusTo={headerRef}
               />
             ) : null}
+            {vm.publicProfileNotice ? (
+              <p role="alert" className="text-sm text-destructive">
+                {vm.publicProfileNotice}
+              </p>
+            ) : null}
+            {vm.withdrawNotice ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+              >
+                <p>{vm.withdrawNotice}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={vm.isFetching}
+                  focusableWhenDisabled
+                  onClick={() => void vm.checkWithdrawStatus()}
+                >
+                  {vm.isFetching ? "Checking…" : "Check profile"}
+                </Button>
+              </div>
+            ) : null}
             <div className="grid gap-6 lg:grid-cols-12">
               <ProfileFormColumn
                 formId={formId}
@@ -226,6 +249,10 @@ export function ProfilePageClient() {
                 initials={vm.initials}
                 updateProfile={vm.updateProfile}
                 onSave={vm.handleSave}
+                onSubmitPublicProfile={vm.handleSubmitPublicProfile}
+                isSaving={vm.isSaving}
+                onWithdraw={vm.handleWithdraw}
+                isWithdrawing={vm.isWithdrawing}
               />
 
               <ProfilePreviewColumn

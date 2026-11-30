@@ -1,0 +1,6 @@
+interface:
+  display_name: "Canvas Design"
+  short_description: "Create static visual art in PNG and PDF documents"
+
+policy:
+  allow_implicit_invocation: false

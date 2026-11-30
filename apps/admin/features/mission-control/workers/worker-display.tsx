@@ -6,7 +6,7 @@ export const REASON_GUIDANCE =
   "Say why, not who or where. Do not write a name, a place or contact details: reasons are kept in the audit log, which platform administrators can read.";
 
 export const DO_NOT_PUBLISH_NOTE =
-  "Takes their updates out of every feed but their own and a reviewer’s now; hiding profiles and pages arrives in a later publishing update.";
+  "Withdraws their public profile and hides their updates from everyone except the author and reviewers.";
 
 const LEVEL_VARIANTS = {
   standard: "secondary",
@@ -15,7 +15,14 @@ const LEVEL_VARIANTS = {
   high_risk: "destructive-subtle",
 } as const;
 
-export function WorkerBadges({ worker }: { worker: Worker }) {
+export function WorkerBadges({
+  worker,
+}: {
+  worker: Pick<
+    Worker,
+    "securityLevel" | "securityLevelSource" | "doNotPublish"
+  >;
+}) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <Badge variant={LEVEL_VARIANTS[worker.securityLevel]}>
@@ -35,12 +42,10 @@ const DOES_NOT_CHANGE = [
   "A Web Studio giving page made from a template keeps the title and address it was made with.",
   "A fund named after the worker keeps its name. A restriction does not rename a fund; staff rename it.",
   "Notes staff typed on gift allocations stay as written.",
-  "The worker's login photo on gift rows still shows, and a photo or media file already attached to one of their updates stays reachable at its address, until a later publishing update.",
   "Emails already sent cannot be recalled.",
-  "A donor record entered without a link to this worker, and tasks or notes colleagues wrote before, can still name them. The donor app's data interface still returns their biography, mission field, funding figures and login photo.",
+  "A donor record entered without a link to this worker, and tasks or notes colleagues wrote before, can still name them. The donor app's data interface still returns their mission field and funding figures.",
   "A page already open elsewhere keeps what it shows until it reloads.",
   "A request already under way finishes with what it read.",
-  'Turning on "Do not publish" takes their ministry updates out of every feed but their own and a reviewer’s, and off the public site, at once, but does not hide profiles or giving pages yet; that enforcement comes in a later publishing update.',
 ];
 
 export function RestrictionEffects() {
@@ -57,7 +62,9 @@ export function RestrictionEffects() {
         colleagues&apos; Partners, Home, tasks, follow requests and giving
         figures when this person gives to or follows a colleague. Their ministry
         updates leave every feed but their own and a reviewer’s, and the public
-        site, at once, and return when the restriction is lifted.
+        site, at once, and return when the restriction is lifted. Their public
+        profile is withdrawn. Their story and photo need fresh approval after a
+        lift.
       </p>
       <p>
         <strong className="font-medium text-foreground">

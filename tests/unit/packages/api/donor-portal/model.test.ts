@@ -260,6 +260,9 @@ describe("donor portal model", () => {
           missionary: {
             id: "missionary-1",
             worker_public_name: "The Millers",
+            worker_public_profile: {
+              photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+            },
             profile: {
               id: "missionary-profile-1",
               avatar_url: "https://example.com/avatar.png",
@@ -335,7 +338,7 @@ describe("donor portal model", () => {
       missionary: {
         id: "missionary-1",
         name: "The Millers",
-        avatarUrl: "https://example.com/avatar.png",
+        avatarUrl: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
       },
       fund: null,
     });

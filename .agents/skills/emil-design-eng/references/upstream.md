@@ -5,9 +5,9 @@ source_path: skills/emil-design-eng/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: ffbe68e6007fb42cb8149f089b400a1ca007d59ba23e8948e2be4476f3175939
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: cdbfe467e6c9a4940c3a19e795cecf1ba659378d7412e06c245c6ae49da47da6
 ---
 
 # Upstream: emil-design-eng
@@ -53,5 +53,5 @@ Canonical copy in this repo: `docs/ai/skills/emil-design-eng/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/emil-design-eng/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `ffbe68e6007fb42cb8149f089b400a1ca007d59ba23e8948e2be4476f3175939`.
+- Raw upstream `SKILL.md` SHA-256: `cdbfe467e6c9a4940c3a19e795cecf1ba659378d7412e06c245c6ae49da47da6`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

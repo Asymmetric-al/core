@@ -28,9 +28,11 @@ const emil = [
   "animation-vocabulary",
   "apple-design",
   "ask-sonner",
+  "break-ui",
   "emil-design-eng",
   "emil-prototype",
   "improve-animations",
+  "learn-taste",
   "mobile-native",
   "pick-ui-library",
   "review-animations",
@@ -978,15 +980,14 @@ describe("reviewed raw managed-skill restoration", () => {
       path.join(root, "docs/ai/skills/ask-matt/SKILL.md"),
       "utf8",
     );
-    for (const name of [
+    for (const name of ["to-questionnaire", "wait-what", "GLOSSARY.md"])
+      expect(text).not.toContain(name);
+    for (const installed of [
       "implement-spec",
       "/pr" + String.fromCharCode(96),
       "/retro",
-      "to-questionnaire",
-      "wait-what",
-      "GLOSSARY.md",
     ])
-      expect(text).not.toContain(name);
+      expect(text).toContain(installed);
     expect(
       await readFile(
         path.join(root, "docs/ai/skills/ask-matt/references/LICENSE.md"),
@@ -1192,8 +1193,8 @@ describe("reviewed raw managed-skill restoration", () => {
     await writeFile(
       source,
       (await readFile(source, "utf8")).replace(
-        "3. **Branch: is this a multi-session build?**",
-        "3. Unexpected upstream routing contract",
+        "- **`/wizard`** is for the steps only a **human** can take:",
+        "- **`/wizard`** unexpected upstream credential policy:",
       ),
     );
     const result = refresh(root, "mattpocock/skills");

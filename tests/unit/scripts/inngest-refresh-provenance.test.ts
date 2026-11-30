@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const repoRoot = process.cwd();
 const roots: string[] = [];
 const coreRef = "082798a627bbe9c3ed3a6638a9f56116a035f122";
-const codexRef = "351e14c55a01f3924ab47f9feb69bae615b8bb52";
+const codexRef = "c6fb94699c9ead893170cc510721fdcf3471460a";
 const coreNames = [
   "inngest-setup",
   "inngest-events",

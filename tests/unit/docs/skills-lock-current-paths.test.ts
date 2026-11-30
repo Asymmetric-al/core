@@ -21,10 +21,10 @@ function readLock() {
 
 describe("skills lock current upstream paths", () => {
   it("keeps the current lockfile skill names", () => {
-    expect(Object.keys(readLock().skills)).toHaveLength(194);
+    expect(Object.keys(readLock().skills)).toHaveLength(231);
   });
 
-  it("pins the reviewed vercel-labs/ui ui-sdk skill without its maintainer skills", () => {
+  it("pins the reviewed vercel-labs/ui ui-sdk skill and its explicit-only companion skills", () => {
     const { skills } = readLock();
     const provenance = readRepoFile(
       "docs/ai/skills/ui-sdk/references/upstream.md",
@@ -65,16 +65,27 @@ describe("skills lock current upstream paths", () => {
     expect(createHash("sha256").update(license).digest("hex")).toBe(
       reviewedLicenseHash,
     );
-    for (const excluded of [
+    for (const companion of [
       "ui-sdk-expert-review",
       "ui-sdk-unslop",
       "ui-sdk-write-code",
       "ui-sdk-write-docs",
     ]) {
-      expect(Object.hasOwn(skills, excluded), excluded).toBe(false);
-      expect(existsSync(path.join(repoRoot, "docs/ai/skills", excluded))).toBe(
-        false,
-      );
+      expect(skills[companion], companion).toMatchObject({
+        source: "vercel-labs/ui",
+        sourceType: "github",
+        skillPath: `.agents/skills/${companion}/SKILL.md`,
+      });
+      expect(
+        existsSync(
+          path.join(repoRoot, "docs/ai/skills", companion, "SKILL.md"),
+        ),
+        companion,
+      ).toBe(true);
+      expect(
+        readRepoFile(`docs/ai/skills/${companion}/SKILL.md`),
+        companion,
+      ).toContain("disable-model-invocation: true");
     }
   });
 
@@ -85,7 +96,7 @@ describe("skills lock current upstream paths", () => {
     );
 
     const reviewedLockHash =
-      "a1993f93b9157a8c73d4b8c16da267a3addd2bec94bcffb6b5f4caea23a8854b";
+      "3a914b86431aa5ac8c0a57ef732a714ad3445a713fda96f4dd7c6f6625db4c3c";
     const reviewedLicenseHash =
       "8095f9a9f97d074131f6a2ce09b952d12c18b36f09f4e5df0517c4e64e82c851";
 
@@ -101,10 +112,10 @@ describe("skills lock current upstream paths", () => {
     expect(frontmatter).toBeDefined();
     const metadata = frontmatter?.split(/\r?\n/u) ?? [];
     for (const [key, value] of [
-      ["reviewed_commit", "1085050f3baed1ac724caa4a8166145fb2ac88af"],
+      ["reviewed_commit", "11e37a74d0a6868c121cd0910ab2b3bd9873b92a"],
       [
         "upstream_skill_md_sha256",
-        "598fb2c7cdd48ddd9643cb22999e1b624c357aa6579aa0af0e7268ae16a8a164",
+        "91cab56e85ca2ce2920961b50931573890e0513adbc5a60b33969b1e2501251c",
       ],
       ["skills_lock_hash", reviewedLockHash],
       ["upstream_license_sha256", reviewedLicenseHash],
@@ -216,7 +227,7 @@ describe("skills lock current upstream paths", () => {
     expect(resendCli).toContain("### Triggers");
     expect(
       readRepoFile("docs/ai/skills/resend-cli/references/upstream.md"),
-    ).toContain("d4367e18c194f2bb555aad99bf8851f21e81606a");
+    ).toContain("198a52f10974ab7b45f58bde8a2c7bcaf993fce2");
     expect(
       readRepoFile("docs/ai/skills/resend-cli/references/upstream.md"),
     ).toContain("source_url: https://github.com/resend/resend-cli");
