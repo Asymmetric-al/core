@@ -993,7 +993,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     }
   });
 
-  test("item 61 fix round: each of the prompt's three states is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment", async ({
+  test("item 61 fix round: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment", async ({
     page,
   }) => {
     const email = `repeat3-${Date.now()}@example.test`;
@@ -1016,10 +1016,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         { state: "unavailable", amountCents: 3300 },
       ];
       let answered = 0;
-      await page.context().route("**/api/donate", (route) => {
+      await page.context().route("**/api/donate", async (route) => {
         if (route.request().method() !== "POST") return route.continue();
         const repeatCheck = states[Math.min(answered, states.length - 1)];
         answered += 1;
+        if (answered === 1) await new Promise((r) => setTimeout(r, 1500));
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -1041,6 +1042,14 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       ] as const) {
         await waitForChallenge(page);
         await give.click();
+        if (answered <= 1) {
+          await expect(
+            page.locator('[data-checkout-gift][aria-busy="true"]'),
+          ).toBeAttached();
+          await expect(give).toHaveAttribute("aria-disabled", "true");
+          await expect(page.locator("#checkout-amount")).toBeDisabled();
+          await expectNoSeriousAxeViolations(page);
+        }
         await expect(panel).toBeVisible();
         await expect(panel).toBeFocused();
         await waitForChallenge(page);
