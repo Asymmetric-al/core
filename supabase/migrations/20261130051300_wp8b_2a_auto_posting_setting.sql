@@ -16,10 +16,24 @@
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with version 20261130051300.
 --
--- Down (operator last resort, in one transaction):
+-- Down (operator last resort, in one transaction; refuses with 55000 while any
+-- organization has auto_posting_enabled = true):
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   LOCK TABLE public.contribution_approval_policies IN ACCESS EXCLUSIVE MODE;
+--   DO $$ BEGIN
+--     IF EXISTS (
+--       SELECT 1
+--         FROM public.contribution_approval_policies
+--        WHERE auto_posting_enabled
+--     ) THEN
+--       RAISE EXCEPTION 'Down of 20261130051300 refused: auto_posting_enabled is true for at least one organization'
+--         USING ERRCODE = '55000';
+--     END IF;
+--   END $$;
+--   DROP TRIGGER contribution_approval_policies_auto_posting_version_guard
+--     ON public.contribution_approval_policies;
+--   DROP FUNCTION private.contribution_approval_policies_auto_posting_version_guard();
 --   DROP FUNCTION public.set_auto_posting_enabled(uuid, boolean, text);
 --   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.set_auto_posting_enabled(uuid, boolean, text);
@@ -54,6 +68,38 @@ ALTER TABLE public.contribution_approval_policies
 
 ALTER TABLE public.contribution_approval_policies
   VALIDATE CONSTRAINT contribution_approval_policies_auto_posting_version_check;
+
+CREATE FUNCTION private.contribution_approval_policies_auto_posting_version_guard()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.auto_posting_version < OLD.auto_posting_version THEN
+    RAISE EXCEPTION 'auto_posting_version_cannot_decrease'
+      USING ERRCODE = '23514',
+            DETAIL = 'auto_posting_version is strictly monotonic.';
+  END IF;
+
+  IF NEW.auto_posting_enabled IS DISTINCT FROM OLD.auto_posting_enabled THEN
+    IF NEW.auto_posting_version <= OLD.auto_posting_version THEN
+      NEW.auto_posting_version := OLD.auto_posting_version + 1;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.contribution_approval_policies_auto_posting_version_guard() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.contribution_approval_policies_auto_posting_version_guard()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER contribution_approval_policies_auto_posting_version_guard
+  BEFORE UPDATE ON public.contribution_approval_policies
+  FOR EACH ROW
+  EXECUTE FUNCTION private.contribution_approval_policies_auto_posting_version_guard();
 
 GRANT SELECT (auto_posting_enabled, auto_posting_version, auto_posting_updated_at, auto_posting_updated_by),
       INSERT (auto_posting_enabled, auto_posting_version, auto_posting_updated_at, auto_posting_updated_by),
