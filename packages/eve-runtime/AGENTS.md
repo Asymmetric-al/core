@@ -1,5 +1,7 @@
 # Eve runtime package
 
+> **2026-11-30 Boundary Ruling (`ADR-0241`, `AL-2910`):** Product Eve is **strictly an internal Asym platform-operator engineering bot — nothing tenant-facing**. Do not mount Eve inside tenant Mission Control or tenant Web Studio, and do not grant `tenantAdministrator` access to `/api/admin/eve/*` endpoints (including `governance`, `model-policy`, or `emergency_off`). All Eve access belongs exclusively on Asym's internal operator host (`adopt-tenant-owned-domains` Ruling 4) for verified `authz.platform_operators` (`ADR-0228`). All tenant-facing AI belongs exclusively to `ADR-0099` and `ADR-0240`.
+
 This package uses Eve 0.25.1. Before changing Eve-authored files, read the
 relevant installed guide under `node_modules/eve/docs/`; installed package docs
 are the API source of truth.

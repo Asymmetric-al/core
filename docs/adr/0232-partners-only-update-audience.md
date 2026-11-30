@@ -42,3 +42,9 @@ partners-only update must be served only to someone who may read the update.
 - Work package WP7
 - Related: [ADR-0230](0230-missionary-updates-and-profile-content-are-operational.md),
   [ADR-0231](0231-core-media-custody-and-derived-live-use.md)
+
+## Amendments
+
+### 2026-11-30: Superseded D-08 donor-only default with Epistle-style Party-keyed partner access (ADR-0242)
+
+Superseded by [ADR-0242](./0242-epistle-style-party-keyed-ministry-update-access.md) ([AL-2911](https://github.com/Asymmetric-al/core/issues/2911)). `partners_only` Ministry Update access is keyed to `Party` (portal supporter account) rather than requiring a financial `public.donors` row: financial donors to that missionary are auto-approved, non-donor signups require missionary/staff approval, and missionaries/staff may directly invite supporters by email on `ministry.org` so they create/claim a login with approved access. The single database/API read predicate for posts and private media (`ADR-0231`) and immediate per-request revocation semantics are preserved.

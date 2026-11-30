@@ -29,9 +29,9 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-d7751393e2d515
 
 ### Requirement: Donor Portal As The Donor Self-Service Surface
 
-The donor portal SHALL be the donor self-service surface.
+The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`).
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-ccf6ed5bf8f1875ad962` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-67d9597b2b51388a7591` MUST apply without exception.
 
 #### Scenario: A donor wants to complete a common giving task
 
@@ -45,9 +45,9 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-ccf6ed5bf8f187
 
 ### Requirement: Missionary Workspace As The Missionary Support-Raising Surface
 
-The missionary workspace SHALL be the fundraising and communication home for missionaries.
+The missionary workspace (`apps/missionary`) SHALL be the fundraising, Field Account, and communication home exclusively for appointed missionaries (mobilization applicants and short-term trip participants remain in the unified Supporter Portal until appointed, `ADR-0245`).
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-cc75810832968927b8ec` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-6819f41eda9db4396a58` MUST apply without exception.
 
 #### Scenario: A capability would add staff-style depth to the missionary experience
 
@@ -212,7 +212,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-e1ca9b06ec7937
 
 Core SHALL expose a governed Remote Multi-Tenant MCP Server and an Agent-Native CLI (`asym`) with an official `SKILL.md` / `llms.txt` discovery pack as first-class programmatic channels over the same canonical domain commands and projections used by the web surfaces.
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-1c179417981876bc378c` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-bb281beae0bf39ee1581` MUST apply without exception.
 
 #### Scenario: An external agent discovers and runs a safe dry-run then mutation
 

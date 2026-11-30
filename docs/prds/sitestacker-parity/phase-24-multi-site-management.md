@@ -692,3 +692,13 @@ Web Studio while preserving strict domain ownership:
 - This document and the active OpenSpec change authorize implementation
   planning only. They do not themselves migrate data, configure Stripe or
   Vercel, publish a Site/locale, or change production behavior.
+
+### 2026-11-30 Founder Amendment — Unified Tenant Brand Theming across Donor & Missionary Dashboards (`ADR-0243`)
+
+Per [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) ([AL-2912](https://github.com/Asymmetric-al/core/issues/2912)), Phase 24's immutable, data-only Brand Version architecture (zero custom CSS, bounded identity/color/typography/shape tokens) extends cleanly with a deterministic brand-resolution hierarchy:
+
+- **Per-Site Public Websites & Site-Scoped Public Giving (D53/D54/D57 preserved):** Each public Site keeps its own immutable **Site Brand Version** (optionally initialized by a one-time copy from the Tenant Brand Profile with zero live coupling), so a tenant operating multiple differently branded Sites serves each Site's exact admitted brand on that Site's pages and public giving flows.
+- **Tenant-Wide Portals (`Donor Dashboard` & `Missionary Workspace`, not Site-scoped):** One **Unified Tenant Brand Profile** governs the tenant-wide **Donor Dashboard** (`/donor-dashboard` or Ruling 6 `give.ministry.org`) and **Missionary Workspace** (`/missionary` or Ruling 6 `my.ministry.org`), and serves as the default fallback for home-domain public giving when no separate Site Brand Version is configured.
+- Mandatory server-side WCAG 2.1 AA contrast validation (`>= 4.5:1` text, `>= 3:1` UI controls) with automatic foreground polarity; curated self-hosted fonts only (Ruling 7 safe); bounded corner-radius presets (`sharp` / `balanced` / `soft`).
+- Zero-FOUC SSR CSS custom property delivery mapped onto `packages/ui` (`base-maia` Zinc semantic variables) with locked Core layout, navigation, component ergonomics, and semantic status/safety colors (Mission Control `/admin` keeps Core Zinc operational defaults plus tenant logo/org identity badge in the header/sidebar).
+- Live light/dark preview across Public Giving, Donor Dashboard, and Missionary Workspace plus 1-click reset to Core defaults in Mission Control Brand Settings.
