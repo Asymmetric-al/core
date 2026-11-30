@@ -156,12 +156,14 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     expect(m.writes).toEqual([]);
   });
 
-  it("does not rewrite unchanged stored values (OQ2)", async () => {
-    const r = await patch({
-      firstName: "Changed",
-      avatarUrl: STORED_AVATAR,
-      coverUrl: STORED_COVER,
-    });
+  it("does not rewrite the donor’s unchanged stored avatar (OQ2)", async () => {
+    const r = await patch(
+      {
+        firstName: "Changed",
+        avatarUrl: STORED_AVATAR,
+      },
+      "donor",
+    );
     expect(r.status).toBe(200);
     expect(written("profiles")).toHaveLength(1);
     expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
@@ -170,10 +172,13 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
 
   it("returns 503 with no write for a new URL when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    const r = await patch({ firstName: "Changed", avatarUrl: own("avatars") });
+    const r = await patch(
+      { firstName: "Changed", avatarUrl: own("avatars") },
+      "donor",
+    );
     expect(r.status).toBe(503);
     expect(m.writes).toEqual([]);
-    const cleared = await patch({ avatarUrl: null });
+    const cleared = await patch({ avatarUrl: null }, "donor");
     expect(cleared.status).toBe(200);
     expect(written("profiles")[0]).toMatchObject({ avatar_url: null });
   });
