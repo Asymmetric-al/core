@@ -1,6 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 
 const HARD_SUPPRESSIONS = ["bounce", "spam", "manual"] as const;
+const PAGE = 50;
 
 export class AuthMailStoreUnavailableError extends Error {
   constructor() {
@@ -26,18 +27,23 @@ export async function hasHardSuppression(
   if (!client) throw new AuthMailStoreUnavailableError();
   const address = email.trim();
   try {
-    const { data, error } = await client
-      .from("email_suppressions")
-      .select("email, suppression_type")
-      .eq("tenant_id", tenantId)
-      .ilike("email", likePattern(address))
-      .in("suppression_type", [...HARD_SUPPRESSIONS])
-      .limit(50);
-    if (error) throw new AuthMailStoreUnavailableError();
-    return (
-      Array.isArray(data) &&
-      data.some((row: { email?: unknown }) => sameAddress(row.email, address))
-    );
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await client
+        .from("email_suppressions")
+        .select("id, email, suppression_type")
+        .eq("tenant_id", tenantId)
+        .ilike("email", likePattern(address))
+        .in("suppression_type", [...HARD_SUPPRESSIONS])
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error || !Array.isArray(data))
+        throw new AuthMailStoreUnavailableError();
+      if (
+        data.some((row: { email?: unknown }) => sameAddress(row.email, address))
+      )
+        return true;
+      if (data.length < PAGE) return false;
+    }
   } catch {
     throw new AuthMailStoreUnavailableError();
   }

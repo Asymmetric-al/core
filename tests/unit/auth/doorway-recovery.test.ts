@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   }>,
   open: vi.fn(),
   confirm: vi.fn(),
+  stash: vi.fn(),
   consume: vi.fn(),
   advance: vi.fn(),
   redeem: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("next/headers", () => ({
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
   confirmProtectedLanding: h.confirm,
+  stashProtectedLandingSession: h.stash,
   consumeProtectedLanding: h.consume,
   advanceLoginLinkEpoch: h.advance,
 }));
@@ -94,7 +96,7 @@ const jwt = (method: string) =>
     "c2ln",
   ].join(".");
 
-type Call = { method: string; url: string; body: string };
+type Call = { method: string; url: string; body: string; auth: string };
 
 function provider(
   options: {
@@ -114,6 +116,7 @@ function provider(
         method: init?.method ?? "GET",
         url,
         body: String(init?.body ?? ""),
+        auth: new Headers(init?.headers).get("authorization") ?? "",
       };
       calls.push(call);
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
@@ -223,6 +226,7 @@ beforeEach(() => {
   for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
     fn.mockReset();
   h.confirm.mockResolvedValue(true);
+  h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);
   h.advance.mockResolvedValue(undefined);
 });
@@ -251,7 +255,8 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     const calls = provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
-    h.redeem.mockResolvedValue(session());
+    const redeemed = session();
+    h.redeem.mockResolvedValue(redeemed);
     const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
@@ -266,6 +271,9 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(h.redeem).toHaveBeenCalledWith("recovery", HASH, "198.51.100.40");
     expect(h.confirm).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
     const save = calls.find((c) => c.method === "PUT")!;
+    expect(save.auth, "the save rides the redeemed session").toBe(
+      `Bearer ${redeemed.accessToken}`,
+    );
     expect(JSON.parse(save.body)).toMatchObject({
       password: "a long new phrase",
     });
@@ -283,6 +291,24 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     );
   });
 
+  it("marks the shared origin's session change when the landing step signs the person in, so an earlier session's clipboard is cleared (N4 2b)", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    const marker = response.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith("asym_clipboard_reset=1;"));
+    expect(marker).toBeDefined();
+    expect(marker).toContain("Path=/;");
+    expect(marker).not.toMatch(/HttpOnly/i);
+  });
+
   it("asks again with the provider's true reason when it refuses the password, and uses nothing", async () => {
     provider({ saveRefusal: "same_password" });
     const landing = newLandingId();
@@ -297,6 +323,26 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
       "Choose a password you haven’t used here.",
     );
     expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("answers a password the provider refuses with no session in the browser and the landing kept (fix round F1)", async () => {
+    provider({ saveRefusal: "weak_password" });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(422);
+    expect(authCookies()).toEqual([]);
+    expect(
+      response.headers
+        .getSetCookie()
+        .filter((cookie) => /^sb-.*auth-token/.test(cookie)),
+    ).toEqual([]);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.confirm).not.toHaveBeenCalled();
   });
 
   it("refuses a landing whose provider token is no longer good, that names someone else, or whose seal belongs to another link, and confirms nothing", async () => {
@@ -421,8 +467,27 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
 });
 
 describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a refusal, and a confirmation outage can be tried again", () => {
-  it("ends the recovery session it just made when the landing cannot be confirmed, and answers 410", async () => {
+  it("ends the verified session it just made when the landing cannot be confirmed after the save, and answers 410 with no session in the browser (fix round F1: the save comes first; base: nothing was saved)", async () => {
     const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    const verified = recoverySession();
+    h.redeem.mockResolvedValue(verified);
+    h.confirm.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(landingCleared(response)).toBe(true);
+    expect(authCookies()).toEqual([]);
+    expect(
+      calls.filter((c) => c.url.includes("/auth/v1/logout")).map((c) => c.auth),
+    ).toContain(`Bearer ${verified.accessToken}`);
+    expect(calls.some((c) => c.method === "PUT")).toBe(true);
+  });
+  it("once the provider has taken the new password, a landing the records refuse at confirmation (link replaced or landing expired meanwhile) still advances the login's epoch, so every earlier link ends, and the person reads 410 (confirmation N1)", async () => {
+    provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(recoverySession());
@@ -432,36 +497,39 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
       form("a long new phrase"),
     );
     expect(response.status).toBe(410);
-    expect(landingCleared(response)).toBe(true);
-    expect(authCookies()).toEqual([]);
-    expect(calls.some((c) => c.url.includes("/auth/v1/logout"))).toBe(true);
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
+    expect(h.consume).not.toHaveBeenCalled();
   });
 
-  it("answers a confirmation outage with 503 and keeps the landing; the retry uses the recovery session it already holds, never the spent token, and finishes", async () => {
+  it("a password the provider refuses advances no epoch: nothing was taken (confirmation N1, guard)", async () => {
+    provider({ saveRefusal: "weak_password" });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(422);
+    expect(h.advance).not.toHaveBeenCalled();
+  });
+
+  it("after the save, a confirmation outage ends the landing by the epoch and still signs the person in, saving once (fix round F1: the confirmation follows the save; base: 503 and a retry on the held session)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const calls = provider();
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(recoverySession());
     h.confirm.mockRejectedValueOnce(new Error("store down"));
-    const down = await recoveryProducer.act(
+    const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
     );
-    expect(down.status).toBe(503);
-    expect(landingCleared(down)).toBe(false);
-    expect(authCookies()).not.toEqual([]);
-    h.confirm.mockResolvedValue(true);
-    const retried = await recoveryProducer.act(
-      context(landing),
-      form("a long new phrase"),
-    );
-    expect(retried.status).toBe(303);
-    expect(h.redeem).toHaveBeenCalledOnce();
-    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(response.status).toBe(303);
+    expect(landingCleared(response)).toBe(true);
+    expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
-
   it("never lets a session that is not a recovery session stand in for the link's token (guard)", async () => {
     provider();
     holdSession("password");
@@ -476,27 +544,88 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.redeem).toHaveBeenCalledOnce();
   });
 
-  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when the sign-out throws", async () => {
+  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when ending a recovery session the browser already held throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { AuthClient } = await import("@supabase/supabase-js");
     vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
       new Error("sign-out failed"),
     );
     provider();
+    holdSession("recovery");
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
-    h.redeem.mockResolvedValue(recoverySession());
     h.confirm.mockResolvedValue(false);
     const response = await recoveryProducer.act(
       context(landing),
       form("a long new phrase"),
     );
     expect(response.status).toBe(410);
+    expect(h.redeem).not.toHaveBeenCalled();
     expect(h.sets).toContainEqual({
       name: "sb-doorway-fixture-auth-token",
       value: "",
       options: { path: "/", maxAge: 0, expires: new Date(0) },
     });
     expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a failed session write", () => {
+  it("stashes the verified session under the landing before writing it; when the write fails it answers 503, and the retry uses the stash without the spent token and lands", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    provider({ userOutageOn: 1 });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(recoverySession());
+    const down = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(down.status).toBe(503);
+    expect(landingCleared(down)).toBe(false);
+    expect(h.stash).toHaveBeenCalledOnce();
+    const [key, kind, recipient, stashed] = h.stash.mock.calls[0]!;
+    expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
+    expect([kind, recipient]).toEqual(["recovery", USER.id]);
+    expect((stashed as Buffer).includes(Buffer.from("otp-refresh"))).toBe(
+      false,
+    );
+    expect(h.confirm).not.toHaveBeenCalled();
+
+    provider();
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: stashed,
+    });
+    const retried = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(retried.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+    expect(h.confirm).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a stashed session sealed for another link", async () => {
+    provider();
+    const landing = newLandingId();
+    const { sealWithLanding: seal } =
+      await import("../../../packages/api/src/auth/link-seal");
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: seal(
+        JSON.stringify({ access_token: "a", refresh_token: "r" }),
+        landing,
+        { ...LINK, selector: "x".repeat(43) },
+      ),
+    });
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.confirm).not.toHaveBeenCalled();
   });
 });

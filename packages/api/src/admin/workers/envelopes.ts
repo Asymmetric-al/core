@@ -52,14 +52,22 @@ export const revealEnvelopeSchema = z.strictObject({
 
 export type RevealedIdentity = z.infer<typeof revealEnvelopeSchema>;
 
-export const inviteEnvelopeSchema = z.strictObject({
-  invitation: z.strictObject({
-    invitationId: z.guid(),
-    email: z.string(),
-    expiresAt: z.string(),
-  }),
-  invitePath: z.string().startsWith("/invite/"),
+const workerInvitationSchema = z.strictObject({
+  invitationId: z.guid(),
+  email: z.string(),
+  expiresAt: z.string(),
 });
+
+export const inviteEnvelopeSchema = z.union([
+  z.strictObject({
+    invitation: workerInvitationSchema,
+    invitePath: z.string().startsWith("/invite/"),
+  }),
+  z.strictObject({
+    invitation: workerInvitationSchema,
+    delivery: z.enum(["mailed", "not-mailed"]),
+  }),
+]);
 
 export type WorkerInvitation = z.infer<typeof inviteEnvelopeSchema>;
 

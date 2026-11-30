@@ -48,7 +48,7 @@ export async function issueProtectedLink(link: {
   nameGeneration: number;
   surface: ProtectedSurface;
   kind: string;
-  recipientUserId: string;
+  recipientUserId: string | null;
   recipientEmail: string;
   selector: string;
   verifierDigest: Buffer;
@@ -124,6 +124,59 @@ export async function redeemProtectedLink(link: {
   return { status: "refused" };
 }
 
+export type Press =
+  | { status: "sealable"; kind: string; surface: string; sealed: Buffer }
+  | {
+      status: "redeemed";
+      kind: string;
+      surface: string;
+      landingSeconds: number;
+    }
+  | { status: "resumed"; kind: string; surface: string; landingSeconds: number }
+  | { status: "replayed" }
+  | { status: "refused" };
+
+export async function pressProtectedLink(link: {
+  selector: string;
+  surface: ProtectedSurface;
+  verifierDigest: Buffer;
+  nameGeneration: number;
+  existingLandingDigest: Buffer | null;
+  newLandingDigest: Buffer;
+  landingSealed: Buffer | null;
+}): Promise<Press> {
+  const answer = await answerOf("press_protected_link", {
+    p_selector: link.selector,
+    p_surface: link.surface,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_name_generation: link.nameGeneration,
+    p_existing_landing_digest: link.existingLandingDigest
+      ? bytea(link.existingLandingDigest)
+      : null,
+    p_new_landing_digest: bytea(link.newLandingDigest),
+    p_landing_sealed: link.landingSealed ? bytea(link.landingSealed) : null,
+  });
+  const kind = text(answer.kind);
+  const surface = text(answer.surface);
+  const landingSeconds =
+    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+      ? answer.landing_seconds
+      : null;
+  if (answer.status === "sealable") {
+    const sealed = base64Bytes(answer.sealed_credential);
+    if (!kind || !surface || !sealed)
+      throw new ProtectedLinksUnavailableError();
+    return { status: "sealable", kind, surface, sealed };
+  }
+  if (answer.status === "redeemed" || answer.status === "resumed") {
+    if (!kind || !surface || landingSeconds === null)
+      throw new ProtectedLinksUnavailableError();
+    return { status: answer.status, kind, surface, landingSeconds };
+  }
+  if (answer.status === "replayed") return { status: "replayed" };
+  return { status: "refused" };
+}
+
 export interface LandingKey {
   selector: string;
   surface: ProtectedSurface;
@@ -175,7 +228,13 @@ export async function readProtectedLanding(
 }
 
 export type LandingOpening =
-  | { status: "sealed"; recipientUserId: string; sealed: Buffer }
+  | {
+      status: "sealed";
+      recipientUserId: string;
+      sealed: Buffer;
+      awaitsConfirmation: boolean;
+    }
+  | { status: "session"; recipientUserId: string; sealed: Buffer }
   | { status: "open"; recipientUserId: string }
   | { status: "refused" };
 
@@ -188,16 +247,42 @@ export async function openProtectedLanding(
     p_kind: kind,
   });
   const recipientUserId = text(answer.recipient_user_id);
-  if (answer.status === "sealed") {
+  if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
     if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
-    return { status: "sealed", recipientUserId, sealed };
+    return answer.status === "sealed"
+      ? {
+          status: "sealed",
+          recipientUserId,
+          sealed,
+          awaitsConfirmation: answer.awaits_confirmation === true,
+        }
+      : { status: "session", recipientUserId, sealed };
   }
   if (answer.status === "open") {
     if (!recipientUserId) throw new ProtectedLinksUnavailableError();
     return { status: "open", recipientUserId };
   }
   return { status: "refused" };
+}
+
+export async function nameHomeGeneration(
+  nameGeneration: number,
+  surface: ProtectedSurface,
+): Promise<number | null> {
+  const answer = await callLinks("name_home_generation", {
+    p_name_generation: nameGeneration,
+    p_surface: surface,
+  });
+  const generation =
+    typeof answer === "string" && /^[1-9][0-9]*$/.test(answer)
+      ? Number(answer)
+      : answer;
+  return typeof generation === "number" &&
+    Number.isSafeInteger(generation) &&
+    generation > 0
+    ? generation
+    : null;
 }
 
 export async function confirmProtectedLanding(
@@ -211,6 +296,21 @@ export async function confirmProtectedLanding(
     p_recipient_user_id: recipientUserId,
   });
   return answer.status === "opened";
+}
+
+export async function stashProtectedLandingSession(
+  key: LandingKey,
+  kind: string,
+  recipientUserId: string,
+  sealedSession: Buffer,
+): Promise<boolean> {
+  const answer = await answerOf("stash_protected_landing_session", {
+    ...landingArgs(key),
+    p_kind: kind,
+    p_recipient_user_id: recipientUserId,
+    p_sealed_session: bytea(sealedSession),
+  });
+  return answer.status === "stashed";
 }
 
 export async function consumeProtectedLanding(
@@ -238,6 +338,22 @@ export async function admitRecoveryRecipient(
   );
 }
 
+export async function admitLinkRecipient(
+  nameGeneration: number,
+  surface: ProtectedSurface,
+  kind: string,
+  email: string,
+): Promise<boolean> {
+  return (
+    (await callLinks("admit_link_recipient", {
+      p_name_generation: nameGeneration,
+      p_surface: surface,
+      p_kind: kind,
+      p_email: email,
+    })) === true
+  );
+}
+
 const LEASE_TOKEN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -251,6 +367,20 @@ export async function takeLinkIssuanceLease(
   if (typeof token !== "string" || !LEASE_TOKEN.test(token))
     throw new ProtectedLinksUnavailableError();
   return token;
+}
+
+export async function extendLinkIssuanceLease(
+  account: string,
+  token: string,
+  seconds: number,
+): Promise<boolean> {
+  return (
+    (await callLinks("extend_link_issuance_lease", {
+      p_account: account,
+      p_token: token,
+      p_seconds: seconds,
+    })) === true
+  );
 }
 
 export async function releaseLinkIssuanceLease(

@@ -242,13 +242,26 @@ async function checkCurrentPassword(
 }
 
 type SessionWriter = {
-  auth: {
+  auth: SessionEnder["auth"] & {
     setSession(session: {
       access_token: string;
       refresh_token: string;
     }): Promise<{ error: unknown }>;
+    signOut(options: { scope: "local" }): Promise<{ error: unknown }>;
   };
 };
+
+async function endRecoverySession(
+  supabase: SessionWriter,
+  recoveryToken: string | null,
+): Promise<void> {
+  const ended = await supabase.auth.signOut({ scope: "local" }).then(
+    ({ error }) => !error,
+    () => false,
+  );
+  if (!ended)
+    await endSession(supabase, recoveryToken, "recovery_session_not_revoked");
+}
 
 async function replaceRecoverySession(
   supabase: SessionWriter,
@@ -262,6 +275,7 @@ async function replaceRecoverySession(
   });
   if (!fresh || !email) {
     console.error("[auth] recovery_session_not_replaced");
+    await endRecoverySession(supabase, recoveryToken);
     return;
   }
   let session;
@@ -282,6 +296,7 @@ async function replaceRecoverySession(
         session.access_token,
         "recovery_fresh_session_not_ended",
       );
+    await endRecoverySession(supabase, recoveryToken);
     return;
   }
   if (!recoveryToken) return;
@@ -323,6 +338,19 @@ async function endSession(
     }
   }
   console.error(`[auth] ${code}`);
+}
+
+async function recordPasswordChange(userId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await advanceLoginLinkEpoch(userId);
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  console.error("[auth] password_change_not_recorded");
+  return false;
 }
 
 async function clearAfterRecovery(email: string | undefined): Promise<void> {
@@ -400,20 +428,18 @@ export async function POST(request: Request) {
   } catch {
     return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
   }
-  try {
-    await advanceLoginLinkEpoch(person.id);
-  } catch {
-    console.error("[auth] password_change_not_recorded");
-  }
+  const recorded = await recordPasswordChange(person.id);
   if (change.current === null) {
     await clearAfterRecovery(person.email);
-    await replaceRecoverySession(
-      supabase,
-      person.email,
-      change.next,
-      recoveryToken,
-      visitorAddress(request),
-    );
+    if (recorded)
+      await replaceRecoverySession(
+        supabase,
+        person.email,
+        change.next,
+        recoveryToken,
+        visitorAddress(request),
+      );
+    else await endRecoverySession(supabase, recoveryToken);
   }
-  return noStoreJson({ ok: true });
+  return recorded ? noStoreJson({ ok: true }) : refuse(unconfirmed);
 }

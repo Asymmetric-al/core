@@ -211,6 +211,120 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     ).toBe("unavailable");
   });
 
+  it("generates a sign-up token for a registration with a fresh random password nobody keeps, and none for an address whose login is confirmed (N4 2b, ruling D4)", async () => {
+    const calls = stubProvider((call) =>
+      (call.body as { email: string }).email === "taken@example.test"
+        ? json(422, { code: 422, error_code: "email_exists", msg: "taken" })
+        : json(200, {
+            id: USER_ID,
+            email: "new@example.test",
+            hashed_token: TOKEN_HASH,
+          }),
+    );
+    for (let i = 0; i < 2; i += 1)
+      expect(
+        await links.generateProviderToken("signup", "new@example.test", null),
+      ).toEqual({
+        userId: USER_ID,
+        email: "new@example.test",
+        tokenHash: TOKEN_HASH,
+      });
+    expect(
+      await links.generateProviderToken("signup", "taken@example.test", null),
+    ).toBeNull();
+    const bodies = calls.map(
+      (call) => call.body as { type: string; email: string; password: string },
+    );
+    expect(
+      calls.every((call) => call.url.endsWith("/admin/generate_link")),
+    ).toBe(true);
+    expect(bodies.map((body) => body.type)).toEqual([
+      "signup",
+      "signup",
+      "signup",
+    ]);
+    for (const body of bodies)
+      expect(body.password).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(new Set(bodies.map((body) => body.password)).size).toBe(3);
+    for (const line of logs)
+      for (const body of bodies) expect(line).not.toContain(body.password);
+  });
+
+  it("sends no password with a recovery token, and redeems a sign-up token hash as a sign-up (N4 2b)", async () => {
+    const calls = stubProvider((call) =>
+      call.url.endsWith("/verify")
+        ? json(200, {
+            access_token: "access-fixture",
+            refresh_token: "refresh-fixture",
+            user: { id: USER_ID },
+          })
+        : json(200, {
+            id: USER_ID,
+            email: "known@example.test",
+            hashed_token: TOKEN_HASH,
+          }),
+    );
+    await links.generateProviderToken("recovery", "known@example.test", null);
+    expect(calls[0]!.body).toEqual({
+      type: "recovery",
+      email: "known@example.test",
+    });
+    expect(
+      await links.redeemProviderToken("signup", TOKEN_HASH, VISITOR),
+    ).toEqual({
+      accessToken: "access-fixture",
+      refreshToken: "refresh-fixture",
+      userId: USER_ID,
+    });
+    expect(calls[1]!.body).toEqual({ type: "signup", token_hash: TOKEN_HASH });
+  });
+
+  it("reads a provider that refuses Core's own key (401) as unavailable, never as an unknown address or a refused token (issue 2877 item 24)", async () => {
+    stubProvider(() => json(401, { message: "Invalid API key" }));
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+  });
+
+  it("parses each provider answer through its named schema, so an answer of the wrong shape is unavailable (issue 2877 item 24)", async () => {
+    stubProvider(() =>
+      json(200, { id: USER_ID, email: 42, hashed_token: TOKEN_HASH }),
+    );
+    expect(
+      await links.generateProviderToken(
+        "recovery",
+        "known@example.test",
+        VISITOR,
+      ),
+    ).toBe("unavailable");
+    stubProvider(() =>
+      json(200, {
+        access_token: "access-fixture",
+        refresh_token: "refresh-fixture",
+        user: { id: 7 },
+      }),
+    );
+    expect(
+      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).toBe("unavailable");
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(
+      new URL("../../../packages/api/src/auth/auth-links.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).toMatch(/const generatedLinkSchema = z\.object\(/);
+    expect(source).toMatch(/const verifiedSessionSchema = z\.object\(/);
+    expect(source).toContain("generatedLinkSchema.safeParse(");
+    expect(source).toContain("verifiedSessionSchema.safeParse(");
+  });
+
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
     const calls = stubProvider(() => json(200, {}));
     const forward = links.visitorForwardingFetch(VISITOR)!;

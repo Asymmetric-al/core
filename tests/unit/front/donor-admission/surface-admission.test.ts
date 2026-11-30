@@ -350,6 +350,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
       [DOORWAY, "GET"],
       [DOORWAY, "POST"],
       ["/api/auth/recovery", "POST"],
+      ["/api/auth/registration", "POST"],
     ] as const) {
       state.lookups = [];
       const res = await donorModule.proxy(
@@ -382,6 +383,8 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
       "/donor-dashboard",
       "/api/profile",
       "/forgot-password",
+      "/register",
+      "/api/auth/registrations",
       "/auth/linked",
     ]) {
       const res = await donorModule.proxy(

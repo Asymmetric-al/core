@@ -1,0 +1,524 @@
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+
+import { createClient as createSupabase } from "@supabase/supabase-js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { protectedLinkFixtures } from "./protected-links-fixtures";
+
+const API = process.env.N4_SIGN_IN_IT_URL ?? "";
+const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
+const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
+const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+const REQUIRED =
+  process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
+  process.env.GITHUB_JOB === "local-supabase";
+const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
+it.runIf(REQUIRED && !READY)(
+  "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
+  () => expect(READY).toBe(true),
+);
+
+const h = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  tasks: [] as Array<() => Promise<void> | void>,
+  sent: [] as Array<{ to: string; text: string }>,
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
+    set: (name: string, value: string, options?: { maxAge?: number }) => {
+      if (!value || options?.maxAge === 0) h.jar.delete(name);
+      else h.jar.set(name, value);
+    },
+  }),
+}));
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  after: (task: () => Promise<void>) => {
+    h.tasks.push(task);
+  },
+}));
+vi.mock(
+  "../../../../packages/api/src/auth/auth-mail",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    readAuthSender: async () => ({
+      apiKey: "re_never_used",
+      fromEmail: "accounts@d4.example.test",
+      fromName: "D4 Organization",
+      replyTo: null,
+    }),
+    sendAuthMail: async (
+      _sender: unknown,
+      to: string,
+      mail: { text: string },
+    ) => {
+      h.sent.push({ to, text: mail.text });
+      return true;
+    },
+  }),
+);
+
+type Route = { params: Promise<{ selector: string }> };
+type Handler = (request: Request, route?: Route) => Promise<Response>;
+type Link = { selector: string; verifier: string };
+type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
+
+const ORIGIN = "http://localhost:3000";
+const REFUSED = `d4 ${"refused ".repeat(12)}`;
+const phrase = () => `d4 ${randomBytes(12).toString("base64url")} phrase`;
+const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+const browser = (): Browser => ({ cookies: new Map(), jar: new Map() });
+
+describe.skipIf(!READY)(
+  "AL-2671 N4 2b, ruling D4: a registration's password is the one typed at the landing step, after the press (local stack)",
+  () => {
+    const f = protectedLinkFixtures(
+      DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
+      "n4-2b-d4",
+    );
+    let register: Handler;
+    let doorwayGet: Handler;
+    let doorwayPost: Handler;
+    let accountKey: (email: string) => string;
+    let clientKey: (request: Request) => string | null;
+    let csrfCookie = "";
+    let base = "";
+    let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
+
+    beforeAll(async () => {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE);
+      vi.stubEnv("SUPABASE_SECRET_KEY", SERVICE);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      await f.setup();
+      ({ POST: register } =
+        await import("../../../../packages/api/src/auth/registration-request"));
+      ({ GET: doorwayGet, POST: doorwayPost } =
+        (await import("../../../../packages/api/src/auth/doorway")) as unknown as {
+          GET: Handler;
+          POST: Handler;
+        });
+      ({ signInAccountKey: accountKey, signInClientAddress: clientKey } =
+        await import("../../../../packages/api/src/auth/sign-in-answers"));
+      ({ CSRF_COOKIE: csrfCookie } =
+        await import("../../../../packages/api/src/auth/doorway-page"));
+      ({ mailInvitationLink: mailInvitation } =
+        (await import("../../../../packages/api/src/auth/invitation-link")) as unknown as {
+          mailInvitationLink: (
+            delivery: Record<string, unknown>,
+          ) => Promise<string>;
+        });
+    });
+
+    afterAll(async () => {
+      await f.admin.query(
+        "delete from authz.memberships where user_id = any($1::uuid[])",
+        [f.users],
+      );
+      await f.admin.query(
+        "delete from public.profiles where id = any($1::uuid[])",
+        [f.users],
+      );
+      await f.teardown();
+      vi.unstubAllEnvs();
+    });
+
+    const names = () => ({
+      "x-asym-name-tenant": f.tenantA,
+      "x-asym-name-generation": String(f.g.A),
+    });
+
+    async function login(email: string) {
+      const { rows } = await f.admin.query(
+        "select id, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
+        [email],
+      );
+      const row = rows[0] as
+        { id: string; confirmed: boolean; hash: string } | undefined;
+      if (row && !f.users.includes(row.id)) f.users.push(row.id);
+      return row ?? null;
+    }
+
+    async function ask(email: string) {
+      const request = new Request(`${ORIGIN}/api/auth/registration`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": visitor(),
+          ...names(),
+        },
+        body: JSON.stringify({ email }),
+      });
+      f.trackWindowKey(accountKey(email));
+      f.trackWindowKey(clientKey(request)!);
+      f.trackLeaseAccount(email);
+      const answer = await register(request);
+      expect(answer.status).toBe(200);
+      while (h.tasks.length) await h.tasks.shift()!();
+      await login(email);
+    }
+
+    function links(email: string): Link[] {
+      return h.sent
+        .filter((mail) => mail.to === email)
+        .map((mail) => {
+          const url = new URL(/open this link: (\S+)/.exec(mail.text)![1]!);
+          return {
+            selector: url.pathname.split("/").pop()!,
+            verifier: url.hash.replace(/^#v1\./, ""),
+          };
+        });
+    }
+
+    function keep(who: Browser, response: Response) {
+      for (const line of response.headers.getSetCookie()) {
+        const [pair] = line.split(";");
+        const at = pair!.indexOf("=");
+        const name = pair!.slice(0, at).trim();
+        const value = pair!.slice(at + 1);
+        if (
+          !value ||
+          /max-age=0/i.test(line) ||
+          /expires=thu, 01 jan 1970/i.test(line)
+        )
+          who.cookies.delete(name);
+        else who.cookies.set(name, value);
+      }
+    }
+
+    const route = (link: Link): Route => ({
+      params: Promise.resolve({ selector: link.selector }),
+    });
+
+    async function post(
+      who: Browser,
+      link: Link,
+      fields: Record<string, string>,
+    ) {
+      if (!who.cookies.has(csrfCookie))
+        keep(
+          who,
+          await doorwayGet(
+            new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+              headers: names(),
+            }),
+            route(link),
+          ),
+        );
+      h.jar = who.jar;
+      const response = await doorwayPost(
+        new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+          method: "POST",
+          headers: {
+            ...names(),
+            origin: ORIGIN,
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+            "x-forwarded-for": visitor(),
+            "x-asym-front-visitor": visitor(),
+            cookie: [...who.cookies]
+              .map(([name, value]) => `${name}=${value}`)
+              .join("; "),
+          },
+          body: new URLSearchParams({
+            csrf: who.cookies.get(csrfCookie)!,
+            ...fields,
+          }).toString(),
+        }),
+        route(link),
+      );
+      keep(who, response);
+      return response;
+    }
+
+    const press = (who: Browser, link: Link) =>
+      post(who, link, { step: "redeem", verifier: link.verifier });
+    const land = (who: Browser, link: Link, password: string) =>
+      post(who, link, { step: "password", password });
+
+    async function signsIn(email: string, password: string) {
+      const client = createSupabase(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await client.auth.signInWithPassword({
+        email,
+        password,
+      });
+      return !error && !!data.session;
+    }
+
+    const linkStatus = async (link: Link) =>
+      (
+        await f.admin.query(
+          "select status from public.protected_action_links where selector = $1",
+          [link.selector],
+        )
+      ).rows[0]?.status as string | undefined;
+
+    it("(a) a squatter's password from the provider's public sign-up endpoint stops working when the owner registers through Core: only the password typed at the landing step signs in", async () => {
+      const email = `d4-a-${randomUUID()}@example.test`;
+      const squatter = phrase();
+      const owner = phrase();
+      const signUp = await createSupabase(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }).auth.signUp({ email, password: squatter });
+      expect(signUp.error).toBeNull();
+      expect(await login(email)).toMatchObject({ confirmed: false });
+
+      await ask(email);
+      const [link] = links(email);
+      expect(link).toBeDefined();
+      const owner_browser = browser();
+      expect((await press(owner_browser, link!)).status).toBe(200);
+      const landed = await land(owner_browser, link!, owner);
+      expect(landed.status).toBe(303);
+      expect(landed.headers.get("location")).toMatch(/\/donor-dashboard$/);
+      expect(
+        [...owner_browser.jar.keys()].some((name) =>
+          /^sb-.+-auth-token/.test(name),
+        ),
+        "the person is signed in",
+      ).toBe(true);
+
+      expect(await login(email)).toMatchObject({ confirmed: true });
+      expect(await signsIn(email, squatter)).toBe(false);
+      expect(await signsIn(email, owner)).toBe(true);
+      expect(await linkStatus(link!)).toBe("landed");
+    });
+
+    it("(b) of two overlapping registrations, only the password typed at a landing step signs in, and the other link is refused, whichever is pressed", async () => {
+      const older = `d4-b1-${randomUUID()}@example.test`;
+      await ask(older);
+      await ask(older);
+      const [first, second] = links(older);
+      expect((await press(browser(), first!)).status).toBe(410);
+      const kept = browser();
+      expect((await press(kept, second!)).status).toBe(200);
+      const chosen = phrase();
+      expect((await land(kept, second!, chosen)).status).toBe(303);
+      expect(await signsIn(older, chosen)).toBe(true);
+      expect((await press(browser(), first!)).status).toBe(410);
+
+      const racing = `d4-b2-${randomUUID()}@example.test`;
+      await ask(racing);
+      const [pressedFirst] = links(racing);
+      const early = browser();
+      expect((await press(early, pressedFirst!)).status).toBe(200);
+      await ask(racing);
+      const [, later] = links(racing);
+      const typedTooLate = phrase();
+      expect((await land(early, pressedFirst!, typedTooLate)).status).toBe(410);
+      expect(await login(racing)).toMatchObject({ confirmed: false });
+      const finishing = browser();
+      expect((await press(finishing, later!)).status).toBe(200);
+      const typed = phrase();
+      expect((await land(finishing, later!, typed)).status).toBe(303);
+      expect(await signsIn(racing, typedTooLate)).toBe(false);
+      expect(await signsIn(racing, typed)).toBe(true);
+      expect((await press(browser(), pressedFirst!)).status).toBe(410);
+    });
+
+    it("(c) a link pressed and its landing step abandoned sets no password and confirms nothing, and the link is used: another browser is told it was opened", async () => {
+      const email = `d4-c-${randomUUID()}@example.test`;
+      await ask(email);
+      const before = await login(email);
+      expect(before).toMatchObject({ confirmed: false });
+      const [link] = links(email);
+      expect((await press(browser(), link!)).status).toBe(200);
+      const after = await login(email);
+      expect(after).toMatchObject({ confirmed: false, hash: before!.hash });
+      expect(await linkStatus(link!)).toBe("redeemed");
+      expect((await press(browser(), link!)).status).toBe(409);
+      expect(await login(email)).toMatchObject({
+        confirmed: false,
+        hash: before!.hash,
+      });
+    });
+
+    it("(d) a confirmed login is never touched by a registration: no link, no mail, the same password", async () => {
+      const email = `d4-d-${randomUUID()}@example.test`;
+      const password = phrase();
+      const created = await fetch(`${API}/auth/v1/admin/users`, {
+        method: "POST",
+        headers: {
+          apikey: SERVICE,
+          Authorization: `Bearer ${SERVICE}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, password, email_confirm: true }),
+      });
+      expect(created.status).toBe(200);
+      const before = await login(email);
+      await ask(email);
+      expect(links(email)).toEqual([]);
+      const { rows } = await f.admin.query(
+        "select count(*)::int as n from public.protected_action_links where recipient_email_normalized = $1",
+        [email],
+      );
+      expect(rows[0].n).toBe(0);
+      expect(await login(email)).toEqual(before);
+      expect(await signsIn(email, password)).toBe(true);
+    });
+
+    let lastRevoked = "";
+
+    async function squatted(email: string, password: string) {
+      const signUp = await createSupabase(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }).auth.signUp({ email, password });
+      expect(signUp.error).toBeNull();
+      expect(await login(email)).toMatchObject({ confirmed: false });
+    }
+
+    const authCookies = (who: Browser) =>
+      [...who.jar.keys()].filter((name) => /^sb-.+-auth-token/.test(name));
+
+    it("(F1, case 3) a registration landing whose password the provider refuses leaves no session in the browser, and a squatter's earlier password no longer signs in; a stronger password then lands", async () => {
+      const email = `d4-f1-${randomUUID()}@example.test`;
+      const squatter = phrase();
+      await squatted(email, squatter);
+      await ask(email);
+      const [link] = links(email);
+      const owner = browser();
+      expect((await press(owner, link!)).status).toBe(200);
+      const refused = await land(owner, link!, REFUSED);
+      expect(refused.status, "the provider refused the password").toBe(422);
+      expect(authCookies(owner)).toEqual([]);
+      expect(
+        refused.headers
+          .getSetCookie()
+          .filter((cookie) => /^sb-.+-auth-token/.test(cookie)),
+      ).toEqual([]);
+      expect(await signsIn(email, squatter)).toBe(false);
+      expect(await linkStatus(link!)).toBe("redeemed");
+      const chosen = phrase();
+      expect((await land(owner, link!, chosen)).status).toBe(303);
+      expect(authCookies(owner)).not.toEqual([]);
+      expect(await signsIn(email, squatter)).toBe(false);
+      expect(await signsIn(email, chosen)).toBe(true);
+    });
+
+    async function invited(
+      email: string,
+      options: { admin?: boolean } = {},
+    ): Promise<{ selector: string; link: () => Link }> {
+      const selector = randomBytes(24).toString("base64url");
+      const verifier = randomBytes(32).toString("base64url");
+      const digest = createHash("sha256")
+        .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
+        .digest();
+      const { rows } = await f.admin.query(
+        `insert into public.membership_invitations
+           (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
+            selector, verifier_digest, reason, expires_at)
+         values ($1, $2, 'staff', 'development', $3, 'member_invite', 'email', $4, $5,
+                 'n4 2b fix round', now() + interval '3 days')
+         returning expires_at`,
+        [f.tenantA, email, options.admin ?? false, selector, digest],
+      );
+      const outcome = await mailInvitation({
+        tenantId: f.tenantA,
+        email,
+        role: "staff",
+        invitation: {
+          selector,
+          verifier,
+          expiresAt: new Date(rows[0].expires_at).toISOString(),
+        },
+        visitor: null,
+        sender: {
+          apiKey: "re_never_used",
+          fromEmail: "accounts@d4.example.test",
+          fromName: "D4 Organization",
+          replyTo: null,
+        },
+        homeGeneration: f.g.A,
+      });
+      expect(outcome).toBe("sent");
+      await login(email);
+      return { selector, link: () => links(email).at(-1)! };
+    }
+
+    const membershipOf = async (email: string) =>
+      (
+        await f.admin.query(
+          `select count(*)::int as n from authz.memberships m join auth.users u on u.id = m.user_id
+            where u.email = $1 and m.tenant_id = $2 and m.role = 'staff' and m.revoked_at is null`,
+          [email, f.tenantA],
+        )
+      ).rows[0].n as number;
+    const invitationStatus = async (selector: string) =>
+      (
+        await f.admin.query(
+          "select status from public.membership_invitations where selector = $1",
+          [selector],
+        )
+      ).rows[0].status as string;
+
+    it("(F1, case 1) an administrator's invitation to a squatted address: a password the provider refuses grants no membership and leaves no session, the squatter's password no longer signs in, and a stronger password joins and signs in", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      try {
+        const email = `d4-inv-${randomUUID()}@example.test`;
+        const squatter = phrase();
+        await squatted(email, squatter);
+        const invitation = await invited(email, { admin: true });
+        const link = invitation.link();
+        const invitee = browser();
+        expect((await press(invitee, link)).status).toBe(200);
+        const refused = await land(invitee, link, REFUSED);
+        expect(refused.status).toBe(422);
+        expect(authCookies(invitee)).toEqual([]);
+        expect(await membershipOf(email)).toBe(0);
+        expect(await invitationStatus(invitation.selector)).toBe("issued");
+        expect(await signsIn(email, squatter)).toBe(false);
+        const chosen = phrase();
+        const joined = await land(invitee, link, chosen);
+        expect(joined.status).toBe(303);
+        expect(joined.headers.get("location")).toBe("/admin");
+        expect(await membershipOf(email)).toBe(1);
+        expect(await invitationStatus(invitation.selector)).toBe("accepted");
+        expect(await signsIn(email, chosen)).toBe(true);
+        expect(await signsIn(email, squatter)).toBe(false);
+      } finally {
+        base = "";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
+    });
+
+    it("(F2, case 1) a revoked invitation's link is refused at the press, before the provider confirms anything: the squatted login stays unconfirmed and the address can still register", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      const email = `d4-rev-${randomUUID()}@example.test`;
+      lastRevoked = email;
+      try {
+        await squatted(email, phrase());
+        const invitation = await invited(email);
+        await f.admin.query(
+          "update public.membership_invitations set status = 'revoked', revoked_at = now() where selector = $1",
+          [invitation.selector],
+        );
+        const invitee = browser();
+        const pressed = await press(invitee, invitation.link());
+        expect(pressed.status).toBe(410);
+        expect(authCookies(invitee)).toEqual([]);
+        expect(await login(email)).toMatchObject({ confirmed: false });
+        expect(await membershipOf(email)).toBe(0);
+      } finally {
+        base = "";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
+      const { rows } = await f.admin.query(
+        "select public.admit_link_recipient($1, 'donor_account', 'registration', $2) as r",
+        [f.g.A, lastRevoked],
+      );
+      expect(rows[0].r).toBe(true);
+    });
+  },
+);

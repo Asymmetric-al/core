@@ -32,9 +32,8 @@ import {
   verifierDigest,
 } from "./link-seal";
 import {
+  pressProtectedLink,
   readProtectedLanding,
-  redeemProtectedLink,
-  sealProtectedLanding,
 } from "../identity/protected-links";
 
 const CSRF_SECONDS = 30 * 60;
@@ -168,26 +167,20 @@ export async function POST(request: Request, route: Selector) {
       if (!isLinkSecret(verifier))
         return doorwayResponse(refusedView(recoveryPath), { status: 400 });
       const fresh = newLandingId();
-      const answer = await redeemProtectedLink({
+      const pressKey = {
         selector,
         surface,
         verifierDigest: verifierDigest(selector, verifier),
         nameGeneration: name.nameGeneration,
         existingLandingDigest: kept ? landingDigest(kept) : null,
         newLandingDigest: landingDigest(fresh),
+      };
+      let answer = await pressProtectedLink({
+        ...pressKey,
+        landingSealed: null,
       });
-      if (answer.status === "replayed")
-        return doorwayResponse(replayedView(recoveryPath), {
-          status: 409,
-          cookies: [clearLanding(path)],
-        });
-      if (answer.status === "refused" || answer.surface !== surface)
-        return refused();
-      const producer = doorwayProducer(answer.kind);
-      if (!producer) return refused();
-      const landingId = answer.status === "redeemed" ? fresh : kept;
-      if (!landingId) return refused();
-      if (answer.status === "redeemed") {
+      if (answer.status === "sealable") {
+        if (answer.surface !== surface) return refused();
         const link = {
           tenantId: name.tenantId,
           nameGeneration: name.nameGeneration,
@@ -196,20 +189,28 @@ export async function POST(request: Request, route: Selector) {
           selector,
         };
         const credential = openWithVerifier(answer.sealed, verifier, link);
-        const sealed =
-          credential !== null &&
-          (await sealProtectedLanding(
-            {
-              selector,
-              surface,
-              landingDigest: landingDigest(fresh),
-              nameGeneration: name.nameGeneration,
-            },
-            sealWithLanding(credential, fresh, link),
-          ));
-        if (!sealed) return refused();
+        if (credential === null) return refused();
+        answer = await pressProtectedLink({
+          ...pressKey,
+          landingSealed: sealWithLanding(credential, fresh, link),
+        });
       }
-      return doorwayResponse(producer.landing(contextFor(landingId)), {
+      if (answer.status === "replayed")
+        return doorwayResponse(replayedView(recoveryPath), {
+          status: 409,
+          cookies: [clearLanding(path)],
+        });
+      if (
+        answer.status === "refused" ||
+        answer.status === "sealable" ||
+        answer.surface !== surface
+      )
+        return refused();
+      const producer = doorwayProducer(answer.kind);
+      if (!producer) return refused();
+      const landingId = answer.status === "redeemed" ? fresh : kept;
+      if (!landingId) return refused();
+      return doorwayResponse(await producer.landing(contextFor(landingId)), {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,
