@@ -118,19 +118,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const colPrivs = await db.query(
-          `select t.attname::text as col, a.grantee::regrole::text as grantee, a.privilege_type as priv
+          `select count(*)::int as n
              from pg_attribute t, aclexplode(t.attacl) a
             where t.attrelid = 'public.membership_invitations'::regclass
-              and a.grantee <> 'postgres'::regrole
-            order by 1, 2, 3`,
+              and a.grantee <> 'postgres'::regrole`,
         );
-        expect(
-          colPrivs.rows,
-          "AL-2671 N4 2b: service_role reads an invitation's selector and organization alone, to find its organization's home name; nothing else is granted by column",
-        ).toEqual([
-          { col: "selector", grantee: "service_role", priv: "SELECT" },
-          { col: "tenant_id", grantee: "service_role", priv: "SELECT" },
-        ]);
+        expect(colPrivs.rows[0].n).toBe(0);
 
         const issuer = await db.query(
           `select p.proowner::regrole::text as owner, p.prosecdef as definer, p.proconfig as config,
