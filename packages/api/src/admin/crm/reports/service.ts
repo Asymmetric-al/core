@@ -4,6 +4,7 @@ import {
 } from "../member-labels";
 import { reportGroupRevision } from "./report-revision";
 import { ApiHttpError } from "../../../shared/http-errors";
+import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -150,10 +151,8 @@ async function fetchDonations(
       .select(
         "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, gift_date, created_at",
       )
-      // No status filter: an applied payment-state correction can settle a
-      // pending or failed gift, or unsettle a completed one, so every gift in
-      // the period is read and toReportGifts decides on the effective status.
-      .eq("tenant_id", tenantId);
+      .eq("tenant_id", tenantId)
+      .neq("intake_format", "line_based");
 
     const period = giftDatePeriodFilter(
       params.filters.dateFrom,
@@ -524,6 +523,44 @@ export async function buildAdminCrmExportGroups(input: ReportInput) {
   };
 }
 
+async function fetchPostedReportGifts(
+  sessionClient: RequestSessionClient,
+  params: AdminCrmReportParams,
+): Promise<ReportGift[]> {
+  const lines = await loadPostedEffectiveLinesForStaff(sessionClient, {
+    dateFrom: params.filters.dateFrom?.slice(0, 10) ?? null,
+    dateTo: params.filters.dateTo?.slice(0, 10) ?? null,
+  });
+  const byGift = new Map<string, ReportGift>();
+  for (const line of lines) {
+    const cents = Math.max(0, line.effective_amount_cents);
+    const existing = byGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.netAmountCents += cents;
+      existing.lines.push({
+        amountCents: cents,
+        fundId: line.fund_id,
+        missionaryId: line.missionary_id,
+      });
+    } else {
+      byGift.set(line.posted_gift_id, {
+        id: line.posted_gift_id,
+        donorId: line.donor_id,
+        createdAt: `${line.gift_date}T00:00:00.000Z`,
+        netAmountCents: cents,
+        lines: [
+          {
+            amountCents: cents,
+            fundId: line.fund_id,
+            missionaryId: line.missionary_id,
+          },
+        ],
+      });
+    }
+  }
+  return [...byGift.values()].filter((gift) => gift.netAmountCents > 0);
+}
+
 async function buildReport(
   input: ReportInput,
   anonymousDonors?: Set<string>,
@@ -538,22 +575,29 @@ async function buildReport(
   }
 
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
-  const { complete, donations } = await fetchDonations(
-    input.sessionClient,
-    input.tenantId,
-    input.params,
-    donationLimit,
-  );
+  const [{ complete: legacyComplete, donations }, allPostedGifts] =
+    await Promise.all([
+      fetchDonations(
+        input.sessionClient,
+        input.tenantId,
+        input.params,
+        donationLimit,
+      ),
+      fetchPostedReportGifts(input.sessionClient, input.params),
+    ]);
   const adjustments = await fetchAppliedAdjustments(
     input.sessionClient,
     input.tenantId,
     donations.map((donation) => donation.id),
   );
-  const gifts = toReportGifts(donations, adjustments);
+  const remainingLimit = Math.max(0, donationLimit - donations.length);
+  const postedGifts = allPostedGifts.slice(0, remainingLimit);
+  const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
+  const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
   const completeness: AdminCrmReportCompleteness = {
     complete,
     donationLimit,
-    includedGiftCount: donations.length,
+    includedGiftCount: donations.length + postedGifts.length,
   };
   const respond = (aggregate: ReportAggregate) =>
     buildReportResponse(input.params, aggregate.rows, {

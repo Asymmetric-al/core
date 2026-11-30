@@ -30,6 +30,7 @@ function createThenableQuery<T>(result: QueryResult<T>) {
   const query: {
     select: ReturnType<typeof vi.fn>;
     eq: ReturnType<typeof vi.fn>;
+    neq: ReturnType<typeof vi.fn>;
     order: ReturnType<typeof vi.fn>;
     range: ReturnType<typeof vi.fn>;
     maybeSingle: ReturnType<typeof vi.fn>;
@@ -37,6 +38,7 @@ function createThenableQuery<T>(result: QueryResult<T>) {
   } = {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
+    neq: vi.fn(() => query),
     order: vi.fn(() => query),
     range: vi.fn(() => query),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
@@ -86,8 +88,9 @@ describe("api/reads/donor-history", () => {
     ];
 
     const from = vi.fn(() => queries.shift());
+    const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
     getAdminClientMock.mockReturnValue({
-      client: { from } as never,
+      client: { from, rpc } as never,
       error: null,
     });
 
@@ -138,7 +141,10 @@ describe("api/reads/donor-history", () => {
     ];
 
     getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn(() => queries.shift()) } as never,
+      client: {
+        from: vi.fn(() => queries.shift()),
+        rpc: vi.fn(() => createThenableQuery({ data: [], error: null })),
+      } as never,
       error: null,
     });
 

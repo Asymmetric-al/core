@@ -12,6 +12,7 @@ import {
   type MissionaryPortalTaskRow,
 } from "./model";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
+import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
 import {
   workspaceArgs,
   type MissionaryScope,
@@ -203,17 +204,22 @@ export async function getMissionaryPortalSnapshot(
 ): Promise<MissionaryPortalSnapshot> {
   const { profile, missionary } = await resolveMissionaryPortalContext(input);
 
-  const [donationsResult, donorsResult, tasksResult, postsResult] =
+  const [donationsResult, postedLines, donorsResult, tasksResult, postsResult] =
     await Promise.all([
       input.supabaseAdmin
         .from("donations")
         .select(DONATION_SELECT)
         .eq("tenant_id", input.tenantId)
         .eq("missionary_id", missionary.id)
+        .neq("intake_format", "line_based")
         .order("gift_date", { ascending: false })
         .limit(250) as unknown as Promise<
         SupabaseResult<MissionaryPortalDonationRow[]>
       >,
+      loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+        tenantId: input.tenantId,
+        missionaryId: missionary.id,
+      }),
       input.supabaseAdmin
         .from("donors")
         .select(DONOR_RELATIONSHIP_SELECT)
@@ -236,6 +242,45 @@ export async function getMissionaryPortalSnapshot(
         SupabaseResult<MissionaryPortalPostRow[]>
       >,
     ]);
+
+  const legacyDonations = assertArrayResult(
+    donationsResult,
+    "Unable to load missionary gifts",
+  );
+  const postedByGift = new Map<string, MissionaryPortalDonationRow>();
+  for (const line of postedLines) {
+    const existing = postedByGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.amount += Math.max(0, line.effective_amount_cents);
+      if (line.is_anonymous) existing.donor_id = null;
+    } else {
+      postedByGift.set(line.posted_gift_id, {
+        id: line.posted_gift_id,
+        donor_id: line.is_anonymous ? null : line.donor_id,
+        amount: Math.max(0, line.effective_amount_cents),
+        currency: line.currency,
+        status: "completed",
+        donation_type: "one_time",
+        is_recurring: false,
+        gift_date: line.gift_date,
+        created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
+      });
+    }
+  }
+  const postedDonations = [...postedByGift.values()].filter(
+    (gift) => gift.amount > 0,
+  );
+  const mergedDonations =
+    postedDonations.length === 0
+      ? legacyDonations
+      : [...legacyDonations, ...postedDonations]
+          .sort((left, right) => {
+            const leftDate = left.gift_date || left.created_at || "";
+            const rightDate = right.gift_date || right.created_at || "";
+            const byDate = rightDate.localeCompare(leftDate);
+            return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+          })
+          .slice(0, 250);
 
   const donors = assertArrayResult(
     donorsResult,
@@ -281,10 +326,7 @@ export async function getMissionaryPortalSnapshot(
   return buildMissionaryPortalSnapshot({
     profile,
     missionary,
-    donations: assertArrayResult(
-      donationsResult,
-      "Unable to load missionary gifts",
-    ),
+    donations: mergedDonations,
     donors,
     pledges,
     tasks: normalizeTaskRows(

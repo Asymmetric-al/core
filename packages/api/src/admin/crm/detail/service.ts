@@ -1,6 +1,10 @@
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
+import {
+  loadPostedEffectiveLinesForStaff,
+  type PostedEffectiveLineForStaff,
+} from "../../../shared/line-based-gifts";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -44,6 +48,7 @@ interface DonationRow {
   amount: number | string | null;
   currency: string | null;
   status: string | null;
+  intake_format?: string | null;
   is_recurring: boolean | null;
   recurring_interval: string | null;
   pledge_id: string | null;
@@ -174,6 +179,7 @@ function mergeUniqueIds(ids: Array<string | null | undefined>): string[] {
 function buildSupportSummary(input: {
   donor: DonorRow;
   donations: DonationRow[];
+  postedLines: PostedEffectiveLineForStaff[];
   fundsById: Map<string, string | null>;
   missionariesById: Map<string, string | null>;
   pledges: PledgeRow[];
@@ -185,8 +191,9 @@ function buildSupportSummary(input: {
   >();
 
   for (const donation of input.donations) {
-    // Settled gifts only, in any stored spelling ("Succeeded", " completed ");
-    // a gift with no status has not settled.
+    if (donation.intake_format === "line_based") {
+      continue;
+    }
     if (
       !SETTLED_DONATION_STATUS_SET.has(
         donation.status?.trim().toLowerCase() ?? "",
@@ -215,6 +222,35 @@ function buildSupportSummary(input: {
     };
     missionary.amountCents += amountCents;
     byMissionary.set(missionaryKey, missionary);
+  }
+
+  let postedTotalCents = 0;
+  for (const line of input.postedLines) {
+    const amountCents = Math.max(0, line.effective_amount_cents);
+    if (amountCents <= 0) continue;
+    postedTotalCents += amountCents;
+    if (line.fund_id || !line.missionary_id) {
+      const fundKey = line.fund_id ?? "unassigned";
+      const fund = byFund.get(fundKey) ?? {
+        amountCents: 0,
+        label: getLabel(input.fundsById, line.fund_id, "Unassigned fund"),
+      };
+      fund.amountCents += amountCents;
+      byFund.set(fundKey, fund);
+    }
+    if (line.missionary_id) {
+      const missionaryKey = line.missionary_id;
+      const missionary = byMissionary.get(missionaryKey) ?? {
+        amountCents: 0,
+        label: getLabel(
+          input.missionariesById,
+          line.missionary_id,
+          "Unassigned missionary",
+        ),
+      };
+      missionary.amountCents += amountCents;
+      byMissionary.set(missionaryKey, missionary);
+    }
   }
 
   const activeRecurringCommitments = input.pledges.filter(
@@ -250,7 +286,7 @@ function buildSupportSummary(input: {
     ),
     lapsedCommitments,
     lastGiftAt: input.donor.last_gift_date,
-    lifetimeGivingCents: toCents(input.donor.total_given),
+    lifetimeGivingCents: toCents(input.donor.total_given) + postedTotalCents,
   };
 }
 
@@ -286,7 +322,7 @@ export async function getAdminCrmDonorDetail(input: {
   const donationsResult = await input.sessionClient
     .from("donations")
     .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
+      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("donor_id", donor.id)
@@ -298,16 +334,13 @@ export async function getAdminCrmDonorDetail(input: {
   const donations = donationRows.slice(0, GIFT_HISTORY_LIMIT);
 
   const donationIds = mergeUniqueIds(donations.map((donation) => donation.id));
-  // The tenant approval policy is loaded once and threaded to every gift row
-  // so inline request affordances follow the real policy instead of the
-  // conservative default — otherwise no_approval_required tenants see
-  // request actions the operations route rejects (#270).
   const [
     stagedGiftResult,
     activityResult,
     pledgeResult,
     duplicateResult,
     approvalPolicy,
+    postedLines,
   ] = await Promise.all([
     donationIds.length > 0
       ? input.sessionClient
@@ -345,6 +378,9 @@ export async function getAdminCrmDonorDetail(input: {
       .order("id")
       .limit(10),
     loadCorrectionApprovalPolicy(input.sessionClient, input.tenantId, "crm"),
+    loadPostedEffectiveLinesForStaff(input.sessionClient, {
+      donorId: donor.id,
+    }),
   ]);
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
   assertNoError(activityResult.error, "Failed to load donor activities.");
@@ -365,17 +401,19 @@ export async function getAdminCrmDonorDetail(input: {
           .eq("scope", "parent")
           .in("staged_gift_id", stagedGiftIds)
       : Promise.resolve({ data: [], error: null }),
-    // Corrections, effective values, and designation sets come from the same
-    // shared loader the Contributions Hub uses (ADR-CD-032, #256).
     loadSharedContributionRowInputs(input.sessionClient, {
       readMissionaryLabels: (ids) =>
         loadCrmMissionaryLabels(input.sessionClient, input.tenantId, ids),
       tenantId: input.tenantId,
       donations,
       stagedGifts,
-      extraFundIds: pledges.map((pledge) => pledge.fund_id),
+      extraFundIds: [
+        ...pledges.map((pledge) => pledge.fund_id),
+        ...postedLines.map((line) => line.fund_id),
+      ],
       extraMissionaryIds: [
         ...pledges.map((pledge) => pledge.missionary_id),
+        ...postedLines.map((line) => line.missionary_id),
         donor.ministry_assignment_id,
       ],
     }),
@@ -573,6 +611,7 @@ export async function getAdminCrmDonorDetail(input: {
     support: buildSupportSummary({
       donor,
       donations,
+      postedLines,
       fundsById,
       missionariesById,
       pledges,

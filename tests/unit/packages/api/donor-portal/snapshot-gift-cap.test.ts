@@ -11,6 +11,11 @@ function fakeAdmin(donations: Row[], pledges: Row[] = []) {
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
+      if (fn === "posted_gift_effective_lines_for_tenant") {
+        return {
+          range: () => Promise.resolve({ data: [], error: null }),
+        };
+      }
       return Promise.resolve({
         data:
           fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"

@@ -19,6 +19,8 @@ function fakeDatabase(
         return this.from("missionaries").eq("tenant_id", args.p_tenant_id);
       if (name === "missionary_workspace_tasks")
         return this.from("missionary_tasks").eq("tenant_id", args.p_tenant_id);
+      if (name === "posted_gift_effective_lines_for_tenant")
+        return this.from("posted_gift_effective_lines");
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
@@ -49,6 +51,10 @@ function fakeDatabase(
         select: () => query,
         eq: (column: string, value: unknown) => {
           filters.push((row) => row[column] === value);
+          return query;
+        },
+        neq: (column: string, value: unknown) => {
+          filters.push((row) => row[column] !== value);
           return query;
         },
         in: (column: string, values: unknown[]) => {

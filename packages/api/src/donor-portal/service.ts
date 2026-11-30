@@ -14,6 +14,7 @@ import { ApiHttpError } from "../shared/http-errors";
 import {
   COUNTED_INTAKE_FILTER,
   loadLineBasedGiftLines,
+  loadPostedEffectiveLinesForTenant,
 } from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 
@@ -358,8 +359,8 @@ export async function getDonorPortalSnapshot(input: {
       ? `donor_id.eq.${donor.id},and(donor_id.is.null,id.in.(${actorGifts.join(",")}))`
       : `donor_id.eq.${donor.id}`;
 
-  const [donationsResult, pledgesResult, preferencesResult] = await Promise.all(
-    [
+  const [donationsResult, pledgesResult, preferencesResult, postedGiftLines] =
+    await Promise.all([
       input.supabaseAdmin
         .from("donations")
         .select(DONATION_SELECT)
@@ -387,8 +388,11 @@ export async function getDonorPortalSnapshot(input: {
         .maybeSingle() as unknown as Promise<
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
-    ],
-  );
+      loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+        tenantId: input.tenantId,
+        donorId: donor.id,
+      }),
+    ]);
 
   const donationRows = assertArrayResult(
     donationsResult,
@@ -399,6 +403,54 @@ export async function getDonorPortalSnapshot(input: {
     input.supabaseAdmin,
     input.tenantId,
     normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)),
+  );
+  const knownDonationIds = new Set(donations.map((row) => row.id));
+  const extraPostedLines = postedGiftLines.filter(
+    (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
+  );
+  const extraFundIds = [
+    ...new Set(
+      extraPostedLines.flatMap((line) => (line.fund_id ? [line.fund_id] : [])),
+    ),
+  ];
+  const extraWorkerIds = [
+    ...new Set(
+      extraPostedLines.flatMap((line) =>
+        line.missionary_id ? [line.missionary_id] : [],
+      ),
+    ),
+  ];
+  const [extraFundsResult, extraWorkersResult] = await Promise.all([
+    extraFundIds.length > 0
+      ? (input.supabaseAdmin
+          .from("funds")
+          .select("id, name")
+          .eq("tenant_id", input.tenantId)
+          .in("id", extraFundIds) as unknown as Promise<
+          SupabaseResult<{ id: string; name: string | null }[]>
+        >)
+      : Promise.resolve({ data: [], error: null }),
+    extraWorkerIds.length > 0
+      ? (input.supabaseAdmin
+          .from("missionaries")
+          .select("id, worker_public_name")
+          .eq("tenant_id", input.tenantId)
+          .in("id", extraWorkerIds) as unknown as Promise<
+          SupabaseResult<{ id: string; worker_public_name: string | null }[]>
+        >)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const fundsById = new Map(
+    assertArrayResult(extraFundsResult, "Unable to load fund names")
+      .filter((row): row is { id: string; name: string } => Boolean(row.name))
+      .map((row) => [row.id, row.name]),
+  );
+  const workersById = new Map(
+    assertArrayResult(extraWorkersResult, "Unable to load worker names")
+      .filter((row): row is { id: string; worker_public_name: string } =>
+        Boolean(row.worker_public_name),
+      )
+      .map((row) => [row.id, row.worker_public_name]),
   );
   const pledgeRows = assertArrayResult(
     pledgesResult,
@@ -422,6 +474,8 @@ export async function getDonorPortalSnapshot(input: {
       pledges,
       feedPreferences: preferencesResult.data,
       lifetime,
+      postedGiftLines,
+      postedDesignations: { fundsById, workersById },
     }),
     donationsComplete,
     recurringGiftsComplete,

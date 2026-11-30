@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 
 import { type PaginatedResult, type PaginationParams } from "./types";
 import { READ_CACHE_TAGS } from "../shared/cache-tags";
+import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 
 type QueryError = { message?: string } | null;
@@ -74,6 +75,49 @@ export async function getDonorHistory(
   const limit = Math.max(1, pagination.limit);
   const offset = Math.max(0, pagination.offset);
 
+  const postedLines = await loadPostedEffectiveLinesForTenant(client, {
+    tenantId,
+    donorId,
+  });
+
+  const postedByGift = new Map<
+    string,
+    {
+      amount: number;
+      currency: string;
+      missionaryId: string;
+      createdAt: string;
+    }
+  >();
+  for (const line of postedLines) {
+    const existing = postedByGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.amount += Math.max(0, line.effective_amount_cents);
+      if (!existing.missionaryId && line.missionary_id) {
+        existing.missionaryId = line.missionary_id;
+      }
+    } else {
+      postedByGift.set(line.posted_gift_id, {
+        amount: Math.max(0, line.effective_amount_cents),
+        currency: line.currency || "usd",
+        missionaryId: line.missionary_id || "",
+        createdAt: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
+      });
+    }
+  }
+  const postedItems: DonorHistoryItem[] = [...postedByGift.entries()]
+    .filter(([, gift]) => gift.amount > 0)
+    .map(([id, gift]) => ({
+      id,
+      amount: gift.amount,
+      currency: gift.currency,
+      status: "completed",
+      donationType: "one_time",
+      missionaryId: gift.missionaryId,
+      createdAt: gift.createdAt,
+    }));
+
+  const rangeStart = postedItems.length > 0 ? 0 : offset;
   const [donationsResult, totalResult] = await Promise.all([
     client
       .from("donations")
@@ -82,13 +126,15 @@ export async function getDonorHistory(
       )
       .eq("donor_id", donorId)
       .eq("tenant_id", tenantId)
+      .neq("intake_format", "line_based")
       .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1),
+      .range(rangeStart, offset + limit - 1),
     client
       .from("donations")
       .select("id", { count: "exact", head: true })
       .eq("donor_id", donorId)
-      .eq("tenant_id", tenantId),
+      .eq("tenant_id", tenantId)
+      .neq("intake_format", "line_based"),
   ]);
 
   if (donationsResult.error) {
@@ -109,7 +155,7 @@ export async function getDonorHistory(
   }
 
   const rows = (donationsResult.data || []) as DonationRow[];
-  const data: DonorHistoryItem[] = rows.map((row) => ({
+  const legacyItems: DonorHistoryItem[] = rows.map((row) => ({
     id: row.id,
     amount: typeof row.amount === "number" ? row.amount : 0,
     currency: row.currency || "usd",
@@ -119,7 +165,17 @@ export async function getDonorHistory(
     createdAt: row.created_at || new Date(0).toISOString(),
   }));
 
-  const total = totalResult.count || 0;
+  const data =
+    postedItems.length === 0
+      ? legacyItems
+      : [...legacyItems, ...postedItems]
+          .sort((left, right) => {
+            const byDate = right.createdAt.localeCompare(left.createdAt);
+            return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+          })
+          .slice(offset, offset + limit);
+
+  const total = (totalResult.count || 0) + postedItems.length;
   return {
     data,
     total,

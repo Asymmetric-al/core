@@ -28,6 +28,11 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
+  neq(column: string, value: unknown) {
+    this.filters.push((row) => row[column] !== value);
+    return this;
+  }
+
   in(column: string, values: unknown[]) {
     this.filters.push((row) => values.includes(row[column]));
     return this;
@@ -122,23 +127,26 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 function createSupabaseFixture(tables: Record<string, Row[]>) {
   return {
     rpc: vi.fn(
-      async (
+      (
         name: string,
         args: {
           p_ids?: string[];
           p_profile_ids?: string[];
-          p_tenant_id: string;
+          p_tenant_id?: string;
         },
       ) => {
+        if (name === "posted_gift_effective_lines_for_staff") {
+          return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+        }
         if (name === "tenant_member_directory")
-          return {
+          return Promise.resolve({
             data: (tables.profiles ?? [])
               .filter((row) => args.p_profile_ids?.includes(String(row.id)))
               .map((row) => ({ ...row, profile_id: row.id })),
             error: null,
-          };
+          });
         if (name === "crm_missionary_labels")
-          return {
+          return Promise.resolve({
             data: (tables.missionaries ?? [])
               .filter(
                 (row) =>
@@ -152,7 +160,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
                 ...(row.profile as Row),
               })),
             error: null,
-          };
+          });
         throw new Error("Unexpected RPC " + name);
       },
     ),
@@ -473,9 +481,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "posted_gift_effective_lines_for_staff",
       "crm_missionary_labels",
     ]);
-    expect(client.rpc.mock.calls[0]![1].p_ids).toContain("worker-owner");
+    const labelCall = client.rpc.mock.calls.find(
+      ([name]) => name === "crm_missionary_labels",
+    );
+    expect(labelCall?.[1].p_ids).toContain("worker-owner");
   });
 
   it.each([

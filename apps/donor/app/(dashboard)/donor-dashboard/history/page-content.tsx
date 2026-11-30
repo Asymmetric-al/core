@@ -103,29 +103,25 @@ const TYPE_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: "All", label: "All statuses" },
   { value: "Paid", label: "Paid" },
-  { value: "Received", label: "Received, not yet receipted" },
+  { value: "Received", label: "Received, awaiting review" },
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
 ];
 
 export function receiptPendingNote(
-  transactions: { status: string }[],
+  _transactions: { status: string }[],
 ): string | null {
-  const received = transactions.filter((t) => t.status === "Received").length;
-  return received > 0 ? `${received} received, not yet receipted` : null;
+  return null;
 }
 
-/**
- * "1 processing · 1 failed" for gifts that are in the year but not in the
- * paid total or receipts; null when every gift was paid.
- */
 export function unsettledNote(
   transactions: { status: string }[],
 ): string | null {
   const count = (status: string) =>
     transactions.filter((t) => t.status === status).length;
   const parts = [
+    ["received, awaiting review", count("Received")],
     ["processing", count("Processing")],
     ["failed", count("Failed")],
     ["refunded", count("Refunded")],
@@ -288,7 +284,6 @@ function YearSummaryCard({
     .filter((t) => isSettledGift(t.status))
     .reduce((sum, t) => sum + t.amount, 0);
   const note = unsettledNote(transactions);
-  const pending = receiptPendingNote(transactions);
   const hasPaid = paidTotal > 0;
   const statementLabel =
     year === currentYear
@@ -311,9 +306,6 @@ function YearSummaryCard({
           <p className="text-sm text-foreground">
             {yearSummary(transactions, year, currentYear)}
           </p>
-          {pending ? (
-            <p className="text-sm text-muted-foreground">Counted: {pending}.</p>
-          ) : null}
           {note ? (
             <p className="text-sm text-muted-foreground">
               Not counted: {note}.
