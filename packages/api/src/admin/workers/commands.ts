@@ -36,9 +36,8 @@ import {
 import { normalizesToNothing } from "./safety-text";
 import {
   deliveryOf,
-  INVITATION_SENDER_REFUSALS,
   mailInvitationLink,
-  readInvitationSender,
+  readyToInvite,
 } from "../../auth/invitation-link";
 import { visitorAddress } from "../../auth/sign-in-answers";
 import { withOperation } from "../../shared/with-operation";
@@ -313,16 +312,14 @@ export const POST_INVITE = withWorkersWrite(
       if (!prepared.ok) return prepared.response;
       if (prepared.row.has_login) return workerError("HAS_LOGIN");
       const { email, reason } = prepared.body;
-      const sender = isServeUnderPathsEnabled()
-        ? await readInvitationSender(auth.tenantId)
+      const ready = isServeUnderPathsEnabled()
+        ? await readyToInvite(request, auth.tenantId, "missionary")
         : null;
-      if (sender === "unavailable" || (isServeUnderPathsEnabled() && !sender))
-        return NextResponse.json(
-          INVITATION_SENDER_REFUSALS[
-            sender === "unavailable" ? "unavailable" : "unready"
-          ],
-          { status: 503, headers: INVITATION_HEADERS },
-        );
+      if (ready && "refusal" in ready)
+        return NextResponse.json(ready.refusal.body, {
+          status: ready.refusal.status,
+          headers: INVITATION_HEADERS,
+        });
       const { data, error } = await prepared.client.rpc("invite_worker", {
         p_tenant_id: auth.tenantId,
         p_email: email,
@@ -348,7 +345,7 @@ export const POST_INVITE = withWorkersWrite(
         email,
         expiresAt: parsed.data.expires_at,
       };
-      if (sender) {
+      if (ready) {
         const outcome = await mailInvitationLink({
           tenantId: auth.tenantId,
           email,
@@ -359,7 +356,8 @@ export const POST_INVITE = withWorkersWrite(
             expiresAt: parsed.data.expires_at,
           },
           visitor: visitorAddress(request),
-          sender,
+          sender: ready.sender,
+          homeGeneration: ready.homeGeneration,
         });
         return NextResponse.json(
           { invitation, delivery: deliveryOf(outcome) },

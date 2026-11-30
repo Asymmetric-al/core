@@ -4,9 +4,8 @@ import { z } from "zod";
 
 import {
   deliveryOf,
-  INVITATION_SENDER_REFUSALS,
   mailInvitationLink,
-  readInvitationSender,
+  readyToInvite,
 } from "../../auth/invitation-link";
 import { visitorAddress } from "../../auth/sign-in-answers";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
@@ -174,16 +173,14 @@ export const POST = withOperation(
       );
     }
 
-    const sender = isServeUnderPathsEnabled()
-      ? await readInvitationSender(ctx.tenantId)
+    const ready = isServeUnderPathsEnabled()
+      ? await readyToInvite(request, ctx.tenantId, parsed.data.role)
       : null;
-    if (sender === "unavailable" || (isServeUnderPathsEnabled() && !sender))
-      return NextResponse.json(
-        INVITATION_SENDER_REFUSALS[
-          sender === "unavailable" ? "unavailable" : "unready"
-        ],
-        { status: 503, headers: INVITATION_RESPONSE_HEADERS },
-      );
+    if (ready && "refusal" in ready)
+      return NextResponse.json(ready.refusal.body, {
+        status: ready.refusal.status,
+        headers: INVITATION_RESPONSE_HEADERS,
+      });
 
     const client = sessionClient as unknown as InvitationsRpcClient;
     const { data, error } = await client.rpc("invite_member", {
@@ -215,7 +212,7 @@ export const POST = withOperation(
       );
     }
 
-    if (sender) {
+    if (ready) {
       const outcome = await mailInvitationLink({
         tenantId: ctx.tenantId,
         email: parsed.data.email,
@@ -226,7 +223,8 @@ export const POST = withOperation(
           expiresAt: data.expires_at,
         },
         visitor: visitorAddress(request),
-        sender,
+        sender: ready.sender,
+        homeGeneration: ready.homeGeneration,
       });
       return NextResponse.json(
         {

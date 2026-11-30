@@ -1,3 +1,4 @@
+import { readNameGeneration } from "@asym/auth/request-headers";
 import { APP_BASE_PATHS } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
@@ -13,7 +14,7 @@ import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
-  invitationHomeGeneration,
+  nameHomeGeneration,
   issueProtectedLink,
   releaseLinkIssuanceLease,
   takeLinkIssuanceLease,
@@ -29,6 +30,7 @@ export interface InvitationDelivery {
   invitation: { selector: string; verifier: string; expiresAt: string };
   visitor: string | null;
   sender: AuthSender;
+  homeGeneration: number;
 }
 
 export type InvitationMailOutcome = "sent" | "not-sent" | "unavailable";
@@ -43,7 +45,54 @@ export const INVITATION_SENDER_REFUSALS = {
     error: "We can’t send invitations right now. Try again in a few minutes.",
     code: "INVITATION_UNAVAILABLE",
   },
+  staffHome: {
+    error:
+      "Your organization’s home address isn’t ready for staff yet, so staff can’t be invited. Finish setting up the address first.",
+    code: "INVITATION_HOME_NOT_READY",
+  },
+  missionaryHome: {
+    error:
+      "Your organization’s home address isn’t active for missionaries yet, so missionaries can’t be invited. Finish setting up the address first.",
+    code: "INVITATION_HOME_NOT_READY",
+  },
 } as const;
+
+type InvitationRefusal = {
+  refusal: { status: number; body: { error: string; code: string } };
+};
+
+const refuseInvitation = (
+  status: number,
+  body: { error: string; code: string },
+): InvitationRefusal => ({ refusal: { status, body: { ...body } } });
+
+export async function readyToInvite(
+  request: Request,
+  tenantId: string,
+  role: "staff" | "missionary",
+): Promise<{ sender: AuthSender; homeGeneration: number } | InvitationRefusal> {
+  const sender = await readInvitationSender(tenantId);
+  if (sender === "unavailable")
+    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
+  if (!sender) return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unready);
+  const generation = readNameGeneration(request.headers);
+  if (generation.kind !== "valid")
+    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
+  let homeGeneration: number | null;
+  try {
+    homeGeneration = await nameHomeGeneration(generation.generation, role);
+  } catch {
+    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
+  }
+  if (!homeGeneration)
+    return refuseInvitation(
+      409,
+      role === "staff"
+        ? INVITATION_SENDER_REFUSALS.staffHome
+        : INVITATION_SENDER_REFUSALS.missionaryHome,
+    );
+  return { sender, homeGeneration };
+}
 
 export async function readInvitationSender(
   tenantId: string,
@@ -71,12 +120,8 @@ export async function mailInvitationLink(
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
   if (lifetimeSeconds < 60) return "not-sent";
+  const generation = delivery.homeGeneration;
   try {
-    const generation = await invitationHomeGeneration(
-      delivery.invitation.selector,
-      surface,
-    );
-    if (!generation) return "not-sent";
     if (await hasHardSuppression(delivery.tenantId, delivery.email))
       return "not-sent";
     if (
