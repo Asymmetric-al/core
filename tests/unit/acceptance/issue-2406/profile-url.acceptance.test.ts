@@ -300,15 +300,24 @@ async function rejected(
 }
 
 describe("#2406 PATCH /api/profile", () => {
-  it("#2406 criterion 11: own avatars/T/U URL returns 200 and is stored in profiles.avatar_url", async () => {
-    await accepted("profile", "M", { avatarUrl: own("avatars") });
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBe(own("avatars"));
+  it("accepts a donor's own avatar and refuses public-bucket missionary photos and covers", async () => {
+    await accepted("profile", "D", { avatarUrl: own("avatars", "D") });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(
+      own("avatars", "D"),
+    );
   });
-  it("#2406 criterion 11: missionary's own covers/T/U URL is stored in missionaries.cover_url", async () => {
-    const url = own("covers", "M", F.replace("webp", "jpg"));
-    await accepted("profile", "M", { coverUrl: url });
-    expect(row("missionaries", "profile_id", PROFILE.M).cover_url).toBe(url);
-  });
+  it.each(["avatars", "covers"])(
+    "refuses a missionary's old %s bucket",
+    async (purpose) => {
+      await rejected(
+        "profile",
+        "M",
+        purpose === "avatars"
+          ? { avatarUrl: own(purpose) }
+          : { coverUrl: own(purpose) },
+      );
+    },
+  );
   // Follow-up: 'Profile API: super_admin with no tenant can't save PATCH /api/profile' (addendum 1: criterion 11 third bullet is validator-only).
   it("#2406 criterion 11: super_admin whose profile tenant_id is DEMO may use avatars/<DEMO_TENANT_ID>/U/", async () => {
     await accepted("profile", "SA", { avatarUrl: own("avatars", "SA") });
@@ -353,14 +362,11 @@ describe("#2406 PATCH /api/profile", () => {
       isOwnProfileImageUrl(own("avatars", "SA"), { ...expected, tenantId: T }),
     ).toBe(false);
   });
-  it("#2406 criterion 11: supabase-js getPublicUrl for #2308-layout keys is accepted (avatar and cover)", async () => {
-    const bucket = createClient(ORIGIN, "anon-key").storage.from("profiles");
-    const avatar = bucket.getPublicUrl(`avatars/${T}/${UM}/${F}`).data
-      .publicUrl;
-    const cover = bucket.getPublicUrl(`covers/${T}/${UM}/${F}`).data.publicUrl;
-    await accepted("profile", "M", { avatarUrl: avatar, coverUrl: cover });
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBe(avatar);
-    expect(row("missionaries", "profile_id", PROFILE.M).cover_url).toBe(cover);
+  it("withholds both legacy missionary image addresses before a profile write", async () => {
+    await rejected("profile", "M", {
+      avatarUrl: own("avatars"),
+      coverUrl: own("covers"),
+    });
   });
   it("#2406 criterion 11: the exact URL PR #2415's upload route returns is accepted", async (t) => {
     const route = "packages/api/src/upload/image.ts";
@@ -374,20 +380,19 @@ describe("#2406 PATCH /api/profile", () => {
     const key = buildProfileImageKey({
       purpose: "avatars",
       tenantId: T,
-      userId: UM,
+      userId: UD,
       type: "image/webp",
     });
     // The route returns storage.getPublicUrl(path).data.publicUrl.
     const url = createClient(ORIGIN, "anon-key")
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
-    await accepted("profile", "M", { avatarUrl: url });
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBe(url);
+    await accepted("profile", "D", { avatarUrl: url });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(url);
   });
-  it("#2406 criterion 12: avatarUrl null and coverUrl null (missionary) return 200 and store NULL", async () => {
-    await accepted("profile", "M", { avatarUrl: null, coverUrl: null });
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBeNull();
-    expect(row("missionaries", "profile_id", PROFILE.M).cover_url).toBeNull();
+  it("clears a donor login avatar", async () => {
+    await accepted("profile", "D", { avatarUrl: null });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
   });
 
   const mine = (purpose = "avatars") => `${purpose}/${T}/${UM}`;
@@ -569,19 +574,12 @@ describe("#2406 PATCH /api/profile", () => {
       }),
   );
 
-  it("#2406 criterion 15: resending the stored external avatar and legacy cover unchanged returns 200 without rewriting them (OQ2)", async () => {
-    await accepted("profile", "M", {
+  it("withholds a previously stored missionary URL even on an unrelated edit", async () => {
+    await rejected("profile", "M", {
       firstName: "Changed",
       avatarUrl: STORED.external,
       coverUrl: STORED.cover,
     });
-    expect(row("profiles", "id", PROFILE.M).first_name).toBe("Changed");
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBe(STORED.external);
-    expect(row("missionaries", "profile_id", PROFILE.M).cover_url).toBe(
-      STORED.cover,
-    );
-    expect(wrote("avatar_url"), "avatar_url rewritten").toBe(false);
-    expect(wrote("cover_url"), "cover_url rewritten").toBe(false);
   });
   it("#2406 criterion 15: resending a stored legacy-object avatar in this bucket unchanged returns 200 without rewrite", async () => {
     await accepted("profile", "D", { avatarUrl: STORED.donor });
@@ -600,15 +598,15 @@ describe("#2406 PATCH /api/profile", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await rejected(
       "profile",
-      "M",
-      { firstName: "Changed", avatarUrl: own("avatars") },
+      "D",
+      { firstName: "Changed", avatarUrl: own("avatars", "D") },
       503,
     );
   });
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: null still returns 200", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await accepted("profile", "M", { avatarUrl: null });
-    expect(row("profiles", "id", PROFILE.M).avatar_url).toBeNull();
+    await accepted("profile", "D", { avatarUrl: null });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
   });
 
   it("#2406 criterion 17: a non-missionary with a valid own coverUrl still gets 403", async () => {

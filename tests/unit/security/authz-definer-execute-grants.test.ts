@@ -117,6 +117,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ...Object.keys(AUTHZ_DEFINER_GRANTS),
         ...Object.keys(REQUEST_TENANT_DEFINERS),
         ...Object.keys(IDENTITY_KEYS_DEFINERS),
+        "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
       ].sort(),
