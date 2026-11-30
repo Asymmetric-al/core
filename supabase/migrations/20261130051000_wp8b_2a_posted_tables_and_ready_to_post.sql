@@ -15,8 +15,16 @@
 --   ROW EXCLUSIVE on public.field_policies (baseline rows).
 -- lock_timeout = '5s' stops the run rather than queue behind live traffic.
 --
+-- Pre-release check (read-only; go value: 0; stop and post or retire any
+-- matching rows before applying this migration):
+--   SELECT count(*) AS line_based_ready_to_post
+--     FROM public.staged_gifts
+--    WHERE intake_format = 'line_based'
+--      AND status = 'ready_to_post';
+--
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
--- the first CREATE FUNCTION (42723, private.refuse_posted_fact_mutation).
+-- ALTER TABLE public.staged_gifts ADD CONSTRAINT staged_gifts_line_based_no_ready_to_post
+-- (42710: constraint "staged_gifts_line_based_no_ready_to_post" for relation "staged_gifts" already exists).
 -- This file has committed when this read-only check returns true:
 --   SELECT to_regclass('public.posted_gifts') IS NOT NULL
 --      AND to_regclass('public.posted_gift_lines') IS NOT NULL

@@ -14,7 +14,8 @@
 -- lock_timeout = '5s' stops the run rather than queue behind live traffic.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
--- CREATE FUNCTION private.staged_gift_is_legacy (42723).
+-- CREATE POLICY tenant_guard_isolation ON public.contribution_refund_attempts
+-- (42710: policy "tenant_guard_isolation" for table "contribution_refund_attempts" already exists).
 -- This file has committed when this read-only check returns true:
 --   SELECT to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)') IS NOT NULL AS committed;
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
