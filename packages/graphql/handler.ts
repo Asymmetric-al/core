@@ -9,6 +9,7 @@ import { findOwnDonor, type OwnDonorLookup } from "@asym/api/shared/queries";
 import { createRequestSessionClient } from "@asym/api/shared/request-session-client";
 import {
   getAuthContext,
+  hasContextRoleClass,
   requestScopeOf,
   requireAuth,
   requireCapability,
@@ -507,6 +508,15 @@ const resolvers = {
     ) => {
       requireAuth(ctx.auth);
       const auth = ctx.auth as AuthenticatedContext;
+      if (
+        args.input.avatarUrl !== undefined &&
+        hasContextRoleClass(auth, "missionary")
+      ) {
+        throw createGraphQLError(
+          "Submit public profile photo changes for review",
+          { extensions: { code: "PROFILE_REVIEW_REQUIRED" } },
+        );
+      }
 
       const updates: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
@@ -692,11 +702,15 @@ const resolvers = {
     ) => {
       requireRoleClass(ctx.auth, ["missionary"]);
       const auth = ctx.auth as AuthenticatedContext;
+      if (args.input.bio !== undefined) {
+        throw createGraphQLError("Submit public profile changes for review", {
+          extensions: { code: "PROFILE_REVIEW_REQUIRED" },
+        });
+      }
 
       const updates: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
       };
-      if (args.input.bio !== undefined) updates.bio = args.input.bio;
       if (args.input.missionField !== undefined)
         updates.mission_field = args.input.missionField;
       if (args.input.fundingGoal !== undefined)
