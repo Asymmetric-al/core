@@ -170,8 +170,11 @@ person meets changes: the provider's mail, the browser's sign-up,
 The provider's own mail for public sign-up and recovery stays on until the
 owner turns it off at switch-on. The hosted halves (each token kind, the
 forwarded-address setting, the doorway's headers through the platform) are on
-the coordinator's list. Between the provider confirming a registration at the
-landing step and the password being saved, an unconfirmed login's earlier
-password signs in; a provider failure in that moment leaves it so until the
-step is tried again. Only a password write before the token is redeemed would
-close it, and ruling D2 names no such call.
+the coordinator's list. Between the provider confirming the address at the
+landing step and the earlier password being replaced, an unconfirmed login's
+earlier password signs in. That holds for a registration and for a new
+person's invitation alike, and it stays so when the step stops there: a
+provider failure before the replacement, or the records refusing to keep the
+verified session straight after the provider's confirmation, leaves it until
+the step is tried again or the link ends. Only a password write before the
+token is redeemed would close it, and ruling D2 names no such call.
