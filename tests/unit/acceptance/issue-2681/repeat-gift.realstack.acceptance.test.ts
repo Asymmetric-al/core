@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { attempt, claim, report } from "./wp8a-p2r1a-harness";
+import { attempt, claim } from "./wp8a-p2r1a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
