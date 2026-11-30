@@ -76,9 +76,19 @@ const ANSWERS = {
     error:
       "This organization can’t send email right now, so we couldn’t send the links. Ask the organization for help.",
   },
+  checkRefused: {
+    status: 403,
+    code: "EMAIL_CHANGE_CHECK_REFUSED",
+    error: "We couldn’t check your current password, so we sent no links.",
+  },
 } as const;
 
 type Answer = { status: number; code: string; error: string };
+
+const PASSWORD_ANSWERS: Record<string, Answer> = {
+  PASSWORD_UNAVAILABLE: ANSWERS.unavailable,
+  PASSWORD_CHECK_REFUSED: ANSWERS.checkRefused,
+};
 
 const refuse = ({ status, code, error }: Answer) =>
   noStoreJson({ ok: false, code, error }, status);
@@ -285,7 +295,7 @@ export async function POST(request: Request): Promise<Response> {
     person.email,
     change.current,
   );
-  if (refusal) return refuse(refusal);
+  if (refusal) return refuse(PASSWORD_ANSWERS[refusal.code] ?? refusal);
   if (change.newEmail === currentEmail) return noStoreJson(EMAIL_CHANGE_SENT);
 
   const issue: AddressChangeIssue = {
