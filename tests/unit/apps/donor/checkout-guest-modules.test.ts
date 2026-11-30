@@ -994,6 +994,20 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     });
   });
 
+  it("AL-2681 part C-3 fix round R1 (b), issue 2857 item 72: a claim asked with an aborted signal never touches the claim another form holds for the same gift", async () => {
+    const shared = memory();
+    const tab = book(lockManager());
+    expect(
+      await tab.claim(inputs(), shared, { newKey: () => "k1" }),
+    ).toMatchObject({ state: "held", key: "k1" });
+    const gone = new AbortController();
+    gone.abort();
+    expect(await tab.claim(inputs(), shared, { signal: gone.signal })).toEqual({
+      state: "busy",
+    });
+    expect(tab.holds("k1")).toBe(true);
+  });
+
   it("item 68: a lock API that refuses the request is a browser that cannot take a payment, never a gift open elsewhere", async () => {
     const rejecting: GiftLocks = {
       request: () =>
