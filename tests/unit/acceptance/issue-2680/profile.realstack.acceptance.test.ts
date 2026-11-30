@@ -1,4 +1,5 @@
 import pg from "pg";
+import { buildUpdatedReceiptHtml } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import {
   afterAll,
   afterEach,
@@ -606,5 +607,90 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     expect(await rows(reviewer, waiting)).toEqual([
       { story: "First login waiting", review_state: "submitted" },
     ]);
+  });
+
+  it("R13: pins do_not_publish receipt worker labels (alias or em-dash, never legal/approved name) and updated function comments", async () => {
+    const rev = String(
+      (
+        await act(
+          author,
+          `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
+        )
+      )[0]!.id,
+    );
+    await act(reviewer, decision(rev, "approve"));
+    await db.query(
+      "update public.parties set display_name = 'Staff Display Name', public_alias = 'Cedar', security_level = 'standard', do_not_publish = true where id = $1",
+      [id.pMA],
+    );
+    const withAlias = await db.query<{ name: string | null }>(
+      "select public.worker_public_name(m) as name from public.missionaries m where m.id = $1",
+      [id.mA],
+    );
+    expect(withAlias.rows[0]?.name).toBe("Cedar");
+
+    const buildHtml = (missionaryName: string | null) =>
+      buildUpdatedReceiptHtml({
+        version: 1,
+        donationId: "00000000-0000-4000-8000-00000000d111",
+        donorName: "Jordan Donor",
+        giftDate: "2026-11-30",
+        currencyCode: "USD",
+        effective: {
+          amountCents: 5000,
+          fundId: "00000000-0000-4000-8000-00000000f001",
+          missionaryId: id.mA,
+          paymentStatus: "completed",
+        },
+        designationLines: [
+          {
+            id: "00000000-0000-4000-8000-000000001001",
+            fundId: "00000000-0000-4000-8000-00000000f001",
+            fundName: "General Mission",
+            missionaryId: id.mA,
+            missionaryName,
+            amountCents: 5000,
+            memo: null,
+          },
+        ],
+        affectedFields: ["designation"],
+        adjustmentId: null,
+        generatedAt: "2026-11-30T12:00:00.000Z",
+      }).html;
+
+    const aliasHtml = buildHtml(withAlias.rows[0]?.name ?? null);
+    expect(aliasHtml).toContain("<td>Cedar</td>");
+    expect(aliasHtml).not.toContain("Approved Display Name");
+    expect(aliasHtml).not.toContain("Staff Display Name");
+
+    await db.query(
+      "update public.parties set public_alias = null where id = $1",
+      [id.pMA],
+    );
+    const withoutAlias = await db.query<{ name: string | null }>(
+      "select public.worker_public_name(m) as name from public.missionaries m where m.id = $1",
+      [id.mA],
+    );
+    expect(withoutAlias.rows[0]?.name).toBeNull();
+    const blankHtml = buildHtml(withoutAlias.rows[0]?.name ?? null);
+    expect(blankHtml).toContain("<td>General Mission</td><td>—</td>");
+    expect(blankHtml).not.toContain("Approved Display Name");
+    expect(blankHtml).not.toContain("Staff Display Name");
+
+    const comments = await db.query<{ fn: string; comment: string | null }>(
+      `select p.proname as fn, pg_catalog.obj_description(p.oid, 'pg_proc') as comment
+         from pg_catalog.pg_proc p
+         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname in ('worker_public_name', 'post_author_public_name')
+        order by p.proname`,
+    );
+    expect(comments.rows).toHaveLength(2);
+    for (const row of comments.rows) {
+      expect(row.comment ?? "", row.fn).not.toContain(
+        "ignores parties.do_not_publish",
+      );
+      expect(row.comment ?? "", row.fn).toMatch(/do[-_ ]not[-_ ]publish/i);
+    }
   });
 });

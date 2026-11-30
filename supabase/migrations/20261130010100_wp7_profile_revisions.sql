@@ -306,6 +306,10 @@ RETURNS TEXT LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 COMMENT ON FUNCTION private.worker_public_name_for(UUID,UUID) IS
   'For a publishable worker, the public alias, approved profile display name, then Party display name. A restricted or do-not-publish worker yields only an alias or NULL.';
+COMMENT ON FUNCTION public.worker_public_name(public.missionaries) IS
+  'A worker''s public name, a server-only lookup for the service key (AL-2678, AL-2680). For a publishable worker, yields the public alias, approved profile display name, then Party display name; for a restricted, high-risk or do-not-publish worker, yields only the public alias or NULL.';
+COMMENT ON FUNCTION public.post_author_public_name(public.posts) IS
+  'A post author''s public name, a server-only lookup for the service key (AL-2678, AL-2680): the author''s sole worker row in the post''s tenant, by worker_public_name''s rule (including parties.do_not_publish); NULL for an organization post or an author without a sole worker row.';
 
 CREATE FUNCTION authz.approved_profile_photo_uses(p_asset_id UUID)
 RETURNS TABLE(tenant_id UUID,revision_id UUID) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
