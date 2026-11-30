@@ -239,7 +239,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         token: body.challengeToken,
         remoteIp: address,
         secret,
-        expectedHost,
+        expectedHost: host,
         allowTestingSecret: testingAllowed(deps),
       }),
     )) ?? { ok: false as const, reason: "unavailable" as const };

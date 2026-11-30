@@ -56,7 +56,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
-        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: internal,
       }),
@@ -69,7 +68,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
-        expectedHost: HOST,
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: rejected,
@@ -85,8 +83,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
           token,
           remoteIp: "198.51.100.4",
           expectedHost: HOST,
-          expectedHost: HOST,
-          expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
         }),
@@ -96,7 +92,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "t".repeat(2049),
         remoteIp: "198.51.100.4",
-        expectedHost: HOST,
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl,
@@ -113,8 +108,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
           token: "token-1",
           remoteIp: "198.51.100.4",
           expectedHost: HOST,
-          expectedHost: HOST,
-          expectedHost: HOST,
           secret,
           fetchImpl,
         }),
@@ -129,7 +122,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
-        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: answering(200, {
           success: false,
@@ -141,7 +133,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
-        expectedHost: HOST,
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: answering(200, { success: "true" }),
@@ -158,8 +149,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         await verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
-          expectedHost: HOST,
-          expectedHost: HOST,
           expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
@@ -178,7 +167,6 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
-        expectedHost: HOST,
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: hanging,

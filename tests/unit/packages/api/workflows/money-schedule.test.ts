@@ -816,6 +816,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           payments: [intent("pi_page1a"), intent("pi_page1b")],
           complete: false,
           next_cursor: "pi_page1b",
+          listed_at: expect.any(Number),
         },
       },
       {
@@ -824,6 +825,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           payments: [intent("pi_page2a", "canceled")],
           complete: true,
           next_cursor: null,
+          listed_at: expect.any(Number),
         },
       },
     ]);
@@ -852,7 +854,12 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     );
     const compared = calls.filter((c) => c.fn === "compare_provider_payments");
     expect(compared.map((c) => c.args.p_page)).toEqual([
-      { payments: [intent("pi_one")], complete: false, next_cursor: "pi_one" },
+      {
+        payments: [intent("pi_one")],
+        complete: false,
+        next_cursor: "pi_one",
+        listed_at: expect.any(Number),
+      },
     ]);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
       { handled: 0, failures: 1 },

@@ -752,7 +752,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
       expect.objectContaining({
         token: "token-1",
         remoteIp: "198.51.100.4",
-        expectedHost: "give.example.test",
+        expectedHost: "Give.Example.Test.:443",
       }),
     );
     expect(s.calls.map((c) => c.fn)).toEqual([

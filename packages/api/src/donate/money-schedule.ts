@@ -211,6 +211,7 @@ export async function runMoneySchedule(
     while (first || withinBudget(readerReserve)) {
       first = false;
       let page: Awaited<ReturnType<PaymentReader["list"]>>;
+      const listedAt = Date.now() / 1000;
       try {
         page = await paymentReader().list(account, {
           ...(cursor ? { startingAfter: cursor } : {}),
@@ -232,6 +233,7 @@ export async function runMoneySchedule(
           payments: page.payments,
           complete,
           next_cursor: complete ? null : last,
+          listed_at: listedAt,
         },
       });
       if (compared.error) return false;
@@ -298,8 +300,8 @@ export async function runMoneySchedule(
     });
     if (claim.error || !isRecord(claim.data)) return false;
     if (claim.data.claimed !== true) {
-      if (claim.data.terminal === true) return true;
-      return claim.data.outcome === "unknown_anchor" ? false : "deferred";
+      if (claim.data.outcome === "unknown_anchor") return false;
+      return claim.data.terminal === true ? true : "deferred";
     }
     const attempt = Number(claim.data.attempt);
     const applied = await apply(attempt);
