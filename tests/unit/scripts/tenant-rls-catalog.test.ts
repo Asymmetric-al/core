@@ -3714,4 +3714,54 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     );
     expect(doc).toMatch(/by any spelling/i);
   });
+
+  it("A1: excuses contribution_refund_attempts only before 20261130051200 creates its policy, and fails closed once 20261130051200 has run", () => {
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'retired_rls_exceptions_open'");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("contribution_refund_attempts");
+
+    const baseSnap = (retiredOpen: string[], policies: number) => ({
+      tables: [table("contribution_refund_attempts", { policies })],
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      retired_rls_exceptions_open: retiredOpen,
+      posted_tables: [],
+      posted_immutability_expected: [],
+      posted_triggers: [],
+      posted_mutation_grants: [],
+    });
+
+    const evalCodes = (snap: Record<string, unknown>, exc = listed()) =>
+      evaluateTenantRlsCatalog(
+        snap,
+        exc,
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(evalCodes(baseSnap(["contribution_refund_attempts"], 0))).toEqual(
+      [],
+    );
+
+    expect(evalCodes(baseSnap([], 0))).toContain(
+      "NO_POLICY_UNLISTED contribution_refund_attempts",
+    );
+
+    expect(evalCodes(baseSnap(["unlisted_other_table"], 0))).toContain(
+      "NO_POLICY_UNLISTED contribution_refund_attempts",
+    );
+
+    expect(
+      evalCodes(baseSnap([], 1), listed(["contribution_refund_attempts"])),
+    ).toContain("STALE_HAS_POLICY contribution_refund_attempts");
+  });
 });
