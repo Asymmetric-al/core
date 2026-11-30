@@ -35,6 +35,17 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   const reviewer = who(id, "UST", "mST", "TA");
   const admin = who(id, "US", "mS", "TA");
   const outsider = who(id, "UBS", "mBS", "TB");
+  const revokedDonor = who(id, "UMR", "mMRD", "TA");
+  const callers = [
+    ["author", author],
+    ["other", other],
+    ["follower", follower],
+    ["donor", donor],
+    ["reviewer", reviewer],
+    ["outsider", outsider],
+    ["revokedDonor", revokedDonor],
+  ] as const;
+  type CallerName = (typeof callers)[number][0];
   const read = asRole(db, id);
   const write = keepAs(db, id);
   const act = async (caller: Who, sql: string) => {
@@ -82,6 +93,65 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     expect(answer.code, answer.message).toBeNull();
     return answer.rows[0]!.allowed;
   };
+  const expectAnonDenied = async (revision: string | null, asset: string) => {
+    if (revision) {
+      expect(
+        (
+          await read(
+            "anon",
+            {},
+            `select story,review_state from public.ministry_profile_revisions where id=${lit(revision)}`,
+          )
+        ).code,
+      ).toBe("42501");
+    }
+    expect(
+      (
+        await read(
+          "anon",
+          {},
+          `select public.resolve_signed_in_media_access(${lit(asset)})`,
+        )
+      ).code,
+    ).toBe("42501");
+  };
+  const expectMatrix = async (
+    revision: string,
+    asset: string,
+    expected: {
+      story: string;
+      state: string;
+      recordFor: readonly CallerName[];
+      photoFor: readonly CallerName[];
+    },
+  ) => {
+    await expectAnonDenied(revision, asset);
+    for (const [name, caller] of callers) {
+      expect(
+        await rows(caller, revision),
+        `${expected.state} record ${name}`,
+      ).toEqual(
+        expected.recordFor.includes(name)
+          ? [{ story: expected.story, review_state: expected.state }]
+          : [],
+      );
+      expect(
+        await media(caller, asset),
+        `${expected.state} photo ${name}`,
+      ).toBe(expected.photoFor.includes(name));
+    }
+  };
+  const commentPhotoOf = async (caller: Who, post: string, userId: string) => {
+    const answer = await read(
+      "authenticated",
+      caller,
+      `select user_id::text, avatar_url from public.post_comment_authors(${lit(post)})`,
+    );
+    expect(answer.code, answer.message).toBeNull();
+    return (
+      answer.rows.find((row) => row.user_id === userId)?.avatar_url ?? null
+    );
+  };
   const uses = async (revision: string) =>
     (
       await db.query(
@@ -122,19 +192,30 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       decision(revision, "withdraw", "Public ministry paused"),
     );
     expect(await project()).toEqual({ name: "Missionary A", profile: null });
+    await expectMatrix(revision, asset, {
+      story: "Public story",
+      state: "withdrawn",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["reviewer"],
+    });
   });
 
-  it("keeps the waiting story and photo with author and reviewer, then exposes only the approved revision and its live photo", async () => {
+  it("keeps the waiting story and photo with author and reviewer, then exposes only the approved revision and its live photo across every caller", async () => {
     const firstPhoto = await ready(author);
+    await expectAnonDenied(null, firstPhoto);
+    for (const [name, caller] of callers) {
+      expect(await media(caller, firstPhoto), `unsubmitted photo ${name}`).toBe(
+        name === "author",
+      );
+    }
     const first = await submit("First story", firstPhoto);
     expect(await uses(first)).toEqual([]);
-    for (const caller of [author, reviewer, other, follower, donor, outsider]) {
-      const visible = caller === author || caller === reviewer;
-      expect(await rows(caller, first)).toEqual(
-        visible ? [{ story: "First story", review_state: "submitted" }] : [],
-      );
-      expect(await media(caller, firstPhoto)).toBe(visible);
-    }
+    await expectMatrix(first, firstPhoto, {
+      story: "First story",
+      state: "submitted",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["author", "reviewer"],
+    });
     const ownReview = await write(
       "authenticated",
       who(id, "UM", "mMS", "TA"),
@@ -146,30 +227,119 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     ).toBe("42501");
     await act(reviewer, decision(first, "approve"));
     expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
-    for (const caller of [author, reviewer, other, follower, donor, outsider]) {
-      const visible = caller !== outsider;
-      expect(await rows(caller, first)).toEqual(
-        visible ? [{ story: "First story", review_state: "approved" }] : [],
-      );
-      expect(await media(caller, firstPhoto)).toBe(visible);
-    }
+    await expectMatrix(first, firstPhoto, {
+      story: "First story",
+      state: "approved",
+      recordFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+      photoFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+    });
+    const postRow = await db.query<{ id: string }>(
+      "insert into public.posts(tenant_id, ministry_assignment_id, missionary_id, author_user_id, title, content, status, visibility, worker_withheld) values ($1, $2, $3, $3, 'Update', '<p>Hi</p>', 'published', 'public', false) returning id",
+      [id.TA, id.mA, id.UM],
+    );
+    const postId = postRow.rows[0]!.id;
+    await db.query(
+      "update public.posts set review_state = 'approved' where id = $1",
+      [postId],
+    );
+    await db.query(
+      "insert into public.post_comments(tenant_id, post_id, user_id, content) values ($1, $2, $3, 'Thanks for praying')",
+      [id.TA, postId, id.UM],
+    );
+    expect(await commentPhotoOf(donor, postId, id.UM)).toBe(
+      `/api/media/${firstPhoto}`,
+    );
     const nextPhoto = await ready(author);
     const second = await submit("Replacement", nextPhoto);
-    expect(await rows(donor, first)).toHaveLength(1);
-    expect(await rows(donor, second)).toEqual([]);
+    await expectMatrix(first, firstPhoto, {
+      story: "First story",
+      state: "approved",
+      recordFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+      photoFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+    });
+    await expectMatrix(second, nextPhoto, {
+      story: "Replacement",
+      state: "submitted",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["author", "reviewer"],
+    });
     await act(reviewer, decision(second, "approve"));
-    expect(await media(donor, firstPhoto)).toBe(false);
-    expect(await media(donor, nextPhoto)).toBe(true);
-    expect(await rows(donor, first)).toEqual([]);
+    await expectMatrix(first, firstPhoto, {
+      story: "First story",
+      state: "withdrawn",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["reviewer"],
+    });
+    await expectMatrix(second, nextPhoto, {
+      story: "Replacement",
+      state: "approved",
+      recordFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+      photoFor: [
+        "author",
+        "other",
+        "follower",
+        "donor",
+        "reviewer",
+        "revokedDonor",
+      ],
+    });
     expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
+    await act(
+      author,
+      `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`,
+    );
+    await expectMatrix(second, nextPhoto, {
+      story: "Replacement",
+      state: "withdrawn",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["reviewer"],
+    });
+    expect(await uses(second)).toEqual([{ asset_id: nextPhoto }]);
+    expect(await commentPhotoOf(donor, postId, id.UM)).toBeNull();
   });
 
-  it("gates own commands by live placement, checks the upload owner, and keeps rejected and withdrawn revisions private", async () => {
+  it("gates own commands by live placement, checks the upload owner, and keeps rejected and withdrawn revisions private across every caller", async () => {
     const sql = submitSql("Candidate");
     for (const caller of [
       donor,
       outsider,
       who(id, "UMR", "mMR", "TA"),
+      revokedDonor,
       ...STAFF_ROLES.map((r) => who(id, `U_${r}`, `m_${r}`, "TA")),
     ]) {
       expect((await write("authenticated", caller, sql)).code).toBe("42501");
@@ -181,21 +351,34 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       (await write("authenticated", author, submitSql("Candidate", foreign)))
         .code,
     ).toBe("22023");
-    const asset = await ready(author);
-    const first = await submit("Rejected story", asset);
+    const rejectedAsset = await ready(author);
+    const first = await submit("Rejected story", rejectedAsset);
     expect(
       (await write("authenticated", reviewer, decision(first, "reject", " ")))
         .code,
     ).toBe("22023");
     await act(reviewer, decision(first, "reject", "Names a partner"));
-    expect(await rows(donor, first)).toEqual([]);
-    expect(await media(donor, asset)).toBe(false);
+    await expectMatrix(first, rejectedAsset, {
+      story: "Rejected story",
+      state: "rejected",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["author", "reviewer"],
+    });
     expect(await uses(first)).toEqual([]);
-    const second = await submit("Withdrawn story", asset);
+    const withdrawnAsset = await ready(author);
+    const second = await submit("Withdrawn story", withdrawnAsset);
     const withdraw = `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`;
     expect((await write("authenticated", other, withdraw)).code).toBe("42501");
+    expect((await write("authenticated", revokedDonor, withdraw)).code).toBe(
+      "42501",
+    );
     await act(author, withdraw);
-    expect(await rows(donor, second)).toEqual([]);
+    await expectMatrix(second, withdrawnAsset, {
+      story: "Withdrawn story",
+      state: "withdrawn",
+      recordFor: ["author", "reviewer"],
+      photoFor: ["reviewer"],
+    });
     expect(await uses(second)).toEqual([]);
     expect(
       (await write("authenticated", reviewer, decision(second, "approve")))
@@ -204,7 +387,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   });
 
   it.each(["restricted", "high_risk", "do_not_publish"])(
-    "withdraws approval for %s, retaining the use across restriction and lift until a fresh approval",
+    "withdraws approval for %s across every caller, refusing publication while restricted and keeping it hidden after lift until fresh approval",
     async (level) => {
       await act(
         admin,
@@ -226,20 +409,60 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           level === "do_not_publish",
         ),
       );
-      expect(await rows(reviewer, revision)).toEqual([
-        { story: "Approved automatically", review_state: "withdrawn" },
-      ]);
-      for (const caller of [author, other, donor, follower, outsider]) {
-        expect(await rows(caller, revision)).toEqual([]);
-        expect(await media(caller, asset)).toBe(false);
-      }
+      await expectMatrix(revision, asset, {
+        story: "Approved automatically",
+        state: "withdrawn",
+        recordFor: ["reviewer"],
+        photoFor: ["reviewer"],
+      });
+      expect(
+        (await write("authenticated", author, submitSql("While restricted")))
+          .code,
+      ).toBe("42501");
       await act(
         admin,
-        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',false,'Returned home')`,
+        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},'Returned home')`,
       );
-      expect(await rows(donor, revision)).toEqual([]);
-      expect(await media(donor, asset)).toBe(false);
+      await expectMatrix(revision, asset, {
+        story: "Approved automatically",
+        state: "withdrawn",
+        recordFor: ["reviewer"],
+        photoFor: ["reviewer"],
+      });
       expect(await uses(revision)).toEqual([{ asset_id: asset }]);
+      await act(
+        admin,
+        `select public.set_publication_policy(${lit(id.TA)},${lit(id.mA)},'profile','review','Require review after return')`,
+      );
+      const freshAsset = await ready(author);
+      const fresh = await submit("Fresh after lift", freshAsset);
+      await expectMatrix(fresh, freshAsset, {
+        story: "Fresh after lift",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
+      });
+      await act(reviewer, decision(fresh, "approve"));
+      await expectMatrix(fresh, freshAsset, {
+        story: "Fresh after lift",
+        state: "approved",
+        recordFor: [
+          "author",
+          "other",
+          "follower",
+          "donor",
+          "reviewer",
+          "revokedDonor",
+        ],
+        photoFor: [
+          "author",
+          "other",
+          "follower",
+          "donor",
+          "reviewer",
+          "revokedDonor",
+        ],
+      });
     },
   );
 });
