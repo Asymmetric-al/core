@@ -178,7 +178,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
     });
 
   it("normalizes a Host: ASCII-trimmed, the port and one trailing dot dropped, lowercased; empty or inner space is no host", () => {
-    expect(normalizeRequestHost(" Give.Example.Test:8443. ")).toBe(
+    expect(normalizeRequestHost(" Give.Example.Test.:8443 ")).toBe(
       "give.example.test",
     );
     expect(normalizeRequestHost("\tGIVE.example.test\n")).toBe(
@@ -208,6 +208,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "Give.Example.Test",
       "give.example.test:443",
       "give.example.test.",
+      "give.example.test.:443",
     ])
       expect(await ask(host, verdict("give.example.test"))).toEqual({
         ok: true,
@@ -230,6 +231,30 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       reason: "invalid",
     });
     expect(await ask("give.example.test", verdict(""))).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+  });
+
+  it("Cloudflare's always-pass testing secret names example.com for every site, so its marked testing verdict is not held to the host; a real secret is, even if the verdict says testing", async () => {
+    const testing = () =>
+      answering(200, {
+        success: true,
+        "error-codes": [],
+        hostname: "example.com",
+        metadata: { result_with_testing_key: true },
+      });
+    expect(await ask("give.example.test", testing())).toEqual({ ok: true });
+    expect(
+      await verifyGuestChallenge({
+        token: "token-1",
+        remoteIp: "198.51.100.4",
+        secret: "0x4AAAAAAAreal-looking-secret",
+        expectedHost: "give.example.test",
+        fetchImpl: testing(),
+      }),
+    ).toEqual({ ok: false, reason: "invalid" });
+    expect(await ask("give.example.test", verdict("example.com"))).toEqual({
       ok: false,
       reason: "invalid",
     });

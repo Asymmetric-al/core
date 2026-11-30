@@ -747,7 +747,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
 
   it("asks the challenge with the normalized Host, and a hostname mismatch is challenge_failed before the session, the limiter and the intake", async () => {
     const s = setup();
-    await s.handler(request(body(), { host: "Give.Example.Test:443." }));
+    await s.handler(request(body(), { host: "Give.Example.Test.:443" }));
     expect(s.verifyChallenge).toHaveBeenCalledWith(
       expect.objectContaining({
         token: "token-1",

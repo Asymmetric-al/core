@@ -5,6 +5,24 @@ export const CHALLENGE_TIMEOUT_MS = 5_000;
 
 const MAX_TOKEN_LENGTH = 2_048;
 
+export const CHALLENGE_TESTING_SECRET = "1x0000000000000000000000000000000AA";
+
+const ASCII_EDGES = /^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g;
+
+const HOST_AND_PORT = /^(\[[^\]]*\]|[^:[\]]*)(?::\d{1,5})?$/;
+
+export function normalizeRequestHost(
+  raw: string | null | undefined,
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.replace(ASCII_EDGES, "");
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const match = HOST_AND_PORT.exec(trimmed);
+  if (!match) return null;
+  const name = match[1]!.endsWith(".") ? match[1]!.slice(0, -1) : match[1]!;
+  return name ? name.toLowerCase() : null;
+}
+
 export type ChallengeVerdict =
   { ok: true } | { ok: false; reason: "missing" | "invalid" | "unavailable" };
 
@@ -12,6 +30,7 @@ export type VerifyChallengeInput = {
   token: string | null | undefined;
   remoteIp: string;
   secret: string | undefined;
+  expectedHost?: string | null;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   timeoutMs?: number;
 };
@@ -27,6 +46,25 @@ const SERVER_SIDE_CODES: ReadonlySet<unknown> = new Set([
   "missing-input-secret",
 ]);
 
+function hostAccepted(
+  verdict: Record<string, unknown>,
+  expectedHost: string | undefined,
+  secret: string,
+): boolean {
+  if (expectedHost === undefined) return true;
+  if (
+    secret === CHALLENGE_TESTING_SECRET &&
+    isRecord(verdict.metadata) &&
+    verdict.metadata.result_with_testing_key === true
+  )
+    return true;
+  const named =
+    typeof verdict.hostname === "string"
+      ? normalizeRequestHost(verdict.hostname)
+      : null;
+  return named !== null && named === expectedHost;
+}
+
 export async function verifyGuestChallenge(
   input: VerifyChallengeInput,
 ): Promise<ChallengeVerdict> {
@@ -35,6 +73,11 @@ export async function verifyGuestChallenge(
   const token = typeof input.token === "string" ? input.token.trim() : "";
   if (!token) return { ok: false, reason: "missing" };
   if (token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: "invalid" };
+  const expectedHost =
+    input.expectedHost === undefined
+      ? undefined
+      : normalizeRequestHost(input.expectedHost);
+  if (expectedHost === null) return { ok: false, reason: "invalid" };
 
   const controller = new AbortController();
   const timer = setTimeout(
@@ -58,7 +101,10 @@ export async function verifyGuestChallenge(
     } catch {
       return UNAVAILABLE;
     }
-    if (isRecord(verdict) && verdict.success === true) return { ok: true };
+    if (isRecord(verdict) && verdict.success === true)
+      return hostAccepted(verdict, expectedHost, secret)
+        ? { ok: true }
+        : { ok: false, reason: "invalid" };
     const codes =
       isRecord(verdict) && Array.isArray(verdict["error-codes"])
         ? verdict["error-codes"]

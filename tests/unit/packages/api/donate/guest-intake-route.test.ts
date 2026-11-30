@@ -117,7 +117,13 @@ beforeEach(() => {
     "fetch",
     vi.fn(
       async () =>
-        new Response(JSON.stringify({ success: true }), { status: 200 }),
+        new Response(
+          JSON.stringify({
+            success: true,
+            hostname: "site.give.example.test",
+          }),
+          { status: 200 },
+        ),
     ),
   );
 });

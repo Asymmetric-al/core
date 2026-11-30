@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
 import {
+  normalizeRequestHost,
   verifyGuestChallenge,
   type ChallengeVerdict,
   type VerifyChallengeInput,
@@ -114,6 +115,7 @@ const unavailable = () => json(503, { error: "giving_unavailable" });
 const notStarted = () =>
   json(503, { error: "payment_not_started", retry: true });
 const invalid = () => json(400, { error: "invalid_request" });
+const challengeFailed = () => json(400, { error: "challenge_failed" });
 
 function clientAddress(request: Request): string | null {
   const first = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -201,8 +203,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     }));
     if (!ready?.secret || !ready.rpc) return unavailable();
     const { secret, rpc } = ready;
-    const host = request.headers.get("host")?.trim();
-    if (!host) return unavailable();
+    const rawHost = request.headers.get("host");
+    const expectedHost = normalizeRequestHost(rawHost);
+    if (!rawHost || !expectedHost) return challengeFailed();
+    const host = rawHost.trim();
     const address = clientAddress(request);
     if (!address) return unavailable();
 
@@ -222,12 +226,17 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     if (!body.challengeToken?.trim())
       return json(400, { error: "challenge_required" });
     const verdict = (await settled(() =>
-      verify({ token: body.challengeToken, remoteIp: address, secret }),
+      verify({
+        token: body.challengeToken,
+        remoteIp: address,
+        secret,
+        expectedHost,
+      }),
     )) ?? { ok: false as const, reason: "unavailable" as const };
     if (!verdict.ok)
       return verdict.reason === "unavailable"
         ? notStarted()
-        : json(400, { error: "challenge_failed" });
+        : challengeFailed();
 
     let actor: GuestActor | null = null;
     if (body.mode === "signed_in") {
