@@ -235,6 +235,20 @@ const BYPASSES: Array<[string, Record<string, string>]> = [
     },
   ],
   [
+    "SQL whose address follows a line-comment marker inside a string literal",
+    {
+      "supabase/migrations/29990101000007_dashes.sql":
+        "UPDATE auth.users SET raw_user_meta_data = '{\"note\":\"--\"}', email = 'x@example.test';\n",
+    },
+  ],
+  [
+    "SQL whose address sits between block-comment markers inside string literals",
+    {
+      "supabase/migrations/29990101000008_block.sql":
+        "UPDATE auth.users SET raw_user_meta_data = '/*', email = 'x@example.test', phone = '*/';\n",
+    },
+  ],
+  [
     "SQL whose address follows a subquery's FROM in the SET list",
     {
       "supabase/migrations/29990101000005_subquery.sql":
