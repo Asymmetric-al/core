@@ -191,4 +191,23 @@ describe("Mission Control payment accounts screen", () => {
       screen.queryByRole("button", { name: /start stripe onboarding/i }),
     ).toBeNull();
   });
+
+  it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
+    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          livemode: false,
+          configured: true,
+          legalEntities: [entityA],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    const note = await screen.findByText(/Radar/);
+    expect(note.textContent).toMatch(/connected Stripe account/);
+    expect(note.textContent).toMatch(/direct charges/);
+  });
 });
