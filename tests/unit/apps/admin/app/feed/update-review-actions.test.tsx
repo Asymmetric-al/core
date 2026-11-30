@@ -455,6 +455,13 @@ it("reviews the displayed profile revision and selects its own policy path", asy
             tagline: "Serving",
             review_state: "submitted",
             photo_asset_id: null,
+            worker: {
+              display_name: "River",
+              public_alias: null,
+              security_level: "standard",
+              security_level_source: "manual",
+              do_not_publish: false,
+            },
           },
         ],
         hasMore: false,
@@ -497,4 +504,188 @@ it("reviews the displayed profile revision and selects its own policy path", asy
       },
     }),
   );
+});
+
+describe("profile review card worker identity (R3)", () => {
+  it("titles the card by the worker record, shows alias and safety badges beside proposed fields, and names decision buttons after the worker", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const revisionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    stubServer({
+      profiles: () =>
+        Response.json({
+          revisions: [
+            {
+              id: revisionId,
+              ministry_assignment_id: WORKER,
+              display_name: "Jordan Hale",
+              story: "Serving across the valley",
+              tagline: "Valley work",
+              review_state: "submitted",
+              photo_asset_id: null,
+              worker: {
+                display_name: "Sam Rivera",
+                public_alias: "Cedar",
+                security_level: "sensitive",
+                security_level_source: "unreviewed_default",
+                do_not_publish: true,
+              },
+            },
+          ],
+          hasMore: false,
+        }),
+      policies: () =>
+        Response.json({
+          policies: [
+            {
+              ministry_assignment_id: WORKER,
+              path: "profile",
+              mode: "review",
+              reason: "Default",
+            },
+          ],
+        }),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    const heading = await screen.findByRole("heading", {
+      level: 3,
+      name: "Sam Rivera",
+    });
+    expect(heading).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { level: 3, name: "Jordan Hale" }),
+    ).toBeNull();
+    expect(screen.getByText("Cedar")).toBeTruthy();
+    expect(screen.getByText("Sensitive")).toBeTruthy();
+    expect(screen.getByText("Do not publish")).toBeTruthy();
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+    expect(screen.getByText("Proposed public name")).toBeTruthy();
+    expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    const approveBtn = screen.getByRole("button", {
+      name: "Approve Sam Rivera",
+    });
+    const rejectBtn = screen.getByRole("button", {
+      name: "Reject Sam Rivera",
+    });
+    const withdrawBtn = screen.getByRole("button", {
+      name: "Withdraw Sam Rivera",
+    });
+    const policyBtn = screen.getByRole("button", {
+      name: "Profile publication policy for Sam Rivera",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Approve Jordan Hale" }),
+    ).toBeNull();
+    expect(
+      approveBtn.compareDocumentPosition(rejectBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      rejectBtn.compareDocumentPosition(withdrawBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      withdrawBtn.compareDocumentPosition(policyBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("gives two unnamed profiles distinct worker-scoped accessible names for every decision button", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const WORKER_TWO = "6f7a1c2e-0000-4000-8000-000000000002";
+    stubServer({
+      profiles: () =>
+        Response.json({
+          revisions: [
+            {
+              id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
+              ministry_assignment_id: WORKER,
+              display_name: null,
+              story: "First unnamed bio",
+              tagline: null,
+              review_state: "submitted",
+              photo_asset_id: null,
+              worker: {
+                display_name: "Alex Rivera",
+                public_alias: null,
+                security_level: "standard",
+                security_level_source: "manual",
+                do_not_publish: false,
+              },
+            },
+            {
+              id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd2",
+              ministry_assignment_id: WORKER_TWO,
+              display_name: null,
+              story: "Second unnamed bio",
+              tagline: null,
+              review_state: "submitted",
+              photo_asset_id: null,
+              worker: {
+                display_name: "Priya Nair",
+                public_alias: "North Star",
+                security_level: "restricted",
+                security_level_source: "manual",
+                do_not_publish: false,
+              },
+            },
+          ],
+          hasMore: false,
+        }),
+      policies: () =>
+        Response.json({
+          policies: [
+            {
+              ministry_assignment_id: WORKER,
+              path: "profile",
+              mode: "review",
+              reason: "Default",
+            },
+            {
+              ministry_assignment_id: WORKER_TWO,
+              path: "profile",
+              mode: "review",
+              reason: "Default",
+            },
+          ],
+        }),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    await screen.findByRole("heading", { level: 3, name: "Alex Rivera" });
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Priya Nair" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Unnamed profile/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Approve Alex Rivera" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Approve Priya Nair" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Reject Alex Rivera" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Reject Priya Nair" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Withdraw Alex Rivera" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Withdraw Priya Nair" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Profile publication policy for Alex Rivera",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Profile publication policy for Priya Nair",
+      }),
+    ).toBeTruthy();
+  });
 });

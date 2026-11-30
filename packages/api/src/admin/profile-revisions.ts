@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { readWorkerRows, rpcClient } from "./workers/contract";
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
 import { provesRollback } from "../shared/command-outcome";
@@ -37,8 +38,40 @@ export const GET = withOperation(
       .range(offset.data, offset.data + pageSize);
     if (error) throw error;
     const rows = data ?? [];
+    const page = rows.slice(0, pageSize);
+    if (page.length === 0) {
+      return NextResponse.json(
+        { revisions: [], hasMore: false },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+    const workersResult = await readWorkerRows(rpcClient(sessionClient), null);
+    if (!workersResult.ok) {
+      throw (
+        workersResult.error ?? new Error("Could not load worker identities.")
+      );
+    }
+    const workersByAssignment = new Map(
+      workersResult.rows.map((row) => [
+        row.assignment_id.toLowerCase(),
+        {
+          display_name: row.display_name,
+          public_alias: row.public_alias,
+          security_level: row.security_level,
+          security_level_source: row.security_level_source,
+          do_not_publish: row.do_not_publish,
+        },
+      ]),
+    );
+    const revisions = page.map((revision) => ({
+      ...revision,
+      worker:
+        workersByAssignment.get(
+          revision.ministry_assignment_id.toLowerCase(),
+        ) ?? null,
+    }));
     return NextResponse.json(
-      { revisions: rows.slice(0, pageSize), hasMore: rows.length > pageSize },
+      { revisions, hasMore: rows.length > pageSize },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },

@@ -25,6 +25,7 @@ import {
   type ModerationProfile,
   type PublicationPolicy,
 } from "./use-moderation-feed";
+import { WorkerBadges } from "../../../features/mission-control/workers/worker-display";
 
 const states = {
   submitted: "Waiting for review",
@@ -32,6 +33,12 @@ const states = {
   rejected: "Rejected",
   withdrawn: "Withdrawn",
 } as const;
+
+function workerLabel(revision: ModerationProfile): string {
+  const staffName = revision.worker?.display_name?.trim();
+  if (staffName) return staffName;
+  return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
+}
 
 function ProfileCard({
   revision,
@@ -45,7 +52,7 @@ function ProfileCard({
   const { decideProfile } = useModerationActions();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = revision.display_name || "Unnamed profile";
+  const workerName = workerLabel(revision);
   const image = custodyImageSource(`/api/media/${revision.photo_asset_id}`);
   const approve = async () => {
     setPending(true);
@@ -57,40 +64,98 @@ function ProfileCard({
   };
   return (
     <Card>
-      <CardHeader>
-        <CardTitle role="heading" aria-level={3}>
-          {name}
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">
-          {states[revision.review_state]}
-        </p>
+      <CardHeader className="gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1 break-words">
+            <CardTitle role="heading" aria-level={3}>
+              {workerName}
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span>{states[revision.review_state]}</span>
+              {revision.worker?.public_alias ? (
+                <span className="break-words">
+                  Public alias:{" "}
+                  <strong className="font-medium text-foreground">
+                    {revision.worker.public_alias}
+                  </strong>
+                </span>
+              ) : null}
+            </div>
+          </div>
+          {revision.worker ? (
+            <WorkerBadges
+              worker={{
+                securityLevel: revision.worker.security_level,
+                securityLevelSource: revision.worker.security_level_source,
+                doNotPublish: revision.worker.do_not_publish,
+              }}
+            />
+          ) : null}
+        </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {image && (
-          <Avatar className="size-16">
-            <AvatarImage src={image} alt={`Profile photo for ${name}`} />
-            <AvatarFallback>{name.slice(0, 1)}</AvatarFallback>
-          </Avatar>
-        )}
-        {revision.tagline && <p>{revision.tagline}</p>}
-        {revision.story && (
-          <p className="whitespace-pre-wrap">{revision.story}</p>
-        )}
+        <div className="space-y-3 rounded-md border border-border/70 bg-muted/30 p-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Proposed public profile
+          </p>
+          {image && (
+            <Avatar className="size-16 shrink-0">
+              <AvatarImage
+                src={image}
+                alt={`Proposed profile photo for ${workerName}`}
+              />
+              <AvatarFallback>
+                {(revision.display_name || workerName).slice(0, 1)}
+              </AvatarFallback>
+            </Avatar>
+          )}
+          <dl className="space-y-2 text-sm">
+            <div>
+              <dt className="text-xs font-medium text-muted-foreground">
+                Proposed public name
+              </dt>
+              <dd className="break-words text-foreground">
+                {revision.display_name || "None proposed"}
+              </dd>
+            </div>
+            {revision.tagline && (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Proposed tagline
+                </dt>
+                <dd className="break-words text-foreground">
+                  {revision.tagline}
+                </dd>
+              </div>
+            )}
+            {revision.story && (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Proposed story
+                </dt>
+                <dd className="whitespace-pre-wrap break-words text-foreground">
+                  {revision.story}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
         <div className="flex flex-wrap gap-2">
           {revision.review_state === "submitted" && (
             <>
               <Button
                 size="sm"
                 disabled={pending}
-                aria-label={`Approve ${name}`}
+                focusableWhenDisabled
+                aria-label={`Approve ${workerName}`}
                 onClick={() => void approve()}
               >
                 Approve
               </Button>
               <ReasonDialog
                 trigger="Reject"
-                triggerLabel={`Reject ${name}`}
-                title={`Reject ${name}`}
+                triggerLabel={`Reject ${workerName}`}
+                title={`Reject ${workerName}`}
                 description="Give a reason for rejecting this revision."
                 submitLabel="Reject revision"
                 onSubmit={(reason) => decideProfile(revision, "reject", reason)}
@@ -101,8 +166,8 @@ function ProfileCard({
             revision.review_state === "approved") && (
             <ReasonDialog
               trigger="Withdraw"
-              triggerLabel={`Withdraw ${name}`}
-              title={`Withdraw ${name}`}
+              triggerLabel={`Withdraw ${workerName}`}
+              title={`Withdraw ${workerName}`}
               description="Withdrawing this revision removes it from public profile reads."
               submitLabel="Withdraw revision"
               onSubmit={(reason) => decideProfile(revision, "withdraw", reason)}
@@ -112,7 +177,7 @@ function ProfileCard({
             <PublicationPolicyDialog
               path="profile"
               ministryAssignmentId={revision.ministry_assignment_id}
-              author={name}
+              author={workerName}
               mode={policy}
             />
           )}
@@ -144,38 +209,49 @@ export function ProfileReviewList({
           </Button>
         </>
       ) : query.data.revisions.length === 0 ? (
-        <p>No profile revisions on this page.</p>
+        <p className="text-sm text-muted-foreground">
+          No profile revisions yet.
+        </p>
       ) : (
-        query.data.revisions.map((revision) => (
-          <ProfileCard
-            key={revision.id}
-            revision={revision}
-            canSetPolicy={canSetPolicy}
-            policy={
-              policies
-                ? (policies.find(
-                    (row) =>
-                      row.path === "profile" &&
-                      row.ministry_assignment_id ===
-                        revision.ministry_assignment_id,
-                  )?.mode ?? "review")
-                : undefined
-            }
-          />
-        ))
+        <>
+          {query.data.revisions.map((revision) => {
+            const policy =
+              policies?.find(
+                (item) =>
+                  item.ministry_assignment_id ===
+                    revision.ministry_assignment_id && item.path === "profile",
+              )?.mode ?? "review";
+            return (
+              <ProfileCard
+                key={revision.id}
+                revision={revision}
+                policy={policy}
+                canSetPolicy={canSetPolicy}
+              />
+            );
+          })}
+          <div className="flex flex-wrap gap-2">
+            {offset > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setOffset(Math.max(0, offset - 20))}
+              >
+                Previous
+              </Button>
+            )}
+            {query.data.hasMore && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setOffset(offset + 20)}
+              >
+                Next
+              </Button>
+            )}
+          </div>
+        </>
       )}
-      <div className="flex gap-2">
-        {offset > 0 && (
-          <Button variant="outline" onClick={() => setOffset(offset - 20)}>
-            Previous revisions
-          </Button>
-        )}
-        {query.data?.hasMore && (
-          <Button variant="outline" onClick={() => setOffset(offset + 20)}>
-            More revisions
-          </Button>
-        )}
-      </div>
     </section>
   );
 }

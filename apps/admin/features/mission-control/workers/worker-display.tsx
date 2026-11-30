@@ -15,7 +15,14 @@ const LEVEL_VARIANTS = {
   high_risk: "destructive-subtle",
 } as const;
 
-export function WorkerBadges({ worker }: { worker: Worker }) {
+export function WorkerBadges({
+  worker,
+}: {
+  worker: Pick<
+    Worker,
+    "securityLevel" | "securityLevelSource" | "doNotPublish"
+  >;
+}) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <Badge variant={LEVEL_VARIANTS[worker.securityLevel]}>

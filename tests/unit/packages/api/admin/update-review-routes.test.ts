@@ -94,10 +94,29 @@ type Answer = { data?: unknown; error?: { code: string; message: string } };
 
 function stubSession(answers: Record<string, Answer>) {
   const reads: Array<[string, ...unknown[]]> = [];
-  const rpc = vi.fn(async (fn: string) => {
-    const answer = answers[fn];
-    if (!answer) throw new Error(`unexpected rpc ${fn}`);
-    return { data: answer.data ?? null, error: answer.error ?? null };
+  const rpc = vi.fn((fn: string) => {
+    let bounds: [number, number] | null = null;
+    const resolveAnswer = async () => {
+      const answer = answers[fn];
+      if (!answer) throw new Error(`unexpected rpc ${fn}`);
+      const data =
+        bounds && Array.isArray(answer.data)
+          ? answer.data.slice(bounds[0], bounds[1] + 1)
+          : (answer.data ?? null);
+      return { data, error: answer.error ?? null };
+    };
+    const query = {
+      order: () => query,
+      range: (from: number, to: number) => {
+        bounds = [from, to];
+        return query;
+      },
+      then: (
+        onFulfilled: (value: unknown) => unknown,
+        onRejected?: (reason: unknown) => unknown,
+      ) => resolveAnswer().then(onFulfilled, onRejected),
+    };
+    return query;
   });
   const from = (table: string) => {
     reads.push(["from", table]);
@@ -593,6 +612,69 @@ describe("profile revision review", () => {
     expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
     expect(rpc.reads).toContainEqual(["range", 20, 40]);
     expect(await body(response)).toEqual({ revisions: [], hasMore: false });
+  });
+  it("attaches Mission Control worker identity from worker_records on the reviewer session without service-role reads (R3)", async () => {
+    const { GET } = await routes();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const PARTY = "00000000-0000-4000-8000-00000000d0d1";
+    const rpc = stubSession({
+      "from:ministry_profile_revisions": {
+        data: [
+          {
+            id: POST_ID,
+            ministry_assignment_id: WORKER,
+            display_name: "Jordan Hale",
+            story: "Proposed story",
+            tagline: "Proposed tagline",
+            photo_asset_id: null,
+            review_state: "submitted",
+            submitted_at: "2026-11-30T10:00:00.000Z",
+          },
+        ],
+      },
+      worker_records: {
+        data: [
+          {
+            assignment_id: WORKER,
+            party_id: PARTY,
+            display_name: "Sam Rivera",
+            public_alias: "Cedar",
+            security_level: "sensitive",
+            security_level_source: "unreviewed_default",
+            do_not_publish: true,
+            has_legal_identity: null,
+            has_login: true,
+            created_at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const response = await GET(send(path, "GET"));
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("worker_records", {});
+    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(await body(response)).toEqual({
+      revisions: [
+        {
+          id: POST_ID,
+          ministry_assignment_id: WORKER,
+          display_name: "Jordan Hale",
+          story: "Proposed story",
+          tagline: "Proposed tagline",
+          photo_asset_id: null,
+          review_state: "submitted",
+          submitted_at: "2026-11-30T10:00:00.000Z",
+          worker: {
+            display_name: "Sam Rivera",
+            public_alias: "Cedar",
+            security_level: "sensitive",
+            security_level_source: "unreviewed_default",
+            do_not_publish: true,
+          },
+        },
+      ],
+      hasMore: false,
+    });
   });
   it.each(["approve", "reject", "withdraw"])(
     "reviews an immutable revision by id for %s",

@@ -112,6 +112,14 @@ export function useModerationFeed() {
   return { posts, review, comments, policies };
 }
 
+export interface ModerationProfileWorker {
+  display_name: string;
+  public_alias: string | null;
+  security_level: "standard" | "sensitive" | "restricted" | "high_risk";
+  security_level_source: "manual" | "country_default" | "unreviewed_default";
+  do_not_publish: boolean;
+}
+
 export interface ModerationProfile {
   id: string;
   ministry_assignment_id: string;
@@ -120,6 +128,7 @@ export interface ModerationProfile {
   tagline: string | null;
   photo_asset_id: string | null;
   review_state: "submitted" | "approved" | "rejected" | "withdrawn";
+  worker?: ModerationProfileWorker | null;
 }
 
 export function useProfileReviews(offset: number) {
@@ -287,7 +296,7 @@ export function useModerationActions() {
       if (result.unknown && request.report())
         notices.announce(
           key,
-          `Couldn’t confirm your decision on ${revision.display_name || "this profile"}. Check its status before trying again.`,
+          `Couldn’t confirm your decision on ${revision.worker?.display_name?.trim() || revision.display_name || "this profile"}. Check its status before trying again.`,
         );
       else if (
         result.status !== null &&
