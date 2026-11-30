@@ -1,0 +1,99 @@
+# Design: Add Organization-Level Funds
+
+## Context
+
+See `proposal.md` for motivation and the owner's 30 November 2026 ruling.
+
+Today `public.funds` holds fund rows with `legal_entity_id` (NOT NULL, locked on first money reference by `giving_target_entity_locks` and `private.freeze_giving_target_entity`) and `system_purpose` (`'fee_cover'` only, unique per Legal Entity). `platform.provision_tenant` creates one Legal Entity and one `'Fee cover'` fund, but no organization-level fund. No governed command or Mission Control screen writes `public.funds`. Downstream readers currently have four gaps:
+
+1. `deriveFundType` (`packages/api`) infers fund types heuristically from `missionary_id`, dates, and `goal_amount`.
+2. `checkout_giving_config` sets `recipient_name` only when `missionary_id IS NOT NULL`, leaving non-missionary funds with generic checkout copy.
+3. `/reports` (`buildAdminCrmReport`) and `/contributions?fundId=` still read legacy `donations.fund_id` (null for line-based gifts) rather than WP8b posted lines and the effective-amount view, and Home (`reads/dashboard-stats.ts`) uses a service-role cached reader.
+4. `docs/security/field-policies/manifest.json` restricts every column on `public.funds` to Mission Control and classifies `funds.description` as `care`.
+
+This design specifies **WP8d — Organization-level funds** across two implementation PRs without modifying code, migrations, manifests, or ADRs in this planning change.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Represent organization-level funds as ordinary `public.funds` rows with explicit `fund_kind`, `public_visibility`, `restriction_class`, optional dedicated public-facing note, and curated shortcut pin/order metadata.
+- Govern every write through `tenant_guard` SQL commands enforcing `contributions.manage_settings` (`tenant_admin` only), audit logging, mandatory reasons for hiding a listed fund or closing, and Legal Entity immutability after first money reference.
+- Serve all Mission Control fund totals from WP8b's one SQL effective-amount view on the caller's token under RLS, keeping Reports, Home shortcuts, `Mod+K` search, and `/contributions?fundId=` consistent.
+- Present active `listed` organization-level funds cleanly on the public giving choice surface and allow explicit single-fund Web Studio binding by Fund ID under ADR-0124 and ADR-0237.
+
+**Non-Goals:**
+
+- No parallel `organization_funds` table; no fund accounting or "available balance" (Phase 20 / Phase 21).
+- No new role, sub-role, or capability bundle change (Phase 12 owns configurable grants).
+- No individual funds in the global Mission Control left sidebar (`packages/config/navigation.ts`).
+- No automatic general-fund fallback or closed-link redirect (ADR-0124, ADR-0134, Owner Outcome 2).
+- No recurring-giving engine changes (WP12 reuses `public.funds` active/visibility/Legal Entity rules).
+
+## Decisions
+
+### 1. Ordinary `public.funds` rows with explicit attributes (no parallel table)
+
+- **Decision:** Extend `public.funds` with explicit columns rather than adding a second table:
+  - `fund_kind` (organization-level vs missionary/other; keeping `system_purpose = 'fee_cover'` strictly for reserved system funds, with CHECK constraints ensuring an organization-level fund has `missionary_id IS NULL` and `system_purpose IS NULL`).
+  - `public_visibility`: `listed | direct_link_only | hidden`, orthogonal to `is_active` (`true` active / `false` closed).
+  - `restriction_class`: `unrestricted | purpose_restricted`, defaulting to `unrestricted` (Owner Decision 3; FASB ASC 958 / ECFA Standard 7 alignment).
+  - Curated shortcut pin metadata (e.g., `shortcut_rank` or `is_pinned` + `pin_order`) constrained per tenant to the curated set (designed for 4–6 funds, capped at 6 so tenants with fewer organization-level funds pin only what exists) in the Mission Control strip (Owner Decision 4).
+  - Dedicated donor-facing short public note column (e.g., `public_note` / `public_summary`) classified safe for `public` and `donor` projections, rather than exposing existing `care`-classified `funds.description`.
+- **Alternatives considered:** A separate `organization_funds` table would split foreign keys across `donation_intake_lines`, `staged_gift_allocations`, `posted_gift_lines`, `giving_target_entity_locks`, and CMS bindings. Continuing heuristic `deriveFundType` is fragile and cannot express visibility or restriction class.
+
+### 2. Provisioning and backfill create one hidden starter fund per Legal Entity (Owner Decision 1)
+
+- **Decision:** Update `platform.provision_tenant` to insert one active starter organization-level fund per Legal Entity with `public_visibility = 'hidden'` and `restriction_class = 'unrestricted'`, and include a deterministic backfill migration for existing tenants' Legal Entities that lack an organization-level fund.
+- **Rationale:** Every Legal Entity starts with a ready Fund ID without publishing placeholder copy prematurely; staff explicitly name and switch it to `listed` (or `direct_link_only`) when ready.
+- **Alternatives considered:** Auto-listing at provisioning risks generic copy going live; creating none leaves newly provisioned tenants without a starter fund.
+
+### 3. Governed writes via `tenant_guard` commands and existing `contributions.manage_settings` (Owner Decision 2)
+
+- **Decision:** Signed-in users hold zero direct `INSERT`/`UPDATE`/`DELETE` grants on `public.funds`. Every lifecycle write (create, update display name/public note/restriction class, change visibility, update curated shortcut pins/order, close) runs through a `tenant_guard` SQL command (`SECURITY DEFINER`, fixed `search_path`, non-bypass guard role per ADR-0224) that verifies active tenant membership and `contributions.manage_settings` (held only by `tenant_admin` via `contribution_admin`), writes an audit row to `public.audit_logs` (actor, tenant, fund ID, action, before/after summary, reason when required), and rejects hiding a `listed` fund or closing a fund without a non-blank reason.
+- **Deletion and Legal Entity safety:** `giving_target_entity_locks` and `private.freeze_giving_target_entity` already lock `legal_entity_id` once any money table row names a fund (`ON UPDATE RESTRICT ON DELETE RESTRICT`), and the governed command additionally refuses deletion whenever any intake, staging, posted, pledge, or outbox row references the fund.
+- **Alternatives considered:** Allowing `staff:finance` to edit fund definitions was rejected by the owner until Phase 12 configurable grants exist; adding a new role was explicitly rejected.
+
+### 4. Single-source figures on caller tokens (WP8b effective-amount view)
+
+- **Decision:** Reports (`/reports`, `FundsGrid`), Home shortcut strip (`/`), `Mod+K` search, and `/contributions?fundId=` read fund rows and period net giving exclusively on the caller's token under RLS (`admin.reports.view` for aggregate cards/shortcuts/search; `admin.gifts.manage` + `contributions.view_detail` for `/contributions?fundId=`), sourcing every currency total from WP8b's one SQL effective-amount view over immutable `posted_gifts`, `posted_gift_lines`, appended corrections, refunds, and lost disputes.
+- **Rules:** Sum `NOT is_fee_cover` lines by `gift_date`; never sum mixed currencies (emit `mixedCurrencyNotice`); read any "Awaiting review" count/amount separately from `staged_gift_allocations`; never read `funds.current_amount`; never call service-role cached readers like `reads/dashboard-stats.ts` (follows WP4b caller-token rules); never label figures "Available balance".
+- **Reconciliation with `identity-and-access`:** All server handlers enforce capabilities (`admin.reports.view`, `admin.gifts.manage`, `contributions.view_detail`, `contributions.apply_corrections`, `contributions.manage_settings`, `web_studio.publish`) rather than raw sub-role strings (ADR-0210).
+
+### 5. Staff shortcuts without sidebar clutter and accessible card patterns (Owner Decision 4)
+
+- **Decision:** Surface the one tenant-curated set (up to 6 funds, target 4–6) in three existing Mission Control places:
+  1. `/reports`: **Organization funds** strip above charts and `FundsGrid`, plus an _All / Organization funds_ filter.
+  2. Home (`/`): compact strip for `admin.reports.view` beside `QuickActionsRow`, linking to `/reports` and `/contributions?fundId=<id>`.
+  3. `Mod+K` (`MissionControlNavigationSearch`): indexes active organization-level funds by name and `"general fund"` keyword.
+  4. `/settings/funds`: governed administration screen for `contributions.manage_settings` (added as an Administration item under `/settings`, never individual fund links in `packages/config/navigation.ts`).
+- **UI/a11y:** Built strictly with `@asym/ui` (`base-maia`, Base UI primitives, Zinc semantic tokens, `MetricGrid`/`Item`, `tabular-nums`): native focusable controls with explicit `aria-label`s, zero nested interactive controls, single-column mobile reflow with wrapped two-line names and zero horizontal scroll.
+
+### 6. Public giving choice surface, template buttons, and Web Studio bindings (Owner Decision 5)
+
+- **Decision:**
+  - Public giving choice surfaces (currently `/workers` and `/ways-to-give` and starter templates, carrying forward onto WP7 release-backed public choice pages when WP7 retires sample routes) render a distinct **"Support our ministry"** section for active `listed` organization-level funds using a host-resolved public projection returning only public-classified safe fields (`id` link target, tenant-chosen `name`, optional dedicated public note).
+  - Template giving buttons (#2857 item 49) lead to that public choice list rather than a hardcoded general-fund slug or a per-Site featured-fund setting.
+  - Update `checkout_giving_config` to resolve `f.name` for active, non-reserved, non-hidden funds (both `listed` and `direct_link_only`) so `/checkout` displays `"Your gift goes to <Fund Name>."` and rejects `hidden`, closed, reserved `fee_cover`, cross-tenant, or cross-entity targets fail-closed.
+  - Web Studio binds a single-fund CTA or page to an organization-level fund by its exact Fund ID (`web_studio.publish`, ADR-0124 / ADR-0237). If the bound fund is later closed or set to `hidden`, the published page stays public, hides Give fail-closed, and reports the condition.
+
+## Affected Apps, Packages, Stores, And Documents (For WP8d Implementation)
+
+- **Database (`supabase/migrations/`):** `public.funds` columns & constraints, `tenant_guard` fund commands + audit rows, `platform.provision_tenant` starter fund insert, backfill migration, `checkout_giving_config` name/visibility fix, host-resolved public org-fund projection function, WP8b effective-amount readers for org funds.
+- **Security manifest & ADRs:** `docs/security/field-policies/manifest.json` rows for new/public-classified `funds` columns (preserving `care` privacy on `funds.description` and closing `missionary`/`export` as appropriate); dated clarifying notes on `docs/adr/0124-one-exact-page-giving-binding-for-phase22-mvp.md` and `docs/adr/0237-funds-and-ministry-assignments-as-interim-giving-targets.md`.
+- **Packages:** `packages/api` (fund commands, caller-token report/Home/search/contribution readers, public giving config & choice-list readers), `packages/config/navigation.ts` (`/settings/funds` admin nav entry only), `packages/auth` (reuses existing capabilities unchanged), `packages/ui` (reuses existing `base-maia` primitives).
+- **Apps:** `apps/admin` (`/settings/funds`, `/reports`, Home, `Mod+K`, `/contributions`), `apps/donor` (public choice surface, template CTAs, `/checkout`, donor portal history/receipt display), `apps/missionary` (unchanged, verified excluded).
+
+## Risks / Trade-offs
+
+- **WP7 public route transition** → Sample routes (`/workers`, `/ways-to-give`) exist today on `develop` but WP7 converts them into starter layouts and release-backed pages. PR 2 targets the active public choice routes and starter templates without baking sample-route assumptions into the database projection or checkout contract.
+- **Line-level refund/correction splits before WP8c** → WP8b provides the effective-amount view over posted lines; if line-level refund/correction splits ship in WP8c, PR 2 either waits for WP8c or discloses the WP8c boundary clearly before exposing net-giving cards in production.
+- **Field-policy widening on `public.funds`** → Exposing `funds.description` (`care`) publicly would violate the Phase 3 sensitive-fields contract. Adding a dedicated public-note column and classifying only safe display fields for `public`/`donor` projections keeps internal/care data strictly behind Mission Control.
+- **Active-change coordination on `donation-lifecycle`** → `build-crm-cms-database-foundation` also modifies `Financial Execution Is Pinned To One Exact Legal Entity` (with contract `7839e3bf25aadc3dd152` for the ADR-0237 first-release narrowing). This change keeps durable contract `dc94c04915c4c62ff355` intact and states the identical ADR-0237 narrowing so whichever change archives second reconciles cleanly without semantic conflict.
+
+## Migration, Validation, And Rollback
+
+- **Deployment prerequisites (hosted DB):** Release 9 (Guest Giving 2b PR C) and WP8b applied through `release-database` with matching schema fingerprint and green field-policy census; every tenant has a Legal Entity and `'fee_cover'` fund; pre-backfill read-only check of `public.funds`; for live giving, active Stripe Connect binding, verified `site_domains` host, and `GUEST_GIVING_ENABLED` cleared (#2857 items 20–22, 61).
+- **Migration order:** Expand-only schema migration adding columns, CHECK constraints, governed commands, and backfill of one hidden starter fund per Legal Entity; forward-only once real gifts name an organization-level fund (`giving_target_entity_locks` prevents destructive drops).
+- **Validation:** TDD unit tests, disposable Postgres migration/catalog/field-policy/RLS/two-tenant tests, caller-token Home/Reports/Contributions parity tests against WP8b's effective-amount view, checkout & Web Studio fail-closed tests, and keyboard/narrow-viewport accessibility checks.
+- **Rollback:** This planning change reverts cleanly via git revert. WP8d PR 1 can revert only before real gifts reference new organization-level funds; after real money flows, containment and forward fixes apply. WP8d PR 2 (UI/readers) reverts independently while PR 1 schema and commands remain intact.
