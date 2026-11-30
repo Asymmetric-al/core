@@ -2759,7 +2759,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
     donateAnswers = [paidPause];
     await signedInGive();
     const key = String(donates()[0]!.body.key);
-    fireEvent.click(screen.getByLabelText(/Give anonymously/));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Give anonymously/ }));
     await waitFor(() =>
       expect(
         screen.queryByRole("region", { name: /earlier gift/i }),
