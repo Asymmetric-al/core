@@ -34,6 +34,7 @@ import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
   issueAddressChange,
+  readLoginLinkEpoch,
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
@@ -109,6 +110,7 @@ interface AddressChangeIssue {
   newEmail: string;
   address: string;
   sender: AuthSender;
+  expectedEpoch: number;
 }
 
 function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
@@ -158,6 +160,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       fresh: fresh.link,
       lifetimeSeconds: ADDRESS_CHANGE_LINK_SECONDS,
       deliverNew,
+      expectedEpoch: issue.expectedEpoch,
     });
     if (!issued) return "not-issued";
     if (
@@ -270,6 +273,12 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (!sender) return refuse(ANSWERS.senderUnready);
 
+  let expectedEpoch: number;
+  try {
+    expectedEpoch = await readLoginLinkEpoch(person.id);
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
   const refusal = await checkCurrentPassword(
     request,
     person.id,
@@ -289,6 +298,7 @@ export async function POST(request: Request): Promise<Response> {
     newEmail: change.newEmail,
     address,
     sender,
+    expectedEpoch,
   };
   after(() => issueQuietly(issue));
   return noStoreJson(EMAIL_CHANGE_SENT);

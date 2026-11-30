@@ -38,8 +38,13 @@
 -- only for a member the surface admits (private.address_change_admits: an
 -- active membership whose role is the surface's, staff, missionary or donor,
 -- in an active organization, and no platform operator), and never to the
--- login's own address. The new address's link is issued ended (status
--- 'replaced', with no seal, so nothing
+-- login's own address. When the login's epoch is no longer the one its
+-- request read before the password check (p_expected_epoch, compared under
+-- the epoch lock), it issues nothing, advances nothing and answers
+-- {issued: false}: a password change or a recovery that completed in between
+-- has ended that request before its links exist (rule 3).
+-- public.login_link_epoch reads that epoch, for service_role alone. The new
+-- address's link is issued ended (status 'replaced', with no seal, so nothing
 -- can press it and the request never completes) when the caller says it is not
 -- to be mailed (a hard-suppressed address) or another login's live request
 -- names that address; the answer says only whether to mail it (deliver_new),
@@ -76,7 +81,7 @@
 -- private.login_address_changes and its epoch row are touched only under that
 -- lock. issue_address_change takes its login's issue lock (an advisory lock
 -- no other command takes), then every link row it may retire, in id order,
--- before it advances the epoch; record_address_change, finish_address_change
+-- then the epoch lock, under which it compares and advances the epoch; record_address_change, finish_address_change
 -- and consume_protected_landing lock their one link before the epoch lock. No
 -- command takes the epoch lock and then waits for a link row, so no pair of
 -- them can end in 40P01.
@@ -106,13 +111,14 @@
 -- transaction): DROP FUNCTION public.finish_address_change(text, text, bytea,
 -- bigint, text, uuid, uuid, boolean), public.record_address_change(text, text,
 -- bytea, bigint, text, uuid), public.issue_address_change(bigint, text, uuid,
--- text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean),
+-- text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean,
+-- bigint), public.login_link_epoch(uuid),
 -- public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea,
 -- bytea, integer), tenant_guard.finish_address_change(uuid, text, text, bytea,
 -- bigint, text, uuid, uuid, boolean), tenant_guard.record_address_change(uuid,
 -- text, text, bytea, bigint, text, uuid), tenant_guard.issue_address_change(uuid,
 -- bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea,
--- integer, boolean), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid,
+-- integer, boolean, bigint), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid,
 -- text, text, text, bytea, bytea, integer),
 -- private.finish_address_change_request(uuid, uuid, uuid, boolean,
 -- timestamptz), private.record_address_change_side(uuid, text, uuid, bigint,
@@ -663,7 +669,8 @@ CREATE FUNCTION tenant_guard.issue_address_change(
   p_new_verifier_digest BYTEA,
   p_new_sealed BYTEA,
   p_lifetime_seconds INTEGER,
-  p_deliver_new BOOLEAN
+  p_deliver_new BOOLEAN,
+  p_expected_epoch BIGINT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -698,6 +705,7 @@ BEGIN
      OR p_lifetime_seconds IS NULL
      OR p_lifetime_seconds NOT BETWEEN 60 AND 3600
      OR p_deliver_new IS NULL
+     OR p_expected_epoch IS NULL
      OR private.login_by_email(v_current) IS DISTINCT FROM p_user_id
      OR NOT private.address_change_admits(p_tenant_id, p_user_id, p_surface) THEN
     RETURN pg_catalog.jsonb_build_object('issued', false);
@@ -715,6 +723,11 @@ BEGIN
     ORDER BY l.id
       FOR UPDATE;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('asym-login-link-epoch:' || p_user_id::TEXT, 0));
+  IF private.login_link_epoch(p_user_id) IS DISTINCT FROM p_expected_epoch THEN
+    RETURN pg_catalog.jsonb_build_object('issued', false);
+  END IF;
   v_epoch := private.advance_login_link_epoch(p_user_id);
   v_now := pg_catalog.clock_timestamp();
 
@@ -1383,9 +1396,9 @@ REVOKE ALL ON FUNCTION tenant_guard.issue_invitation_link(UUID, BIGINT, TEXT, UU
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.issue_invitation_link(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
+REVOKE ALL ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN, BIGINT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
+GRANT EXECUTE ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN, BIGINT)
   TO service_role;
 REVOKE ALL ON FUNCTION tenant_guard.record_address_change(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1443,7 +1456,8 @@ CREATE FUNCTION public.issue_address_change(
   p_new_verifier_digest BYTEA,
   p_new_sealed BYTEA,
   p_lifetime_seconds INTEGER,
-  p_deliver_new BOOLEAN
+  p_deliver_new BOOLEAN,
+  p_expected_epoch BIGINT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1461,7 +1475,8 @@ BEGIN
   RETURN tenant_guard.issue_address_change(
     v_tenant, p_name_generation, p_surface, p_user_id, p_current_email, p_new_email,
     p_current_selector, p_current_verifier_digest, p_current_sealed,
-    p_new_selector, p_new_verifier_digest, p_new_sealed, p_lifetime_seconds, p_deliver_new
+    p_new_selector, p_new_verifier_digest, p_new_sealed, p_lifetime_seconds, p_deliver_new,
+    p_expected_epoch
   );
 END;
 $$;
@@ -1523,16 +1538,26 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.login_link_epoch(p_user_id UUID)
+RETURNS BIGINT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.login_link_epoch(p_user_id);
+$$;
+
 ALTER FUNCTION public.issue_invitation_link(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.issue_invitation_link(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_invitation_link(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-ALTER FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
+ALTER FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN, BIGINT)
   OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
+REVOKE ALL ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN, BIGINT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
+GRANT EXECUTE ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN, BIGINT)
   TO service_role;
 ALTER FUNCTION public.record_address_change(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.record_address_change(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
@@ -1543,6 +1568,9 @@ REVOKE ALL ON FUNCTION public.finish_address_change(TEXT, TEXT, BYTEA, BIGINT, T
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.finish_address_change(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID, UUID, BOOLEAN)
   TO service_role;
+ALTER FUNCTION public.login_link_epoch(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.login_link_epoch(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.login_link_epoch(UUID) TO service_role;
 
 INSERT INTO public.field_policies (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'protected_action_links', 'invitation_id', s.surface, false, false, false, 'internal'::public.field_sensitivity_category

@@ -904,21 +904,22 @@ account surface for an address with no confirmed login.
 
 ## Functions added by AL-2671 (N4 2c, change of e-mail)
 
-| Function                                                                                                                            | Security | EXECUTE grantees (exact)               |
-| ----------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                         | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.issue_address_change(bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean)`             | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.record_address_change(text, text, bytea, bigint, text, uuid)`                                                               | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.finish_address_change(text, text, bytea, bigint, text, uuid, uuid, boolean)`                                                | INVOKER  | `postgres` (owner), `service_role`     |
-| `tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text, text, text, bytea, bytea, integer)`                             | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.issue_address_change(uuid, bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean)` | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.record_address_change(uuid, text, text, bytea, bigint, text, uuid)`                                                   | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.finish_address_change(uuid, text, text, bytea, bigint, text, uuid, uuid, boolean)`                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `private.bound_invitation_admits_link(uuid, uuid, text, text, uuid, timestamptz)`                                                   | DEFINER  | `postgres` (owner), `tenant_guard`     |
-| `private.open_address_change(uuid, uuid, text, text, bigint, uuid, uuid)`                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
-| `private.record_address_change_side(uuid, text, uuid, bigint, timestamptz)`                                                         | DEFINER  | `postgres` (owner), `tenant_guard`     |
-| `private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz)`                                                     | DEFINER  | `postgres` (owner), `tenant_guard`     |
-| `private.address_change_admits(uuid, uuid, text)`                                                                                   | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| Function                                                                                                                                    | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                                 | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.issue_address_change(bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.record_address_change(text, text, bytea, bigint, text, uuid)`                                                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.finish_address_change(text, text, bytea, bigint, text, uuid, uuid, boolean)`                                                        | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.login_link_epoch(uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.issue_address_change(uuid, bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.record_address_change(uuid, text, text, bytea, bigint, text, uuid)`                                                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.finish_address_change(uuid, text, text, bytea, bigint, text, uuid, uuid, boolean)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.bound_invitation_admits_link(uuid, uuid, text, text, uuid, timestamptz)`                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.open_address_change(uuid, uuid, text, text, bigint, uuid, uuid)`                                                                   | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.record_address_change_side(uuid, text, uuid, bigint, timestamptz)`                                                                 | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz)`                                                             | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.address_change_admits(uuid, uuid, text)`                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
 
 `20261130030000_n4_2c_change_of_email_and_link_rules.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting. It replaces
@@ -935,4 +936,6 @@ admits it through `private.bound_invitation_admits_link`; the older
 of address issues two links of one request in `private.login_address_changes`
 (row security forced, no grant to any API role), records each pressed side, and
 marks the request used when both are recorded; no function here sets a login's
-address.
+address. `public.login_link_epoch` reads a login's link epoch for
+`service_role`: the request route reads it before its password check, and
+`public.issue_address_change` issues nothing once that epoch has moved.

@@ -399,6 +399,7 @@ export async function issueAddressChange(request: {
   fresh: AddressChangeLink;
   lifetimeSeconds: number;
   deliverNew: boolean;
+  expectedEpoch: number;
 }): Promise<{ host: string; expiresAt: string; deliverNew: boolean } | null> {
   const answer = await answerOf("issue_address_change", {
     p_name_generation: request.nameGeneration,
@@ -414,6 +415,7 @@ export async function issueAddressChange(request: {
     p_new_sealed: bytea(request.fresh.sealed),
     p_lifetime_seconds: request.lifetimeSeconds,
     p_deliver_new: request.deliverNew,
+    p_expected_epoch: request.expectedEpoch,
   });
   if (answer.issued !== true) return null;
   const host = text(answer.host);
@@ -538,6 +540,13 @@ export async function releaseLinkIssuanceLease(
     p_account: account,
     p_token: token,
   });
+}
+
+export async function readLoginLinkEpoch(userId: string): Promise<number> {
+  const epoch = await callLinks("login_link_epoch", { p_user_id: userId });
+  if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0)
+    throw new ProtectedLinksUnavailableError();
+  return epoch;
 }
 
 export async function advanceLoginLinkEpoch(userId: string): Promise<void> {

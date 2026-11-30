@@ -217,7 +217,11 @@ person meets changes: the provider's mail, the browser's sign-up,
     (`public.issue_address_change`, `private.login_address_changes`) advances
     the login's epoch, so every earlier link of the login ends, and issues two
     links for that login on its own surface name: `address_change_current` to
-    its address and `address_change_new` to the new one. Every command that
+    its address and `address_change_new` to the new one. The route reads the
+    login's epoch before its password check (`public.login_link_epoch`), and
+    the issue compares it under the epoch lock: when a password change or a
+    recovery completed in between, it issues, mails and advances nothing, and
+    the answer is the same. Every command that
     takes a login's link rows and its epoch lock takes the rows first; the
     migration's header states the order. Each link is pressed, and pressed
     again, and confirmed only in a browser signed in as that login; a press
