@@ -92,7 +92,7 @@ async function resolveTenantStripeSecretKey(input: {
   if (!secretKey) {
     throw new ApiHttpError(
       503,
-      "Stripe is not configured for this organization, so provider refunds are unavailable.",
+      "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
     );
   }
 

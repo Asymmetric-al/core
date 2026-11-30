@@ -4,7 +4,6 @@ import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
-  useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
   useDonorWallet,
   type DonorPortalRecurringGift,
@@ -27,10 +26,12 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry } from "@asym/ui/hooks";
-import { Loader2 } from "lucide-react";
 import { useRef } from "react";
 
 import { todayDateInputValue } from "@/lib/dates";
+
+const BILLING_UNAVAILABLE_SENTENCE =
+  "Saved payment methods and billing settings aren't available here yet.";
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
@@ -209,7 +210,6 @@ function GiftRow({
 export default function DonorPledgesPage() {
   const snapshot = useDonorPortalSnapshot();
   const wallet = useDonorWallet();
-  const billingPortal = useCreateDonorBillingPortalSession();
   const pageRef = useRef<HTMLDivElement>(null);
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not empty.
@@ -222,15 +222,6 @@ export default function DonorPledgesPage() {
     onRetry: snapshot.refetch,
     landing: () => pageRef.current?.querySelector("h1"),
   });
-
-  const openPaymentSettings = async () => {
-    try {
-      const { url } = await billingPortal.mutateAsync();
-      window.location.assign(url);
-    } catch {
-      // Surfaced below through billingPortal.error.
-    }
-  };
 
   const gifts = snapshot.data?.recurringGifts ?? [];
   // Active and paused first, then stopped gifts for the record.
@@ -269,29 +260,12 @@ export default function DonorPledgesPage() {
     >
       <PageHeader
         title="Recurring gifts"
-        description="Gifts that repeat on a schedule. You can change the amount, card or date, or stop a gift, at any time."
-      >
-        {gifts.length > 0 ? (
-          <Button
-            onClick={openPaymentSettings}
-            disabled={billingPortal.isPending}
-            focusableWhenDisabled
-          >
-            {billingPortal.isPending ? (
-              <Loader2
-                data-icon="inline-start"
-                className="animate-spin"
-                aria-hidden
-              />
-            ) : null}
-            Change or stop a gift
-          </Button>
-        ) : null}
-      </PageHeader>
+        description="Gifts that repeat on a schedule."
+      />
 
-      {billingPortal.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          We couldn’t open your payment settings. Please try again.
+      {wallet.data?.status === "unavailable" ? (
+        <p className="text-sm text-muted-foreground">
+          {BILLING_UNAVAILABLE_SENTENCE}
         </p>
       ) : null}
 

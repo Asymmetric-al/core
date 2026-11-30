@@ -385,6 +385,7 @@ function GiveForm(props: {
       props.onAmountRefused();
       return;
     }
+    const signal = mounted.current?.signal;
     giving.current = true;
     setBusy(true);
     setTouched(true);
@@ -411,7 +412,7 @@ function GiveForm(props: {
       const claimed = await pageGifts.claim(giftInputs(), shared, {
         tab,
         target: targetId(props.client.link.target),
-        signal: mounted.current?.signal,
+        signal,
       });
       if (claimed.state !== "held") {
         setOutcome(say(claimWords(claimed)));
@@ -436,10 +437,12 @@ function GiveForm(props: {
           return;
         }
         if (OPEN_STATES.has(current.status)) {
+          if (signal?.aborted) return;
           if (!(await pageGifts.markHandedOut(shared, key))) {
             refusePayment(shared, tab, key);
             return;
           }
+          if (signal?.aborted) return;
           await confirmWith(held.clientSecret, key);
           return;
         }
@@ -519,6 +522,7 @@ function GiveForm(props: {
         setOutcome(say(CHECKOUT_WORDS.accountChanged));
         return;
       }
+      if (signal?.aborted) return;
       if (!(await pageGifts.markHandedOut(shared, key))) {
         refusePayment(shared, tab, key);
         return;
@@ -548,6 +552,7 @@ function GiveForm(props: {
         }
         return;
       }
+      if (signal?.aborted) return;
       await confirmWith(clientSecret, key, reused);
     } catch {
       setOutcome(LOST);

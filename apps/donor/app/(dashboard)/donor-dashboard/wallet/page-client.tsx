@@ -34,6 +34,9 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+const BILLING_UNAVAILABLE_SENTENCE =
+  "Saved payment methods and billing settings aren't available here yet.";
+
 const FREQUENCY_WORDS: Record<string, string> = {
   weekly: "a week",
   monthly: "a month",
@@ -166,6 +169,7 @@ export default function WalletPage() {
   );
   const data = wallet.data;
   const linked = data?.status === "linked";
+  const unavailable = data?.status === "unavailable";
 
   const pageRef = useRef<HTMLDivElement>(null);
   // Offline, a first load waits for the connection without fetching; it is
@@ -183,8 +187,9 @@ export default function WalletPage() {
   const openPortal = async () => {
     setPortalError(false);
     try {
-      const { url } = await portal.mutateAsync();
-      window.location.assign(url);
+      const session = await portal.mutateAsync();
+      if ("url" in session) window.location.assign(session.url);
+      else void wallet.refetch();
     } catch {
       setPortalError(true);
     }
@@ -200,7 +205,11 @@ export default function WalletPage() {
     >
       <PageHeader
         title="Payment methods"
-        description="View cards and US bank accounts, or manage all saved methods in Stripe."
+        description={
+          unavailable
+            ? undefined
+            : "View cards and US bank accounts, or manage all saved methods in Stripe."
+        }
       >
         {linked ? (
           <div className="flex flex-col items-start gap-1.5 sm:items-end">
@@ -262,6 +271,15 @@ export default function WalletPage() {
             </Button>
           </CardContent>
         </Card>
+      ) : unavailable ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <WalletCards aria-hidden />
+            </EmptyMedia>
+            <EmptyDescription>{BILLING_UNAVAILABLE_SENTENCE}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : data.methods.length === 0 ? (
         <Empty>
           <EmptyHeader>

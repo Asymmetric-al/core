@@ -15,7 +15,7 @@ import {
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "./permissions";
-import { resolveViewerProviderDashboardTestMode } from "./provider-dashboard";
+import { resolveViewerProviderDashboardMode } from "./provider-dashboard";
 import {
   assertReceiptSnapshotPdfCapability,
   renderContributionReceiptSnapshotPdf,
@@ -131,18 +131,17 @@ export const GET = withPlatformOperation(
       ]);
       const viewerCapabilities = resolveContributionCapabilities(auth);
       // Mode-aware dashboard proof links: the tenant Stripe key is resolved
-      // only for provider-capable viewers, and only the test-mode boolean
-      // reaches the projection.
-      const providerDashboardTestMode =
-        await resolveViewerProviderDashboardTestMode({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          viewerCapabilities,
-        });
+      // only for provider-capable viewers, and only its mode reaches the
+      // projection.
+      const providerDashboardMode = await resolveViewerProviderDashboardMode({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+        viewerCapabilities,
+      });
       const projected = projectContributionDetailForViewer(
         detail,
         viewerCapabilities,
-        { approvalPolicy, providerDashboardTestMode },
+        { approvalPolicy, providerDashboardMode },
       );
 
       // The same tenant policy also drives correction-request decidability
@@ -222,16 +221,15 @@ export const POST = withPlatformOperation(
 
       // Same mode-aware dashboard links as GET so the canonical detail an
       // action returns never disagrees with the detail endpoint.
-      const providerDashboardTestMode =
-        await resolveViewerProviderDashboardTestMode({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          viewerCapabilities,
-        });
+      const providerDashboardMode = await resolveViewerProviderDashboardMode({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+        viewerCapabilities,
+      });
       const projectedResult = projectContributionActionResultForViewer(
         result,
         viewerCapabilities,
-        { approvalPolicy, providerDashboardTestMode },
+        { approvalPolicy, providerDashboardMode },
       );
 
       return NextResponse.json({ result: projectedResult, requestId });
@@ -305,20 +303,20 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
       // Consistency with GET / POST actions: project provider identifiers for
       // the viewer. Not a leak today (deciders already hold
       // contributions.use_provider_actions) but kept defense-in-depth.
-      const providerDashboardTestMode = outcome.result
-        ? await resolveViewerProviderDashboardTestMode({
+      const providerDashboardMode = outcome.result
+        ? await resolveViewerProviderDashboardMode({
             supabaseAdmin,
             tenantId: auth.tenantId,
             viewerCapabilities,
           })
-        : false;
+        : null;
       const projectedResult = outcome.result
         ? projectContributionActionResultForViewer(
             outcome.result,
             viewerCapabilities,
             {
               approvalPolicy: outcome.approvalPolicy,
-              providerDashboardTestMode,
+              providerDashboardMode,
             },
           )
         : null;
