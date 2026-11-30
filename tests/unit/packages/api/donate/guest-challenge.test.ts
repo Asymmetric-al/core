@@ -7,6 +7,7 @@ import {
 } from "../../../../../packages/api/src/donate/guest/challenge";
 
 const SECRET = "1x0000000000000000000000000000000AA";
+const HOST = "give.example.test";
 
 function answering(status: number, body: unknown) {
   return vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -14,10 +15,15 @@ function answering(status: number, body: unknown) {
 
 describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
   it("asks the provider once with the secret, the token and the client's address, and passes only on success", async () => {
-    const fetchImpl = answering(200, { success: true, "error-codes": [] });
+    const fetchImpl = answering(200, {
+      success: true,
+      "error-codes": [],
+      hostname: HOST,
+    });
     const verdict = await verifyGuestChallenge({
       token: "token-1",
       remoteIp: "198.51.100.4",
+      expectedHost: HOST,
       secret: SECRET,
       fetchImpl,
     });
@@ -49,6 +55,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: internal,
       }),
@@ -61,6 +69,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: rejected,
       }),
@@ -74,6 +84,9 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         await verifyGuestChallenge({
           token,
           remoteIp: "198.51.100.4",
+          expectedHost: HOST,
+          expectedHost: HOST,
+          expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
         }),
@@ -83,6 +96,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "t".repeat(2049),
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl,
       }),
@@ -97,6 +112,9 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         await verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
+          expectedHost: HOST,
+          expectedHost: HOST,
+          expectedHost: HOST,
           secret,
           fetchImpl,
         }),
@@ -110,6 +128,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: answering(200, {
           success: false,
@@ -121,6 +141,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: answering(200, { success: "true" }),
       }),
@@ -136,6 +158,9 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         await verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
+          expectedHost: HOST,
+          expectedHost: HOST,
+          expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
         }),
@@ -153,6 +178,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
+        expectedHost: HOST,
+        expectedHost: HOST,
         secret: SECRET,
         fetchImpl: hanging,
         timeoutMs: 20,
@@ -168,12 +195,17 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "error-codes": [],
       ...(hostname === undefined ? {} : { hostname }),
     });
-  const ask = (expectedHost: string, fetchImpl: ReturnType<typeof answering>) =>
+  const ask = (
+    expectedHost: string,
+    fetchImpl: ReturnType<typeof answering>,
+    allowTestingSecret = false,
+  ) =>
     verifyGuestChallenge({
       token: "token-1",
       remoteIp: "198.51.100.4",
       secret: SECRET,
       expectedHost,
+      allowTestingSecret,
       fetchImpl,
     });
 
@@ -236,7 +268,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
     });
   });
 
-  it("Cloudflare's always-pass testing secret names example.com for every site, so its marked testing verdict is not held to the host; a real secret is, even if the verdict says testing", async () => {
+  it("(fix round R1: only where tests may run) Cloudflare's always-pass testing secret names example.com for every site, so its marked testing verdict is not held to the host; a real secret is, even if the verdict says testing", async () => {
     const testing = () =>
       answering(200, {
         success: true,
@@ -244,13 +276,16 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
         hostname: "example.com",
         metadata: { result_with_testing_key: true },
       });
-    expect(await ask("give.example.test", testing())).toEqual({ ok: true });
+    expect(await ask("give.example.test", testing(), true)).toEqual({
+      ok: true,
+    });
     expect(
       await verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         secret: "0x4AAAAAAAreal-looking-secret",
         expectedHost: "give.example.test",
+        allowTestingSecret: true,
         fetchImpl: testing(),
       }),
     ).toEqual({ ok: false, reason: "invalid" });
@@ -301,5 +336,50 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
     expect(
       await ask("give.example.test", answering(503, { success: true })),
     ).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs the caller's word that tests may run here, and the host is required", () => {
+  const testing = () =>
+    answering(200, {
+      success: true,
+      "error-codes": [],
+      hostname: "example.com",
+      metadata: { result_with_testing_key: true },
+    });
+
+  it("without that word (a protected deployment) the testing secret's verdict is held to the host like any other", async () => {
+    for (const allowTestingSecret of [false, undefined]) {
+      expect(
+        await verifyGuestChallenge({
+          token: "token-1",
+          remoteIp: "198.51.100.4",
+          secret: SECRET,
+          expectedHost: HOST,
+          ...(allowTestingSecret === undefined ? {} : { allowTestingSecret }),
+          fetchImpl: testing(),
+        }),
+      ).toEqual({ ok: false, reason: "invalid" });
+    }
+  });
+
+  it("a call with no host fails closed and asks nobody", async () => {
+    for (const expectedHost of [undefined, null]) {
+      const fetchImpl = answering(200, {
+        success: true,
+        "error-codes": [],
+        hostname: HOST,
+      });
+      expect(
+        await verifyGuestChallenge({
+          token: "token-1",
+          remoteIp: "198.51.100.4",
+          secret: SECRET,
+          expectedHost,
+          fetchImpl,
+        } as never),
+      ).toEqual({ ok: false, reason: "invalid" });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
   });
 });

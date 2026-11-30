@@ -821,3 +821,21 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
     expect(s.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe("AL-2681 WP8c fix round R1: the handler grants the testing secret's exemption only when its deployment says tests may run", () => {
+  it("by default the challenge is asked without the exemption", async () => {
+    const s = setup();
+    await s.handler(request(body()));
+    expect(s.verifyChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ allowTestingSecret: false }),
+    );
+  });
+
+  it("a deployment that allows tests asks with it", async () => {
+    const s = setup({ testingChallengeAllowed: () => true });
+    await s.handler(request(body()));
+    expect(s.verifyChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ allowTestingSecret: true }),
+    );
+  });
+});

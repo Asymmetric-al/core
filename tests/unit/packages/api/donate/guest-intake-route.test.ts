@@ -168,3 +168,29 @@ describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's serv
     });
   });
 });
+
+describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's published testing keys never opens giving", () => {
+  it.each([
+    [
+      "production",
+      { VERCEL_ENV: "production", VERCEL_TARGET_ENV: "production" },
+    ],
+    [
+      "the hosted development target",
+      { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },
+    ],
+  ])(
+    "on %s, with the switch on, the intake answers 503 giving_unavailable and asks no challenge",
+    async (_label, target) => {
+      env.serverEnv.GUEST_GIVING_ENABLED = true;
+      vi.stubEnv("GUEST_GIVING_ENABLED", "true");
+      for (const [name, value] of Object.entries(target))
+        vi.stubEnv(name, value);
+      const res = await POST(giftRequest());
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "giving_unavailable" });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(admin.made).toBe(0);
+    },
+  );
+});
