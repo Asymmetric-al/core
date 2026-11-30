@@ -508,6 +508,8 @@ BEGIN
     IF ((v_payment ->> 'object') = 'payment_intent'
         AND (v_payment ->> 'id') ~ '^pi_[A-Za-z0-9]+$'
         AND pg_catalog.jsonb_typeof(v_payment -> 'status') = 'string'
+        AND pg_catalog.jsonb_typeof(v_payment -> 'amount') = 'number'
+        AND (v_payment ->> 'amount') ~ '^(0|[1-9][0-9]{0,17})$'
         AND pg_catalog.jsonb_typeof(v_payment -> 'amount_received') = 'number'
         AND (v_payment ->> 'amount_received') ~ '^(0|[1-9][0-9]{0,17})$'
         AND (v_payment ->> 'currency') ~ '^[a-z]{3}$'
@@ -519,7 +521,7 @@ BEGIN
                  AND (v_payment ->> 'paid_at') ~ '^(0|[1-9][0-9]{0,10})$'))) IS NOT TRUE THEN
       RAISE EXCEPTION 'comparison_page_malformed'
         USING ERRCODE = '22023',
-              DETAIL = 'A payment is a PaymentIntent with a status, an integer amount received, a currency, a creation time and, when it has one, the time it was paid.';
+              DETAIL = 'A payment is a PaymentIntent with a status, an integer amount and amount received, a currency, a creation time and, when it has one, the time it was paid.';
     END IF;
 
     v_compared := v_compared + 1;

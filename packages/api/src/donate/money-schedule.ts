@@ -39,7 +39,7 @@ export type ProviderPayment = {
   amount_received: number | null;
   currency: string;
   livemode: boolean;
-  created: number;
+  created: number | null;
   paid_at?: number | null;
 };
 

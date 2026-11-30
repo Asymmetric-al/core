@@ -58,7 +58,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
     amount_received: asListed(intent.amount_received),
     currency: String(intent.currency),
     livemode: intent.livemode as boolean,
-    created: Number(intent.created),
+    created: asListed(intent.created),
     paid_at: chargeTime(intent.latest_charge),
   };
 }
