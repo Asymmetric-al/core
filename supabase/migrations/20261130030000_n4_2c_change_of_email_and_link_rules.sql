@@ -34,10 +34,28 @@
 -- issues two links on the login's own surface name: one of kind
 -- address_change_current to the login's address and one of kind
 -- address_change_new to the new address, both for that login, with one
--- request in private.login_address_changes naming both and the new address.
--- It issues only for an active member of the organization who is not a
--- platform operator, never to an address another login's pending request
--- names, and never to the login's own address.
+-- request in private.login_address_changes naming both addresses. It issues
+-- only for a member the surface admits (private.address_change_admits: an
+-- active membership whose role is the surface's, staff, missionary or donor,
+-- and no platform operator), and never to the login's own address. The new
+-- address's link is issued ended (status 'replaced', with no seal, so nothing
+-- can press it and the request never completes) when the caller says it is not
+-- to be mailed (a hard-suppressed address) or another login's live request
+-- names that address; the answer says only whether to mail it (deliver_new),
+-- and the current address's link is issued alike in every case (rule 4).
+-- Only a live request holds an address: a link that has expired, whose epoch
+-- has ended, whose name is gone or whose login the surface no longer admits
+-- holds nothing. Under the issue's row locks it retires (status 'replaced')
+-- such stale address_change_new links of other logins for the new address,
+-- every live-status address_change_current link of another login for the
+-- caller's own address (that address is now the caller's), and the login's
+-- own earlier address-change links, so the live index names only live
+-- requests and no leftover row fails or skips an issue.
+-- The request records the address its current link was sent to, and the
+-- 'ready' answer names it (old_email): the notice of a change goes there.
+-- public.admit_link_recipient answers the same admission for the
+-- address-change kinds, so the request route refuses a person the surface does
+-- not admit before it issues anything.
 -- public.record_address_change takes a pressed landing of either link, in
 -- either order, from the login it was issued for, while the request's epoch is
 -- the login's: it lands that link and records its side. The second side's
@@ -51,18 +69,29 @@
 -- request's link calls them, and no call here sets an address: the provider
 -- does, from one function (rule 2).
 --
+-- Lock order, for every command that takes a login's link rows and its epoch
+-- lock (the advisory lock of private.advance_login_link_epoch): the link rows
+-- first, then the epoch lock; the login's request rows in
+-- private.login_address_changes and its epoch row are touched only under that
+-- lock. issue_address_change takes its login's issue lock (an advisory lock
+-- no other command takes), then every link row it may retire, in id order,
+-- before it advances the epoch; record_address_change, finish_address_change
+-- and consume_protected_landing lock their one link before the epoch lock. No
+-- command takes the epoch lock and then waits for a link row, so no pair of
+-- them can end in 40P01.
+--
 -- 20261129080000's calls keep their signatures for the build that runs during
 -- the release; the ones replaced here gain checks and lose none, except that
 -- tenant_guard.issue_protected_link stops issuing invitation links and the
--- press answers the recipient's login with a sealable link.
+-- press answers the recipient's login with a sealable or resumed link.
 --
 -- Locks: ADD COLUMN and the foreign key take ACCESS EXCLUSIVE on
 -- public.protected_action_links and SHARE ROW EXCLUSIVE on
 -- public.membership_invitations; CREATE TABLE references public.tenants,
 -- auth.users and public.protected_action_links; CREATE OR REPLACE takes each
 -- replaced function's object lock; the schema grant on tenant_guard rewrites
--- its catalog row. lock_timeout = '5s' stops a run rather than let it queue
--- behind them.
+-- its catalog row; the INSERT into public.field_policies takes ROW EXCLUSIVE
+-- on it. lock_timeout = '5s' stops a run rather than let it queue behind them.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
 -- run at its first statement (ADD COLUMN invitation_id, 42701), rolling back.
@@ -76,21 +105,24 @@
 -- transaction): DROP FUNCTION public.finish_address_change(text, text, bytea,
 -- bigint, text, uuid, uuid, boolean), public.record_address_change(text, text,
 -- bytea, bigint, text, uuid), public.issue_address_change(bigint, text, uuid,
--- text, text, text, bytea, bytea, text, bytea, bytea, integer),
+-- text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean),
 -- public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea,
 -- bytea, integer), tenant_guard.finish_address_change(uuid, text, text, bytea,
 -- bigint, text, uuid, uuid, boolean), tenant_guard.record_address_change(uuid,
 -- text, text, bytea, bigint, text, uuid), tenant_guard.issue_address_change(uuid,
 -- bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea,
--- integer), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text,
--- text, text, bytea, bytea, integer), private.finish_address_change_request(uuid,
--- uuid, uuid, boolean, timestamptz), private.record_address_change_side(uuid,
--- text, uuid, bigint, timestamptz), private.open_address_change(uuid, uuid,
--- text, bigint, uuid, uuid), private.bound_invitation_admits_link(uuid, uuid,
--- text, text, uuid, timestamptz); DROP TABLE private.login_address_changes;
--- DELETE the address-change links (kinds 'address_change_current' and
+-- integer, boolean), tenant_guard.issue_invitation_link(uuid, bigint, text, uuid,
+-- text, text, text, bytea, bytea, integer),
+-- private.finish_address_change_request(uuid, uuid, uuid, boolean,
+-- timestamptz), private.record_address_change_side(uuid, text, uuid, bigint,
+-- timestamptz), private.open_address_change(uuid, uuid, text, text, bigint,
+-- uuid, uuid), private.address_change_admits(uuid, uuid, text),
+-- private.bound_invitation_admits_link(uuid, uuid, text, text, uuid,
+-- timestamptz); DROP TABLE private.login_address_changes; DELETE the
+-- address-change links (kinds 'address_change_current' and
 -- 'address_change_new') and the invitation links; then CREATE OR REPLACE
 -- public.extend_link_issuance_lease, tenant_guard.issue_protected_link,
+-- tenant_guard.admit_link_recipient,
 -- tenant_guard.press_protected_link, tenant_guard.redeem_protected_link,
 -- tenant_guard.seal_protected_landing, tenant_guard.read_protected_landing,
 -- tenant_guard.open_protected_landing,
@@ -121,6 +153,9 @@ CREATE TABLE private.login_address_changes (
     CONSTRAINT login_address_changes_pkey PRIMARY KEY,
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  current_email_normalized TEXT NOT NULL
+    CONSTRAINT login_address_changes_current_email_check
+      CHECK (current_email_normalized <> '' AND pg_catalog.char_length(current_email_normalized) <= 320),
   new_email_normalized TEXT NOT NULL
     CONSTRAINT login_address_changes_email_check
       CHECK (new_email_normalized <> '' AND pg_catalog.char_length(new_email_normalized) <= 320),
@@ -187,9 +222,36 @@ REVOKE ALL ON FUNCTION private.bound_invitation_admits_link(UUID, UUID, TEXT, TE
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.bound_invitation_admits_link(UUID, UUID, TEXT, TEXT, UUID, TIMESTAMPTZ) TO tenant_guard;
 
+CREATE FUNCTION private.address_change_admits(p_tenant_id UUID, p_user_id UUID, p_surface TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT private.recovery_recipient_eligible(p_tenant_id, p_user_id)
+     AND EXISTS (
+           SELECT 1 FROM authz.memberships AS m
+            WHERE m.tenant_id = p_tenant_id
+              AND m.user_id = p_user_id
+              AND m.is_active
+              AND m.revoked_at IS NULL
+              AND m.role::TEXT = CASE p_surface
+                                   WHEN 'staff' THEN 'staff'
+                                   WHEN 'missionary' THEN 'missionary'
+                                   WHEN 'donor_account' THEN 'donor'
+                                 END);
+$$;
+
+ALTER FUNCTION private.address_change_admits(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.address_change_admits(UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.address_change_admits(UUID, UUID, TEXT) TO tenant_guard;
+
 CREATE FUNCTION private.open_address_change(
   p_tenant_id UUID,
   p_user_id UUID,
+  p_current_email TEXT,
   p_new_email TEXT,
   p_epoch BIGINT,
   p_current_link_id UUID,
@@ -208,19 +270,21 @@ BEGIN
      SET status = 'ended', finished_at = pg_catalog.clock_timestamp()
    WHERE c.user_id = p_user_id AND c.status IN ('pending', 'recorded');
   INSERT INTO private.login_address_changes (
-    tenant_id, user_id, new_email_normalized, recipient_epoch, current_link_id, new_link_id, status
+    tenant_id, user_id, current_email_normalized, new_email_normalized, recipient_epoch,
+    current_link_id, new_link_id, status
   ) VALUES (
-    p_tenant_id, p_user_id, p_new_email, p_epoch, p_current_link_id, p_new_link_id, 'pending'
+    p_tenant_id, p_user_id, p_current_email, p_new_email, p_epoch,
+    p_current_link_id, p_new_link_id, 'pending'
   )
   RETURNING id INTO v_id;
   RETURN v_id;
 END;
 $$;
 
-ALTER FUNCTION private.open_address_change(UUID, UUID, TEXT, BIGINT, UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.open_address_change(UUID, UUID, TEXT, BIGINT, UUID, UUID)
+ALTER FUNCTION private.open_address_change(UUID, UUID, TEXT, TEXT, BIGINT, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.open_address_change(UUID, UUID, TEXT, TEXT, BIGINT, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.open_address_change(UUID, UUID, TEXT, BIGINT, UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.open_address_change(UUID, UUID, TEXT, TEXT, BIGINT, UUID, UUID) TO tenant_guard;
 
 CREATE FUNCTION private.record_address_change_side(
   p_link_id UUID,
@@ -250,7 +314,8 @@ BEGIN
   END IF;
   IF v_change.status = 'recorded' THEN
     RETURN pg_catalog.jsonb_build_object(
-      'status', 'ready', 'request_id', v_change.id, 'new_email', v_change.new_email_normalized);
+      'status', 'ready', 'request_id', v_change.id, 'new_email', v_change.new_email_normalized,
+      'old_email', v_change.current_email_normalized);
   END IF;
   IF v_change.status <> 'pending' THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
@@ -283,7 +348,8 @@ BEGIN
      SET status = 'recorded', recorded_at = p_now
    WHERE c.id = v_change.id;
   RETURN pg_catalog.jsonb_build_object(
-    'status', 'ready', 'request_id', v_change.id, 'new_email', v_change.new_email_normalized);
+    'status', 'ready', 'request_id', v_change.id, 'new_email', v_change.new_email_normalized,
+    'old_email', v_change.current_email_normalized);
 END;
 $$;
 
@@ -539,6 +605,46 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.admit_link_recipient(
+  p_tenant_id UUID,
+  p_name_generation BIGINT,
+  p_surface TEXT,
+  p_kind TEXT,
+  p_email TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user UUID;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF private.protected_link_host(p_tenant_id, p_name_generation, p_surface) IS NULL THEN
+    RETURN false;
+  END IF;
+  v_user := private.login_by_email(p_email);
+  IF p_kind = 'recovery' THEN
+    RETURN private.recovery_recipient_eligible(p_tenant_id, v_user);
+  END IF;
+  IF p_kind = 'registration' THEN
+    RETURN p_surface = 'donor_account'
+       AND public.normalize_email(p_email) IS NOT NULL
+       AND (v_user IS NULL OR private.login_awaits_confirmation(v_user));
+  END IF;
+  IF p_kind = 'invitation' THEN
+    RETURN p_surface IN ('staff', 'missionary')
+       AND private.live_invitation_expiry(p_tenant_id, p_surface, p_email) IS NOT NULL;
+  END IF;
+  IF p_kind IN ('address_change_current', 'address_change_new') THEN
+    RETURN COALESCE(private.address_change_admits(p_tenant_id, v_user, p_surface), false);
+  END IF;
+  RETURN false;
+END;
+$$;
+
 CREATE FUNCTION tenant_guard.issue_address_change(
   p_tenant_id UUID,
   p_name_generation BIGINT,
@@ -552,7 +658,8 @@ CREATE FUNCTION tenant_guard.issue_address_change(
   p_new_selector TEXT,
   p_new_verifier_digest BYTEA,
   p_new_sealed BYTEA,
-  p_lifetime_seconds INTEGER
+  p_lifetime_seconds INTEGER,
+  p_deliver_new BOOLEAN
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -565,9 +672,11 @@ DECLARE
   v_current TEXT;
   v_new TEXT;
   v_epoch BIGINT;
+  v_now TIMESTAMPTZ;
   v_expires TIMESTAMPTZ;
   v_current_link UUID;
   v_new_link UUID;
+  v_deliver BOOLEAN;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_host := private.protected_link_host(p_tenant_id, p_name_generation, p_surface);
@@ -584,31 +693,44 @@ BEGIN
      OR p_current_selector IS NOT DISTINCT FROM p_new_selector
      OR p_lifetime_seconds IS NULL
      OR p_lifetime_seconds NOT BETWEEN 60 AND 3600
+     OR p_deliver_new IS NULL
      OR private.login_by_email(v_current) IS DISTINCT FROM p_user_id
-     OR NOT private.recovery_recipient_eligible(p_tenant_id, p_user_id) THEN
-    RETURN pg_catalog.jsonb_build_object('issued', false);
-  END IF;
-  IF EXISTS (
-       SELECT 1 FROM public.protected_action_links AS l
-        WHERE l.tenant_id = p_tenant_id
-          AND l.kind = 'address_change_new'
-          AND l.recipient_email_normalized = v_new
-          AND l.recipient_user_id IS DISTINCT FROM p_user_id
-          AND l.status IN ('issued', 'redeemed', 'opened')) THEN
+     OR NOT private.address_change_admits(p_tenant_id, p_user_id, p_surface) THEN
     RETURN pg_catalog.jsonb_build_object('issued', false);
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('asym-address-change-issue:' || p_user_id::TEXT, 0));
+  PERFORM 1
+     FROM public.protected_action_links AS l
+    WHERE l.tenant_id = p_tenant_id
+      AND l.status IN ('issued', 'redeemed', 'opened')
+      AND ((l.kind IN ('address_change_current', 'address_change_new') AND l.recipient_user_id = p_user_id)
+           OR (l.kind = 'address_change_current' AND l.recipient_email_normalized = v_current)
+           OR (l.kind = 'address_change_new' AND l.recipient_email_normalized = v_new))
+    ORDER BY l.id
+      FOR UPDATE;
+
   v_epoch := private.advance_login_link_epoch(p_user_id);
+  v_now := pg_catalog.clock_timestamp();
 
   UPDATE public.protected_action_links AS l
      SET status = 'replaced',
-         ended_at = pg_catalog.now(),
+         ended_at = v_now,
          sealed_credential = NULL,
          seal_version = NULL
    WHERE l.tenant_id = p_tenant_id
-     AND l.kind IN ('address_change_current', 'address_change_new')
-     AND l.recipient_user_id = p_user_id
-     AND l.status IN ('issued', 'redeemed', 'opened');
+     AND l.status IN ('issued', 'redeemed', 'opened')
+     AND ((l.kind IN ('address_change_current', 'address_change_new') AND l.recipient_user_id = p_user_id)
+          OR (l.kind = 'address_change_current' AND l.recipient_email_normalized = v_current)
+          OR (l.kind = 'address_change_new'
+              AND l.recipient_email_normalized = v_new
+              AND (l.recipient_user_id IS NULL
+                   OR private.login_link_epoch(l.recipient_user_id) IS DISTINCT FROM l.recipient_epoch
+                   OR COALESCE(CASE WHEN l.status = 'issued' THEN l.expires_at ELSE l.landing_expires_at END,
+                               '-infinity'::TIMESTAMPTZ) < v_now + INTERVAL '1 second'
+                   OR private.protected_link_host(p_tenant_id, l.name_generation, l.surface) IS NULL
+                   OR NOT private.address_change_admits(p_tenant_id, l.recipient_user_id, l.surface))));
 
   v_expires := pg_catalog.now() + pg_catalog.make_interval(secs => p_lifetime_seconds);
 
@@ -625,22 +747,43 @@ BEGIN
   )
   RETURNING id INTO v_current_link;
 
-  INSERT INTO public.protected_action_links (
-    tenant_id, kind, surface, host, name_generation, recipient_user_id,
-    recipient_email_normalized, recipient_epoch, selector,
-    verifier_digest_version, verifier_digest, seal_version, sealed_credential,
-    expires_at, status
-  ) VALUES (
-    p_tenant_id, 'address_change_new', p_surface, v_host, p_name_generation, p_user_id,
-    v_new, v_epoch, p_new_selector,
-    1, p_new_verifier_digest, 1, p_new_sealed,
-    v_expires, 'issued'
-  )
-  RETURNING id INTO v_new_link;
+  v_deliver := p_deliver_new;
+  IF v_deliver THEN
+    INSERT INTO public.protected_action_links (
+      tenant_id, kind, surface, host, name_generation, recipient_user_id,
+      recipient_email_normalized, recipient_epoch, selector,
+      verifier_digest_version, verifier_digest, seal_version, sealed_credential,
+      expires_at, status
+    ) VALUES (
+      p_tenant_id, 'address_change_new', p_surface, v_host, p_name_generation, p_user_id,
+      v_new, v_epoch, p_new_selector,
+      1, p_new_verifier_digest, 1, p_new_sealed,
+      v_expires, 'issued'
+    )
+    ON CONFLICT (tenant_id, kind, recipient_email_normalized)
+      WHERE status IN ('issued', 'redeemed', 'opened')
+      DO NOTHING
+    RETURNING id INTO v_new_link;
+    v_deliver := v_new_link IS NOT NULL;
+  END IF;
+  IF NOT v_deliver THEN
+    INSERT INTO public.protected_action_links (
+      tenant_id, kind, surface, host, name_generation, recipient_user_id,
+      recipient_email_normalized, recipient_epoch, selector,
+      verifier_digest_version, verifier_digest, expires_at, status, ended_at
+    ) VALUES (
+      p_tenant_id, 'address_change_new', p_surface, v_host, p_name_generation, p_user_id,
+      v_new, v_epoch, p_new_selector,
+      1, p_new_verifier_digest, v_expires, 'replaced', v_now
+    )
+    RETURNING id INTO v_new_link;
+  END IF;
 
-  PERFORM private.open_address_change(p_tenant_id, p_user_id, v_new, v_epoch, v_current_link, v_new_link);
+  PERFORM private.open_address_change(
+    p_tenant_id, p_user_id, v_current, v_new, v_epoch, v_current_link, v_new_link);
 
-  RETURN pg_catalog.jsonb_build_object('issued', true, 'host', v_host, 'expires_at', v_expires);
+  RETURN pg_catalog.jsonb_build_object(
+    'issued', true, 'host', v_host, 'expires_at', v_expires, 'deliver_new', v_deliver);
 END;
 $$;
 
@@ -684,7 +827,7 @@ BEGIN
             AND (v_link.kind <> 'recovery'
                  OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
             AND (v_link.kind NOT IN ('address_change_current', 'address_change_new')
-                 OR private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+                 OR private.address_change_admits(p_tenant_id, v_link.recipient_user_id, v_link.surface))
             AND (v_link.kind <> 'invitation'
                  OR private.bound_invitation_admits_link(p_tenant_id, v_link.invitation_id, v_link.surface,
                       v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at))
@@ -701,6 +844,7 @@ BEGIN
         'status', 'resumed',
         'kind', v_link.kind,
         'surface', v_link.surface,
+        'recipient_user_id', v_link.recipient_user_id,
         'landing_seconds', pg_catalog.floor(pg_catalog.date_part('epoch', v_link.landing_expires_at - v_now))::INTEGER
       );
     END IF;
@@ -928,6 +1072,8 @@ BEGIN
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch
      OR (v_link.kind = 'recovery'
          AND NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id))
+     OR (v_link.kind IN ('address_change_current', 'address_change_new')
+         AND NOT private.address_change_admits(p_tenant_id, v_link.recipient_user_id, v_link.surface))
      OR (v_link.kind = 'invitation'
          AND NOT private.bound_invitation_admits_link(p_tenant_id, v_link.invitation_id, v_link.surface,
                v_link.recipient_email_normalized, v_link.recipient_user_id, v_link.created_at))
@@ -1157,7 +1303,7 @@ BEGIN
      OR v_link.landing_expires_at < v_now + INTERVAL '1 second'
      OR NOT (v_link.status = 'landed' OR (v_link.status = 'redeemed' AND v_link.seal_version = 2))
      OR private.protected_link_host(p_tenant_id, v_link.name_generation, v_link.surface) IS NULL
-     OR NOT private.recovery_recipient_eligible(p_tenant_id, v_link.recipient_user_id)
+     OR NOT private.address_change_admits(p_tenant_id, v_link.recipient_user_id, v_link.surface)
      OR private.login_link_epoch(v_link.recipient_user_id) <> v_link.recipient_epoch THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
@@ -1233,9 +1379,9 @@ REVOKE ALL ON FUNCTION tenant_guard.issue_invitation_link(UUID, BIGINT, TEXT, UU
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.issue_invitation_link(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER)
+REVOKE ALL ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER)
+GRANT EXECUTE ON FUNCTION tenant_guard.issue_address_change(UUID, BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
   TO service_role;
 REVOKE ALL ON FUNCTION tenant_guard.record_address_change(UUID, TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1292,7 +1438,8 @@ CREATE FUNCTION public.issue_address_change(
   p_new_selector TEXT,
   p_new_verifier_digest BYTEA,
   p_new_sealed BYTEA,
-  p_lifetime_seconds INTEGER
+  p_lifetime_seconds INTEGER,
+  p_deliver_new BOOLEAN
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1310,7 +1457,7 @@ BEGIN
   RETURN tenant_guard.issue_address_change(
     v_tenant, p_name_generation, p_surface, p_user_id, p_current_email, p_new_email,
     p_current_selector, p_current_verifier_digest, p_current_sealed,
-    p_new_selector, p_new_verifier_digest, p_new_sealed, p_lifetime_seconds
+    p_new_selector, p_new_verifier_digest, p_new_sealed, p_lifetime_seconds, p_deliver_new
   );
 END;
 $$;
@@ -1377,11 +1524,11 @@ REVOKE ALL ON FUNCTION public.issue_invitation_link(BIGINT, TEXT, UUID, TEXT, TE
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_invitation_link(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, INTEGER)
   TO service_role;
-ALTER FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER)
+ALTER FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
   OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER)
+REVOKE ALL ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER)
+GRANT EXECUTE ON FUNCTION public.issue_address_change(BIGINT, TEXT, UUID, TEXT, TEXT, TEXT, BYTEA, BYTEA, TEXT, BYTEA, BYTEA, INTEGER, BOOLEAN)
   TO service_role;
 ALTER FUNCTION public.record_address_change(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.record_address_change(TEXT, TEXT, BYTEA, BIGINT, TEXT, UUID)

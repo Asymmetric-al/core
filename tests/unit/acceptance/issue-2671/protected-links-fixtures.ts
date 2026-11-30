@@ -322,7 +322,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       digest(`v:${fresh.verifier.toString("hex")}`),
       randomBytes(60),
       options.lifetime ?? 3600,
-      ...(options.deliverNew === undefined ? [] : [options.deliverNew]),
+      options.deliverNew ?? true,
     ];
     const answer = await call(
       `select public.issue_address_change(${params.map((_, i) => `$${i + 1}`).join(", ")}) as r`,

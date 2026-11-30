@@ -90,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const issueIn = (c: pg.Client, who: Login, to: string) =>
       c.query(
-        "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600) as r",
+        "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true) as r",
         [
           g.A,
           who.user,
@@ -532,10 +532,10 @@ describe.skipIf(!ADMIN_URL)(
                   has_function_privilege('tenant_guard', p.oid, 'EXECUTE') as guard
              from pg_proc p
             where p.pronamespace = 'private'::regnamespace
-              and p.proname in ('bound_invitation_admits_link', 'open_address_change', 'record_address_change_side', 'finish_address_change_request')
+              and p.proname in ('bound_invitation_admits_link', 'open_address_change', 'record_address_change_side', 'finish_address_change_request', 'address_change_admits')
             order by 1`,
         );
-        expect(helpers.rows).toHaveLength(4);
+        expect(helpers.rows).toHaveLength(5);
         for (const row of helpers.rows)
           expect(row, row.signature).toMatchObject({
             service: false,
