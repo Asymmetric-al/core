@@ -263,11 +263,19 @@ export default function DonorPledgesPage() {
         description="Gifts that repeat on a schedule."
       />
 
-      {wallet.data?.status === "unavailable" ? (
-        <p className="text-sm text-muted-foreground">
-          {BILLING_UNAVAILABLE_SENTENCE}
-        </p>
-      ) : null}
+      <p
+        role="status"
+        aria-atomic="true"
+        className={
+          wallet.data?.status === "unavailable"
+            ? "text-sm text-muted-foreground"
+            : "sr-only"
+        }
+      >
+        {wallet.data?.status === "unavailable"
+          ? BILLING_UNAVAILABLE_SENTENCE
+          : null}
+      </p>
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
