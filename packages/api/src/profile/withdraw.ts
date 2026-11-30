@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { commandClient, isWorkerRecordNotSetUp } from "../posts/command-client";
+import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -51,9 +52,21 @@ export const POST = withOperation(
         },
         { status: 409 },
       );
+    if (error && !provesRollback(error.code))
+      return NextResponse.json(
+        {
+          error:
+            "Couldn’t confirm whether your profile revision was withdrawn. Check your profile before trying again.",
+          code: "UNCONFIRMED",
+        },
+        { status: 503 },
+      );
     if (error)
       return NextResponse.json(
-        { error: "Couldn’t withdraw that profile revision." },
+        {
+          error:
+            "Couldn’t withdraw that profile revision. Nothing was changed.",
+        },
         { status: 500 },
       );
     return NextResponse.json(

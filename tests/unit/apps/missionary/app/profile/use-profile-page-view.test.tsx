@@ -1006,4 +1006,45 @@ describe("useProfilePageView", () => {
     expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
     expect(toast.error).toHaveBeenCalledWith(notice);
   });
+
+  it("R10: reports a lost withdrawal answer as unconfirmed with a check-again action, never as a failure toast", async () => {
+    const revisionId = "50000000-0000-4000-8000-000000000001";
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "submitted" },
+      },
+    };
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: { id: revisionId, state: "withdrawn" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.withdrawNotice).toMatch(/confirm/i);
+
+    await act(async () => {
+      await result.current.checkWithdrawStatus();
+    });
+
+    await waitFor(() =>
+      expect(result.current.profile.reviewState).toBe("withdrawn"),
+    );
+    expect(result.current.withdrawNotice).toBeNull();
+  });
 });

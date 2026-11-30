@@ -123,12 +123,14 @@ type ProfilePageViewModel = {
   isWithdrawing: boolean;
   saveSuccess: boolean;
   publicProfileNotice: string | null;
+  withdrawNotice: string | null;
   previewMode: PreviewMode;
   setPreviewMode: (value: React.SetStateAction<PreviewMode>) => void;
   updateProfile: (field: keyof ProfileData, value: string) => void;
   handleSave: () => Promise<void>;
   handleSubmitPublicProfile: () => Promise<void>;
   handleWithdraw: () => Promise<void>;
+  checkWithdrawStatus: () => Promise<void>;
   handleDiscard: () => void;
 };
 
@@ -260,6 +262,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   const [publicProfileNotice, setPublicProfileNotice] = useState<string | null>(
     null,
   );
+  const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const withdrawInFlightRef = useRef(false);
   useLayoutEffect(() => {
@@ -535,6 +538,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       return;
     withdrawInFlightRef.current = true;
     setIsWithdrawing(true);
+    setWithdrawNotice(null);
     const result = await fetchResult("/api/profile/withdraw", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -556,6 +560,21 @@ export function useProfilePageView(): ProfilePageViewModel {
         setNotSetUpBySave(true);
         return;
       }
+      const unconfirmed =
+        result.error.kind === "network" ||
+        (result.error.kind === "http" &&
+          (answeredCode(result.error.payload) === "UNCONFIRMED" ||
+            result.error.status === 502 ||
+            result.error.status === 503 ||
+            result.error.status === 504 ||
+            (result.error.status >= 500 &&
+              !readErrorMessage(result.error.payload))));
+      if (unconfirmed) {
+        setWithdrawNotice(
+          "Couldn’t confirm whether your profile revision was withdrawn. Check your profile before trying again.",
+        );
+        return;
+      }
       const errorMessage =
         (result.error.kind === "http" &&
           readErrorMessage(result.error.payload)) ||
@@ -573,6 +592,14 @@ export function useProfilePageView(): ProfilePageViewModel {
     toast.success("Profile revision withdrawn");
     void profileQuery.refetch();
   }, [canWrite, isCurrent, profileQuery, queryClient, revokeRead, revokeWrite]);
+
+  const checkWithdrawStatus = useCallback(async () => {
+    const refreshed = await profileQuery.refetch();
+    if (!isCurrent()) return;
+    if (!refreshed.error) {
+      setWithdrawNotice(null);
+    }
+  }, [isCurrent, profileQuery]);
 
   const handleDiscard = useCallback(() => {
     saveCancelledRef.current = true;
@@ -612,12 +639,14 @@ export function useProfilePageView(): ProfilePageViewModel {
     isWithdrawing,
     saveSuccess,
     publicProfileNotice,
+    withdrawNotice,
     previewMode,
     setPreviewMode,
     updateProfile,
     handleSave,
     handleSubmitPublicProfile,
     handleWithdraw,
+    checkWithdrawStatus,
     handleDiscard,
   };
 }

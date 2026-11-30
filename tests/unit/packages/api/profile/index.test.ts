@@ -464,4 +464,31 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
     ).toBe(409);
   });
+
+  it("R10: answers 503 UNCONFIRMED when withdrawal outcome is unknown and 500 only when rollback is proved", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    for (const code of ["", "08006", "57P01", "PGRST001", "XX000"]) {
+      state.sessionRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, message: "connection lost" },
+      });
+      const lost = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+      expect(lost.status, code || "empty").toBe(503);
+      expect(await lost.json(), code || "empty").toMatchObject({
+        code: "UNCONFIRMED",
+      });
+    }
+    for (const code of ["57014", "40001", "40P01", "55P03"]) {
+      state.sessionRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, message: "rolled back" },
+      });
+      const failed = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+      expect(failed.status, code).toBe(500);
+      expect(await failed.json(), code).toMatchObject({
+        error: expect.stringMatching(/Nothing was changed/i),
+      });
+    }
+  });
 });
