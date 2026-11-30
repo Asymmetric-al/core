@@ -45,13 +45,17 @@ function chargeTime(charge: unknown): number | null {
   return typeof created === "number" ? created : null;
 }
 
+function asListed(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
 function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   return {
     id: String(intent.id),
     object: intent.object as ProviderPayment["object"],
     status: String(intent.status),
-    amount: Number(intent.amount),
-    amount_received: Number(intent.amount_received),
+    amount: asListed(intent.amount),
+    amount_received: asListed(intent.amount_received),
     currency: String(intent.currency),
     livemode: intent.livemode as boolean,
     created: Number(intent.created),

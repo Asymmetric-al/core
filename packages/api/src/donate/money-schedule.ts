@@ -35,8 +35,8 @@ export type ProviderPayment = {
   id: string;
   object: "payment_intent";
   status: string;
-  amount: number;
-  amount_received: number;
+  amount: number | null;
+  amount_received: number | null;
   currency: string;
   livemode: boolean;
   created: number;
