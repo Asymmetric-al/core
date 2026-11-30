@@ -449,7 +449,7 @@ function GiveForm(props: {
   }, [termsKey]);
 
   const stopRepeat = () => {
-    if (!repeat) return;
+    if (!repeat || giving.current) return;
     openRepeatKey.current = null;
     focusGive.current = true;
     setRepeat(null);

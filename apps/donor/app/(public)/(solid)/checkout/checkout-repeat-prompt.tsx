@@ -32,6 +32,7 @@ export function CheckoutRepeatPrompt(props: {
       role="region"
       aria-labelledby={titleId}
       tabIndex={-1}
+      aria-busy={props.busy}
       className="scroll-mt-28 outline-none"
     >
       <Alert variant="default" role="none">
@@ -46,7 +47,12 @@ export function CheckoutRepeatPrompt(props: {
           >
             {props.confirm}
           </Button>
-          <Button type="button" variant="outline" onClick={props.onStop}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={props.onStop}
+            disabled={props.busy}
+          >
             {props.stop}
           </Button>
         </div>
