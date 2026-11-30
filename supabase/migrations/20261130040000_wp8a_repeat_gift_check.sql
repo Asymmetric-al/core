@@ -103,12 +103,10 @@ SET search_path = ''
 AS $$
 DECLARE
   v_cutoff TIMESTAMPTZ;
-  v_now TIMESTAMPTZ;
   v_removed INTEGER;
   v_checks INTEGER;
 BEGIN
-  v_now := pg_catalog.clock_timestamp();
-  v_cutoff := v_now - INTERVAL '10 minutes';
+  v_cutoff := pg_catalog.clock_timestamp() - INTERVAL '10 minutes';
   DELETE FROM private.intake_rate_attempts AS a
    WHERE (a.bucket_digest, a.tenant_id, a.key_digest) IN (
            SELECT o.bucket_digest, o.tenant_id, o.key_digest
@@ -121,7 +119,7 @@ BEGIN
    WHERE (c.tenant_id, c.key_digest) IN (
            SELECT o.tenant_id, o.key_digest
              FROM public.signed_in_repeat_checks AS o
-            WHERE o.expires_at < v_now
+            WHERE o.expires_at < v_cutoff + INTERVAL '10 minutes'
               FOR UPDATE SKIP LOCKED
          );
   GET DIAGNOSTICS v_checks = ROW_COUNT;
