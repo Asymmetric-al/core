@@ -30,7 +30,8 @@ export type VerifyChallengeInput = {
   token: string | null | undefined;
   remoteIp: string;
   secret: string | undefined;
-  expectedHost?: string | null;
+  expectedHost: string | null;
+  allowTestingSecret?: boolean;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   timeoutMs?: number;
 };
@@ -48,11 +49,12 @@ const SERVER_SIDE_CODES: ReadonlySet<unknown> = new Set([
 
 function hostAccepted(
   verdict: Record<string, unknown>,
-  expectedHost: string | undefined,
+  expectedHost: string,
   secret: string,
+  allowTestingSecret: boolean,
 ): boolean {
-  if (expectedHost === undefined) return true;
   if (
+    allowTestingSecret &&
     secret === CHALLENGE_TESTING_SECRET &&
     isRecord(verdict.metadata) &&
     verdict.metadata.result_with_testing_key === true
@@ -73,10 +75,7 @@ export async function verifyGuestChallenge(
   const token = typeof input.token === "string" ? input.token.trim() : "";
   if (!token) return { ok: false, reason: "missing" };
   if (token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: "invalid" };
-  const expectedHost =
-    input.expectedHost === undefined
-      ? undefined
-      : normalizeRequestHost(input.expectedHost);
+  const expectedHost = normalizeRequestHost(input.expectedHost);
   if (expectedHost === null) return { ok: false, reason: "invalid" };
 
   const controller = new AbortController();
@@ -102,7 +101,12 @@ export async function verifyGuestChallenge(
       return UNAVAILABLE;
     }
     if (isRecord(verdict) && verdict.success === true)
-      return hostAccepted(verdict, expectedHost, secret)
+      return hostAccepted(
+        verdict,
+        expectedHost,
+        secret,
+        input.allowTestingSecret === true,
+      )
         ? { ok: true }
         : { ok: false, reason: "invalid" };
     const codes =

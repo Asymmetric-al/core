@@ -29,6 +29,7 @@ export type GuestIntakeDeps = {
   enabled: () => boolean;
   challengeSecret: () => string | undefined;
   verifyChallenge?: (input: VerifyChallengeInput) => Promise<ChallengeVerdict>;
+  testingChallengeAllowed?: () => boolean;
   rpc: () => GuestIntakeRpc | null;
   isHomeHost: (host: string) => Promise<boolean>;
   resolveActor?: (request: Request) => Promise<GuestActor | null>;
@@ -146,6 +147,14 @@ function refusal(error: GuestRpcError): Response {
   return notStarted();
 }
 
+function testingAllowed(deps: GuestIntakeDeps): boolean {
+  try {
+    return deps.testingChallengeAllowed?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 async function settled<T>(work: () => Promise<T>): Promise<T | null> {
   try {
     return await work();
@@ -231,6 +240,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         remoteIp: address,
         secret,
         expectedHost,
+        allowTestingSecret: testingAllowed(deps),
       }),
     )) ?? { ok: false as const, reason: "unavailable" as const };
     if (!verdict.ok)
