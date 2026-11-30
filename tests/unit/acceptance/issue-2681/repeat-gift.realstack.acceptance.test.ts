@@ -1134,6 +1134,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
+              created: seconds() - 60,
             });
             sql =
               "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
