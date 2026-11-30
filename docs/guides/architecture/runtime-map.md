@@ -152,9 +152,13 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Bulk contribution operations, admin client                              |
 | admin      | `/api/admin/contribution-batches/[batchId]/process`            | Node.js (no `runtime` segment export) | Bulk contribution background processing                                 |
 | admin      | `/api/admin/contributions`                                     | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
+| admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
 | admin      | `/api/admin/contributions/offline`                             | Node.js (no `runtime` segment export) | Offline gift entry, admin client                                        |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Giving reconciliation, admin client                                     |
+| admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
 | admin      | `/api/admin/contributions/replay`                              | Node.js (no `runtime` segment export) | Giving replay tooling                                                   |
+| admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/staged-gifts`                        | Node.js (no `runtime` segment export) | Finance review queue, admin client                                      |
 | admin      | `/api/admin/contributions/staged-gifts/[stagedGiftId]`         | Node.js (no `runtime` segment export) | Finance review queue, admin client                                      |
 | admin      | `/api/admin/contributions/staged-gifts/[stagedGiftId]/approve` | Node.js (no `runtime` segment export) | Finance approval; CRM posting retired                                   |
@@ -200,6 +204,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Mission Control task attention dashboard                                |
 | admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                |
+| admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                      |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
 | admin      | `/api/admin/posts/[postId]`                                    | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |
 | admin      | `/api/admin/posts/[postId]/review`                             | Node.js (no `runtime` segment export) | Request-scoped review command (updates.review)                          |
