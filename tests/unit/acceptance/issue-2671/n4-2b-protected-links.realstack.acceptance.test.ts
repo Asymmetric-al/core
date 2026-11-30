@@ -185,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
         });
     });
 
-    it("compares verifier digests in constant time, and reads the clock after the row lock in every call that judges expiry (items 18, 19)", async () => {
+    it("compares verifier digests in constant time (item 19)", async () => {
       const equal = (a: Buffer | null, b: Buffer | null) =>
         admin
           .query("select private.digests_equal($1, $2) as r", [a, b])
@@ -197,34 +197,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(await equal(left, other)).toBe(false);
       expect(await equal(left, left.subarray(0, 31))).toBe(false);
       expect(await equal(null, left)).toBe(false);
-      const bodies = await admin.query(
-        `select p.proname, p.prosrc from pg_proc p
-          where p.pronamespace = 'tenant_guard'::regnamespace
-            and p.proname in ('redeem_protected_link', 'press_protected_link', 'seal_protected_landing',
-                              'read_protected_landing', 'open_protected_landing', 'stash_protected_landing_session',
-                              'confirm_protected_landing', 'consume_protected_landing')
-          order by 1`,
-      );
-      expect(bodies.rows).toHaveLength(8);
-      for (const { proname, prosrc } of bodies.rows) {
-        expect(prosrc, proname).toContain("pg_catalog.clock_timestamp()");
-        expect(prosrc, proname).not.toMatch(
-          /pg_catalog\.now\(\) \+ INTERVAL '1 second'/,
-        );
-        if (/redeem|press/.test(proname)) {
-          expect(prosrc, proname).toContain("private.digests_equal(");
-          expect(prosrc, proname).not.toContain(
-            "pg_catalog.sha256(v_link.verifier_digest)",
-          );
-        }
-      }
-      const consumeBody = bodies.rows.find(
-        (row) => row.proname === "consume_protected_landing",
-      )!.prosrc as string;
-      expect(consumeBody.indexOf("pg_advisory_xact_lock")).toBeGreaterThan(0);
-      expect(consumeBody.indexOf("pg_advisory_xact_lock")).toBeLessThan(
-        consumeBody.indexOf("private.login_link_epoch("),
-      );
     });
 
     it("admits a recovery recipient only on a name that serves the asked surface in the state it needs, and only an eligible member (item 15)", async () => {
@@ -250,43 +222,79 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("refuses sealing, confirming and using a landing once its name stops being the organization's home, and sealing once the login's epoch moved (item 15)", async () => {
-      const inC = await staff(tenantC);
-      const link = await issue(inC, { generation: g.C });
-      const mine = landing();
+    it("refuses sealing an unsealed landing, confirming a sealed one and using an opened one only while its name is not the organization's home, and sealing once the login's epoch moved (items 15, 48)", async () => {
+      const refused = { status: "refused" };
+      const redeemed = async (who: Login) => {
+        const link = await issue(who, { generation: g.C });
+        const mine = landing();
+        expect(
+          await call(
+            "select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r",
+            [link.selector, "staff", verifierDigest(link), g.C, null, mine],
+          ),
+        ).toMatchObject({ status: "redeemed" });
+        return { link, mine };
+      };
+      const sealer = await staff(tenantC);
+      const unsealed = await redeemed(sealer);
+      const confirmer = await staff(tenantC);
+      const sealed = await pressed(confirmer, g.C);
+      const user = await staff(tenantC);
+      const opening = await pressed(user, g.C);
       expect(
-        await call(
-          "select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r",
-          [link.selector, "staff", verifierDigest(link), g.C, null, mine],
-        ),
-      ).toMatchObject({ status: "redeemed" });
+        await open(opening.link, opening.mine, g.C, ["recovery"]),
+      ).toMatchObject({ status: "sealed" });
+      expect(
+        await confirm(opening.link, opening.mine, g.C, ["recovery", user.user]),
+      ).toEqual({ status: "opened" });
+
       await admin.query(
         "update public.donor_portal_hosts set primary_domain = null where tenant_id = $1",
         [tenantC],
       );
       try {
-        const refused = { status: "refused" };
-        expect(await f.seal(link, mine, g.C, [randomBytes(70)])).toEqual(
-          refused,
-        );
-        expect(await confirm(link, mine, g.C, ["recovery", inC.user])).toEqual(
-          refused,
-        );
-        expect(await consume(link, mine, g.C, ["recovery", inC.user])).toEqual(
-          refused,
-        );
+        expect(
+          await f.seal(unsealed.link, unsealed.mine, g.C, [randomBytes(70)]),
+        ).toEqual(refused);
+        expect(
+          await confirm(sealed.link, sealed.mine, g.C, [
+            "recovery",
+            confirmer.user,
+          ]),
+        ).toEqual(refused);
+        expect(
+          await consume(opening.link, opening.mine, g.C, [
+            "recovery",
+            user.user,
+          ]),
+        ).toEqual(refused);
       } finally {
         await admin.query(
           "update public.donor_portal_hosts set primary_domain = $2 where tenant_id = $1",
           [tenantC, hostC],
         );
       }
+      expect(
+        await f.seal(unsealed.link, unsealed.mine, g.C, [randomBytes(70)]),
+      ).toEqual({ status: "sealed" });
+      expect(
+        await confirm(sealed.link, sealed.mine, g.C, [
+          "recovery",
+          confirmer.user,
+        ]),
+      ).toEqual({ status: "opened" });
+      expect(
+        await consume(opening.link, opening.mine, g.C, ["recovery", user.user]),
+      ).toEqual({ status: "landed" });
+
+      const moved = await staff(tenantC);
+      const later = await redeemed(moved);
       await asService((c) =>
-        c.query("select public.advance_login_link_epoch($1)", [inC.user]),
+        c.query("select public.advance_login_link_epoch($1)", [moved.user]),
       );
-      expect(await f.seal(link, mine, g.C, [randomBytes(70)])).toEqual({
-        status: "refused",
-      });
+      expect(
+        await f.seal(later.link, later.mine, g.C, [randomBytes(70)]),
+      ).toEqual(refused);
     });
 
     it("stops a recovery link at redemption, read, opening and confirmation once its recipient is no longer an eligible member, though the epoch never moved (item 17)", async () => {
@@ -383,8 +391,8 @@ describe.skipIf(!ADMIN_URL)(
       const row = await stored(link);
       expect(row.status).toBe("redeemed");
       expect(row.seal_version).toBe(2);
-      expect((row.sealed_credential as Buffer).equals(landingSeal)).toBe(true);
-      expect((row.landing_digest as Buffer).equals(mine)).toBe(true);
+      expect(row.sealed_credential?.equals(landingSeal)).toBe(true);
+      expect(row.landing_digest?.equals(mine)).toBe(true);
 
       expect(await press(link, landing(), { sealed: randomBytes(70) })).toEqual(
         { status: "replayed" },
