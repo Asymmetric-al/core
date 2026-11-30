@@ -40,6 +40,7 @@ export type ProviderPayment = {
   currency: string;
   livemode: boolean;
   created: number;
+  paid_at?: number | null;
 };
 
 export type PaymentReader = {

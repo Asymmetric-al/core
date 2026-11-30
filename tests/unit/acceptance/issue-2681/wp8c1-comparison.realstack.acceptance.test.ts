@@ -180,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
         const unrecorded = payment();
-        const missingInCore = payment();
+        const missingInCore = payment({ paid_at: now() - 7200 });
         const differs = payment({ amount_received: 9999 });
         const missingAtProvider = payment({
           status: "requires_payment_method",
@@ -480,7 +480,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(tasks).toBe(1);
         }));
     });
-    it("fix rounds R6 and R7: the comparison stores only the eight named fields of a payment; a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
+    it("fix rounds R6 and R7: the comparison stores only the nine named fields of a payment (second addendum A11: the time it was paid among them); a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -507,6 +507,7 @@ describe.skipIf(!ADMIN_URL)(
             "id",
             "livemode",
             "object",
+            "paid_at",
             "status",
           ].sort(),
         );

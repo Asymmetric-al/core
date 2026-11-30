@@ -39,6 +39,12 @@ type PaymentIntentLister = {
   };
 };
 
+function chargeTime(charge: unknown): number | null {
+  if (typeof charge !== "object" || charge === null) return null;
+  const created = (charge as { created?: unknown }).created;
+  return typeof created === "number" ? created : null;
+}
+
 function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   return {
     id: String(intent.id),
@@ -49,6 +55,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
     currency: String(intent.currency),
     livemode: intent.livemode as boolean,
     created: Number(intent.created),
+    paid_at: chargeTime(intent.latest_charge),
   };
 }
 
@@ -64,6 +71,7 @@ export function paymentReaderFor(secretKey: string): PaymentReader {
           limit: 100,
           ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
           created: { gte: page.createdGte },
+          expand: ["data.latest_charge"],
         },
         { stripeAccount: accountId },
       );

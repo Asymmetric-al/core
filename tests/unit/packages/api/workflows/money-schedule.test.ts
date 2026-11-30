@@ -1088,10 +1088,14 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         limit: 100,
         starting_after: "pi_after",
         created: { gte: 1_890_000_000 },
+        expand: ["data.latest_charge"],
       },
       { stripeAccount: "acct_alpha1" },
     );
-    expect(page).toEqual({ payments: [intent("pi_listed")], hasMore: false });
+    expect(page).toEqual({
+      payments: [{ ...intent("pi_listed"), paid_at: null }],
+      hasMore: false,
+    });
   });
 });
 

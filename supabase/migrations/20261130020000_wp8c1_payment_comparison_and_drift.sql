@@ -20,7 +20,9 @@
 --    intakes of that account and mode in the entered tenant. It opens a case
 --    and one task for a succeeded payment Core has no intake for, a collected
 --    amount or currency that differs, a payment the provider reports succeeded
---    that Core has not (after an hour), and a payment Core holds paid that the
+--    that Core has not (an hour after it was paid: the time of its latest
+--    charge, or when the page was listed if the page gives none; never the
+--    intent's creation), and a payment Core holds paid that the
 --    provider does not, unless Core recorded that success after the page was
 --    listed; it writes no money row, refuses live mode (22023
 --    live_mode_refused) and stores the page's cursor, or clears it and stamps
@@ -427,7 +429,7 @@ DECLARE
   v_status TEXT;
   v_received BIGINT;
   v_currency TEXT;
-  v_created TIMESTAMPTZ;
+  v_since TIMESTAMPTZ;
   v_intake RECORD;
   v_found BOOLEAN;
   v_core_paid BOOLEAN;
@@ -510,10 +512,14 @@ BEGIN
         AND (v_payment ->> 'amount_received') ~ '^(0|[1-9][0-9]{0,17})$'
         AND (v_payment ->> 'currency') ~ '^[a-z]{3}$'
         AND pg_catalog.jsonb_typeof(v_payment -> 'created') = 'number'
-        AND (v_payment ->> 'created') ~ '^(0|[1-9][0-9]{0,10})$') IS NOT TRUE THEN
+        AND (v_payment ->> 'created') ~ '^(0|[1-9][0-9]{0,10})$'
+        AND (pg_catalog.jsonb_typeof(v_payment -> 'paid_at') IS NULL
+             OR pg_catalog.jsonb_typeof(v_payment -> 'paid_at') = 'null'
+             OR (pg_catalog.jsonb_typeof(v_payment -> 'paid_at') = 'number'
+                 AND (v_payment ->> 'paid_at') ~ '^(0|[1-9][0-9]{0,10})$'))) IS NOT TRUE THEN
       RAISE EXCEPTION 'comparison_page_malformed'
         USING ERRCODE = '22023',
-              DETAIL = 'A payment is a PaymentIntent with a status, an integer amount received, a currency and a creation time.';
+              DETAIL = 'A payment is a PaymentIntent with a status, an integer amount received, a currency, a creation time and, when it has one, the time it was paid.';
     END IF;
 
     v_compared := v_compared + 1;
@@ -521,7 +527,10 @@ BEGIN
     v_status := v_payment ->> 'status';
     v_received := (v_payment ->> 'amount_received')::BIGINT;
     v_currency := v_payment ->> 'currency';
-    v_created := pg_catalog.to_timestamp((v_payment ->> 'created')::DOUBLE PRECISION);
+    v_since := COALESCE(
+                 pg_catalog.to_timestamp((v_payment ->> 'paid_at')::DOUBLE PRECISION),
+                 pg_catalog.to_timestamp((p_page ->> 'listed_at')::DOUBLE PRECISION)
+               );
 
     SELECT d.id, d.legal_entity_id, d.status, d.amount, d.currency
       INTO v_intake
@@ -556,7 +565,7 @@ BEGIN
         v_kind := 'unmatched_payment';
       ELSIF v_received <> v_intake.amount OR v_currency <> v_intake.currency THEN
         v_kind := 'amount_mismatch';
-      ELSIF NOT v_core_paid AND v_created <= v_now - INTERVAL '1 hour' THEN
+      ELSIF NOT v_core_paid AND v_since <= v_now - INTERVAL '1 hour' THEN
         v_kind := 'effect_missing_in_core';
       END IF;
     ELSIF v_core_paid THEN
@@ -599,7 +608,8 @@ BEGIN
         'amount_received', v_payment -> 'amount_received',
         'currency', v_payment -> 'currency',
         'livemode', v_payment -> 'livemode',
-        'created', v_payment -> 'created'
+        'created', v_payment -> 'created',
+        'paid_at', v_payment -> 'paid_at'
       )
     )
     ON CONFLICT (tenant_id, provider_account_ref, livemode, payment_object_id, kind)
