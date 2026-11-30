@@ -1103,4 +1103,256 @@ describe("useProfilePageView", () => {
     );
     expect(result.current.withdrawNotice).toBeNull();
   });
+
+  it("A2: Submit for review sends a PATCH with submitPublicProfile and says what happened even with no unsaved edits (withdrawn and pre-release states)", async () => {
+    const withdrawnRevisionId = "50000000-0000-4000-8000-000000000011";
+    const submittedRevisionId = "50000000-0000-4000-8000-000000000012";
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        display_name: "Ada Field",
+        public_revision: { id: withdrawnRevisionId, state: "withdrawn" },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Withdrawn story text",
+          tagline: "Serving locally",
+        },
+      },
+    };
+    const submittedProfile = {
+      profile: {
+        ...withdrawnProfile.profile,
+        public_revision: { id: submittedRevisionId, state: "submitted" },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.hasChanges).toBe(false);
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toEqual([
+      {
+        displayName: "Ada Field",
+        bio: "Withdrawn story text",
+        tagline: "Serving locally",
+        avatarUrl: null,
+        submitPublicProfile: true,
+      },
+    ]);
+    expect(result.current.profile.reviewState).toBe("submitted");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Public profile submitted for review",
+    );
+  });
+
+  it("A2: Submit for review submits pre-release stored text with no edits and submits unsaved edits together when present", async () => {
+    const preReleaseProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: null,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Stored before this release",
+          tagline: "Existing tagline",
+        },
+      },
+    };
+    const approvedProfile = {
+      profile: {
+        ...preReleaseProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000013",
+          state: "approved",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, preReleaseProfile))
+      .mockResolvedValueOnce(jsonResponse(200, approvedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({
+      bio: "Stored before this release",
+      tagline: "Existing tagline",
+      submitPublicProfile: true,
+    });
+    expect(toast.success).toHaveBeenCalledWith("Public profile published");
+
+    const rejectedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000014",
+          state: "rejected",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Needs edits",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    const resubmittedProfile = {
+      profile: {
+        ...rejectedProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000015",
+          state: "submitted",
+        },
+        missionary: {
+          ...rejectedProfile.profile.missionary,
+          bio: "Edited story",
+          phone: "+1 555 0200",
+        },
+      },
+    };
+    fetchMock.mockReset();
+    getQueryClient().clear();
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, rejectedProfile))
+      .mockResolvedValueOnce(jsonResponse(200, resubmittedProfile));
+
+    const second = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false));
+    act(() => {
+      second.result.current.updateProfile("phone", "+1 555 0200");
+      second.result.current.updateProfile("bio", "Edited story");
+    });
+    await act(async () => {
+      await second.result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({
+      phone: "+1 555 0200",
+      bio: "Edited story",
+      submitPublicProfile: true,
+    });
+    expect(second.result.current.hasChanges).toBe(false);
+    expect(second.result.current.profile.reviewState).toBe("submitted");
+  });
+
+  it("A2: a press that cannot submit says why and never leaks submitPublicProfile onto a later unrelated phone save", async () => {
+    const withdrawnProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000021",
+          state: "withdrawn",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Withdrawn story",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    const phoneSavedProfile = {
+      profile: {
+        ...withdrawnProfile.profile,
+        missionary: {
+          ...withdrawnProfile.profile.missionary,
+          phone: "+1 555 9999",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error:
+            "Your public profile can’t be changed while a publication restriction is in place.",
+          code: "PROFILE_RESTRICTED",
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, phoneSavedProfile));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.handleSubmitPublicProfile();
+    });
+
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).toMatchObject({ submitPublicProfile: true });
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.publicProfileNotice).toMatch(/restriction/i);
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 9999");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(patchBodies()).toHaveLength(2);
+    expect(patchBodies()[1]).not.toHaveProperty("submitPublicProfile");
+    expect(result.current.profile.phone).toBe("+1 555 9999");
+
+    fetchMock.mockReset();
+    getQueryClient().clear();
+    const alreadySubmitted = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000022",
+          state: "submitted",
+        },
+        missionary: {
+          ...apiProfile.profile.missionary,
+          bio: "Already waiting",
+          phone: "+1 555 0100",
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted))
+      .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted));
+
+    const waiting = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(waiting.result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await waiting.result.current.handleSubmitPublicProfile();
+    });
+    expect(patchBodies()).toHaveLength(0);
+    expect(waiting.result.current.publicProfileNotice).toMatch(
+      /already waiting for review/i,
+    );
+
+    act(() => {
+      waiting.result.current.updateProfile("phone", "+1 555 8888");
+    });
+    await act(async () => {
+      await waiting.result.current.handleSave();
+    });
+    expect(patchBodies()).toHaveLength(1);
+    expect(patchBodies()[0]).not.toHaveProperty("submitPublicProfile");
+  });
 });
