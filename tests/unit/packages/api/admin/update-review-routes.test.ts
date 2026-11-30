@@ -110,6 +110,10 @@ function stubSession(answers: Record<string, Answer>) {
         reads.push(["eq", column, value]);
         return query;
       },
+      range: (from: number, to: number) => {
+        reads.push(["range", from, to]);
+        return query;
+      },
       order: () => query,
       then: (resolve: (value: unknown) => unknown) =>
         resolve({
@@ -569,5 +573,70 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
     expect(await body(late)).toEqual({
       error: "Only a submitted or approved update can be withdrawn",
     });
+  });
+});
+
+describe("profile revision review", () => {
+  const routes = () =>
+    import("../../../../../apps/admin/app/api/admin/profile-revisions/route");
+  const path = "/api/admin/profile-revisions";
+  it("reads the requested page on the reviewer's assignment and disables caching", async () => {
+    const { GET } = await routes();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const rpc = stubSession({
+      "from:ministry_profile_revisions": { data: [] },
+    });
+    const response = await GET(send(path + "?offset=20", "GET"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(rpc.reads).toContainEqual(["from", "ministry_profile_revisions"]);
+    expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
+    expect(rpc.reads).toContainEqual(["range", 20, 40]);
+    expect(await body(response)).toEqual({ revisions: [], hasMore: false });
+  });
+  it.each(["approve", "reject", "withdraw"])(
+    "reviews an immutable revision by id for %s",
+    async (decision) => {
+      const { POST } = await routes();
+      h.auth.mockResolvedValue(makeAuth("staff"));
+      const rpc = stubSession({ review_profile_revision: {} });
+      const reason =
+        decision === "approve" ? undefined : "Remove identifying details";
+      const response = await POST(
+        send(path, "POST", { revisionId: POST_ID, decision, reason }),
+      );
+      expect(response.status).toBe(200);
+      expect(rpc).toHaveBeenCalledWith("review_profile_revision", {
+        p_tenant_id: TENANT,
+        p_revision_id: POST_ID,
+        p_decision: decision,
+        p_reason: reason ?? null,
+      });
+      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a nonreviewer and distinguishes an unconfirmed decision", async () => {
+    const { POST } = await routes();
+    const payload = { revisionId: POST_ID, decision: "approve" };
+    h.auth.mockResolvedValue(makeAuth("donor"));
+    expect((await POST(send(path, "POST", payload))).status).toBe(403);
+    expect(h.session).not.toHaveBeenCalled();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const rpc = stubSession({
+      review_profile_revision: {
+        error: { code: "08006", message: "connection lost" },
+      },
+    });
+    expect(
+      (
+        await POST(
+          send(path, "POST", { ...payload, decision: "reject", reason: " " }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+    const response = await POST(send(path, "POST", payload));
+    expect(response.status).toBe(503);
+    expect(await body(response)).toMatchObject({ code: "UNCONFIRMED" });
   });
 });

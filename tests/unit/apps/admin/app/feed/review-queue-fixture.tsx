@@ -74,6 +74,8 @@ export const unconfirmed = (name: string) =>
 export function stubServer(
   answers: {
     review?: () => Response;
+    profiles?: () => Response;
+    profileDecision?: () => Response;
     policy?: () => Response;
     policies?: () => Response;
   } = {},
@@ -154,6 +156,8 @@ export function stubServer(
     if (method !== "GET") {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       sent.push({ url, method, body });
+      if (url.includes("/profile-revisions"))
+        return answers.profileDecision?.() ?? refuse(404, "Revision not found");
       if (url.includes("/review")) {
         if (answers.review) return answers.review();
         const fault = await nextFault();
@@ -206,6 +210,10 @@ export function stubServer(
       if (fault === "lost") throw new TypeError("Failed to fetch");
       return Response.json({ success: true });
     }
+    if (url.includes("/profile-revisions"))
+      return (
+        answers.profiles?.() ?? Response.json({ revisions: [], hasMore: false })
+      );
     if (url.includes("comments"))
       return Response.json({ comments: [], total: 0 });
     if (url.includes("publication-policies") && answers.policies)

@@ -439,3 +439,61 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     ).toBeNull();
   });
 });
+
+it("reviews the displayed profile revision and selects its own policy path", async () => {
+  const revisionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const { sent } = stubServer({
+    profiles: () =>
+      Response.json({
+        revisions: [
+          {
+            id: revisionId,
+            ministry_assignment_id: WORKER,
+            display_name: "River",
+            story: "Working with families",
+            tagline: "Serving",
+            review_state: "submitted",
+            photo_asset_id: null,
+          },
+        ],
+        hasMore: false,
+      }),
+    profileDecision: () => Response.json({ success: true }),
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+  await screen.findByText("Working with families");
+  fireEvent.click(screen.getByRole("button", { name: "Approve River" }));
+  await waitFor(() =>
+    expect(sent).toContainEqual({
+      method: "POST",
+      url: "/api/admin/profile-revisions",
+      body: { revisionId, decision: "approve" },
+    }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Profile publication policy for River",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("radio", { name: "Publish without review" }),
+  );
+  fireEvent.change(within(dialog).getByRole("textbox"), {
+    target: { value: "Reviewed by staff" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save policy" }));
+  await waitFor(() =>
+    expect(sent).toContainEqual({
+      method: "PUT",
+      url: "/api/admin/publication-policies",
+      body: {
+        ministryAssignmentId: WORKER,
+        path: "profile",
+        mode: "automatic",
+        reason: "Reviewed by staff",
+      },
+    }),
+  );
+});
