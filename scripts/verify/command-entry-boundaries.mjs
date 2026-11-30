@@ -70,7 +70,7 @@ const saveMinistryUpdateReason =
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 const submitProfileRevisionReason =
-  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no safety-withdrawn revision lacks a fresh human approval.";
+  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no safety-withdrawn revision lacks a fresh human approval.";
 const withdrawOwnProfileRevision =
   "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)";
 const withdrawOwnProfileRevisionReason =
@@ -82,7 +82,7 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [submitProfileRevision]: Object.freeze({
     reason: submitProfileRevisionReason,
-    digest: "d4d8b59b3ebd89f444b44aa795e3ccb5c521097393b0fa06bda00a52b1c07eef",
+    digest: "9e97547fa9fbb2bd4479ca4dc2a7ca1f39bb6939c047a4555fcdfe703044c431",
   }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,

@@ -149,8 +149,16 @@ BEGIN
        AND u.asset_id=p_photo_asset_id AND a.status='ready' FOR SHARE OF a;
     IF NOT FOUND THEN RAISE EXCEPTION 'Choose a ready photo you uploaded' USING ERRCODE='22023'; END IF;
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.ministry_profile_revisions
+     WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry
+       AND review_state='submitted' AND author_user_id <> v_ctx.actor_id
+  ) THEN
+    RAISE EXCEPTION 'Another sign-in has a profile revision waiting for review' USING ERRCODE='42501';
+  END IF;
   UPDATE public.ministry_profile_revisions SET review_state='withdrawn'
-   WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND review_state='submitted';
+   WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry
+     AND review_state='submitted' AND author_user_id=v_ctx.actor_id;
   INSERT INTO public.ministry_profile_revisions(tenant_id,ministry_assignment_id,author_user_id,story,tagline,display_name,photo_asset_id,review_state)
   VALUES(v_ctx.tenant_id,v_ministry,v_ctx.actor_id,p_story,p_tagline,p_display_name,p_photo_asset_id,'submitted') RETURNING id INTO v_revision;
   SELECT EXISTS (

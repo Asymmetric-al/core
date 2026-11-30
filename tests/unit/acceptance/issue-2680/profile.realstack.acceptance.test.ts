@@ -544,4 +544,67 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       ]);
     }
   });
+
+  it("R7: profile commands match workspace placement and one login never withdraws another login's waiting revision", async () => {
+    const waiting = await submit("First login waiting");
+    const secondLogin = who(id, "UML", "mML", "TA");
+    const noProfileLogin = who(id, "UMN", "mMN", "TA");
+    await db.query(
+      "insert into public.account_links(tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+      [id.TA, id.UML, id.pMA],
+    );
+
+    const secondSubmit = await write(
+      "authenticated",
+      secondLogin,
+      submitSql("Hijacked story"),
+    );
+    expect(secondSubmit.code).toBe("42501");
+    expect(secondSubmit.message).toContain("no ministry");
+    const secondWithdraw = await write(
+      "authenticated",
+      secondLogin,
+      `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(waiting)})`,
+    );
+    expect(secondWithdraw.code).toBe("42501");
+    expect(secondWithdraw.message).toContain("no ministry");
+
+    const nullProfileSubmit = await write(
+      "authenticated",
+      noProfileLogin,
+      submitSql("Unlinked profile"),
+    );
+    expect(nullProfileSubmit.code).toBe("42501");
+    expect(nullProfileSubmit.message).toContain("no ministry");
+
+    await db.query(
+      "update public.missionaries set profile_id = $1 where id = $2",
+      [id.UM, id.mN],
+    );
+    const twoWorkersSubmit = await write(
+      "authenticated",
+      author,
+      submitSql("Ambiguous login"),
+    );
+    expect(twoWorkersSubmit.code).toBe("42501");
+    expect(twoWorkersSubmit.message).toContain("no ministry");
+    await db.query(
+      "update public.missionaries set profile_id = null where id = $1",
+      [id.mN],
+    );
+
+    await db.query(
+      "update public.missionaries set profile_id = $1 where id = $2",
+      [id.UML, id.mA],
+    );
+    const relinkedSubmit = await write(
+      "authenticated",
+      secondLogin,
+      submitSql("New login replaces old waiting"),
+    );
+    expect(relinkedSubmit.code).toBe("42501");
+    expect(await rows(reviewer, waiting)).toEqual([
+      { story: "First login waiting", review_state: "submitted" },
+    ]);
+  });
 });
