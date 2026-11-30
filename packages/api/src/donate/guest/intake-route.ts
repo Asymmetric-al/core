@@ -17,7 +17,11 @@ import {
 export const POST = createGuestIntakeHandler({
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
-  testingChallengeAllowed: () => !isProtectedDeployment(process.env),
+  testingChallengeAllowed: () =>
+    !isProtectedDeployment({
+      VERCEL_ENV: process.env.VERCEL_ENV,
+      VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
+    }),
   rpc: () => {
     const { client, error } = getAdminClient();
     if (error || !client) return null;
