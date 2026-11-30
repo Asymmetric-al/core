@@ -440,6 +440,11 @@ function GiveForm(props: {
     firstName,
     lastName,
   ]);
+  const termsNow = useRef(termsKey);
+  useEffect(() => {
+    termsNow.current = termsKey;
+  }, [termsKey]);
+
   useEffect(() => {
     const key = openRepeatKey.current;
     if (!key) return;
@@ -551,6 +556,7 @@ function GiveForm(props: {
         );
         return;
       }
+      const sentTerms = termsKey;
       const response = await ownApiFetch("/api/donate", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -573,6 +579,10 @@ function GiveForm(props: {
       if (gone()) return;
       const raw: unknown = await response.json().catch(() => ({}));
       if (gone()) return;
+      if (termsNow.current !== sentTerms) {
+        void forgetGiftKey(shared, key, tab);
+        return;
+      }
       const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
       if (!response.ok) {
         const refusal = readRefusal(response.status, answer);
