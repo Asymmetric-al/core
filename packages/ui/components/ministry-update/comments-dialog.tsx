@@ -14,6 +14,7 @@
  * only mounts this dialog once the viewer opens comments.
  */
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { Send, UserRound } from "lucide-react";
@@ -246,7 +247,12 @@ export function CommentsDialog({
                   <div key={comment.id} className="flex gap-3">
                     <Avatar className="size-8">
                       {comment.user?.avatar_url && (
-                        <AvatarImage src={comment.user.avatar_url} />
+                        <AvatarImage
+                          src={
+                            custodyImageSource(comment.user.avatar_url) ??
+                            comment.user.avatar_url
+                          }
+                        />
                       )}
                       <AvatarFallback>
                         {commentInitials(comment) ?? (
