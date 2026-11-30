@@ -228,6 +228,13 @@ const BYPASSES: Array<[string, Record<string, string>]> = [
     },
   ],
   [
+    "an address written by a MERGE's matched update",
+    {
+      "supabase/migrations/29990101000006_merge.sql":
+        "MERGE INTO auth.users AS u USING (SELECT '00000000-0000-0000-0000-000000000000'::uuid AS id) AS s ON u.id = s.id WHEN MATCHED THEN UPDATE SET email = 'x@example.test';\n",
+    },
+  ],
+  [
     "SQL whose address follows a subquery's FROM in the SET list",
     {
       "supabase/migrations/29990101000005_subquery.sql":
