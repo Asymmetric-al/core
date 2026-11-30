@@ -679,6 +679,22 @@ BEGIN
       ORDER BY d.id
         FOR SHARE OF d;
 
+    PERFORM 1
+       FROM public.donation_saga_outbox AS o
+       JOIN public.donations AS d
+         ON d.tenant_id = o.tenant_id
+        AND d.id = o.donation_id
+       JOIN public.donation_intake_contacts AS c
+         ON c.tenant_id = d.tenant_id
+        AND c.donation_id = d.id
+      WHERE o.tenant_id = p_tenant_id
+        AND o.request_kind = 'create_payment'
+        AND d.intake_format = 'line_based'
+        AND d.created_at >= v_now - INTERVAL '24 hours'
+        AND private.is_own_line_gift(v_donor, v_user, d.donor_id, c.actor_user_id)
+      ORDER BY o.id
+        FOR SHARE OF o;
+
     SELECT d.id
       INTO v_stale
       FROM public.donations AS d
@@ -726,6 +742,13 @@ BEGIN
                        FROM public.payment_observations AS p
                       WHERE p.tenant_id = p_tenant_id AND p.donation_id = d.id AND p.effect_kind = 'processing'),
                     d.created_at) >= v_now - INTERVAL '15 minutes')
+          OR (d.stripe_payment_intent_id IS NULL
+              AND d.created_at >= v_now - INTERVAL '15 minutes'
+              AND EXISTS (
+                    SELECT 1 FROM public.donation_saga_outbox AS o
+                     WHERE o.tenant_id = p_tenant_id AND o.donation_id = d.id
+                       AND o.request_kind = 'create_payment'
+                       AND o.status IN ('sending', 'retry_wait', 'parked', 'dead_letter')))
            )
      ORDER BY d.id
      LIMIT 1;
@@ -733,7 +756,7 @@ BEGIN
     IF FOUND THEN
       RAISE EXCEPTION 'repeat_check_stale'
         USING ERRCODE = '22023',
-              DETAIL = 'A gift these terms repeat was recorded after the check; check again.';
+              DETAIL = 'A gift these terms repeat was recorded, or its send became unknown, after the check; check again.';
     END IF;
   ELSE
     SELECT s.actor_user_id, s.terms_digest, s.outcome, s.prior_donation_id, s.expires_at
