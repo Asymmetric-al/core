@@ -342,6 +342,10 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         users,
       ]);
       await admin.query(
+        "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
+      await admin.query(
         "delete from public.tenants where id = any($1::uuid[])",
         [tenants],
       );
