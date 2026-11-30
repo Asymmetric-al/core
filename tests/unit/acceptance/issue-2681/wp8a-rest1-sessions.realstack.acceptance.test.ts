@@ -341,7 +341,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("ROLLBACK");
         const again = await second;
         await s2.query("ROLLBACK");
-        expect("error" in again && again.error.code).toBe("23514");
+        expect(
+          "error" in again && [again.error.code, again.error.message],
+        ).toEqual(["23514", "staged_gift_held"]);
         expect(
           (await holdsOf(db, gift.id as string)).filter(
             (h) => h.resolved_at === null,

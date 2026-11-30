@@ -382,6 +382,44 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(openHoldInsert.ok).toBe(false);
         expect(openHoldInsert.code).toBe("23514");
+        expect(openHoldInsert.message).toBe("posted_gift_open_hold_refused");
+
+        const legacyDonationId = randomUUID();
+        const legacyStagedId = randomUUID();
+        await db.query(
+          `INSERT INTO public.donations (id, tenant_id, amount, currency, status)
+           VALUES ($1, $2, 2100, 'usd', 'completed')`,
+          [legacyDonationId, seeded.fx.A.tenant],
+        );
+        await db.query(
+          `INSERT INTO public.staged_gifts (id, tenant_id, donation_id, amount, currency, status)
+           VALUES ($1, $2, $3, 2100, 'usd', 'needs_review')`,
+          [legacyStagedId, seeded.fx.A.tenant, legacyDonationId],
+        );
+        const legacyInsert = await attempt(
+          db,
+          `INSERT INTO public.posted_gifts
+             (tenant_id, donation_id, staged_gift_id, source_occurrence_key, posting_kind,
+              donor_id, legal_entity_id, payment_account_binding_id, is_anonymous,
+              amount, fee_cover_amount_cents, currency, gift_date,
+              recorded_outside_asym, receipt_eligibility, posted_by_mode)
+           VALUES ($1, $2, $3, $4, 'online_intake',
+                   $5, $6, $7, false,
+                   2100, 0, 'usd', CURRENT_DATE,
+                   false, 'eligible', 'human')`,
+          [
+            seeded.fx.A.tenant,
+            legacyDonationId,
+            legacyStagedId,
+            `donation:${legacyDonationId}`,
+            seeded.donorId,
+            seeded.fx.A.entity,
+            seeded.fx.A.binding,
+          ],
+        );
+        expect(legacyInsert.ok).toBe(false);
+        expect(legacyInsert.code).toBe("23514");
+        expect(legacyInsert.message).toBe("posted_gift_legacy_staged_refused");
       }));
 
     it("refuses ready_to_post on line_based staged_gifts (23514), keeps legacy ready_to_post intact, and migration count gate raises 55000 with count only", () =>

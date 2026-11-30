@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_URL,
+  GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   claimEvent,
   existingDonor,
@@ -102,7 +103,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const intake = await giftIntake(db, side, options);
         const paid = await pay(db, intake);
+        await role(db, null);
+        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
+        const leakedGrant = (
+          await db.query(
+            "SELECT has_column_privilege('tenant_guard', 'public.donations', 'status', 'INSERT') AS leaked",
+          )
+        ).rows[0]!.leaked;
+        expect(leakedGrant).toBe(false);
         const gift = (await giftOf(db, intake.donationId))!;
         const rev = await stagedUpdatedAt(gift.id as string);
         return { intake, paid, gift, rev };
@@ -421,6 +430,13 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
             expect(res2.ok).toBe(false);
             expect(res2.code).toBe("23514");
+            const deferredStatus = (
+              await db.query(
+                "SELECT processing_status FROM public.stripe_connect_events WHERE id = $1",
+                [refundEv.id],
+              )
+            ).rows[0]!.processing_status;
+            expect(deferredStatus).toBe("deferred");
             const postedCount = (
               await db.query(
                 "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",

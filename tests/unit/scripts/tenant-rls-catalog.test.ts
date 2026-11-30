@@ -3719,8 +3719,15 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(TENANT_RLS_CATALOG_SQL).toContain("'retired_rls_exceptions_open'");
     expect(TENANT_RLS_CATALOG_SQL).toContain("contribution_refund_attempts");
 
-    const baseSnap = (retiredOpen: string[], policies: number) => ({
-      tables: [table("contribution_refund_attempts", { policies })],
+    const baseSnap = (
+      retiredOpen: string[],
+      policies: number,
+      extraTables: ReturnType<typeof table>[] = [],
+    ) => ({
+      tables: [
+        table("contribution_refund_attempts", { policies }),
+        ...extraTables,
+      ],
       definers: [],
       commands: [],
       wrappers: [],
@@ -3756,8 +3763,16 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "NO_POLICY_UNLISTED contribution_refund_attempts",
     );
 
-    expect(evalCodes(baseSnap(["unlisted_other_table"], 0))).toContain(
+    const unknownMarkerCodes = evalCodes(
+      baseSnap(["unlisted_other_table"], 0, [
+        table("unlisted_other_table", { policies: 0 }),
+      ]),
+    );
+    expect(unknownMarkerCodes).toContain(
       "NO_POLICY_UNLISTED contribution_refund_attempts",
+    );
+    expect(unknownMarkerCodes).toContain(
+      "NO_POLICY_UNLISTED unlisted_other_table",
     );
 
     expect(

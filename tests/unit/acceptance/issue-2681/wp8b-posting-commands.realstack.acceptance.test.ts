@@ -772,7 +772,49 @@ describe.skipIf(!ADMIN_URL)(
         expect(factJson).not.toContain("Classified Real Name");
         expect(factJson).not.toContain("NEVER ON RECEIPT");
         expect(factJson).not.toContain("ALSO PRIVATE");
-        expect(factJson).not.toContain("UNLISTED-RAW");
+
+        const unlistedCode = "unlisted-raw-eligible";
+        const unlistedIntake = await attributedGiftIntake(fx.A, {
+          lines: [{ fund: fx.A.fund, amount: 3000 }],
+          contact: { email: donorEmail, first: "Ada", last: "Lovelace" },
+          siteId,
+          entrySurface: "website",
+          unlistedSourceCode: unlistedCode,
+        });
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT unlisted_source_code FROM public.donations WHERE id = $1",
+              [unlistedIntake.donationId],
+            )
+          ).rows[0]!.unlisted_source_code,
+        ).toBe(unlistedCode);
+        await pay(db, unlistedIntake);
+        const unlistedGift = (await giftOf(db, unlistedIntake.donationId))!;
+        const postedUnlisted = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              unlistedGift.id,
+              await stagedUpdatedAt(unlistedGift.id as string),
+              randomUUID(),
+              "Eligible gift with unlisted code",
+            ],
+          ),
+        );
+        await role(db, null);
+        const unlistedFact = (
+          await db.query(
+            "SELECT * FROM public.gift_receipt_facts WHERE id = $1",
+            [postedUnlisted.receipt_fact_id],
+          )
+        ).rows[0]!;
+        expect(unlistedFact.receipt_number).toBe("2");
+        expect(JSON.stringify(unlistedFact)).not.toContain(unlistedCode);
 
         const relinkAfterPost = await asCaller(
           db,
@@ -1398,8 +1440,11 @@ describe.skipIf(!ADMIN_URL)(
             input: copySql,
             encoding: "utf8",
             shell: false,
+            timeout: 15_000,
           },
         );
+        expect(copyRes.error).toBeUndefined();
+        expect(copyRes.signal).toBeNull();
         expect(copyRes.status).not.toBe(0);
         expect(`${copyRes.stderr ?? ""}${copyRes.stdout ?? ""}`).toContain(
           "auto_posting_insert_enabled_refused",
