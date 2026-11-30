@@ -246,8 +246,8 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
         id: MISSIONARY_ID,
         phone: "+15551112222",
         location: "Chiang Mai",
-        tagline: null,
-        bio: null,
+        tagline: "Community education",
+        bio: "Serving families in northern Thailand.",
         cover_url: null,
         social_links: {
           facebook: "https://facebook.com/ada",

@@ -33,6 +33,8 @@ function show(
   reviewState: typeof initialProfile.reviewState = "",
   extra: {
     revisionId?: string;
+    bio?: string;
+    ministryFocus?: string;
     onWithdraw?: () => void;
     onSubmitPublicProfile?: () => void;
     isWithdrawing?: boolean;
@@ -45,6 +47,8 @@ function show(
         avatarUrl,
         reviewState,
         revisionId: extra.revisionId ?? "",
+        bio: extra.bio ?? "",
+        ministryFocus: extra.ministryFocus ?? "",
       }}
       validationErrors={{}}
       bioWordCount={0}
@@ -115,6 +119,20 @@ it("offers an explicit Submit for review control when withdrawn or rejected", ()
     revisionId: "50000000-0000-4000-8000-000000000001",
     onSubmitPublicProfile,
   });
+  fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+});
+
+it("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
+  const onSubmitPublicProfile = vi.fn();
+  show("", "", {
+    bio: "Four hundred words stored before this release.",
+    ministryFocus: "Community education",
+    onSubmitPublicProfile,
+  });
+  expect(screen.getByRole("status").textContent).toContain(
+    "Not yet submitted for review",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
   expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
 });

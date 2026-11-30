@@ -121,11 +121,14 @@ export function ProfileFormColumn({
             initial="initial"
             animate="animate"
           >
-            {profile.reviewState && (
+            {(profile.reviewState ||
+              profile.bio.trim() ||
+              profile.ministryFocus.trim()) && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-sm text-muted-foreground">
-                  Latest public profile revision:{" "}
-                  {PROFILE_REVIEW_LABELS[profile.reviewState]}
+                  {profile.reviewState
+                    ? `Latest public profile revision: ${PROFILE_REVIEW_LABELS[profile.reviewState]}`
+                    : "Public profile: Not yet submitted for review"}
                 </p>
                 {onWithdraw &&
                 profile.revisionId &&
@@ -144,7 +147,8 @@ export function ProfileFormColumn({
                   </Button>
                 ) : onSubmitPublicProfile &&
                   (profile.reviewState === "withdrawn" ||
-                    profile.reviewState === "rejected") ? (
+                    profile.reviewState === "rejected" ||
+                    !profile.reviewState) ? (
                   <Button
                     type="button"
                     variant="outline"

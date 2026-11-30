@@ -137,7 +137,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-import { PATCH } from "../../../../../packages/api/src/profile";
+import { GET, PATCH } from "../../../../../packages/api/src/profile";
 import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
 
 function missionaryAuth() {
@@ -306,5 +306,51 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     expect(state.rpcCalls).toHaveLength(1);
     expect(edited?.story).toBe("Revised story for review");
     expect(edited?.photo_asset_id).toBe(NEW_PHOTO_ID);
+  });
+
+  it("R6: returns a missionary's existing stored story and tagline when no revision exists yet and submits them on the first save", async () => {
+    const storedStory = Array.from({ length: 400 }, (_, i) => `word${i}`).join(
+      " ",
+    );
+    state.missionaryRow.bio = storedStory;
+    state.missionaryRow.tagline = "Existing tagline";
+
+    const loaded = await GET(new NextRequest("http://localhost/api/profile"));
+    expect(loaded.status).toBe(200);
+    const loadedBody = (await loaded.json()) as {
+      profile: {
+        public_revision: unknown;
+        missionary: { bio: string | null; tagline: string | null };
+      };
+    };
+    expect(loadedBody.profile.public_revision).toBeNull();
+    expect(loadedBody.profile.missionary.bio).toBe(storedStory);
+    expect(loadedBody.profile.missionary.tagline).toBe("Existing tagline");
+
+    const saved = await PATCH(
+      patchRequest({
+        displayName: "",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        bio: storedStory,
+        tagline: "Existing tagline",
+        location: "Chiang Mai",
+        phone: "+15551112222",
+        avatarUrl: null,
+        socialLinks: {},
+      }),
+    );
+    expect(saved.status).toBe(200);
+    expect(state.rpcCalls).toHaveLength(1);
+    expect(state.rpcCalls[0]).toEqual({
+      fn: "submit_profile_revision",
+      args: {
+        p_tenant_id: TENANT_ID,
+        p_story: storedStory,
+        p_tagline: "Existing tagline",
+        p_display_name: null,
+        p_photo_asset_id: null,
+      },
+    });
   });
 });

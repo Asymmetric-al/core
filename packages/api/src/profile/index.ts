@@ -119,8 +119,10 @@ function serializeProfileResponse(
       id: missionary.id,
       phone: missionary.phone ?? null,
       location: missionary.location ?? null,
-      tagline: revision?.tagline ?? null,
-      bio: revision?.story ?? null,
+      tagline: revision
+        ? (revision.tagline ?? null)
+        : (missionary.tagline ?? null),
+      bio: revision ? (revision.story ?? null) : (missionary.bio ?? null),
       cover_url: null,
       social_links: serializeSocialLinks(missionary.social_links),
     },
