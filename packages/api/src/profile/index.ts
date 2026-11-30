@@ -12,6 +12,7 @@ import { z } from "zod";
 import { checkProfileImageUrl } from "./image-url";
 import { findFullProfileById } from "./queries";
 import {
+  PROFILE_RESTRICTED,
   readOwnProfileRevision,
   submitProfileChanges,
   type ProfileRevision,
@@ -286,9 +287,36 @@ export async function PATCH(request: NextRequest) {
 
     if (scope && !missionaryRow)
       throw new ApiHttpError(409, "The worker record is not set up.");
-    const revision = missionaryRow
-      ? await submitProfileChanges(request, ctx, missionaryRow.id, patch)
-      : null;
+    let revision: ProfileRevision | null = null;
+    let profileRestricted = false;
+    const hasPersonalWrites =
+      Object.keys(missionaryUpdate).length > 0 ||
+      Object.keys(profileUpdate).length > 0;
+    if (missionaryRow) {
+      try {
+        revision = await submitProfileChanges(
+          request,
+          ctx,
+          missionaryRow.id,
+          patch,
+        );
+      } catch (error) {
+        if (
+          hasPersonalWrites &&
+          error instanceof ApiHttpError &&
+          error.code === PROFILE_RESTRICTED
+        ) {
+          profileRestricted = true;
+          revision = await readOwnProfileRevision(
+            request,
+            ctx,
+            missionaryRow.id,
+          );
+        } else {
+          throw error;
+        }
+      }
+    }
     if (Object.keys(missionaryUpdate).length > 0) {
       if (!scope)
         throw new ApiHttpError(
@@ -328,6 +356,13 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(
       {
         profile: serializeProfileResponse(profile, missionaryRow, revision),
+        ...(profileRestricted
+          ? {
+              code: PROFILE_RESTRICTED,
+              public_profile_notice:
+                "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.",
+            }
+          : {}),
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

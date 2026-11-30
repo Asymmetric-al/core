@@ -135,7 +135,7 @@ BEGIN
   PERFORM tenant_guard.lock_live_assignment(v_ctx,NULL);
   v_ministry := tenant_guard.own_ministry(v_ctx);
   IF NOT private.lock_profile_party(v_ctx.tenant_id,v_ministry) THEN
-    RAISE EXCEPTION 'This public profile is restricted' USING ERRCODE='42501';
+    RAISE EXCEPTION 'This public profile is restricted' USING ERRCODE='42501', HINT='profile_restricted';
   END IF;
   IF pg_catalog.length(p_story)>5000 OR pg_catalog.length(p_tagline)>280 OR pg_catalog.length(p_display_name)>240 THEN
     RAISE EXCEPTION 'Profile text is too long' USING ERRCODE='22023';

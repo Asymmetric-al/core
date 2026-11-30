@@ -5,6 +5,10 @@ import { commandClient } from "../posts/command-client";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
+export const PROFILE_RESTRICTED = "PROFILE_RESTRICTED";
+export const PROFILE_RESTRICTED_MESSAGE =
+  "Your public profile can’t be changed while a publication restriction is in place.";
+
 export type ProfileRevision = {
   id: string;
   story: string | null;
@@ -105,8 +109,20 @@ export async function submitProfileChanges(
       p_photo_asset_id: assetId,
     },
   );
-  if (error)
+  if (error) {
+    if (
+      error.code === "42501" &&
+      (error.hint === "profile_restricted" ||
+        error.message === "This public profile is restricted")
+    )
+      throw new ApiHttpError(
+        409,
+        PROFILE_RESTRICTED_MESSAGE,
+        undefined,
+        PROFILE_RESTRICTED,
+      );
     throw toApiHttpError(error, "Couldn’t submit this profile for review.");
+  }
   if (typeof data !== "string")
     throw new ApiHttpError(
       503,

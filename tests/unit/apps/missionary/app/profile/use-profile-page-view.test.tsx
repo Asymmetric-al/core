@@ -967,4 +967,43 @@ describe("useProfilePageView", () => {
     expect(result.current.notSetUp).toBe(true);
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  it("R8: saves personal fields and announces a restriction notice without making the page read-only", async () => {
+    const notice =
+      "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.";
+    const savedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        missionary: {
+          ...apiProfile.profile.missionary,
+          phone: "+1 555 0199",
+        },
+      },
+      code: "PROFILE_RESTRICTED",
+      public_profile_notice: notice,
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(jsonResponse(200, savedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      result.current.updateProfile("phone", "+1 555 0199");
+      result.current.updateProfile("bio", "Attempted update");
+    });
+
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.canWrite).toBe(true);
+    expect(result.current.profile.phone).toBe("+1 555 0199");
+    expect(result.current.publicProfileNotice).toBe(notice);
+    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
+    expect(toast.error).toHaveBeenCalledWith(notice);
+  });
 });

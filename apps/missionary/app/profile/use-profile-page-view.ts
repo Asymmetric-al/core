@@ -122,6 +122,7 @@ type ProfilePageViewModel = {
   isSaving: boolean;
   isWithdrawing: boolean;
   saveSuccess: boolean;
+  publicProfileNotice: string | null;
   previewMode: PreviewMode;
   setPreviewMode: (value: React.SetStateAction<PreviewMode>) => void;
   updateProfile: (field: keyof ProfileData, value: string) => void;
@@ -256,6 +257,9 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveCancelledRef = useRef(false);
   const submitPublicRef = useRef(false);
   const [notSetUpBySave, setNotSetUpBySave] = useState(false);
+  const [publicProfileNotice, setPublicProfileNotice] = useState<string | null>(
+    null,
+  );
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const withdrawInFlightRef = useRef(false);
   useLayoutEffect(() => {
@@ -364,6 +368,8 @@ export function useProfilePageView(): ProfilePageViewModel {
 
       let savedLatestRevision = false;
       let saveFailed = false;
+      let restrictedNotice: string | null = null;
+      setPublicProfileNotice(null);
 
       while (true) {
         saveQueuedRef.current = false;
@@ -423,7 +429,11 @@ export function useProfilePageView(): ProfilePageViewModel {
           finishSave(save, false);
           if (result.error.kind === "http" && result.error.status === 401)
             revokeRead();
-          if (result.error.kind === "http" && result.error.status === 403)
+          if (
+            result.error.kind === "http" &&
+            result.error.status === 403 &&
+            answeredCode(result.error.payload) !== "PROFILE_RESTRICTED"
+          )
             revokeWrite();
           if (
             result.error.kind === "network" &&
@@ -461,6 +471,8 @@ export function useProfilePageView(): ProfilePageViewModel {
         const saved = body?.profile
           ? mapApiProfileToProfileData(body.profile)
           : snapshot;
+        const notice = asString(body?.public_profile_notice);
+        if (notice) restrictedNotice = notice;
         queryClient.setQueryData<ProfileData | null>(["profile"], saved);
         originalProfileRef.current = saved;
         savedLatestRevision = finishSave(save, true);
@@ -475,7 +487,14 @@ export function useProfilePageView(): ProfilePageViewModel {
       saveAbortRef.current = null;
       setIsSaving(false);
 
-      if (savedLatestRevision && !saveFailed && !saveCancelledRef.current) {
+      if (restrictedNotice && !saveCancelledRef.current) {
+        setPublicProfileNotice(restrictedNotice);
+        toast.error(restrictedNotice);
+      } else if (
+        savedLatestRevision &&
+        !saveFailed &&
+        !saveCancelledRef.current
+      ) {
         setSaveSuccess(true);
         toast.success("Profile saved");
       }
@@ -567,6 +586,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     profileRef.current = originalProfileRef.current;
     discardDraft();
     setValidationErrors({});
+    setPublicProfileNotice(null);
     toast.info("Changes discarded");
   }, [discardDraft, setIsSaving, setValidationErrors]);
 
@@ -591,6 +611,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     isSaving: isSaving || retainedSaving,
     isWithdrawing,
     saveSuccess,
+    publicProfileNotice,
     previewMode,
     setPreviewMode,
     updateProfile,

@@ -215,6 +215,11 @@ export function ProfilePageClient() {
                 returnFocusTo={headerRef}
               />
             ) : null}
+            {vm.publicProfileNotice ? (
+              <p role="alert" className="text-sm text-destructive">
+                {vm.publicProfileNotice}
+              </p>
+            ) : null}
             <div className="grid gap-6 lg:grid-cols-12">
               <ProfileFormColumn
                 formId={formId}

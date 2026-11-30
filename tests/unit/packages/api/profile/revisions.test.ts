@@ -353,4 +353,54 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       },
     });
   });
+
+  it("R8: saves personal fields when a restricted missionary saves personal and public changes together and reports the restriction without 403", async () => {
+    state.rpcError = {
+      code: "42501",
+      hint: "profile_restricted",
+      message: "This public profile is restricted",
+    };
+
+    const mixed = await PATCH(
+      patchRequest({
+        displayName: "",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        bio: "Attempted story while restricted",
+        tagline: "",
+        location: "Chiang Mai",
+        phone: "+15559990000",
+        avatarUrl: null,
+        socialLinks: {},
+      }),
+    );
+    expect(mixed.status).toBe(200);
+    expect(state.missionaryPatches).toEqual([
+      {
+        phone: "+15559990000",
+        location: "Chiang Mai",
+        social_links: {},
+      },
+    ]);
+    const mixedBody = (await mixed.json()) as {
+      profile: { missionary: { phone: string } };
+      public_profile_notice?: string;
+      code?: string;
+    };
+    expect(mixedBody.profile.missionary.phone).toBe("+15559990000");
+    expect(mixedBody.code).toBe("PROFILE_RESTRICTED");
+    expect(mixedBody.public_profile_notice).toMatch(/public profile/i);
+    expect(mixedBody.public_profile_notice).toMatch(/restriction/i);
+
+    const publicOnly = await PATCH(
+      patchRequest({ bio: "Only public change while restricted" }),
+    );
+    expect(publicOnly.status).toBe(409);
+    const publicOnlyBody = (await publicOnly.json()) as {
+      error: string;
+      code?: string;
+    };
+    expect(publicOnlyBody.code).toBe("PROFILE_RESTRICTED");
+    expect(publicOnlyBody.error).toMatch(/public profile/i);
+  });
 });
