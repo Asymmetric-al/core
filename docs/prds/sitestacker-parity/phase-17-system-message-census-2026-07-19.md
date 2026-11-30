@@ -427,7 +427,7 @@ The following are intentionally outside the system-message catalog:
 ## Fresh-Build and Activation Semantics
 
 1. Catalog keys are code-governed and immutable in meaning. A material semantic change creates a successor key.
-2. The fresh-build target contains 42 keys after the 2026-11-30 founder amendment: 20 Target Live candidates, 22 Reserved (including `missionary_gift_received_v1` and `missionary_gift_reversed_v1`), and zero Retired.
+2. The fresh-build target contains 44 keys after the 2026-11-30 founder amendment: 20 Target Live candidates, 24 Reserved (`KEY-R01`–`KEY-R24`, including `missionary_gift_received_v1`, `missionary_gift_reversed_v1`, `missionary_recurring_paused_v1`, and `missionary_recurring_canceled_v1`), and zero Retired.
 3. Database projection or UI presence never makes a key Live. `is_active`, a legacy binding, a published template, a provider template, or a tenant toggle is insufficient.
 4. Reserved keys generate no tenant content row, binding, editor, preview, test send, readiness control, Phase 6 intent, provider submission, or product communication history.
 5. Target Live candidates also begin Reserved. Activation is per exact catalog/contract generation and requires the complete source, recipient, fact, publication, locale, layout, sender, reply, plan, retention, recovery, migration, security, accessibility, and end-to-end proof bundle.
@@ -445,14 +445,14 @@ For one recorded code SHA and catalog generation, CI must generate and hash:
 
 - the AST/import graph of every Resend SDK construction/send call and every production `sendEmail` import/caller;
 - every Phase 6 product intent producer, scheduled/background sender, Supabase Send Email Hook, provider webhook route, template/binding reader, history writer, and legacy queue row type;
-- the expanded 40-key manifest and generated trigger-binding projection;
+- the expanded 44-key manifest (20 Target Live + 24 Reserved, `KEY-R01`–`KEY-R24`) and generated trigger-binding projection;
 - canonical `phase17-runtime-census-closure@1`, containing every discovered
   `RUN-*` row in ascending numeric order as `{row_id, repository_anchor,
 symbol, observed_role, disposition, required_closure}`. `disposition` is one
   required enum value from **Census Row Vocabulary**, never prose, an array, or
   a slash-combined value;
 - canonical `phase17-obligation-exclusion-closure@1`, containing every
-  contiguous unique `OBL-001`–`OBL-041` row as
+  contiguous unique `OBL-001`–`OBL-045` row as
   `{row_id, product_meaning, source_owner_anchor, disposition,
 blocker_or_migration_rule, tenant_visibility}` plus every ordered Explicit
   Exclusion entry as `{ordinal, canonical_text}`;

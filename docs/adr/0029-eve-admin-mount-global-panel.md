@@ -61,3 +61,9 @@ headers, and #426 continues to own verified identity and session ownership.
 - Auth tests prove forwarded requests do not read ambient Next.js request state.
 - Admin/auth typecheck and lint, the production admin build, OpenSpec strict
   validation, and the repository CI preflight are required.
+
+## Amendments
+
+### 2026-11-30: Superseded for tenant Mission Control (ADR-0241)
+
+Superseded by [ADR-0241 — Product Eve is strictly an internal Asym platform-operator engineering bot](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) ([AL-2910](https://github.com/Asymmetric-al/core/issues/2910)). Product Eve MUST NOT be mounted inside tenant Mission Control or tenant Web Studio and MUST be restricted exclusively to Asym's internal operations host (`adopt-tenant-owned-domains` Ruling 4) for verified `authz.platform_operators` (`ADR-0228`). All tenant-facing AI belongs exclusively to `ADR-0099` and `ADR-0240`.

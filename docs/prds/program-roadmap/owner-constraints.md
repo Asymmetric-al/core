@@ -105,11 +105,12 @@ wealth screening and autonomous next-best-action are outside this phase.
   Balance Coverage, and Reserve Position remain independent. A tenant that
   does not use commitments or publish balances sees no empty or zero-valued
   cards. When the balance family is enabled, every authorized parallel
-  Finance-confirmed Field Account Balance is simultaneously discoverable,
+  live Field Account Balance (2026-11-30 founder ruling: approved gifts credit
+  the live balance immediately and gift reversals debit immediately, with no
+  provisional-vs-Finance-confirmed balance split) is simultaneously discoverable,
   separately ISO-labelled, and independently through-dated; there is no
   authoritative converted aggregate or selector-only discovery. The projection
-  may also show provisional support recorded since close,
-  next-compensation date/status/tenant-visible amount only from the exact
+  may also show next-compensation date/status/tenant-visible amount only from the exact
   Compensation Funding Plan Version, Compensation Funding Decision, External
   Compensation Result, and External Payment Occurrence safe projection,
   optional policy-derived ministry-expense capacity, and expense/reimbursement
@@ -357,12 +358,12 @@ define domain truth.
   Dromo): CSV/XLSX upload, deterministic mapping suggestions with
   tenant-confirmed remembered mappings, template generation from the live
   field catalog, in-grid validation with bulk fix-up, annotated error
-  downloads. A later AI enhancement must use Phase 40's suggestion ledger,
-  classification, evidence, and human-commit contract; imported PII never
-  leaves its governed boundary merely to improve mapping. Build-vs-embed is
-  settled by Phase 30 Q11: files are read inside Asym, with no hosted or
-  embedded importer service and no AI in v1 (Phase 30 Implementation
-  Decision 22; updated 2026-11-10).
+  downloads. A later AI enhancement must use Phase 40's `ADR-0240`
+  risk-tiered autonomy, dry-run/idempotency, classification, evidence, and
+  human-confirmation contract; imported PII never leaves its governed boundary
+  merely to improve mapping. Build-vs-embed is settled by Phase 30 Q11: files
+  are read inside Asym, with no hosted or embedded importer service and no AI
+  in v1 (Phase 30 Implementation Decision 22; updated 2026-11-10).
 - **Dry-run/preview**: exactly what would be created/updated/skipped/merged,
   per-row detail, before anything commits.
 - **Dedupe everywhere, consistently**: matching rules (exact/fuzzy per
@@ -1109,8 +1110,10 @@ only history.
 D45's initial-email family plan is not inherited. Local reminder presentation
 is required; every external reminder channel remains absent/not-applicable until
 separately admitted. D54 changes no runtime, key, manifest/census count, profile,
-plan, step, schema/RLS, OpenSpec, route, worker, telemetry, or UI now. Current
-counts remain 20 Target Live candidates and 20 Reserved keys.
+plan, step, schema/RLS, OpenSpec, route, worker, telemetry, or UI now. _(At D54
+adoption, counts were 20 Target Live candidates and 20 Reserved keys; the
+2026-11-30 two-tier missionary support-event amendment later expanded Reserved
+keys to 24, `KEY-R01`–`KEY-R24`.)_
 
 Phase 24 D55 preserves Tenant intent while making one unsafe timing-profile
 revision terminally non-executable. One append-only, irreversible, exact-profile
@@ -1146,7 +1149,9 @@ actor/evidence detail.
 
 D55 adds no runtime, key, profile, withdrawal row, manifest/census entry,
 plan/step, schema/RLS, OpenSpec, UI, flag, worker, telemetry, or automatic
-trigger. Current counts remain 20 Target Live candidates and 20 Reserved keys.
+trigger. _(At D55 adoption, counts were 20 Target Live candidates and 20
+Reserved keys; the 2026-11-30 two-tier missionary support-event amendment later
+expanded Reserved keys to 24, `KEY-R01`–`KEY-R24`.)_
 
 D25 ships complete without Phase 34. A later workflow may subscribe to an exact
 D25 occurrence, mirror a follow-up task, and invoke only an already permitted

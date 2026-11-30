@@ -164,7 +164,7 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-e1b7d57df548
 
 An AI assistant or external agent MUST act as a first-class attributed principal bounded strictly by the live authority intersection of its token scope, its delegating human owner's live permissions, and Core's permanent safety floors.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-d4fd86812d74fc68471a` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-b7ef8e70f66678909d78` MUST apply without exception.
 
 #### Scenario: An agent is asked or prompt-injected to act beyond its live boundary
 
@@ -239,9 +239,9 @@ Every clause in `openspec/contracts/platform-boundaries.md#contract-f95bdb79a8f1
 
 ### Requirement: Publication, Moderation, And Tenant-Controlled Release Boundaries
 
-Missionary-managed public content SHALL respect tenant-controlled publication boundaries even when it originates from the missionary surface or from Mission Control.
+Missionary-managed public and partner-scoped content SHALL respect tenant-controlled publication, privacy, and same-origin safety boundaries even when it originates from the missionary surface or from Mission Control.
 
-Every clause in `openspec/contracts/platform-boundaries.md#contract-556df1b7b0fe901d47f2` MUST apply without exception.
+Every clause in `openspec/contracts/platform-boundaries.md#contract-b9a922aba1ecb5b99d0f` MUST apply without exception.
 
 #### Scenario: A missionary content change would skip tenant-chosen approval or moderation
 

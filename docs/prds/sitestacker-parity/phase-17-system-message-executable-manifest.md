@@ -1408,9 +1408,15 @@ package. It contains:
 2. a product-obligation census covering the 41 dated categories in this PRD,
    with source citation, owning phase, stable key or intentional deferral,
    blocker, migration disposition, and tenant-visibility classification;
-3. the 40-key planning catalog: 20 Target Live candidates and 20 Reserved keys,
-   with zero Retired keys at the fresh-build target; all keys start Reserved in
-   runtime until proof-gated activation, and the two D44/D45 candidates
+3. the 44-key planning catalog after the 2026-11-30 two-tier missionary
+   support-event amendment: 20 Target Live candidates and 24 Reserved keys
+   (`KEY-R01`–`KEY-R24`, including `missionary_gift_received_v1`,
+   `missionary_gift_reversed_v1`, `missionary_recurring_paused_v1`, and
+   `missionary_recurring_canceled_v1` plus expanded `recurring_occurrence_missed_v1`
+   in-app + Resend email under Tier 1 tenant ceiling → Tier 2 missionary
+   per-event preferences), with zero Retired keys at the fresh-build target;
+   all keys start Reserved in runtime until proof-gated activation, and the two
+   D44/D45 candidates
    additionally require the complete access-governance source, preference,
    destination, email, and proof amendment above;
 4. current migration evidence for receipt/replacement, every contribution
