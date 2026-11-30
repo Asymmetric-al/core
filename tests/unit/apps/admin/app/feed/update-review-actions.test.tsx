@@ -759,6 +759,58 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       ).toBeTruthy();
     });
 
+    it("announces an earlier lost approval after the later rejection was refused", async () => {
+      const gate = Promise.withResolvers<void>();
+      const { faults } = stubServer();
+      faults.push({ wait: gate.promise, then: "dropped" }, "fail");
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Approve Clinic opens" }),
+      );
+      const dialog = await rejectWaiting();
+      await within(dialog).findByText(NOTHING_CHANGED);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      gate.resolve();
+      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    });
+
+    it("announces an earlier lost policy change after a later change was refused", async () => {
+      identity.capabilities.push("safety.restrict_publication");
+      const gate = Promise.withResolvers<void>();
+      const { faults, queue, sent } = stubServer();
+      faults.push({ wait: gate.promise, then: "dropped" }, "fail");
+      const save = async () => {
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Publication policy for Lee",
+          }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.change(
+          within(dialog).getByRole("textbox", { name: "Reason" }),
+          { target: { value: "Field review" } },
+        );
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Save policy" }),
+        );
+        return dialog;
+      };
+      mount();
+      await save();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      queue.waiting.id = "another-update";
+      await getQueryClient().invalidateQueries({ queryKey: ["moderation"] });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const dialog = await save();
+      await within(dialog).findByText(NOTHING_CHANGED);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      gate.resolve();
+      expect(
+        await screen.findByText(/Couldn’t confirm whether your change to Lee/),
+      ).toBeTruthy();
+    });
+
     it("lets only the latest decision sent on an update speak for it: an earlier approval lost after a later rejection was answered says nothing (fix round F5)", async () => {
       const gate = Promise.withResolvers<void>();
       const { faults, fetcher } = stubServer();
