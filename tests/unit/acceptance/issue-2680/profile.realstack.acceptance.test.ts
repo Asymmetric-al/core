@@ -215,7 +215,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       expect(await rows(donor, revision)).toHaveLength(1);
       expect(await uses(revision)).toEqual([{ asset_id: asset }]);
       const restrict = (safety: string, hide: boolean) =>
-        `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(safety)},'Cedar',${hide},'Safety review')`;
+        `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(safety)},'Cedar',${hide ? "true" : "null"},'Safety review')`;
       await act(admin, restrict("standard", false));
       await act(admin, restrict("sensitive", false));
       expect(await rows(donor, revision)).toHaveLength(1);
