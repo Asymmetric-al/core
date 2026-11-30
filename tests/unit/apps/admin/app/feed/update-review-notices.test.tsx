@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
@@ -378,3 +378,42 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     expect(unconfirmedAlerts()).toHaveLength(1);
   });
 });
+
+it.each([
+  ["Don’t approve Clinic opens", "Don’t approve", false],
+  ["Withdraw Term two begins", "Withdraw update", true],
+  ["Publication policy for Lee", "Save policy", false],
+] as const)(
+  "mounts the notice after the %s dialog releases the page",
+  async (trigger, submit, allPosts) => {
+    identity.capabilities.push("safety.restrict_publication");
+    const { faults } = stubServer();
+    faults.push("dropped");
+    mount();
+    await screen.findByText("Waiting update");
+    if (allPosts)
+      fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+    fireEvent.click(await screen.findByRole("button", { name: trigger }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Field review" },
+    });
+    const release = Promise.withResolvers<void>();
+    const reload = vi
+      .spyOn(getQueryClient(), "invalidateQueries")
+      .mockReturnValueOnce(release.promise);
+    try {
+      fireEvent.click(within(dialog).getByRole("button", { name: submit }));
+      await waitFor(() => expect(reload).toHaveBeenCalled());
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(screen.queryByText("Not confirmed")).toBeNull();
+    } finally {
+      release.resolve();
+      reload.mockRestore();
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Not confirmed",
+    );
+  },
+);
