@@ -267,8 +267,8 @@ describe("mission control automation schemas", () => {
     );
   });
 
-  it.each(["refund", "crm_repost"])(
-    "rejects unsupported %s contribution execution",
+  it.each(["refund", "crm_repost", "stripe_replay"])(
+    "rejects unsupported %s contribution execution (AL-2681 part C-2b fix round F1: stripe_replay is retired)",
     (actionType) => {
       expect(() =>
         automationRuleSchema.parse({
@@ -679,6 +679,61 @@ describe("mission control automation dashboard summary", () => {
       totalRules: 1,
       activeRules: 0,
       pausedRules: 1,
+      invalidRules: 0,
+    });
+  });
+
+  it("AL-2681 part C-2b fix round F1: quarantines a persisted Replay Stripe event rule, disabled, with a provider task in its place", async () => {
+    const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
+      mission_control_automation_rules: {
+        data: [
+          automationRuleRow({
+            id: "legacy_stripe_replay",
+            name: "Legacy Stripe replay",
+            enabled: true,
+            activation_status: "active",
+            actions: [
+              { kind: "contribution_action", actionType: "stripe_replay" },
+            ],
+          }),
+          automationRuleRow({
+            id: "mixed_stripe_replay",
+            name: "Mixed Stripe replay",
+            enabled: true,
+            activation_status: "active",
+            actions: [
+              { kind: "contribution_action", actionType: "stripe_replay" },
+              { kind: "contribution_action", actionType: "resend_receipt" },
+            ],
+          }),
+        ],
+      },
+      mission_control_automation_activity_logs: { data: [] },
+    });
+
+    const dashboard = await loadMissionControlAutomationDashboard({
+      supabaseAdmin,
+      tenantId: "tenant_1",
+    });
+
+    expect(dashboard.automationRules).toEqual([
+      expect.objectContaining({
+        id: "legacy_stripe_replay",
+        enabled: false,
+        activationStatus: "disabled",
+        actions: [{ kind: "create_task", issueType: "provider_failed" }],
+      }),
+      expect.objectContaining({
+        id: "mixed_stripe_replay",
+        enabled: false,
+        activationStatus: "disabled",
+        actions: [
+          { kind: "contribution_action", actionType: "resend_receipt" },
+        ],
+      }),
+    ]);
+    expect(dashboard.summary).toMatchObject({
+      activeRules: 0,
       invalidRules: 0,
     });
   });

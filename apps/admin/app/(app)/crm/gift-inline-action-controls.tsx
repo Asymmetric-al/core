@@ -51,6 +51,19 @@ function isCrmPostingAction(actionType: string): boolean {
   return CRM_POSTING_ACTION_TYPES.has(actionType);
 }
 
+const RETIRED_PIN_ACTION_TYPES = new Set(["stripe_replay"]);
+
+export function pinnableGiftRowActionEntries(
+  entries: CrmGiftInlineActionEntry[],
+  crmPostingSupported: boolean,
+): CrmGiftInlineActionEntry[] {
+  return entries.filter(
+    (entry) =>
+      !RETIRED_PIN_ACTION_TYPES.has(entry.actionType) &&
+      (crmPostingSupported || !isCrmPostingAction(entry.actionType)),
+  );
+}
+
 function normalizeCrmPostingEntry(
   entry: CrmGiftInlineActionEntry,
   crmPostingSupported: boolean,
@@ -121,8 +134,9 @@ export function GiftInlineActionControls({
     return null;
   }
 
-  const pinnableEntries = entries.filter(
-    (entry) => crmPostingSupported || !isCrmPostingAction(entry.actionType),
+  const pinnableEntries = pinnableGiftRowActionEntries(
+    entries,
+    crmPostingSupported,
   );
   const rowAction = resolved.actionType
     ? OPERATION_DEFINITIONS[resolved.actionType]

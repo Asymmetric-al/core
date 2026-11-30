@@ -940,29 +940,6 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/run_refunds/);
 
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.approve_corrections"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "stripe_replay",
-        reason: "Approved replay request",
-        confirmationToken: "confirm",
-        approvedRequestId: "request_replay",
-        payload: { stripeEventId: "evt_123" },
-        dependencies: {
-          validateApprovedCorrectionRequest,
-          replayStripeEvent: vi.fn(),
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/use_provider_actions/);
-
     expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
   });
 
@@ -1465,230 +1442,77 @@ describe("contribution operations action executor", () => {
     ).toEqual(["confirm", "confirm", "confirm"]);
   });
 
-  it("routes Stripe replay through a dedicated provider adapter and audit trail", async () => {
-    const replayStripeEvent = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "queued_for_replay",
-      referenceId: "evt_123",
-      errorMessage: "Replay queued for donor@example.com",
-      raw: { customerEmail: "donor@example.com" },
-    });
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
+  const RETIRED_REPLAY =
+    "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
+  it.each([
+    {
+      route: "a direct replay by provider-capable staff",
       actorCapabilities: ["contributions.use_provider_actions"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "stripe_replay",
-      reason: "Recover missing webhook",
-      confirmationToken: "confirm",
-      expectedRevision: "rev_replay",
-      payload: { stripeEventId: "evt_123" },
       approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        replayStripeEvent,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
+      extra: {},
+    },
+    {
+      route: "a replay that the default policy would send for approval",
+      actorCapabilities: [
+        "contributions.use_provider_actions",
+        "contributions.request_corrections",
+      ],
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      extra: {},
+    },
+    {
+      route: "an approved replay request being applied",
+      actorCapabilities: [
+        "contributions.use_provider_actions",
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      extra: { approvedRequestId: "request_replay" },
+    },
+    {
+      route: "a replay asked by request-only staff",
+      actorCapabilities: ["contributions.request_corrections"],
+      approvalPolicy: resolveCorrectionApprovalPolicy(null),
+      extra: {},
+    },
+  ])(
+    "AL-2681 part C-2b: refuses Replay Stripe event before any write: $route",
+    async ({ actorCapabilities, approvalPolicy, extra }) => {
+      const dependencies = {
+        replayStripeEvent: vi.fn(),
+        resolveReplayStripeEventId: vi.fn(),
+        validateApprovedCorrectionRequest: vi.fn(),
+        createCorrectionRequest: vi.fn(),
+        createCorrectionRecord: vi.fn(),
+        appendAuditEvent: vi.fn(),
+        sendCorrectionNotification: vi.fn(),
+        loadContributionDetail: vi.fn(),
+      };
 
-    expect(replayStripeEvent).toHaveBeenCalledWith({
-      contributionId: "donation_1",
-      expectedRevision: "rev_replay",
-      idempotencyKey: expect.stringMatching(
-        /^contribution-action\/tenant_1\/donation_1\/stripe_replay\/confirmation-[0-9a-f]{32}$/,
-      ),
-      payload: { stripeEventId: "evt_123" },
-      tenantId: "tenant_1",
-    });
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        correctionType: "stripe_replay",
-        providerOutcome: expect.objectContaining({
-          referenceId: "evt_123",
-          status: "queued_for_replay",
+      await expect(
+        executeContributionAction({
+          tenantId: "tenant_1",
+          actorProfileId: "profile_1",
+          actorPermissions: ["finance:manage_contributions"],
+          actorCapabilities,
+          sourceSurface: "contribution_hub",
+          contributionId: "donation_1",
+          actionType: "stripe_replay",
+          reason: "Recover missing webhook",
+          confirmationToken: "confirm",
+          payload: { stripeEventId: "evt_123" },
+          approvalPolicy,
+          ...extra,
+          dependencies: dependencies as never,
         }),
-      }),
-    );
-    const correctionProviderOutcome =
-      createCorrectionRecord.mock.calls[0]?.[0]?.providerOutcome;
+      ).rejects.toMatchObject({ status: 410, message: RETIRED_REPLAY });
 
-    expect(correctionProviderOutcome).not.toHaveProperty("raw");
-    expect(correctionProviderOutcome?.errorMessage).toBeNull();
-    expect(result.providerOutcome).not.toHaveProperty("raw");
-    expect(result.providerOutcome?.referenceId).toBe("evt_123");
-  });
-
-  it("allows Stripe replay dependencies to derive the provider event id server-side", async () => {
-    const replayStripeEvent = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "queued_for_replay",
-      referenceId: "evt_latest",
-    });
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.use_provider_actions"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "stripe_replay",
-      reason: "Recover missing webhook",
-      confirmationToken: "confirm",
-      payload: {},
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        replayStripeEvent,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(replayStripeEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contributionId: "donation_1",
-        payload: {},
-        tenantId: "tenant_1",
-      }),
-    );
-  });
-
-  it("rejects Stripe replay approval requests from request-only staff", async () => {
-    const replayStripeEvent = vi.fn();
-    const createCorrectionRequest = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.request_corrections"],
-        sourceSurface: "donor_crm_record",
-        contributionId: "donation_1",
-        actionType: "stripe_replay",
-        reason: "Recover missing webhook",
-        confirmationToken: "confirm",
-        payload: { stripeEventId: "evt_123" },
-        approvalPolicy: resolveCorrectionApprovalPolicy(null),
-        dependencies: {
-          replayStripeEvent,
-          createCorrectionRequest,
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/contributions\.use_provider_actions/);
-
-    expect(replayStripeEvent).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("routes provider-capable Stripe replay requests through approval under default policy", async () => {
-    const replayStripeEvent = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_8");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "stripe_replay",
-      reason: "Recover missing webhook",
-      confirmationToken: "confirm",
-      payload: { stripeEventId: "evt_123" },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        replayStripeEvent,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(replayStripeEvent).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: "stripe_replay",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/stripe_replay\/confirmation-[0-9a-f]{32}$/,
-        ),
-        payload: { stripeEventId: "evt_123" },
-      }),
-    );
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionRequestId).toBe("request_8");
-  });
-
-  it("freezes derived Stripe replay event ids when opening approval requests", async () => {
-    const replayStripeEvent = vi.fn();
-    const resolveReplayStripeEventId = vi.fn().mockResolvedValue("evt_frozen");
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_8");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "stripe_replay",
-      reason: "Recover missing webhook",
-      confirmationToken: "confirm",
-      payload: {},
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        replayStripeEvent,
-        resolveReplayStripeEventId,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(replayStripeEvent).not.toHaveBeenCalled();
-    expect(resolveReplayStripeEventId).toHaveBeenCalledWith({
-      tenantId: "tenant_1",
-      contributionId: "donation_1",
-      payload: {},
-    });
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: "stripe_replay",
-        payload: { stripeEventId: "evt_frozen" },
-      }),
-    );
-  });
+      for (const [name, dependency] of Object.entries(dependencies))
+        expect(dependency, name).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects refund approval requests from request-only staff", async () => {
     const refundContribution = vi.fn();
@@ -1809,27 +1633,6 @@ describe("contribution operations action executor", () => {
         },
       }),
     ).rejects.toThrow(/run_refunds/);
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: ["finance:manage_contributions"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "stripe_replay",
-        reason: "Recover missing webhook",
-        confirmationToken: "confirm",
-        payload: { stripeEventId: "evt_123" },
-        approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-        dependencies: {
-          replayStripeEvent: vi.fn(),
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/use_provider_actions/);
   });
 
   it("requires the CRM retry capability for staged gift retries", async () => {

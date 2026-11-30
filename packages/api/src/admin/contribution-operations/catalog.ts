@@ -186,11 +186,11 @@ export const OPERATION_DEFINITIONS: Record<
     actionType: "stripe_replay",
     title: "Replay provider webhook",
     description:
-      "Replays the stored provider event for technical recovery. Role-gated and audited.",
+      "Retired: stored Stripe events can no longer be replayed here. Record any change with a contribution correction.",
     category: "provider",
     riskCopy:
-      "Provider replay is a technical operation. It is idempotent and audited, but should only be used to recover missed events.",
-    downstreamEffects: ["The stored provider event is reprocessed."],
+      "The old payment webhook that processed stored events was retired, so this action is never available.",
+    downstreamEffects: [],
     requiresReason: true,
     requiresConfirmation: true,
     fields: [],

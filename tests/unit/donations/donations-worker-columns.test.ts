@@ -166,12 +166,8 @@ const donor: AuthContext = {
   isAuthenticated: true,
 };
 
-const request = (method: "GET", body?: object) =>
-  new NextRequest("http://localhost/api/donations", {
-    method,
-    headers: { "content-type": "application/json", "idempotency-key": "k-1" },
-    body: body && JSON.stringify(body),
-  });
+const request = (method: "GET") =>
+  new NextRequest("http://localhost/api/donations", { method });
 
 beforeEach(() => {
   s.auth = donor;

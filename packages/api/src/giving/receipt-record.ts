@@ -212,10 +212,7 @@ export interface RecordGiftReceiptResult {
 /**
  * Write exactly one immutable receipt record for a settled/settling gift.
  * Idempotent: a UNIQUE(donation_id) collision (Postgres 23505) means the
- * receipt already exists — re-read and return it rather than failing. This is
- * the function the money-path owner calls right after the donation advances in
- * `stripe/webhooks.ts` `updatePaymentIntentDonation` (see design note). It is
- * intentionally NOT wired into that protected file in this slice.
+ * receipt already exists — re-read and return it rather than failing.
  */
 export async function recordGiftReceipt(
   input: RecordGiftReceiptInput,

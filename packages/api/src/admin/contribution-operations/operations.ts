@@ -24,10 +24,6 @@ import { asString, isRecord } from "../../shared/json-coerce";
 import { isCountedIntake, loadGiftHolds } from "../../shared/line-based-gifts";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
-  loadStripeRawEventForReplay,
-  markStripeRawEventForReplay,
-} from "../../stripe/replay";
-import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
@@ -1769,23 +1765,4 @@ export async function applyContributionCorrection(input: {
     idempotentReplay: false,
     receiptOutcome,
   };
-}
-
-export async function replayStripeEventThroughContributionOperations(input: {
-  contributionId: string;
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  stripeEventId: string;
-}) {
-  const rawEvent = await loadStripeRawEventForReplay({
-    supabaseAdmin: input.supabaseAdmin,
-    donationId: input.contributionId,
-    stripeEventId: input.stripeEventId,
-    tenantId: input.tenantId,
-  });
-  await markStripeRawEventForReplay({
-    supabaseAdmin: input.supabaseAdmin,
-    rawEventId: rawEvent.id,
-  });
-  return rawEvent;
 }

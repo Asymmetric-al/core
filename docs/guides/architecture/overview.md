@@ -76,12 +76,15 @@ client-sent `x-asym-front-*` headers on every path it runs in both modes. With
 the switch on, each dashboard proxy refuses unstamped or mis-stamped requests
 with `403` (`no-store`) except on its own explicit decoded path allowlist:
 
-- Staff (`apps/admin`): `/api/health/migrations`, `/api/webhooks/stripe`,
-  `/api/webhooks/stripe-connect`, `/api/email/webhooks/resend`, `/api/inngest`,
-  `/eve/v1/github` (`STAFF_READ_ONLY_EXEMPT_PREFIXES` is empty after WP6 part
-  2a retired `/api/cms/public/*`).
-- Missionary (`apps/missionary`): `/api/health/migrations`,
-  `/api/webhooks/stripe`.
+- Staff (`apps/admin`): `/api/health/migrations`,
+  `/api/webhooks/stripe-connect`, `/api/webhooks/stripe-payment-events`,
+  `/api/email/webhooks/resend`, `/api/inngest`, `/eve/v1/github`
+  (`STAFF_READ_ONLY_EXEMPT_PREFIXES` is empty after WP6 part 2a retired
+  `/api/cms/public/*`).
+- Missionary (`apps/missionary`): `/api/health/migrations`.
+
+The legacy `/api/webhooks/stripe` left both lists, and the donor list below,
+when AL-2681 part C-2b retired it.
 
 Paths outside the dashboard proxy matchers still answer without a stamp while
 the switch is on: `/_next/*` (including `/_next/image`, ruling Q2; through the
@@ -125,8 +128,8 @@ double encoding, decoded dashboard prefixes, and malformed `.segments/` or
 `.rsc` transport forms get `404` `no-store`), maps valid Next.js per-segment
 prefetch (`.segments/<segment>.segment[.rsc]`) and leftover `.rsc` transport
 paths back to their target page path (with `/index` mapped to `/`), skips lookup
-only on the exact non-transport exempt paths (`/api/webhooks/stripe`,
-`/api/health`, `/api/health/migrations`, `/api/playwright-ready`), and otherwise
+only on the exact non-transport exempt paths (`/api/health`,
+`/api/health/migrations`, `/api/playwright-ready`), and otherwise
 performs one uncached `resolve_verified_host` lookup of the `host` header for
 `donor_account` (`active`, home) and `website` (`active`). Two kinds of request
 never reach the proxy and still answer on any name (owned by WP7): paths

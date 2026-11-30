@@ -204,7 +204,6 @@ describe("admin/contribution-operations/viewer-projection", () => {
       ),
     ).toBe(false);
 
-    // Provider operators keep the direct replay action regardless of policy.
     const operatorProjected = projectContributionDetailForViewer(
       makeDetail(),
       ["contributions.use_provider_actions"],
@@ -214,7 +213,11 @@ describe("admin/contribution-operations/viewer-projection", () => {
       operatorProjected.actionAvailability.find(
         (entry) => entry.actionType === "stripe_replay",
       ),
-    ).toMatchObject({ available: true });
+    ).toMatchObject({
+      available: false,
+      blockedReason:
+        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
+    });
     expect(
       operatorProjected.actionAvailability.some(
         (entry) =>
@@ -276,7 +279,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     const replayEntry = projected.actionAvailability.find(
       (entry) => entry.actionType === "stripe_replay",
     );
-    expect(replayEntry?.available).toBe(true);
+    expect(replayEntry?.available).toBe(false);
     expect(replayEntry?.riskLevel).toBe("high");
   });
 
@@ -293,7 +296,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     });
   });
 
-  it("blocks webhook replay with a clear reason when no provider events exist", () => {
+  it("blocks webhook replay in the retirement words when no provider events exist (AL-2681 part C-2b)", () => {
     const detail = makeDetail();
     detail.payment.stripe.paymentIntentId = null;
     detail.payment.stripe.chargeId = null;
@@ -307,10 +310,12 @@ describe("admin/contribution-operations/viewer-projection", () => {
       (entry) => entry.actionType === "stripe_replay",
     );
     expect(replayEntry?.available).toBe(false);
-    expect(replayEntry?.blockedReason).toMatch(/no provider payment events/i);
+    expect(replayEntry?.blockedReason).toBe(
+      "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
+    );
   });
 
-  it("allows webhook replay when only a charge id is available", () => {
+  it("links the charge-only dashboard while webhook replay stays retired (AL-2681 part C-2b)", () => {
     const detail = makeDetail();
     detail.payment.stripe.paymentIntentId = null;
     detail.payment.stripe.chargeId = "ch_only";
@@ -323,7 +328,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     const replayEntry = projected.actionAvailability.find(
       (entry) => entry.actionType === "stripe_replay",
     );
-    expect(replayEntry?.available).toBe(true);
+    expect(replayEntry?.available).toBe(false);
     expect(projected.providerProof?.dashboardUrls).toMatchObject({
       paymentIntent: null,
       charge: "https://dashboard.stripe.com/charges/ch_only",

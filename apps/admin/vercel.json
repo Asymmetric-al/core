@@ -13,10 +13,6 @@
   },
   "rewrites": [
     {
-      "source": "/api/webhooks/stripe",
-      "destination": "/admin/api/webhooks/stripe"
-    },
-    {
       "source": "/api/webhooks/stripe-connect",
       "destination": "/admin/api/webhooks/stripe-connect"
     },

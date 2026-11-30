@@ -10,7 +10,7 @@ import {
   url,
 } from "./identity-keys.postgrest-fixture";
 
-const PEOPLE = ["worker", "other", "split"] as const;
+const PEOPLE = ["worker", "split"] as const;
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, service].some(Boolean))(
@@ -20,12 +20,10 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
     const k = Object.fromEntries(
       [
         "pWorker",
-        "pOther",
         "pTo",
         "worker",
         "to",
         "dWorker",
-        "dOther",
         "pSplitLink",
         "pSplitOwn",
         "dSplit",
@@ -131,16 +129,16 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
             [randomUUID(), user[who], TA],
           );
         await db.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $4, 'Worker'), ($2, $4, 'Other'), ($3, $4, 'Recipient')",
-          [k.pWorker, k.pOther, k.pTo, TA],
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Worker'), ($2, $3, 'Recipient')",
+          [k.pWorker, k.pTo, TA],
         );
         await db.query(
           "insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $4, $5, $3), ($2, $3, $6, null, $3)",
           [k.worker, k.to, TA, k.pWorker, user.worker, k.pTo],
         );
         await db.query(
-          "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $3, $4, null, 'Worker as donor', null), ($2, $3, $5, $6, 'Other donor', null)",
-          [k.dWorker, k.dOther, TA, k.pWorker, k.pOther, user.other],
+          "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, null, 'Worker as donor', null)",
+          [k.dWorker, TA, k.pWorker],
         );
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Split linked'), ($2, $3, 'Split own')",

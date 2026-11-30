@@ -556,6 +556,16 @@ source_site)` admits a website ask only on an active Site's website name
     Stripe.js stubbed at the network, and no Stripe key reaches their
     server; Level 2 (`bun run proof:giving:stripe-test`) runs only by hand,
     refuses a live key before any call, and is named by no workflow.
+67. **What retires in part C.** Part C-2a deletes `POST /api/donations`,
+    GraphQL `createDonation`, the outbox route and worker, the saga writers
+    and the saga recovery job; part C-2b deletes the legacy
+    `/api/webhooks/stripe` route on all three apps with its webhook module,
+    pledge writer, event store, replay loader and Stripe event job, and
+    Mission Control's "Replay Stripe event" action refuses before any write.
+    The payment-event destination's apply answers `ignored_type` for invoice
+    and subscription events and names no pledge (NB-02); the legacy refund lookup reads
+    only the organization's own `legacy_header` gifts (record 955). The
+    legacy SQL stays callable until WP8b's contract step.
 
 ## Pins moved (D-18), each with the reason in the edited title
 

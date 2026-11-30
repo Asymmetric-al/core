@@ -570,7 +570,10 @@ describe("on: the configuration's redirects answer only after the name is admitt
   );
 
   it("answers an exempt path at either slash form before the lookup (guard)", async () => {
-    for (const path of ["/api/webhooks/stripe", "/api/webhooks/stripe/"]) {
+    for (const path of [
+      "/api/webhooks/stripe-payment-events",
+      "/api/webhooks/stripe-payment-events/",
+    ]) {
       const request = new NextRequest(`${ADMIN_INTERNAL}/admin${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },

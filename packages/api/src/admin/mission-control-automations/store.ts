@@ -42,31 +42,37 @@ function toActivationStatus(value: unknown): AutomationActivationStatus {
   return "draft";
 }
 
+const RETIRED_AUTOMATION_ACTION_TASKS: Record<string, string> = {
+  crm_repost: "crm_post_failed",
+  stripe_replay: "provider_failed",
+};
+
+function retiredAutomationActionTask(action: unknown): string | null {
+  if (!isRecord(action) || action.kind !== "contribution_action") return null;
+  const actionType = asString(action.actionType);
+  return actionType
+    ? (RETIRED_AUTOMATION_ACTION_TASKS[actionType] ?? null)
+    : null;
+}
+
 function normalizePersistedAutomationActions(value: unknown): {
   actions: unknown[];
-  retiredCrmRepostRemoved: boolean;
+  retiredActionRemoved: boolean;
 } {
   const rawActions = Array.isArray(value) ? value : [];
-  let retiredCrmRepostRemoved = false;
-  const actions = rawActions.filter((action) => {
-    const retiredCrmRepost =
-      isRecord(action) &&
-      action.kind === "contribution_action" &&
-      action.actionType === "crm_repost";
+  const retiredTasks = rawActions
+    .map(retiredAutomationActionTask)
+    .filter((task): task is string => task !== null);
+  const actions = rawActions.filter(
+    (action) => retiredAutomationActionTask(action) === null,
+  );
+  const [firstRetiredTask] = retiredTasks;
 
-    if (retiredCrmRepost) {
-      retiredCrmRepostRemoved = true;
-      return false;
-    }
-
-    return true;
-  });
-
-  if (retiredCrmRepostRemoved && actions.length === 0) {
-    actions.push({ kind: "create_task", issueType: "crm_post_failed" });
+  if (firstRetiredTask && actions.length === 0) {
+    actions.push({ kind: "create_task", issueType: firstRetiredTask });
   }
 
-  return { actions, retiredCrmRepostRemoved };
+  return { actions, retiredActionRemoved: retiredTasks.length > 0 };
 }
 
 function toAutomationRule(row: JsonRecord): AutomationRule {
@@ -80,10 +86,10 @@ function toAutomationRule(row: JsonRecord): AutomationRule {
     conditions: Array.isArray(row.conditions) ? row.conditions : [],
     actions: normalizedActions.actions,
     runMode: asString(row.run_mode) ?? "automatic",
-    enabled: normalizedActions.retiredCrmRepostRemoved
+    enabled: normalizedActions.retiredActionRemoved
       ? false
       : row.enabled === true,
-    activationStatus: normalizedActions.retiredCrmRepostRemoved
+    activationStatus: normalizedActions.retiredActionRemoved
       ? "disabled"
       : toActivationStatus(row.activation_status),
   });
