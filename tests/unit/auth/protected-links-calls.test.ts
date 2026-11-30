@@ -23,7 +23,10 @@ import {
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
+  finishAddressChange,
+  issueAddressChange,
   nameHomeGeneration,
+  recordAddressChange,
   issueInvitationLink,
   openProtectedLanding,
   pressProtectedLink,
@@ -436,5 +439,146 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
     await expect(nameHomeGeneration(7, "staff")).rejects.toBeInstanceOf(
       ProtectedLinksUnavailableError,
     );
+  });
+});
+
+describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
+  const side = (fill: number) => ({
+    selector: String.fromCharCode(97 + fill).repeat(43),
+    verifierDigest: Buffer.alloc(32, fill),
+    sealed: Buffer.from(`sealed-${fill}`),
+  });
+
+  it("issues one request of two links by the name's generation, the login and both addresses", async () => {
+    admin.answer = {
+      issued: true,
+      host: "a.example.test",
+      expires_at: "2026-12-01T00:00:00Z",
+    };
+    expect(
+      await issueAddressChange({
+        nameGeneration: 7,
+        surface: "staff",
+        userId: "user-1",
+        currentEmail: "old@example.test",
+        newEmail: "new@example.test",
+        current: side(1),
+        fresh: side(2),
+        lifetimeSeconds: 3600,
+      }),
+    ).toEqual({ host: "a.example.test", expiresAt: "2026-12-01T00:00:00Z" });
+    expect(admin.calls[0]).toEqual([
+      "issue_address_change",
+      {
+        p_name_generation: 7,
+        p_surface: "staff",
+        p_user_id: "user-1",
+        p_current_email: "old@example.test",
+        p_new_email: "new@example.test",
+        p_current_selector: side(1).selector,
+        p_current_verifier_digest: hex(side(1).verifierDigest),
+        p_current_sealed: hex(side(1).sealed),
+        p_new_selector: side(2).selector,
+        p_new_verifier_digest: hex(side(2).verifierDigest),
+        p_new_sealed: hex(side(2).sealed),
+        p_lifetime_seconds: 3600,
+      },
+    ]);
+    admin.answer = { issued: false };
+    expect(
+      await issueAddressChange({
+        nameGeneration: 7,
+        surface: "staff",
+        userId: "user-1",
+        currentEmail: "old@example.test",
+        newEmail: "new@example.test",
+        current: side(1),
+        fresh: side(2),
+        lifetimeSeconds: 3600,
+      }),
+    ).toBeNull();
+  });
+
+  it("records a side by its landing and reads each answer; a ready answer carries its request and the request's new address", async () => {
+    admin.answer = {
+      status: "ready",
+      request_id: "request-1",
+      new_email: "new@example.test",
+    };
+    expect(
+      await recordAddressChange(KEY, "address_change_new", "user-1"),
+    ).toEqual({
+      status: "ready",
+      requestId: "request-1",
+      newEmail: "new@example.test",
+    });
+    expect(admin.calls[0]).toEqual([
+      "record_address_change",
+      {
+        ...LANDING_ARGS,
+        p_kind: "address_change_new",
+        p_recipient_user_id: "user-1",
+      },
+    ]);
+    for (const status of ["waiting", "declined", "refused"]) {
+      admin.answer = { status };
+      expect(
+        await recordAddressChange(KEY, "address_change_current", "user-1"),
+      ).toEqual({ status });
+    }
+    admin.answer = { status: "ready", request_id: "request-1" };
+    await expect(
+      recordAddressChange(KEY, "address_change_new", "user-1"),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    admin.answer = { status: "something" };
+    expect(
+      await recordAddressChange(KEY, "address_change_new", "user-1"),
+    ).toEqual({ status: "refused" });
+  });
+
+  it("finishes a recorded request as applied or declined", async () => {
+    for (const status of ["applied", "declined", "refused"]) {
+      admin.answer = { status };
+      expect(
+        await finishAddressChange(
+          KEY,
+          "address_change_new",
+          "user-1",
+          "request-1",
+          status === "applied",
+        ),
+      ).toBe(status);
+    }
+    expect(admin.calls[0]).toEqual([
+      "finish_address_change",
+      {
+        ...LANDING_ARGS,
+        p_kind: "address_change_new",
+        p_recipient_user_id: "user-1",
+        p_request_id: "request-1",
+        p_applied: true,
+      },
+    ]);
+  });
+
+  it("answers the login a sealable link was issued for", async () => {
+    admin.answer = {
+      status: "sealable",
+      kind: "address_change_new",
+      surface: "staff",
+      recipient_user_id: "user-1",
+      sealed_credential: Buffer.from("sealed").toString("base64"),
+    };
+    expect(
+      await pressProtectedLink({
+        selector: SELECTOR,
+        surface: "staff",
+        verifierDigest: FRESH,
+        nameGeneration: 7,
+        existingLandingDigest: null,
+        newLandingDigest: LANDING,
+        landingSealed: null,
+      }),
+    ).toMatchObject({ status: "sealable", recipientUserId: "user-1" });
   });
 });

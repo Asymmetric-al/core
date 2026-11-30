@@ -85,6 +85,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       "generateProviderToken",
       "isAuthLinkKeyConfigured",
       "redeemProviderToken",
+      "setLoginAddress",
       "visitorForwardingFetch",
     ]);
   });
@@ -362,5 +363,68 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     expect(calls[3].headers.get("apikey")).toBe(PUBLIC_KEY);
 
     expect(links.visitorForwardingFetch(null)).toBeUndefined();
+  });
+});
+
+const addressBody = z
+  .object({ email: z.string(), email_confirm: z.literal(true) })
+  .strict();
+
+describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
+  it("sets a login's address by the provider's admin update with the secret key, confirmed so the provider sends no mail of its own, forwarding no visitor", async () => {
+    const calls = stubProvider(() =>
+      json(200, { id: USER_ID, email: "next@example.test" }),
+    );
+    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
+      "changed",
+    );
+    expect(calls).toHaveLength(1);
+    const call = calls[0]!;
+    expect(call.method).toBe("PUT");
+    expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/users/${USER_ID}`);
+    expect(addressBody.parse(call.body)).toEqual({
+      email: "next@example.test",
+      email_confirm: true,
+    });
+    expect(call.headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    expect(call.headers.get("apikey")).toBe(SECRET);
+    expect(call.headers.get("sb-forwarded-for")).toBeNull();
+  });
+
+  it("answers taken for an address another login has, refused for any other refusal, and unavailable for an outage or an answer that does not show the change", async () => {
+    stubProvider(() =>
+      json(422, { code: 422, error_code: "email_exists", msg: "exists" }),
+    );
+    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
+      "taken",
+    );
+    stubProvider(() => json(400, { error_code: "validation_failed" }));
+    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
+      "refused",
+    );
+    for (const answer of [
+      json(503, {}),
+      json(401, { message: "Invalid API key" }),
+      json(200, { id: USER_ID, email: "old@example.test" }),
+      json(200, { id: "another", email: "next@example.test" }),
+      json(200, { id: USER_ID }),
+    ]) {
+      stubProvider(() => answer.clone());
+      expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
+        "unavailable",
+      );
+    }
+  });
+
+  it("calls nothing for a login that is not an identifier, or without the key", async () => {
+    const calls = stubProvider(() => json(200, {}));
+    expect(
+      await links.setLoginAddress("../settings", "next@example.test"),
+    ).toBe("refused");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
+      "unavailable",
+    );
+    expect(calls).toEqual([]);
   });
 });

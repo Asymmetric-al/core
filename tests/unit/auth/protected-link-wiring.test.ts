@@ -40,6 +40,8 @@ const APPS = {
     config: () => import("../../../apps/admin/next.config"),
     link: () => import("../../../apps/admin/app/auth/link/[selector]/route"),
     recovery: () => import("../../../apps/admin/app/api/auth/recovery/route"),
+    emailChange: () =>
+      import("../../../apps/admin/app/api/auth/email-change/route"),
   },
   missionary: {
     proxy: () => import("../../../apps/missionary/proxy"),
@@ -48,12 +50,16 @@ const APPS = {
       import("../../../apps/missionary/app/auth/link/[selector]/route"),
     recovery: () =>
       import("../../../apps/missionary/app/api/auth/recovery/route"),
+    emailChange: () =>
+      import("../../../apps/missionary/app/api/auth/email-change/route"),
   },
   donor: {
     proxy: () => import("../../../apps/donor/proxy"),
     config: () => import("../../../apps/donor/next.config"),
     link: () => import("../../../apps/donor/app/auth/link/[selector]/route"),
     recovery: () => import("../../../apps/donor/app/api/auth/recovery/route"),
+    emailChange: () =>
+      import("../../../apps/donor/app/api/auth/email-change/route"),
   },
 } as const;
 
@@ -148,6 +154,16 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
       expect(route.HEAD).toBe(shared.HEAD);
       expect(route.POST).toBe(shared.POST);
       expect(ask.POST).toBe(asking.POST);
+    },
+  );
+
+  it.each(["admin", "missionary", "donor"] as const)(
+    "the %s app mounts the change of e-mail request from Core's shared handler (N4 2c, ruling D3)",
+    async (app) => {
+      const route = await APPS[app].emailChange();
+      const shared =
+        await import("../../../packages/api/src/auth/email-change-request");
+      expect(route.POST).toBe(shared.POST);
     },
   );
 
