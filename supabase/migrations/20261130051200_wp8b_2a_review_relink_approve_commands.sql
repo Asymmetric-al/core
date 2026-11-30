@@ -511,7 +511,7 @@ BEGIN
 
   v_payload := pg_catalog.jsonb_build_object(
     'staged_gift_id', p_staged_gift_id,
-    'expected_updated_at', p_expected_updated_at,
+    'expected_updated_at', p_expected_updated_at AT TIME ZONE 'UTC',
     'plan', v_plan,
     'reason', v_reason
   );
@@ -747,7 +747,7 @@ BEGIN
   v_payload := pg_catalog.jsonb_build_object(
     'staged_gift_id', p_staged_gift_id,
     'donor_id', p_donor_id,
-    'expected_updated_at', p_expected_updated_at,
+    'expected_updated_at', p_expected_updated_at AT TIME ZONE 'UTC',
     'reason', v_reason
   );
   v_digest := pg_catalog.encode(
@@ -917,7 +917,7 @@ BEGIN
   v_key := p_idempotency_key::TEXT;
   v_payload := pg_catalog.jsonb_build_object(
     'staged_gift_id', p_staged_gift_id,
-    'expected_updated_at', p_expected_updated_at,
+    'expected_updated_at', p_expected_updated_at AT TIME ZONE 'UTC',
     'reason', v_reason
   );
   v_digest := pg_catalog.encode(

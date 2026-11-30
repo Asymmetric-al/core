@@ -1703,7 +1703,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, gift.id, rev0, idemKey, "Different payload in NY"],
         );
         expect(conflictNy.ok).toBe(false);
-        expect(conflictNy.code).toBe("23514");
+        expect(conflictNy.code).toBe("23505");
         expect(conflictNy.message).toBe("approve_idempotency_key_conflict");
       }));
   },

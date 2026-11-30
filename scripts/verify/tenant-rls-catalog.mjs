@@ -645,7 +645,7 @@ select jsonb_build_object(
       'has_when', (t.tgqual is not null),
       'deferrable', t.tgdeferrable,
       'definition', pg_get_triggerdef(t.oid),
-      'function', tf.oid::regprocedure::text,
+      'function', format('%I.%I(%s)', tfn.nspname, tf.proname, pg_get_function_identity_arguments(tf.oid)),
       'function_owner', pr.rolname,
       'function_language', pl.lanname,
       'function_search_path', (select substr(cfg, 13) from unnest(tf.proconfig) cfg where cfg like 'search_path=%' limit 1),
@@ -654,6 +654,7 @@ select jsonb_build_object(
     from pg_trigger t
     join posted_identities pi on pi.oid = t.tgrelid
     join pg_proc tf on tf.oid = t.tgfoid
+    join pg_namespace tfn on tfn.oid = tf.pronamespace
     join pg_roles pr on pr.oid = tf.proowner
     join pg_language pl on pl.oid = tf.prolang
     where pi.canonical is not null

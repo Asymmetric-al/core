@@ -257,7 +257,11 @@ CREATE TABLE public.posted_gifts (
   CONSTRAINT posted_gifts_eligibility_reason_check
     CHECK (
       (receipt_eligibility = 'eligible' AND receipt_ineligibility_reason IS NULL)
-      OR (receipt_eligibility <> 'eligible' AND receipt_ineligibility_reason = receipt_eligibility)
+      OR (
+        receipt_eligibility <> 'eligible'
+        AND receipt_ineligibility_reason IS NOT NULL
+        AND receipt_ineligibility_reason = receipt_eligibility
+      )
     ),
   CONSTRAINT posted_gifts_auto_version_check
     CHECK (
