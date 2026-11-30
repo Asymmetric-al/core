@@ -3020,3 +3020,129 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
     );
   });
 });
+
+describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs to the terms on the page, and Escape is heard from every gift control (B2, B3, B4)", () => {
+  const paidPause: Answer = {
+    status: 200,
+    body: {
+      repeatCheck: {
+        state: "paid",
+        priorAmountCents: 2500,
+        minutesAgo: 5,
+        amountCents: 2500,
+      },
+    },
+  };
+  const region = () => screen.queryByRole("region", { name: /earlier gift/i });
+
+  async function ready() {
+    render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+  }
+
+  async function signedInGive() {
+    await ready();
+    fireEvent.click(giveButton());
+    return screen.findByRole("region", { name: /earlier gift/i });
+  }
+
+  function gateFirstDonate() {
+    const original = globalThis.fetch;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const state = { calls: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/donate") return original(url, init);
+        state.calls += 1;
+        const first = state.calls === 1;
+        const response = await original(url, init);
+        if (first) await gate;
+        return response;
+      }),
+    );
+    return { open: () => open(), state };
+  }
+
+  it("B2: while Give again's card step is awaited, Stop and Escape are inert and say nothing; the gift then goes on with the decision on its key", async () => {
+    donateAnswers = [paidPause, created()];
+    const panel = await signedInGive();
+    const again = within(panel).getByRole("button", {
+      name: /^Give \$25(\.00)? again$/,
+    });
+    await waitFor(() => expect(again).not.toHaveProperty("disabled", true));
+    let release: (value: unknown) => void = () => undefined;
+    stripe.submit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }) as never,
+    );
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(region()?.getAttribute("aria-busy")).toBe("true"),
+    );
+    const stop = within(region()!).getByRole("button", {
+      name: "Don't give again",
+    });
+    expect(stop).toHaveProperty("disabled", true);
+    fireEvent.click(stop);
+    fireEvent.keyDown(region()!, { key: "Escape" });
+    expect(screen.queryByText(CHECKOUT_WORDS.repeatStopped)).toBeNull();
+    expect(region()).not.toBeNull();
+    release({});
+    await screen.findByText("Your gift was received.");
+    expect(donates()).toHaveLength(2);
+    expect(donates()[1]!.body).toMatchObject({
+      key: donates()[0]!.body.key,
+      repeatDecision: "confirmed_repeat",
+    });
+    expect(screen.queryByText(CHECKOUT_WORDS.repeatStopped)).toBeNull();
+  });
+
+  for (const change of ["an amount edited", "a switch to give as a guest"])
+    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, and the first key and its lock are let go`, async () => {
+      const gated = gateFirstDonate();
+      donateAnswers = [paidPause];
+      await ready();
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(gated.state.calls).toBe(1));
+      const key = String(donates()[0]!.body.key);
+      if (change === "an amount edited")
+        typeInto(screen.getByLabelText("Amount (USD)"), "50");
+      else
+        fireEvent.click(
+          screen.getByRole("button", { name: "Give as a guest instead" }),
+        );
+      gated.open();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(region()).toBeNull();
+      await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+      await waitFor(() => expect(pageLocks.held.size).toBe(0));
+      expect(stripe.confirms).toEqual([]);
+    });
+
+  for (const field of ["checkout-amount", "checkout-cover"])
+    it(`B4: Escape with focus on #${field} stops the open prompt`, async () => {
+      donateAnswers = [paidPause];
+      await signedInGive();
+      const key = String(donates()[0]!.body.key);
+      const target = document.getElementById(field)!;
+      expect(target).toBeTruthy();
+      target.focus();
+      fireEvent.keyDown(target, { key: "Escape" });
+      await screen.findByText(CHECKOUT_WORDS.repeatStopped);
+      await waitFor(() => expect(region()).toBeNull());
+      await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+    });
+});
