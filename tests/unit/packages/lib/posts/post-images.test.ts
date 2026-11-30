@@ -6,6 +6,7 @@ import {
   normalizeStoredPostContent,
   withholdPostImages,
 } from "../../../../../packages/lib/posts/link-policy";
+import { UPDATE_IMAGE_FIXTURES } from "../../../acceptance/issue-2680/update-image-fixtures";
 
 const { DOMParser } = new JSDOM().window;
 
@@ -173,6 +174,23 @@ describe("an image element cannot be put back together by removing one (issue 28
       expect(
         new DOMParser().parseFromString(once, "text/html").body.textContent,
       ).toContain("Old");
+    },
+  );
+});
+
+describe("item 41 (R5): TypeScript and SQL agree on rendered image nodes", () => {
+  const ASSET = "11111111-1111-4111-8111-111111111111";
+  const DECOY = "22222222-2222-4222-8222-222222222222";
+
+  it.each(UPDATE_IMAGE_FIXTURES)(
+    "extracts only rendered content image nodes for $label",
+    (fixture) => {
+      const seen: string[] = [];
+      withholdPostImages(fixture.content(ASSET, DECOY), (path) => {
+        seen.push(path.replace(/^\/api\/media\//, ""));
+        return path;
+      });
+      expect(seen).toEqual(fixture.expected(ASSET, DECOY));
     },
   );
 });

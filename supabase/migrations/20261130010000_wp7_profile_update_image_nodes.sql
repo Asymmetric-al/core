@@ -19,18 +19,37 @@ IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  WITH addresses(value) AS (
-    SELECT src #>> '{}'
-      FROM pg_catalog.jsonb_path_query(
-        CASE WHEN p_content IS JSON OBJECT THEN p_content::JSONB END,
-        'strict $.**?(@.type == "image").attrs.src', '{}', true
-      ) AS src
+  WITH RECURSIVE nodes(node) AS (
+    SELECT child
+      FROM (
+        SELECT CASE WHEN p_content IS JSON OBJECT THEN p_content::JSONB END AS doc
+      ) AS root
+      CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(root.doc -> 'content') AS child
+     WHERE root.doc ->> 'type' = 'doc'
+       AND pg_catalog.jsonb_typeof(root.doc -> 'content') = 'array'
+    UNION ALL
+    SELECT child
+      FROM nodes
+      CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(nodes.node -> 'content') AS child
+     WHERE pg_catalog.jsonb_typeof(nodes.node) = 'object'
+       AND nodes.node ->> 'type' IS DISTINCT FROM 'image'
+       AND pg_catalog.jsonb_typeof(nodes.node -> 'content') = 'array'
+  ),
+  addresses(value) AS (
+    SELECT nodes.node -> 'attrs' ->> 'src'
+      FROM nodes
+     WHERE pg_catalog.jsonb_typeof(nodes.node) = 'object'
+       AND nodes.node ->> 'type' = 'image'
+       AND pg_catalog.jsonb_typeof(nodes.node -> 'attrs') = 'object'
+       AND pg_catalog.jsonb_typeof(nodes.node -> 'attrs' -> 'src') = 'string'
     UNION ALL
     SELECT item ->> 'url'
       FROM pg_catalog.jsonb_array_elements(
         CASE WHEN pg_catalog.jsonb_typeof(p_media) = 'array' THEN p_media ELSE '[]'::JSONB END
       ) AS item
-     WHERE item ->> 'type' = 'image'
+     WHERE pg_catalog.jsonb_typeof(item) = 'object'
+       AND item ->> 'type' = 'image'
+       AND pg_catalog.jsonb_typeof(item -> 'url') = 'string'
   )
   SELECT COALESCE(pg_catalog.array_agg(DISTINCT capture[1]::UUID), '{}'::UUID[])
     FROM addresses

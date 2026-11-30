@@ -17,6 +17,7 @@ import {
   withdrawOwnSql,
   withdrawSql,
 } from "./harness";
+import { UPDATE_IMAGE_FIXTURES } from "./update-image-fixtures";
 
 import type { Ids, Who } from "./harness";
 
@@ -998,6 +999,54 @@ describe.skipIf(!ADMIN_URL)(
         expect(r.rows).toEqual([
           { user_id: id.UM2, display_name: "Cedar", avatar_url: null },
         ]);
+      }));
+
+    it("item 41 (R5): SQL counts only rendered image nodes in content arrays, never image-typed objects in attrs, marks or other keys, so a waiting profile photo hidden in attrs is never recorded or served", () =>
+      inSavepoint(async () => {
+        for (const fixture of UPDATE_IMAGE_FIXTURES) {
+          const { rows } = await db.query(
+            "select authz.ministry_update_asset_ids($1, '[]'::jsonb) as ids",
+            [fixture.content(id.mA, id.mB)],
+          );
+          expect(rows[0].ids, fixture.label).toEqual(
+            fixture.expected(id.mA, id.mB),
+          );
+        }
+
+        const waitingPhoto = await ownImage();
+        const submittedProfile = await act(
+          missionary,
+          `select public.submit_profile_revision(${lit(id.TA)}, 'Waiting story', 'Serving', 'Field Name', ${lit(waitingPhoto)}) as id`,
+        );
+        expect(submittedProfile.code, submittedProfile.message).toBeNull();
+        expect(await served(follower, waitingPhoto)).toBe(false);
+
+        const crafted = JSON.stringify({
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              attrs: {
+                x: {
+                  type: "image",
+                  attrs: { src: `/api/media/${waitingPhoto}` },
+                },
+              },
+              content: [{ type: "text", text: "Pray for our team" }],
+            },
+          ],
+        });
+        const update = await act(
+          missionary,
+          `select public.submit_ministry_update(${lit(id.TA)}, null::uuid, 'Crafted update', ${lit(crafted)}, '[]'::jsonb, 'public', null, true, null::timestamptz, false) as id`,
+        );
+        expect(update.code, update.message).toBeNull();
+        const postId = update.rows[0]!.id as string;
+        await approve(postId);
+
+        expect(await uses(waitingPhoto)).toEqual([]);
+        expect(await served(follower, waitingPhoto)).toBe(false);
+        expect(await served(nonFollower, waitingPhoto)).toBe(false);
       }));
   },
 );
