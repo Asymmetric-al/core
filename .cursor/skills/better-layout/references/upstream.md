@@ -5,9 +5,9 @@ source_path: skills/better-layout/
 source_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 upstream_skill_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
-skills_lock_hash: 8c5883ccb23c27c39b7c58d101154ff35e032410e0dc4794be9ab7fe070c2297
+last_reviewed: 2026-12-01
+reviewed_commit: 672ae44ace6aaed65b86cbb1e2fd6fbea0e79578
+skills_lock_hash: 32ab644a3565581c20ba90a64e3fe735913a56de385428ec336f98522806ee56
 ---
 
 # Upstream: better-layout
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/better-layout/`, mirrored to
 
 - Source: `jakubkrehel/skills` at `4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63`.
 - Complete upstream skill tree: `skills/better-layout/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `8c5883ccb23c27c39b7c58d101154ff35e032410e0dc4794be9ab7fe070c2297`.
+- Raw upstream `SKILL.md` SHA-256: `59599cf3087df9c28a1ada41532274704d16b23a1486288609b8943516d5be31`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

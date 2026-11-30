@@ -1,0 +1,6 @@
+interface:
+  display_name: "Scandinavian Design"
+  short_description: "Apply a restrained Nordic monochrome design exploration system"
+
+policy:
+  allow_implicit_invocation: false

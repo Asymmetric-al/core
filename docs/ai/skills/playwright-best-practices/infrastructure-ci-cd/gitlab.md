@@ -146,7 +146,7 @@ export default defineConfig({
 
 ### Environment Variables and Secrets
 
-**Use when**: Tests need secrets (API keys, passwords) and should only run on merge requests or the default branch. <!-- pragma: allowlist secret -->
+**Use when**: Tests need secrets (API keys, passwords) and should only run on merge requests or the default branch.
 
 ```yaml
 image: mcr.microsoft.com/playwright:v1.48.0-noble
@@ -161,7 +161,7 @@ e2e:staging:
   stage: test
   variables:
     BASE_URL: $STAGING_URL
-    TEST_PASSWORD: $TEST_PASSWORD # pragma: allowlist secret
+    TEST_PASSWORD: $TEST_PASSWORD
     API_KEY: $API_KEY
   before_script:
     - npm ci
@@ -184,7 +184,7 @@ e2e:staging:
 Navigate to **Settings > CI/CD > Variables** and add:
 
 - `STAGING_URL` -- not masked, not protected
-- `TEST_PASSWORD` -- masked, protected <!-- pragma: allowlist secret -->
+- `TEST_PASSWORD` -- masked, protected
 - `API_KEY` -- masked, protected
 
 ### Multi-Browser Matrix
@@ -262,7 +262,7 @@ e2e:integration:
     CI: "true"
     DATABASE_URL: "postgresql://postgres:postgres@db:5432/testdb"
     REDIS_URL: "redis://cache:6379"
-    POSTGRES_PASSWORD: "postgres" # pragma: allowlist secret
+    POSTGRES_PASSWORD: "postgres"
     POSTGRES_DB: "testdb"
   before_script:
     - npm ci
@@ -320,7 +320,7 @@ Set up the schedule in **CI/CD > Schedules**: `0 3 * * 1-5` (3 AM UTC, weekdays)
 
 | Anti-Pattern                                         | Problem                                                            | Do This Instead                                                           |
 | ---------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| Not using the Playwright Docker image                | Installing browsers every run adds 1-2 minutes                     | Use `mcr.microsoft.com/playwright:v1.48.0-noble` as base image            |
+| Not using the Playwright Docker image                | Installing browsers every run adds 1-2 minutes                     | Use `mcr.microsoft.com/playwright:v1.48.0-noble` as base image                   |
 | `artifacts: when: on_failure` only                   | No report when tests pass; can't verify results                    | Use `when: always` to capture reports regardless                          |
 | No `expire_in` on artifacts                          | Artifacts accumulate and consume storage                           | Set `expire_in: 14 days` for reports, `1 hour` for intermediate artifacts |
 | Hardcoding `CI_NODE_TOTAL` in shard flag             | Breaks when you change `parallel:` value                           | Use `--shard=$CI_NODE_INDEX/$CI_NODE_TOTAL`                               |

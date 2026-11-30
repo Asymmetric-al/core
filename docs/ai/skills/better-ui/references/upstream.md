@@ -5,9 +5,9 @@ source_path: skills/better-ui/
 source_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 upstream_skill_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
-skills_lock_hash: fb9807bb5c59a3ca9d4a27b25f56b36e5596251d280fb30c4b7f2ff8b6f4fe2d
+last_reviewed: 2026-12-01
+reviewed_commit: 672ae44ace6aaed65b86cbb1e2fd6fbea0e79578
+skills_lock_hash: 6927dbefbe570bfcd4214afe8b6ac63931640db1918bddbfb23363ddcd6c0517
 ---
 
 # Upstream: better-ui
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/better-ui/`, mirrored to
 
 - Source: `jakubkrehel/skills` at `4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63`.
 - Complete upstream skill tree: `skills/better-ui/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `fb9807bb5c59a3ca9d4a27b25f56b36e5596251d280fb30c4b7f2ff8b6f4fe2d`.
+- Raw upstream `SKILL.md` SHA-256: `6e1d613ee9f8fd03cbfb9eb321252855779e88cff2c941e18f84b31f35faaff1`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

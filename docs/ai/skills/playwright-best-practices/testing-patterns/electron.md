@@ -238,7 +238,7 @@ test("renderer interactions", async ({ window }) => {
 
   // Fill forms
   await window.getByLabel("Username").fill("testuser");
-  await window.getByLabel("Password").fill("password123"); // pragma: allowlist secret
+  await window.getByLabel("Password").fill("password123");
   await window.getByRole("button", { name: "Login" }).click();
 
   // Verify navigation

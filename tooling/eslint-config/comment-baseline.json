@@ -1945,7 +1945,7 @@
   "tests/unit/docs/agent-instruction-routing.test.ts": 22,
   "tests/unit/docs/explicit-only-skill-policy.test.ts": 8,
   "tests/unit/docs/p3-stack-and-pr-review-toolkit.test.ts": 6,
-  "tests/unit/docs/skill-inventory-audit.test.ts": 25,
+  "tests/unit/docs/skill-inventory-audit.test.ts": 23,
   "tests/unit/docs/skill-quality-repairs.test.ts": 14,
   "tests/unit/docs/taste-charts-security.test.ts": 1,
   "tests/unit/docs/ui-sdk-skill.test.ts": 10,

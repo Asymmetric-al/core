@@ -266,13 +266,10 @@ const loginScenarios = [
 ];
 
 for (const { email, password, expected } of loginScenarios) { // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
   test(`login with ${email}`, async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill(password); // pragma: allowlist secret
+    await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign In" }).click();
 
     await expect(page.getByText(expected)).toBeVisible();
@@ -410,8 +407,6 @@ type SeedFixtures = {
 };
 
 export const test = base.extend<SeedFixtures>({
-  cleanupUsers: [],
-
   seedUser: async ({ request, cleanupUsers }, use) => {
     await use(async (overrides = {}) => {
       const userData = createUser(overrides);
@@ -451,7 +446,7 @@ test("user profile page", async ({ page, seedUser }) => {
 
 ```typescript
 // fixtures/db.fixture.ts
-export const test = base.extend<{}, { db: DbTransaction }>({
+export const test = base.extend<{ db: DbTransaction }>({
   db: [
     async ({}, use) => {
       const client = await pool.connect();

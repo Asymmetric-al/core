@@ -1,0 +1,6 @@
+interface:
+  display_name: "Cinematic Shot"
+  short_description: "Direct cinematic UI promo films, trailers, and hero stills"
+
+policy:
+  allow_implicit_invocation: false

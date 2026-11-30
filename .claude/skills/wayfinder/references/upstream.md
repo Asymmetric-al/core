@@ -3,10 +3,10 @@ source_name: mattpocock/skills
 source_url: https://github.com/mattpocock/skills
 source_type: github
 upstream_path: skills/engineering/wayfinder/SKILL.md
-skills_lock_hash: 9be7b478c389605a24517d27752f278933588da97a1b5921b165f455edf4c5b7
-last_reviewed: 2026-10-22
+skills_lock_hash: eec9b3ec0cd815b708670bf163384d257c7d1350ccb823f66043cbe138794298
+last_reviewed: 2026-12-01
 source_path: skills/engineering/wayfinder/
-reviewed_commit: 5beb35b040e3de97e54fa9e386d7e42d15c295c2
+reviewed_commit: adadb05629fd2a12717e1db6b4aa698116b6c3c9
 license: MIT
 ---
 
@@ -31,6 +31,6 @@ This skill is **not** updated by `bun run skills:refresh-upstream`.
 
 - Source: `mattpocock/skills` at `5beb35b040e3de97e54fa9e386d7e42d15c295c2`.
 - Complete upstream skill tree: `skills/engineering/wayfinder/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `9be7b478c389605a24517d27752f278933588da97a1b5921b165f455edf4c5b7`.
+- Raw upstream `SKILL.md` SHA-256: `0c9fa96791aebf3b7d654cf35c6aadde97d81f57c17b07d13b27c14d9c46561f`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.
 - Core keeps CONTEXT.md, CONTEXT-MAP.md and CONTEXT-FORMAT.md; upstream glossary filenames are remapped without renaming repository documents. Core TDD and authorization rules override generic seam, refactor and commit instructions.

@@ -3,16 +3,16 @@ source_name: resend/resend-cli
 source_url: https://github.com/resend/resend-cli
 source_type: github
 upstream_path: skills/resend-cli/SKILL.md
-reviewed_commit: d4367e18c194f2bb555aad99bf8851f21e81606a
-skills_lock_hash: 42e772737cf68ec85703c694b73edc2b9f87850bda1992bb77841a98b7610cd7
+reviewed_commit: 198a52f10974ab7b45f58bde8a2c7bcaf993fce2
+skills_lock_hash: cf40d51f7d58096735beaa50a21b37528d83b593de51b24abcbd205268349646
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: resend-cli
 
-Reviewed source: https://github.com/resend/resend-cli/tree/d4367e18c194f2bb555aad99bf8851f21e81606a/skills/resend-cli
-Raw upstream `SKILL.md` SHA-256: `42e772737cf68ec85703c694b73edc2b9f87850bda1992bb77841a98b7610cd7`. License notices are preserved in `UPSTREAM-LICENSE`.
+Reviewed source: https://github.com/resend/resend-cli/tree/198a52f10974ab7b45f58bde8a2c7bcaf993fce2/skills/resend-cli
+Raw upstream `SKILL.md` SHA-256: `cf40d51f7d58096735beaa50a21b37528d83b593de51b24abcbd205268349646`. License notices are preserved in `UPSTREAM-LICENSE`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: Preserve CLI/product ownership and secret-safe noninteractive workflow.
 

@@ -1,0 +1,6 @@
+interface:
+  display_name: "UI SDK Write Docs"
+  short_description: "Write or review UI SDK component and behavior documentation"
+
+policy:
+  allow_implicit_invocation: false

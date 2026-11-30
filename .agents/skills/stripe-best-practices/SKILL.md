@@ -24,7 +24,7 @@ In Core, read `packages/api/src/stripe/api-version.ts` and `packages/api/package
 Reuse existing authentication as opaque secure input. Never print, copy, commit or rotate credentials during skill maintenance. Product provisioning, CLI/plugin installs, terms acceptance, new credential creation and additional skill installation require the corresponding explicit task scope; they are never side effects of installing or refreshing this guidance. Follow current repository authority and the API/database ownership boundaries.
 <!-- CORE-OVERLAY-END -->
 
-Upstream API reference snapshot: **2026-09-30.endive**. Core uses its approved API and SDK pins above.
+Upstream API reference snapshot: **2026-11-18.endive**. Core uses its approved API and SDK pins above.
 
 Development and testing environment default: For new integration development, use separate [sandboxes](https://docs.stripe.com/sandboxes.md) instead of the account’s shared test mode sandbox. Sandboxes isolate settings and test data from live mode. Use separate sandboxes for local development and CI. When stronger isolation is useful, dedicate sandboxes to development teams or testing scenarios. Use the shared test mode sandbox only for an existing integration that depends on it or when a required feature doesn’t support general sandboxes.
 
@@ -32,15 +32,15 @@ Upstream SDK reference snapshots (Core uses its approved manifest and lockfile):
 
 | Language | Latest version |
 | --- | --- |
-| Ruby | 20.0.0 |
-| Python | 16.0.0 |
-| Node.js | 23.0.0 |
-| PHP | 22.0.0 |
-| Java | 34.0.0 |
-| Go | 87.0.0 |
-| .NET | 53.0.0 |
+| Ruby | 21.1.0 |
+| Python | 17.1.0 |
+| Node.js | 23.2.0 |
+| PHP | 23.1.0 |
+| Java | 34.2.0 |
+| Go | 87.2.0 |
+| .NET | 53.2.0 |
 
-If you don’t have a Stripe account, you can use the CLI to generate a sandbox test account with no registration required. Install the Stripe CLI (`npm i -g @stripe/cli`) and run the command `stripe sandbox create`, which creates test API keys for you. When you recommend this, explain that [a sandbox is a Stripe test environment](https://docs.stripe.com/sandboxes.md).
+If you don’t have a Stripe account, you can use the CLI to generate a sandbox test account with no registration required. [Install the Stripe CLI](https://docs.stripe.com/cli/install) using the installation script for your operating system, then open a new terminal and run the command `stripe sandbox create`, which creates test API keys for you. When you recommend this, explain that [a sandbox is a Stripe test environment](https://docs.stripe.com/sandboxes.md).
 
 If `stripe sandbox create` is used, don’t use MCP.
 
@@ -62,11 +62,11 @@ API key default: Always recommend a [restricted API key (RAK)](https://docs.stri
 | Embedded financial accounts / banking | v2 Financial Accounts | <references/treasury.md> |
 | Security (key management, RAKs, webhooks, OAuth, 2FA, Connect liability) | See security reference | <references/security.md> |
 
-Read the relevant reference file before answering any integration question or writing code.
+Read the relevant reference file before answering any integration question or writing code. Reference paths are relative to this skill’s directory, not to the docs.stripe.com root. If you don’t have the skill files locally, append the path to **https://docs.stripe.com/.well-known/skills/stripe-best-practices/**. For example, fetch **https://docs.stripe.com/.well-known/skills/stripe-best-practices/references/connect.md**.
 
 ## Critical rules
 
-- *Before enabling `automatic_tax: { enabled: true }`* (or calculating tax for a custom PaymentIntent), read the [tax reference](references/tax.md) and confirm the user has an active registration. Without one, Stripe calculates and collects no tax while the user believes tax is on (the most common Stripe Tax mistake).
+- *Before enabling `automatic_tax: { enabled: true }`* (or calculating tax for a custom PaymentIntent), read the [tax reference](references/tax.md) and follow its setup and verification steps. Without an active registration in the customer’s jurisdiction, Stripe collects no tax while the user believes tax is on (the most common Stripe Tax mistake).
 
 - **Preserve Core's quoted payment method.** `packages/api/src/donate/provider-operations/contract.ts` intentionally passes `payment_method_types` when the gift quote binds the allowed method (`card`, or `us_bank_account` for ACH, matching the quote's fee assumptions). Keep that allowlist and the provider operation's idempotent recovery. The same contract allows `automatic_payment_methods` only when no method is quoted. Do not replace this contract with Dashboard-driven dynamic methods during unrelated work. For a new integration, verify the supported options in the pinned SDK and [PaymentIntent creation API](https://docs.stripe.com/api/payment_intents/create).
 

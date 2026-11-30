@@ -207,8 +207,8 @@ test("user registration", async ({ page }) => {
     });
 
     await test.step("Security", async () => {
-      await page.getByLabel("Password").fill("SecurePass123"); // pragma: allowlist secret
-      await page.getByLabel("Confirm Password").fill("SecurePass123"); // pragma: allowlist secret
+      await page.getByLabel("Password").fill("SecurePass123");
+      await page.getByLabel("Confirm Password").fill("SecurePass123");
     });
   });
 

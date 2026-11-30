@@ -24,7 +24,7 @@ This command is _informed_ by the project's domain model and built on a shared d
 
 Read the domain glossary and any ADRs for the area you're touching first. Follow `docs/agents/domain.md`: start at `CONTEXT-MAP.md` and open only the matching context. The root `CONTEXT.md` is very large, so search it for the terms you need instead of reading it whole.
 
-Then spawn a sub-agent to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
+Then spawn a sub-agent with a fresh context window to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
 
 - Where does understanding one concept require bouncing between many small modules?
 - Where are modules **shallow**, with an interface nearly as complex as the implementation?

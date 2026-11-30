@@ -76,7 +76,7 @@ export { expect } from "@playwright/test";
 
 ```typescript
 type Options = {
-  defaultUser: { email: string; password: string }; // pragma: allowlist secret
+  defaultUser: { email: string; password: string };
 };
 
 type Fixtures = {
@@ -86,7 +86,7 @@ type Fixtures = {
 export const test = base.extend<Options & Fixtures>({
   // Define option with default
   defaultUser: [
-    { email: "test@example.com", password: "pass123" }, // pragma: allowlist secret
+    { email: "test@example.com", password: "pass123" },
     { option: true },
   ],
 
@@ -94,7 +94,7 @@ export const test = base.extend<Options & Fixtures>({
   authenticatedPage: async ({ page, defaultUser }, use) => {
     await page.goto("/login");
     await page.getByLabel("Email").fill(defaultUser.email);
-    await page.getByLabel("Password").fill(defaultUser.password); // pragma: allowlist secret
+    await page.getByLabel("Password").fill(defaultUser.password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await use(page);
   },
@@ -103,7 +103,7 @@ export const test = base.extend<Options & Fixtures>({
 // Override in config
 export default defineConfig({
   use: {
-    defaultUser: { email: "admin@example.com", password: "admin123" }, // pragma: allowlist secret
+    defaultUser: { email: "admin@example.com", password: "admin123" },
   },
 });
 ```
@@ -111,7 +111,7 @@ export default defineConfig({
 ### Automatic Fixtures
 
 ```typescript
-export const test = base.extend<{}, { setupDb: void }>({
+export const test = base.extend<{ setupDb: void }>({
   // Auto-fixture runs for every test without explicit usage
   setupDb: [
     async ({}, use) => {
@@ -250,7 +250,7 @@ const authFile = ".auth/user.json";
 setup("authenticate", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(process.env.TEST_EMAIL!);
-  await page.getByLabel("Password").fill(process.env.TEST_PASSWORD!); // pragma: allowlist secret
+  await page.getByLabel("Password").fill(process.env.TEST_PASSWORD!);
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();

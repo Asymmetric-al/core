@@ -3,17 +3,17 @@ source_name: resend/resend-skills
 source_url: https://github.com/resend/resend-skills
 source_type: github
 upstream_path: skills/agent-email-inbox/SKILL.md
-reviewed_commit: b2ae7b1798b70134faf679f35fc05b4331462988
-skills_lock_hash: b4aaeb24aeb4d34ccd48cdce0ab7f91a65aed60ced1704922c977d56add4ee93
+reviewed_commit: 7135798c12daeed1ac05b0f3be6377188b2f24bd
+skills_lock_hash: 4e2d8cfafdeacd8a7e4f27f0f1fbf676f3a73f63e688ed366bf7d7e068571680
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ownership: ecosystem
 ---
 
 # Upstream: agent-email-inbox
 
-Reviewed source: https://github.com/resend/resend-skills/tree/b2ae7b1798b70134faf679f35fc05b4331462988/skills/agent-email-inbox
-Raw upstream `SKILL.md` SHA-256: `b4aaeb24aeb4d34ccd48cdce0ab7f91a65aed60ced1704922c977d56add4ee93`. License notices are preserved in `UPSTREAM-LICENSE`.
+Reviewed source: https://github.com/resend/resend-skills/tree/7135798c12daeed1ac05b0f3be6377188b2f24bd/skills/agent-email-inbox
+Raw upstream `SKILL.md` SHA-256: `8c24d49bec3ac23c3b51ec900a29fa5aeadb04b9b77009b09c2a9da29d26302b`. License notices are preserved in `UPSTREAM-LICENSE`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: a marked Core overlay (AL-2715) points at Core's inbound email path, `packages/email` and `packages/eve-runtime/AGENTS.md`.
 

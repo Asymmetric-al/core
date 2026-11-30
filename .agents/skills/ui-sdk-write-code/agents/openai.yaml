@@ -1,0 +1,6 @@
+interface:
+  display_name: "UI SDK Write Code"
+  short_description: "Write idiomatic UI SDK code and React 19 wrappers"
+
+policy:
+  allow_implicit_invocation: false
