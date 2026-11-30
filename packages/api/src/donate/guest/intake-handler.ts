@@ -92,7 +92,7 @@ const intakeSchema = z.object({
     .string()
     .regex(/^pi_[A-Za-z0-9]+$/)
     .nullable(),
-  gift_state: z.enum(["open", "closed", "paid"]),
+  gift_state: z.enum(["open", "closed", "unconfirmed", "paid"]),
 });
 
 const INPUT_REFUSALS = new Set([
@@ -326,6 +326,8 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       return json(409, { error: "gift_already_completed" });
     if (intake.data.gift_state === "closed")
       return json(409, { error: "gift_closed" });
+    if (intake.data.gift_state === "unconfirmed")
+      return json(409, { error: "payment_unconfirmed" });
 
     let paymentIntentId = intake.data.payment_intent;
     if (!paymentIntentId) {
