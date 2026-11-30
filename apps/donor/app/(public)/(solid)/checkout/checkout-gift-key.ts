@@ -361,9 +361,11 @@ export function createGiftBook(
       signal?: AbortSignal;
     } = {},
   ): Promise<GiftClaim> {
+    if (given.signal?.aborted) return { state: "busy" };
     const locks = locksNow();
     if (!locks) return { state: "unsupported" };
     const digest = await digestGiftInputs(inputs);
+    if (given.signal?.aborted) return { state: "busy" };
     const name = GIFT_KEY_PREFIX + digest;
     const target = given.target ?? null;
     let held = claims.get(name);
