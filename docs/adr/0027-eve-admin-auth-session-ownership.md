@@ -138,3 +138,7 @@ an unowned run.
   The original Failure behavior (`:56-58`) stated: "A first-turn ownership
   write failure fails the channel event path rather than leaving an unowned
   production session."
+
+### 2026-11-30: Strictly internal platform operators (ADR-0241)
+
+Amended by [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) ([AL-2910](https://github.com/Asymmetric-al/core/issues/2910)). Product Eve is strictly an internal Asym platform-operator engineering bot on Asym's internal operations host (`adopt-tenant-owned-domains` Ruling 4). All Eve session, governance, model-policy, and launch-readiness routes require verified `authz.platform_operators` (`ADR-0228`) with MFA — `tenantAdministrator` grants zero access to Eve.

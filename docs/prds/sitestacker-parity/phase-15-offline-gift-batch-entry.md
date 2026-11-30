@@ -1271,7 +1271,11 @@ If existing issued cumulative coverage is affected, its exact source-owned
 coverage and correction rules still apply. Annual mode is not permission to
 ignore an existing document's correction duties or substitute a per-gift
 receipt. Current issuer/purpose admission and source recovery remain binding.
-This distinction does not choose C-01's staff-correction approval policy.
+This distinction is independent of C-01's staff-correction approval policy,
+which was ratified on 2026-11-30 (`one_approver` default for unconfigured
+organizations, optional two-person / dollar-threshold approval, and starter
+`Finance` role carrying prepare + approve; [AL-2896](https://github.com/Asymmetric-al/core/issues/2896),
+[ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md)).
 
 #### The void/correct + batch-reverse ops ship WITH the default [D5 Amd 5]
 
