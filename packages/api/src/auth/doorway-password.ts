@@ -1,0 +1,484 @@
+import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
+import {
+  keySetWatch,
+  readRecoveryWindow,
+  type KeySetWatch,
+} from "@asym/auth/password-recovery-session";
+import { appBasePath } from "@asym/database/app-base-path";
+import {
+  createAnonymousClient,
+  createClient,
+} from "@asym/database/supabase/server";
+import { cookies } from "next/headers";
+import { z } from "zod";
+
+import {
+  redeemProviderToken,
+  visitorForwardingFetch,
+  type ProviderTokenKind,
+} from "./auth-links";
+import {
+  clearLanding,
+  doorwayRedirect,
+  doorwayRefused,
+  doorwayResponse,
+  doorwayUnavailable,
+  type DoorwayContext,
+  type DoorwayProducer,
+  type DoorwayView,
+} from "./doorway-page";
+import {
+  landingDigest,
+  openWithLanding,
+  sealWithLanding,
+  type LinkContext,
+} from "./link-seal";
+import { PASSWORD_MIN_LENGTH } from "./password";
+import {
+  providerUnavailable,
+  readPassword,
+  signInAccountKey,
+  visitorAddress,
+} from "./sign-in-answers";
+import {
+  advanceLoginLinkEpoch,
+  confirmProtectedLanding,
+  consumeProtectedLanding,
+  openProtectedLanding,
+  stashProtectedLandingSession,
+  type LandingKey,
+} from "../identity/protected-links";
+import { clearSignInAccount } from "../identity/sign-in-limits";
+
+const AUTH_COOKIE = /^sb-.+-auth-token(?:\.\d+)?$/;
+
+export type Supabase = Awaited<ReturnType<typeof createClient>>;
+export type VerifiedClient = NonNullable<
+  ReturnType<typeof createAnonymousClient>
+>;
+
+export interface LandedPerson {
+  id: string;
+  email: string;
+}
+
+export interface PasswordLanding {
+  kind: string;
+  tokenKind: ProviderTokenKind;
+  title: string;
+  message: string;
+  button: string;
+  passwordLabel?: string;
+  checkHeldRecovery?: boolean;
+  replaceEarlierPassword?: boolean;
+  tokenOf(
+    credential: string,
+    visitor: string | null,
+  ): string | null | Promise<string | null | "unavailable">;
+  afterSave?(
+    context: DoorwayContext,
+    client: VerifiedClient | Supabase,
+    credential: string,
+  ): Promise<Response | null>;
+  home?(): string;
+}
+
+const stashSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+  credential: z.string().min(1),
+});
+
+export const landingKey = (context: DoorwayContext): LandingKey => ({
+  selector: context.selector,
+  surface: context.surface,
+  landingDigest: landingDigest(context.landingId),
+  nameGeneration: context.nameGeneration,
+});
+
+export const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
+  tenantId: context.tenantId,
+  nameGeneration: context.nameGeneration,
+  surface: context.surface,
+  kind,
+  selector: context.selector,
+});
+
+const stashLinkOf = (context: DoorwayContext, kind: string): LinkContext =>
+  linkOf(context, `${kind}#session`);
+
+export const sharedOriginChanged = () =>
+  `${CLIPBOARD_RESET_COOKIE}=1; Path=/; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+
+export function defaultHome(): string {
+  const base = appBasePath();
+  return base === "" ? "/donor-dashboard" : base;
+}
+
+type Tokens = { access_token: string; refresh_token: string };
+
+type Session = {
+  client: VerifiedClient | Supabase;
+  end(): Promise<void>;
+};
+
+const unkeptPassword = () =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+
+async function endVerifiedSession(
+  client: VerifiedClient,
+  kind: string,
+): Promise<void> {
+  const ended = await client.auth.signOut({ scope: "local" }).then(
+    ({ error }) => !error,
+    () => false,
+  );
+  if (!ended) console.error(`[auth] ${kind}_session_not_ended`);
+}
+
+function refusalOfSave(error: {
+  code?: string;
+  status?: number;
+  name?: string;
+}) {
+  if (providerUnavailable(error)) return null;
+  if (error.code === "same_password")
+    return "Choose a password you haven’t used here.";
+  return "That password can’t be used. Choose a longer or less common one.";
+}
+
+export async function endLandingSession(
+  supabase: Supabase,
+  kind: string,
+): Promise<void> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (!error) return;
+  } catch {}
+  console.error(`[auth] ${kind}_session_not_ended`);
+  const jar = await cookies();
+  for (const { name } of jar.getAll())
+    if (AUTH_COOKIE.test(name))
+      jar.set(name, "", { path: "/", maxAge: 0, expires: new Date(0) });
+}
+
+async function heldRecoverySession(
+  supabase: Supabase,
+  keySet: KeySetWatch,
+  recipientUserId: string,
+): Promise<"held" | "none" | "unavailable"> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return "none";
+  let window;
+  try {
+    window = await readRecoveryWindow(supabase, undefined, keySet);
+  } catch {
+    return "unavailable";
+  }
+  if (!window) return "none";
+  const { data: read, error } = await supabase.auth.getUser();
+  if (error) return providerUnavailable(error) ? "unavailable" : "none";
+  return read.user?.id === recipientUserId ? "held" : "none";
+}
+
+export function passwordLandingProducer(
+  spec: PasswordLanding,
+): DoorwayProducer {
+  const home = spec.home ?? defaultHome;
+
+  function landingView(context: DoorwayContext, error?: string): DoorwayView {
+    return {
+      title: spec.title,
+      message: spec.message,
+      form: {
+        action: context.path,
+        csrf: context.csrf,
+        step: "password",
+        button: spec.button,
+        password: {
+          label: spec.passwordLabel ?? "New password",
+          hint: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
+        },
+        error,
+      },
+    };
+  }
+
+  const refused = (context: DoorwayContext) => doorwayRefused(context);
+  const again = (context: DoorwayContext, error: string, status = 422) =>
+    doorwayResponse(landingView(context, error), { status });
+
+  async function finish(
+    context: DoorwayContext,
+    browser: Supabase,
+    session: Session,
+    person: LandedPerson,
+    password: string,
+    credential: string | null,
+    confirmed: boolean,
+  ): Promise<Response> {
+    const endEarlierLinks = async () => {
+      try {
+        await advanceLoginLinkEpoch(person.id);
+      } catch {
+        console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
+      }
+    };
+    if (spec.afterSave) {
+      const stop = credential
+        ? await spec.afterSave(context, session.client, credential)
+        : refused(context);
+      if (stop) {
+        if (stop.status !== 503) {
+          await endEarlierLinks();
+          await session.end();
+        }
+        return stop;
+      }
+    }
+    const key = landingKey(context);
+    let open = confirmed;
+    if (!confirmed) {
+      let answer: boolean | "unavailable";
+      try {
+        answer = await confirmProtectedLanding(key, spec.kind, person.id);
+      } catch {
+        answer = "unavailable";
+      }
+      if (answer === false) {
+        await endEarlierLinks();
+        await session.end();
+        return refused(context);
+      }
+      open = answer === true;
+    }
+    let used = false;
+    if (open)
+      try {
+        used = await consumeProtectedLanding(key, spec.kind, person.id);
+      } catch {
+        used = false;
+      }
+    if (!used) {
+      console.error(`[auth] ${spec.kind}_landing_not_consumed`);
+      await endEarlierLinks();
+    }
+    try {
+      await clearSignInAccount(signInAccountKey(person.email));
+    } catch {
+      console.error("[auth] sign_in_clear_failed");
+    }
+    await session.end();
+    try {
+      const { error } = await browser.auth.signInWithPassword({
+        email: person.email,
+        password,
+      });
+      if (error) console.error(`[auth] ${spec.kind}_session_not_replaced`);
+    } catch {
+      console.error(`[auth] ${spec.kind}_session_not_replaced`);
+    }
+    return doorwayRedirect(home(), [
+      clearLanding(context.path),
+      sharedOriginChanged(),
+    ]);
+  }
+
+  async function finishHeld(
+    context: DoorwayContext,
+    browser: Supabase,
+    recipientUserId: string,
+    password: string,
+    credential: string | null,
+    confirmed: boolean,
+  ): Promise<Response> {
+    const held: Session = {
+      client: browser,
+      end: () => endLandingSession(browser, spec.kind),
+    };
+    const { data: read, error: readError } = await browser.auth.getUser();
+    if (readError && providerUnavailable(readError))
+      return doorwayUnavailable(context.recoveryPath);
+    const person = read.user;
+    if (!person || person.id !== recipientUserId || !person.email) {
+      await held.end();
+      return refused(context);
+    }
+    const { data, error } = await browser.auth.updateUser({ password });
+    if (error) {
+      const reason = refusalOfSave(error);
+      return reason
+        ? again(context, reason)
+        : doorwayUnavailable(context.recoveryPath);
+    }
+    if (data.user?.id !== person.id)
+      return doorwayUnavailable(context.recoveryPath);
+    return finish(
+      context,
+      browser,
+      held,
+      { id: person.id, email: person.email },
+      password,
+      credential,
+      confirmed,
+    );
+  }
+
+  async function act(context: DoorwayContext, form: URLSearchParams) {
+    if (form.get("step") !== "password") return refused(context);
+    const password = readPassword(form.get("password"));
+    if (!password) return again(context, "Enter a new password.", 400);
+    if (password.length < PASSWORD_MIN_LENGTH)
+      return again(
+        context,
+        `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
+        400,
+      );
+
+    const key = landingKey(context);
+    const opening = await openProtectedLanding(key, spec.kind);
+    if (opening.status === "refused") return refused(context);
+
+    const visitor = visitorAddress(context.request);
+    const keySet = keySetWatch(visitorForwardingFetch(visitor));
+    const browser = await createClient(null, { fetch: keySet.fetch });
+
+    if (opening.status === "open")
+      return finishHeld(
+        context,
+        browser,
+        opening.recipientUserId,
+        password,
+        null,
+        true,
+      );
+
+    let credential: string;
+    let tokens: Tokens;
+    if (opening.status === "session") {
+      const stashed = openWithLanding(
+        opening.sealed,
+        context.landingId,
+        stashLinkOf(context, spec.kind),
+      );
+      const read = stashSchema.safeParse(stashed ? safeJson(stashed) : null);
+      if (!read.success) return refused(context);
+      credential = read.data.credential;
+      tokens = read.data;
+    } else {
+      const opened = openWithLanding(
+        opening.sealed,
+        context.landingId,
+        linkOf(context, spec.kind),
+      );
+      if (!opened) return refused(context);
+      credential = opened;
+      if (spec.checkHeldRecovery) {
+        const held = await heldRecoverySession(
+          browser,
+          keySet,
+          opening.recipientUserId,
+        );
+        if (held === "unavailable")
+          return doorwayUnavailable(context.recoveryPath);
+        if (held === "held")
+          return finishHeld(
+            context,
+            browser,
+            opening.recipientUserId,
+            password,
+            credential,
+            false,
+          );
+      }
+      const tokenHash = await spec.tokenOf(credential, visitor);
+      if (tokenHash === "unavailable")
+        return doorwayUnavailable(context.recoveryPath);
+      if (!tokenHash) return refused(context);
+      const redeemed = await redeemProviderToken(
+        spec.tokenKind,
+        tokenHash,
+        visitor,
+      );
+      if (redeemed === "refused") return refused(context);
+      if (redeemed === "unavailable")
+        return doorwayUnavailable(context.recoveryPath);
+      if (redeemed.userId !== opening.recipientUserId) return refused(context);
+      tokens = {
+        access_token: redeemed.accessToken,
+        refresh_token: redeemed.refreshToken,
+      };
+      let stashed: boolean | "unavailable";
+      try {
+        stashed = await stashProtectedLandingSession(
+          key,
+          spec.kind,
+          opening.recipientUserId,
+          sealWithLanding(
+            JSON.stringify({ ...tokens, credential }),
+            context.landingId,
+            stashLinkOf(context, spec.kind),
+          ),
+        );
+      } catch {
+        stashed = "unavailable";
+        console.error(`[auth] ${spec.kind}_session_not_stashed`);
+      }
+      if (stashed === false) return refused(context);
+    }
+
+    const verified = createAnonymousClient({
+      fetch: visitorForwardingFetch(visitor),
+    });
+    if (!verified) return doorwayUnavailable(context.recoveryPath);
+    const session: Session = {
+      client: verified,
+      end: () => endVerifiedSession(verified, spec.kind),
+    };
+    const { error: setError } = await verified.auth.setSession(tokens);
+    if (setError) return doorwayUnavailable(context.recoveryPath);
+    const { data: read, error: readError } = await verified.auth.getUser();
+    if (readError && providerUnavailable(readError))
+      return doorwayUnavailable(context.recoveryPath);
+    const person = read.user;
+    if (!person || person.id !== opening.recipientUserId || !person.email) {
+      await session.end();
+      return refused(context);
+    }
+    if (spec.replaceEarlierPassword) {
+      const { error } = await verified.auth.updateUser({
+        password: unkeptPassword(),
+      });
+      if (error) return doorwayUnavailable(context.recoveryPath);
+    }
+    const { data, error } = await verified.auth.updateUser({ password });
+    if (error) {
+      const reason = refusalOfSave(error);
+      return reason
+        ? again(context, reason)
+        : doorwayUnavailable(context.recoveryPath);
+    }
+    if (data.user?.id !== person.id)
+      return doorwayUnavailable(context.recoveryPath);
+
+    return finish(
+      context,
+      browser,
+      session,
+      { id: person.id, email: person.email },
+      password,
+      credential,
+      false,
+    );
+  }
+
+  return { kind: spec.kind, landing: landingView, act };
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

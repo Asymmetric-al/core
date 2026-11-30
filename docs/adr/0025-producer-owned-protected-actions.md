@@ -19,10 +19,18 @@ consumes authority can expire before the person acts.
 ## Decision
 
 Protected actions are tenant-scope-only in this Phase 17 generation and require
-one exact Party/contact authority, or, on the identity branch added on
-2026-11-29 (AL-2671 N4), the login itself (password recovery, change of e-mail)
-or the address registering a login, with no Party, contact, membership or
-claim created. Every platform-scoped contract must declare
+one exact qualified recipient authority. The ordinary branch is Party/contact.
+On the identity branch added on 2026-11-29 (AL-2671 N4), an action may instead
+bind the login itself (password recovery, change of e-mail) or the address
+registering a login, with no Party, contact, membership or claim created. The
+qualified Phase 28 native newsletter confirmation producer MAY instead bind its
+exact same-Tenant non-constituent recipient-authority revision and source
+occurrence under D43. This narrow exception SHALL use the existing protocol,
+the fixed origin of the organization's verified name for that surface (amended
+2026-11-24 by the owner's decision on tenant-owned domains), and current
+assurance/source checks; it SHALL create no Party, contact, Auth user, account
+claim, workforce assignment or general private-access grant and SHALL admit no
+arbitrary other producer. Every platform-scoped contract must declare
 `action: none`, and the compiler rejects a platform protected-action descriptor.
 A future platform protected action requires a separate ratified authority model
 and ADR; it may not borrow tenant Party, site, session, or Supabase-invitation

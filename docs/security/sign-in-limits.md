@@ -63,7 +63,12 @@ the person is the same for every address. The sign-in limits never block
 recovery. One issuance at a time holds a login's lease
 (`public.take_link_issuance_lease`, `private.link_issuance_leases`, at most
 two minutes), because the provider keeps one recovery token per login: a
-second request while it is held is dropped the same silent way. With the
+second request while it is held is dropped the same silent way. Just before
+sending, the holder stretches its lease to at most five minutes
+(`public.extend_link_issuance_lease`, N4 2b), so a send that retries still ends
+inside it; a lease lost by then sends nothing. Registration (N4 2b) shares
+these limits and the lease with recovery; a mailed invitation takes the lease
+but not the windows, since staff issue it. With the
 provider's secret key set, the provider's sign-in and link
 calls carry the visitor's address (`Sb-Forwarded-For`), from the address the
 limits key on.

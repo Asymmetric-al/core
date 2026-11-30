@@ -107,7 +107,8 @@ type CreatedInviteBanner = {
   role: "staff" | "missionary";
   staffRole: string | null;
   isTenantAdmin: boolean;
-  invitePath: string;
+  invitePath: string | null;
+  delivery: "mailed" | "not-mailed" | null;
   expiresAt: string;
 };
 
@@ -684,6 +685,7 @@ function InviteMemberDialog({
       const payload = (await response.json().catch(() => ({}))) as {
         error?: string;
         invitePath?: string;
+        delivery?: "mailed" | "not-mailed";
         invitation?: {
           expires_at: string;
           role: "staff" | "missionary";
@@ -692,7 +694,11 @@ function InviteMemberDialog({
         };
       };
       if (requestIdRef.current !== requestId) return;
-      if (!response.ok || !payload.invitePath || !payload.invitation) {
+      if (
+        !response.ok ||
+        (!payload.invitePath && !payload.delivery) ||
+        !payload.invitation
+      ) {
         setError(payload.error || "Could not create invitation.");
         return;
       }
@@ -701,7 +707,8 @@ function InviteMemberDialog({
         role: payload.invitation.role,
         staffRole: payload.invitation.staff_role,
         isTenantAdmin: payload.invitation.is_tenant_admin,
-        invitePath: payload.invitePath,
+        invitePath: payload.invitePath ?? null,
+        delivery: payload.delivery ?? null,
         expiresAt: payload.invitation.expires_at,
       });
       onInvited();
@@ -716,9 +723,9 @@ function InviteMemberDialog({
     }
   };
 
-  const invitationAddress = created
+  const invitationAddress = created?.invitePath
     ? formatInvitationAddress(
-        created,
+        { role: created.role, invitePath: created.invitePath },
         typeof window !== "undefined" ? window.location.origin : "",
       )
     : "";
@@ -747,16 +754,45 @@ function InviteMemberDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {created ? "Invitation link created" : "Invite member"}
+            {created?.delivery === "mailed"
+              ? "Invitation sent"
+              : created?.delivery === "not-mailed"
+                ? "Invitation not sent"
+                : created
+                  ? "Invitation link created"
+                  : "Invite member"}
           </DialogTitle>
           <DialogDescription>
-            {created
-              ? "Share this one-time link with the invited person. It is shown once."
-              : "Invite a staff member or missionary who already has a Core account."}
+            {created?.delivery
+              ? "The invited person accepts from the email, on the organization’s own address."
+              : created
+                ? "Share this one-time link with the invited person. It is shown once."
+                : isServeUnderPathsEnabled()
+                  ? "Invite a staff member or missionary. We’ll email them a link to accept."
+                  : "Invite a staff member or missionary who already has a Core account."}
           </DialogDescription>
         </DialogHeader>
 
-        {created ? (
+        {created?.delivery ? (
+          <div className="flex flex-col gap-4">
+            {created.delivery === "mailed" ? (
+              <p className="text-sm">{`We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`}</p>
+            ) : (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>
+                  {
+                    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes."
+                  }
+                </AlertDescription>
+              </Alert>
+            )}
+            <DialogFooter>
+              <Button type="button" onClick={() => handleOpenChange(false)}>
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : created ? (
           <div className="flex flex-col gap-4">
             <Alert role="status">
               <AlertTitle>Shown once</AlertTitle>

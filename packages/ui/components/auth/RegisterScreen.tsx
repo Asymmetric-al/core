@@ -11,7 +11,10 @@ import {
   TenantLink as Link,
   useTenantRouter,
 } from "@asym/auth/tenant-navigation";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import { ownApiFetch } from "@asym/database/own-api";
 import { createBrowserClient } from "@asym/database/supabase";
+import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
 import {
@@ -52,6 +55,22 @@ const INPUT_PROBLEM_CODES: ReadonlySet<string> = new Set([
   "validation_failed",
 ]);
 
+async function askCoreToRegister(address: string): Promise<string | null> {
+  const response = await ownApiFetch("/api/auth/registration", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: address }),
+  });
+  if (response.ok) return null;
+  const { body } = await readJsonBody<{ code?: unknown; error?: unknown }>(
+    response,
+  );
+  return body?.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
+    typeof body.error === "string"
+    ? body.error
+    : REGISTRATION_FAILED_MESSAGE;
+}
+
 function toRegistrationErrorMessage(error: unknown): string {
   const { code, message } = (error ?? {}) as {
     code?: unknown;
@@ -86,6 +105,7 @@ export function RegisterScreen({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
   const passwordHintId = React.useId();
+  const onName = isServeUnderPathsEnabled();
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
@@ -97,6 +117,19 @@ export function RegisterScreen({
       try {
         setError(null);
         setNotice(null);
+
+        if (onName) {
+          const address = email.trim().toLowerCase();
+          const refusal = await askCoreToRegister(address);
+          if (refusal) {
+            setError(refusal);
+            return;
+          }
+          setNotice(
+            `If ${address} can register here, we’ve sent it a link to choose your password and finish creating your account. It works once, in whichever browser you open it in. If nothing arrives in a few minutes, you may already have an account: sign in, or reset your password.`,
+          );
+          return;
+        }
 
         if (password.length < MIN_PASSWORD_LENGTH) {
           setError(
@@ -156,6 +189,7 @@ export function RegisterScreen({
       enabled,
       firstName,
       lastName,
+      onName,
       password,
       refresh,
       replace,
@@ -173,28 +207,30 @@ export function RegisterScreen({
         <AuthCardContent>
           {enabled ? (
             <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-2">
-                  <AuthLabel htmlFor="firstName">First name</AuthLabel>
-                  <AuthInput
-                    id="firstName"
-                    autoComplete="given-name"
-                    value={firstName}
-                    onChange={(event) => setFirstName(event.target.value)}
-                    required
-                  />
+              {onName ? null : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-2">
+                    <AuthLabel htmlFor="firstName">First name</AuthLabel>
+                    <AuthInput
+                      id="firstName"
+                      autoComplete="given-name"
+                      value={firstName}
+                      onChange={(event) => setFirstName(event.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <AuthLabel htmlFor="lastName">Last name</AuthLabel>
+                    <AuthInput
+                      id="lastName"
+                      autoComplete="family-name"
+                      value={lastName}
+                      onChange={(event) => setLastName(event.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-col gap-2">
-                  <AuthLabel htmlFor="lastName">Last name</AuthLabel>
-                  <AuthInput
-                    id="lastName"
-                    autoComplete="family-name"
-                    value={lastName}
-                    onChange={(event) => setLastName(event.target.value)}
-                    required
-                  />
-                </div>
-              </div>
+              )}
 
               <div className="flex flex-col gap-2">
                 <AuthLabel htmlFor="email">Email</AuthLabel>
@@ -208,26 +244,28 @@ export function RegisterScreen({
                 />
               </div>
 
-              <div className="flex flex-col gap-2">
-                <AuthLabel htmlFor="password">Password</AuthLabel>
-                <AuthInput
-                  id="password"
-                  type="password"
-                  autoComplete="new-password"
-                  // Matches the length check in handleSubmit.
-                  minLength={MIN_PASSWORD_LENGTH}
-                  aria-describedby={passwordHintId}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-                <p
-                  id={passwordHintId}
-                  className="text-sm text-muted-foreground"
-                >
-                  At least 8 characters.
-                </p>
-              </div>
+              {onName ? null : (
+                <div className="flex flex-col gap-2">
+                  <AuthLabel htmlFor="password">Password</AuthLabel>
+                  <AuthInput
+                    id="password"
+                    type="password"
+                    autoComplete="new-password"
+                    // Matches the length check in handleSubmit.
+                    minLength={MIN_PASSWORD_LENGTH}
+                    aria-describedby={passwordHintId}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <p
+                    id={passwordHintId}
+                    className="text-sm text-muted-foreground"
+                  >
+                    At least 8 characters.
+                  </p>
+                </div>
+              )}
 
               <AuthButton type="submit" loading={isSubmitting}>
                 Create account

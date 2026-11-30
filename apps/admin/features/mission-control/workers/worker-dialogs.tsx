@@ -3,6 +3,7 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { useMC } from "@asym/lib/mission-control/context";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -1167,12 +1168,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
     fields.reset();
     setOpen(false);
   };
-  const address = created
-    ? formatInvitationAddress(
-        { role: "missionary", invitePath: created.invitePath },
-        typeof window !== "undefined" ? window.location.origin : "",
-      )
-    : "";
+  const mailed = created && "delivery" in created ? created.delivery : null;
+  const address =
+    created && "invitePath" in created
+      ? formatInvitationAddress(
+          { role: "missionary", invitePath: created.invitePath },
+          typeof window !== "undefined" ? window.location.origin : "",
+        )
+      : "";
   const copyLink = async () => {
     if (copyRunning.current) return;
     const mine = generation.current;
@@ -1202,14 +1205,20 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       trigger="Invite to sign in"
       triggerLabel={`Invite to sign in: ${worker.displayName}`}
       title={
-        created
-          ? "Invitation link created"
-          : `Invite ${worker.displayName} to sign in`
+        mailed === "mailed"
+          ? "Invitation sent"
+          : mailed === "not-mailed"
+            ? "Invitation not sent"
+            : created
+              ? "Invitation link created"
+              : `Invite ${worker.displayName} to sign in`
       }
       description={
-        created
-          ? "Share this one-time link with the invited person. It is shown once."
-          : "They accept with the account of this address and open their own record, with no claim step."
+        mailed
+          ? "They accept from the email, on the organization’s own address."
+          : created
+            ? "Share this one-time link with the invited person. It is shown once."
+            : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       pending={latch.pending}
@@ -1217,7 +1226,11 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       open={open}
       onOpenChange={(next) => (next ? setOpen(true) : close())}
       footer={
-        created ? (
+        mailed ? (
+          <Button type="button" onClick={close}>
+            Done
+          </Button>
+        ) : created ? (
           <>
             <Button
               type="button"
@@ -1253,7 +1266,17 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         });
       }}
     >
-      {created ? (
+      {mailed === "mailed" ? (
+        <p className="text-sm">{`We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`}</p>
+      ) : mailed === "not-mailed" ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>
+            {
+              "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes."
+            }
+          </AlertDescription>
+        </Alert>
+      ) : created ? (
         <div data-sentry-block="">
           <Field>
             <FieldLabel htmlFor={`${id}-link`}>

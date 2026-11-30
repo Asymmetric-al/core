@@ -158,7 +158,8 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
       }),
     );
     const response = await change();
-    expect(response.status).not.toBe(503);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
     expect(saves).toHaveLength(1);
   });
 });

@@ -9,14 +9,18 @@ const db = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     const query: Record<string, (...args: unknown[]) => unknown> = {};
-    for (const method of ["from", "select", "eq", "ilike", "in"])
+    for (const method of ["from", "select", "eq", "ilike", "in", "order"])
       query[method] = (...args: unknown[]) => {
         db.calls.push([method, ...args]);
         return query;
       };
-    query.limit = (...args: unknown[]) => {
-      db.calls.push(["limit", ...args]);
-      return Promise.resolve({ data: db.rows, error: db.error });
+    query.range = (...args: unknown[]) => {
+      db.calls.push(["range", ...args]);
+      const [from, to] = args as [number, number];
+      return Promise.resolve({
+        data: db.error ? null : db.rows.slice(from, to + 1),
+        error: db.error,
+      });
     };
     return { client: query };
   },
@@ -81,5 +85,35 @@ describe("AL-2671 N4 2a fix round F8: a hard suppression matches the address exa
     await expect(
       hasHardSuppression(TENANT, "ada@example.test"),
     ).rejects.toBeInstanceOf(AuthMailStoreUnavailableError);
+  });
+});
+
+describe("AL-2671 N4 2b (issue 2877 item 16): a hard suppression is found however many look-alike rows come first", () => {
+  it("reads every page of candidates in a fixed order, so a suppressed address past the first page still counts", async () => {
+    const lookAlikes = Array.from({ length: 120 }, (_, i) => ({
+      email: `a${String.fromCharCode(97 + (i % 26))}b@example.test`,
+      suppression_type: "bounce",
+    }));
+    db.rows = [
+      ...lookAlikes,
+      { email: "A*B@example.test", suppression_type: "manual" },
+    ];
+    expect(await hasHardSuppression(TENANT, "a*b@example.test")).toBe(true);
+    expect(db.calls).toContainEqual(["order", "id", { ascending: true }]);
+    const ranges = db.calls.filter(([method]) => method === "range");
+    expect(ranges.slice(0, 3)).toEqual([
+      ["range", 0, 49],
+      ["range", 50, 99],
+      ["range", 100, 149],
+    ]);
+  });
+
+  it("stops at the first page that is not full, and finds nothing among look-alikes alone", async () => {
+    db.rows = Array.from({ length: 70 }, () => ({
+      email: "axb@example.test",
+      suppression_type: "spam",
+    }));
+    expect(await hasHardSuppression(TENANT, "a*b@example.test")).toBe(false);
+    expect(db.calls.filter(([method]) => method === "range")).toHaveLength(2);
   });
 });

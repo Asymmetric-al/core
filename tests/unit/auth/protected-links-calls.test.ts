@@ -18,15 +18,21 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 import {
+  admitLinkRecipient,
   admitRecoveryRecipient,
   confirmProtectedLanding,
   consumeProtectedLanding,
+  extendLinkIssuanceLease,
+  nameHomeGeneration,
+  issueProtectedLink,
   openProtectedLanding,
+  pressProtectedLink,
   ProtectedLinksUnavailableError,
   readProtectedLanding,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
   sealProtectedLanding,
+  stashProtectedLandingSession,
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
 
@@ -187,5 +193,247 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       "release_link_issuance_lease",
       { p_account: "ada@example.test", p_token: token },
     ]);
+  });
+});
+
+describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session can be stashed, and each kind has its recipient check (issue 2877 items 21, 22)", () => {
+  const PRESS = {
+    selector: SELECTOR,
+    surface: "staff" as const,
+    verifierDigest: Buffer.alloc(32, 1),
+    nameGeneration: 7,
+    existingLandingDigest: null,
+    newLandingDigest: FRESH,
+  };
+
+  it("presses with the landing seal, or without it to read the sealed credential, and reads each answer", async () => {
+    admin.answer = {
+      status: "sealable",
+      kind: "recovery",
+      surface: "staff",
+      sealed_credential: Buffer.from("v1").toString("base64"),
+    };
+    const peek = await pressProtectedLink({ ...PRESS, landingSealed: null });
+    expect(peek).toMatchObject({
+      status: "sealable",
+      kind: "recovery",
+      surface: "staff",
+    });
+    expect(
+      peek.status === "sealable" && peek.sealed.equals(Buffer.from("v1")),
+    ).toBe(true);
+    admin.answer = {
+      status: "redeemed",
+      kind: "recovery",
+      surface: "staff",
+      landing_seconds: 300,
+    };
+    expect(
+      await pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
+    ).toEqual({
+      status: "redeemed",
+      kind: "recovery",
+      surface: "staff",
+      landingSeconds: 300,
+    });
+    expect(admin.calls).toEqual([
+      [
+        "press_protected_link",
+        {
+          p_selector: SELECTOR,
+          p_surface: "staff",
+          p_verifier_digest: hex(Buffer.alloc(32, 1)),
+          p_name_generation: 7,
+          p_existing_landing_digest: null,
+          p_new_landing_digest: hex(FRESH),
+          p_landing_sealed: null,
+        },
+      ],
+      [
+        "press_protected_link",
+        {
+          p_selector: SELECTOR,
+          p_surface: "staff",
+          p_verifier_digest: hex(Buffer.alloc(32, 1)),
+          p_name_generation: 7,
+          p_existing_landing_digest: null,
+          p_new_landing_digest: hex(FRESH),
+          p_landing_sealed: hex(Buffer.from("v2")),
+        },
+      ],
+    ]);
+    admin.answer = { status: "redeemed", kind: "recovery", surface: "staff" };
+    await expect(
+      pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    admin.answer = { status: "sealable", kind: "recovery", surface: "staff" };
+    await expect(
+      pressProtectedLink({ ...PRESS, landingSealed: null }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    for (const status of ["replayed", "refused"]) {
+      admin.answer = { status };
+      expect(
+        await pressProtectedLink({ ...PRESS, landingSealed: null }),
+      ).toEqual({ status });
+    }
+  });
+
+  it("stashes a sealed session on the landing and reads it back as a session opening", async () => {
+    admin.answer = { status: "stashed" };
+    expect(
+      await stashProtectedLandingSession(
+        KEY,
+        "recovery",
+        "user-1",
+        Buffer.from("session"),
+      ),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "stash_protected_landing_session",
+      {
+        ...LANDING_ARGS,
+        p_kind: "recovery",
+        p_recipient_user_id: "user-1",
+        p_sealed_session: hex(Buffer.from("session")),
+      },
+    ]);
+    admin.answer = { status: "refused" };
+    expect(
+      await stashProtectedLandingSession(
+        KEY,
+        "recovery",
+        "user-1",
+        Buffer.from("session"),
+      ),
+    ).toBe(false);
+    admin.answer = {
+      status: "session",
+      recipient_user_id: "user-1",
+      sealed_credential: Buffer.from("session").toString("base64"),
+    };
+    const opening = await openProtectedLanding(KEY, "recovery");
+    expect(opening).toMatchObject({
+      status: "session",
+      recipientUserId: "user-1",
+    });
+    expect(
+      opening.status === "session" &&
+        opening.sealed.equals(Buffer.from("session")),
+    ).toBe(true);
+  });
+
+  it("asks whether a link of a kind may go to an address on a name and surface", async () => {
+    admin.answer = true;
+    expect(
+      await admitLinkRecipient(
+        7,
+        "donor_account",
+        "registration",
+        "a@example.test",
+      ),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "admit_link_recipient",
+      {
+        p_name_generation: 7,
+        p_surface: "donor_account",
+        p_kind: "registration",
+        p_email: "a@example.test",
+      },
+    ]);
+    admin.answer = null;
+    expect(
+      await admitLinkRecipient(7, "staff", "recovery", "a@example.test"),
+    ).toBe(false);
+  });
+
+  it("extends a held lease by naming the account, its holder and the seconds, and reads anything but true as lost (issue 2877 item 23)", async () => {
+    admin.answer = true;
+    expect(
+      await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).toBe(true);
+    expect(admin.calls[0]).toEqual([
+      "extend_link_issuance_lease",
+      { p_account: "a@example.test", p_token: "lease-token", p_seconds: 300 },
+    ]);
+    for (const answer of [false, null, "true", 1]) {
+      admin.answer = answer;
+      expect(
+        await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+      ).toBe(false);
+    }
+    admin.error = { message: "down" };
+    await expect(
+      extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+  });
+});
+
+describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
+  it("issues an invitation for the login its address has by naming no recipient", async () => {
+    admin.answer = {
+      issued: true,
+      host: "a.example.test",
+      expires_at: "2026-12-01T00:00:00Z",
+    };
+    expect(
+      await issueProtectedLink({
+        nameGeneration: 7,
+        surface: "staff",
+        kind: "invitation",
+        recipientUserId: null,
+        recipientEmail: "a@example.test",
+        selector: SELECTOR,
+        verifierDigest: FRESH,
+        sealedCredential: Buffer.from("sealed"),
+        lifetimeSeconds: 86400,
+      }),
+    ).toEqual({ host: "a.example.test", expiresAt: "2026-12-01T00:00:00Z" });
+    expect(admin.calls[0]![1]).toMatchObject({
+      p_kind: "invitation",
+      p_recipient_user_id: null,
+      p_lifetime_seconds: 86400,
+    });
+  });
+
+  it("opens a sealed landing with whether its login still awaits confirmation, false when unsaid", async () => {
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      awaits_confirmation: true,
+      sealed_credential: Buffer.from("sealed").toString("base64"),
+    };
+    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+      status: "sealed",
+      awaitsConfirmation: true,
+    });
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      sealed_credential: Buffer.from("sealed").toString("base64"),
+    };
+    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+      status: "sealed",
+      awaitsConfirmation: false,
+    });
+  });
+
+  it("reads, by a verified name's generation and never by an organization, the generation of its organization's home name for a surface, or none (fix round F5)", async () => {
+    admin.answer = 42;
+    expect(await nameHomeGeneration(7, "missionary")).toBe(42);
+    expect(admin.calls[0]).toEqual([
+      "name_home_generation",
+      { p_name_generation: 7, p_surface: "missionary" },
+    ]);
+    admin.answer = "43";
+    expect(await nameHomeGeneration(7, "staff")).toBe(43);
+    for (const answer of [null, 0, -1, "x", 1.5]) {
+      admin.answer = answer;
+      expect(await nameHomeGeneration(7, "staff")).toBeNull();
+    }
+    admin.error = { message: "down" };
+    await expect(nameHomeGeneration(7, "staff")).rejects.toBeInstanceOf(
+      ProtectedLinksUnavailableError,
+    );
   });
 });

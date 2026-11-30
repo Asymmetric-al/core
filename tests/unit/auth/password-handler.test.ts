@@ -528,16 +528,18 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     });
   });
 
-  it("keeps the person signed in on the recovery session when no fresh session can be made, and logs it", async () => {
+  it("ends the recovery session even when no fresh session can be made, so the person signs in again with the new password, and logs it (issue 2877 item 20; base: the recovery session was kept)", async () => {
     provider = fakeProvider({ refuseFreshSignIn: true });
     vi.stubGlobal("fetch", provider.fetch);
     const recoveryToken = withSession("recovery", 60);
     const saved = await change({ newPassword: NEXT });
     expect(saved.status).toBe(200);
-    expect(sessionInJar()?.access_token).toBe(recoveryToken);
     expect(
-      provider.calls.filter((call) => call.url.includes("/auth/v1/logout")),
-    ).toEqual([]);
+      provider.calls
+        .filter((call) => call.url.includes("/auth/v1/logout"))
+        .map((call) => call.auth),
+    ).toContain(`Bearer ${recoveryToken}`);
+    expect(sessionInJar()?.access_token).not.toBe(recoveryToken);
     expect(JSON.stringify(logged)).toContain("recovery_session_not_replaced");
   });
 
@@ -638,13 +640,13 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       expect(JSON.stringify(logged)).toContain("recovery_session_not_revoked");
     });
 
-    it("a fresh session that could not be set, whose end fails twice, gets two requests carrying its token and is logged as recovery_fresh_session_not_ended", async () => {
+    it("a fresh session that could not be set, whose end fails twice, gets two requests carrying its token and is logged as recovery_fresh_session_not_ended, and the recovery session is still ended (issue 2877 item 20)", async () => {
       failingLogouts(2, "503", { refuseFreshUser: true });
       const recoveryToken = withSession("recovery", 60);
       expect((await change({ newPassword: NEXT })).status).toBe(200);
-      expect(sessionInJar()?.access_token).toBe(recoveryToken);
+      expect(sessionInJar()?.access_token).not.toBe(recoveryToken);
       const fresh = `Bearer ${provider.issued.at(-1)}`;
-      expect(logouts()).toEqual([fresh, fresh]);
+      expect(logouts()).toEqual([fresh, fresh, `Bearer ${recoveryToken}`]);
       expect(JSON.stringify(logged)).toContain(
         "recovery_fresh_session_not_ended",
       );
@@ -665,6 +667,24 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         const headers = new Headers(grant[1]?.headers);
         expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");
         expect(headers.get("apikey")).toBe("sb_secret_fixture");
+
+        vi.stubEnv("SUPABASE_SECRET_KEY", "");
+        provider.fetch.mockClear();
+        withSession("password");
+        await change({
+          currentPassword: NEXT,
+          newPassword: "a third account phrase",
+        });
+        const plain = provider.fetch.mock.calls.filter(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            "grant_type=password",
+          ),
+        );
+        expect(plain).toHaveLength(1);
+        const plainHeaders = new Headers(plain[0]![1]?.headers);
+        expect(plainHeaders.get("sb-forwarded-for")).toBeNull();
+        expect(plainHeaders.get("apikey")).toBeTruthy();
+        expect(plainHeaders.get("apikey")).not.toBe("sb_secret_fixture");
       } finally {
         vi.unstubAllEnvs();
       }
@@ -672,21 +692,70 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
   });
 
   describe("a recovery session authorizes one save (N4 2a, issue 2877 item 9)", () => {
-    it("refuses a second save with no current password on the same recovery session, even when the session could not be replaced", async () => {
+    it("refuses a second save with no current password on a held copy of the same recovery session, even when the session could not be replaced", async () => {
       provider = fakeProvider({ refuseFreshSignIn: true });
       vi.stubGlobal("fetch", provider.fetch);
       withSession("recovery");
+      const held = fixture.cookies.get("sb-password-fixture-auth-token")!;
       const first = await change({ newPassword: NEXT });
       expect(first.status).toBe(200);
       expect(logged.flat().join(" ")).toContain(
         "recovery_session_not_replaced",
       );
+      fixture.cookies.set("sb-password-fixture-auth-token", held);
       const second = await change({ newPassword: "a third account phrase" });
       expect(second.status).toBe(403);
       expect(await second.json()).toMatchObject({
         code: "CURRENT_PASSWORD_REQUIRED",
       });
       expect(updates()).toHaveLength(1);
+    });
+
+    it("tries a failed advance of the login's epoch once more, and reports the save as done when it then holds (issue 2877 item 20)", async () => {
+      fixture.advanceEpoch
+        .mockRejectedValueOnce(new Error("down"))
+        .mockResolvedValue(undefined);
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(200);
+      expect(fixture.advanceEpoch).toHaveBeenCalledTimes(2);
+    });
+
+    it("never reports a save as done while the login's earlier links may still work: an epoch that cannot be advanced reads as unconfirmed (issue 2877 item 20)", async () => {
+      fixture.advanceEpoch.mockRejectedValue(new Error("down"));
+      withSession("password");
+      const response = await change({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        ok: false,
+        code: "PASSWORD_UNCONFIRMED",
+      });
+      expect(fixture.advanceEpoch).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(logged)).toContain("password_change_not_recorded");
+    });
+
+    it("on a recovery session, an epoch that cannot be advanced reads as unconfirmed, and the recovery session ends without a fresh one being made (issue 2877 item 20)", async () => {
+      fixture.advanceEpoch.mockRejectedValue(new Error("down"));
+      const recoveryToken = withSession("recovery", 60);
+      const response = await change({ newPassword: NEXT });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        ok: false,
+        code: "PASSWORD_UNCONFIRMED",
+      });
+      expect(verifications()).toEqual([]);
+      expect(
+        provider.calls
+          .filter((call) => call.url.includes("/auth/v1/logout"))
+          .map((call) => call.auth),
+      ).toEqual([`Bearer ${recoveryToken}`]);
+      expect(sessionInJar()).toBeNull();
     });
 
     it("ends the login's earlier links when a password is saved with the current one", async () => {
