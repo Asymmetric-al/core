@@ -151,6 +151,22 @@ describe("donor overview", () => {
     ]);
   });
 
+  it("AL-2681 part C-3, ruling 4: with billing unavailable a failed gift is still raised, with no way into the wallet, and no card alert", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot(),
+      wallet: { status: "unavailable", methods: [] },
+      now: NOW,
+    });
+    expect(alerts).toEqual([
+      {
+        id: "failed-d2",
+        title: "A gift didn’t go through",
+        detail:
+          "Your $30.00 gift to Field Team 1 on Oct 20 didn’t go through. Check your card or choose another way to pay.",
+      },
+    ]);
+  });
+
   it("stays quiet when the card is fine and the failed gift is now paid", () => {
     const alerts = overviewAlerts({
       snapshot: snapshot({

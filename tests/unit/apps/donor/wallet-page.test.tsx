@@ -233,6 +233,34 @@ describe("WalletPage", () => {
     ).toBeNull();
   });
 
+  it("AL-2681 part C-3, ruling 4: when billing is unavailable it says so in one sentence and offers no button", () => {
+    state.wallet.data = { status: "unavailable", methods: [] };
+    render(<WalletPage />);
+    expect(
+      screen.getByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(
+      screen.queryByRole("link", { name: "Find a missionary" }),
+    ).toBeNull();
+    expect(screen.queryByText(/save a card for next time/)).toBeNull();
+    expect(screen.queryByText(/manage all saved methods in Stripe/)).toBeNull();
+    expect(state.portal.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("AL-2681 part C-3, ruling 4: a portal that answers unavailable sends no one away and reads the wallet again", async () => {
+    state.portal.mutateAsync.mockResolvedValue({ status: "unavailable" });
+    render(<WalletPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage payment methods" }),
+    );
+    await waitFor(() => expect(state.wallet.refetch).toHaveBeenCalled());
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("directs an empty linked wallet to Stripe without declaring it has no saved methods", () => {
     state.wallet.data = { status: "linked", methods: [] };
     render(<WalletPage />);

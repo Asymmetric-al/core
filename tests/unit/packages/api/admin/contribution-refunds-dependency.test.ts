@@ -691,18 +691,15 @@ describe("contribution refundContribution dependency", () => {
       expect(stripe.calls).toHaveLength(0);
     });
 
-    it("returns 503 when neither the tenant nor the platform has a Stripe key", async () => {
+    it("AL-2681 part C-3: a tenant with no stored Stripe key is refused 503 in the approved words, and the platform key is never used", async () => {
       const stub = createSupabaseStub({
         donation: donationRow(),
         tenant: { id: TENANT_ID, stripe_secret_key: null },
       });
       const stripe = createStripeStub(() => stripeRefund());
-      // With SKIP_ENV_VALIDATION the env export is a plain runtime object, so
-      // clearing the fallback key directly keeps this test hermetic even when
-      // the host shell exports STRIPE_SECRET_KEY.
       const envRecord = serverEnv as unknown as Record<string, unknown>;
       const previousKey = envRecord.STRIPE_SECRET_KEY;
-      envRecord.STRIPE_SECRET_KEY = undefined;
+      envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
 
       try {
         await expect(
@@ -714,7 +711,8 @@ describe("contribution refundContribution dependency", () => {
           ),
         ).rejects.toMatchObject({
           status: 503,
-          message: expect.stringMatching(/stripe is not configured/i),
+          message:
+            "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
         });
       } finally {
         envRecord.STRIPE_SECRET_KEY = previousKey;

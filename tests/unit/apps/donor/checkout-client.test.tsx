@@ -2431,3 +2431,46 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     expect(screen.getByRole("alert")).toBe(region);
   });
 });
+
+describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went away never touches the form that replaced it", () => {
+  it("the form goes away while /api/donate is in flight and a new form gives the same gift; when the old answer arrives it marks and confirms nothing, and only the new form's payment is confirmed", async () => {
+    const original = globalThis.fetch;
+    const gates: Array<() => void> = [];
+    const opened: Array<Promise<void>> = [0, 1].map(
+      () => new Promise<void>((resolve) => gates.push(resolve)),
+    );
+    let donateCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/donate") return original(url, init);
+        const gate = opened[donateCalls] ?? Promise.resolve();
+        donateCalls += 1;
+        const response = await original(url, init);
+        await gate;
+        return response;
+      }),
+    );
+    donateAnswers = [created("pi_old_secret_a"), created("pi_new_secret_b")];
+
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(donateCalls).toBe(1));
+    first.unmount();
+
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(donateCalls).toBe(2));
+    expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+
+    gates[0]!();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    expect(stripe.confirms).toEqual([]);
+
+    gates[1]!();
+    await screen.findByText("Your gift was received.");
+    expect(stripe.confirms.map((confirm) => confirm.clientSecret)).toEqual([
+      "pi_new_secret_b",
+    ]);
+  });
+});
