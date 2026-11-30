@@ -388,7 +388,7 @@ function sqlSites(file: string, text: string): string[] {
     if (
       assignsEmail(
         statement(match.index + match[0].length),
-        /\bdo\s+update\s+set\b/g,
+        /\b(?:do|then)\s+update\s+set\b/g,
       )
     )
       found.push(`${file}: an address written to auth.users`);
