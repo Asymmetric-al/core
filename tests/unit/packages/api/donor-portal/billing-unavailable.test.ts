@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   donor: { id: "donor-1", stripe_customer_id: null as string | null },
   tenantRow: { id: "tenant-1" } as Record<string, unknown> | null,
+  tenantError: null as { message: string } | null,
   listDonorWallet: vi.fn(),
 }));
 
@@ -34,7 +35,10 @@ const supabaseAdmin = {
     return {
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: state.tenantRow, error: null }),
+          maybeSingle: async () =>
+            state.tenantError
+              ? { data: null, error: state.tenantError }
+              : { data: state.tenantRow, error: null },
         }),
       }),
     };
@@ -62,6 +66,7 @@ beforeEach(() => {
   envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
   state.donor = { id: "donor-1", stripe_customer_id: null };
   state.tenantRow = { id: "tenant-1" };
+  state.tenantError = null;
   state.listDonorWallet.mockReset();
 });
 
@@ -92,6 +97,30 @@ describe("AL-2681 part C-3, ruling 4: the donor's billing answers billing_unavai
       expect(state.listDonorWallet).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["GET", null],
+    ["POST", null],
+    ["GET", "cus_1"],
+    ["POST", "cus_1"],
+  ] as const)(
+    "AL-2681 part C-3 fix round B2: %s with customer %s, when the organization's row cannot be read, is a server error, never 404 Tenant not found",
+    async (method, customer) => {
+      state.donor = { id: "donor-1", stripe_customer_id: customer };
+      state.tenantError = { message: "tenants unavailable" };
+
+      await expect(call(method === "GET" ? GET : POST, method)).rejects.toThrow(
+        "tenants unavailable",
+      );
+    },
+  );
+
+  it("an organization that does not exist is 404", async () => {
+    state.tenantRow = null;
+
+    const response = await call(GET, "GET");
+    expect(response.status).toBe(404);
+  });
 
   it("an organization that stores its own key keeps today's answers: not_linked for the wallet, 409 for the portal", async () => {
     state.tenantRow = { id: "tenant-1", stripe_secret_key: "sk_test_tenant" };
