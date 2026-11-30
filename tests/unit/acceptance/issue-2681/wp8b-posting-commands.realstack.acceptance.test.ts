@@ -943,6 +943,56 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.entity],
         );
 
+        for (const missingName of [null, "   "]) {
+          const intakeNoName = await giftIntake(db, fx.A, {
+            lines: [{ amount: 1900 }],
+          });
+          await pay(db, intakeNoName);
+          const giftNoName = (await giftOf(db, intakeNoName.donationId))!;
+          await role(db, null);
+          await db.query("UPDATE public.donors SET name = $1 WHERE id = $2", [
+            missingName,
+            giftNoName.donor_id,
+          ]);
+          const postedNoName = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                giftNoName.id,
+                await stagedUpdatedAt(giftNoName.id as string),
+                randomUUID(),
+                "Posting gift whose donor has no legal name (R5)",
+              ],
+            ),
+          );
+          expect(postedNoName).toMatchObject({
+            receipt_eligibility: "donor_legal_name_missing",
+            receipt_fact_id: null,
+            receipt_number: null,
+          });
+          await role(db, null);
+          const postedRow = (
+            await db.query(
+              "SELECT receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
+              [postedNoName.posted_gift_id],
+            )
+          ).rows[0]!;
+          expect(postedRow).toEqual({
+            receipt_eligibility: "donor_legal_name_missing",
+            receipt_ineligibility_reason: "donor_legal_name_missing",
+          });
+          const factCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.gift_receipt_facts WHERE posted_gift_id = $1",
+              [postedNoName.posted_gift_id],
+            )
+          ).rows[0]!.n;
+          expect(factCount).toBe(0);
+        }
+
         const reservedIntake = await giftIntake(db, fx.A, {
           lines: [{ amount: 2000 }],
         });
