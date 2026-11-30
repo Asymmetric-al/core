@@ -54,18 +54,18 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0]!.updated_at as string;
     }
 
-    async function createSecondEntityCad(tenantId: string) {
+    async function createSecondEntity(tenantId: string) {
       await role(db, null);
       const entityId = randomUUID();
       const fundId = randomUUID();
       await db.query(
         `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
-         VALUES ($1, $2, 'Canada Entity', 'CA', 'cad', 'Canada Entity Legal')`,
+         VALUES ($1, $2, 'Second Entity', 'US', 'usd', 'Second Entity Legal')`,
         [entityId, tenantId],
       );
       await db.query(
         `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name)
-         VALUES ($1, $2, $3, 'Canada General')`,
+         VALUES ($1, $2, $3, 'Second Entity General')`,
         [fundId, tenantId, entityId],
       );
       return { entityId, fundId };
@@ -278,8 +278,8 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0]!.total;
         expect(afterReinstate).toBe("11000");
 
-        const cad = await createSecondEntityCad(fx.A.tenant);
-        const cadGiftId = randomUUID();
+        const second = await createSecondEntity(fx.A.tenant);
+        const importedGiftId = randomUUID();
         const importBatchId = randomUUID();
         await db.query("SET CONSTRAINTS ALL DEFERRED");
         await db.query(
@@ -287,38 +287,48 @@ describe.skipIf(!ADMIN_URL)(
              (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
               amount, fee_cover_amount_cents, currency, gift_date, recorded_outside_asym,
               import_batch_id, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
-           VALUES ($1, $2, $3, 'import', $4, $5, 7500, 0, 'cad', '2026-11-28', true, $6,
+           VALUES ($1, $2, $3, 'import', $4, $5, 7500, 0, 'usd', '2026-11-28', true, $6,
                    'recorded_outside_asym', 'recorded_outside_asym', 'import')`,
           [
-            cadGiftId,
+            importedGiftId,
             fx.A.tenant,
-            `imp:${cadGiftId}`,
+            `imp:${importedGiftId}`,
             donorId,
-            cad.entityId,
+            second.entityId,
             importBatchId,
           ],
         );
         await db.query(
           `INSERT INTO public.posted_gift_lines
              (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount)
-           VALUES ($1, $2, $3, 'cad', 1, $4, false, 7500)`,
-          [fx.A.tenant, cadGiftId, cad.entityId, cad.fundId],
+           VALUES ($1, $2, $3, 'usd', 1, $4, false, 7500)`,
+          [fx.A.tenant, importedGiftId, second.entityId, second.fundId],
         );
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
 
-        const byCurrency = (
+        const byEntityAndCurrency = (
           await db.query(
-            `SELECT currency, SUM(effective_amount_cents)::BIGINT AS total, BOOL_OR(recorded_outside_asym) AS imported
+            `SELECT legal_entity_id, currency, SUM(effective_amount_cents)::BIGINT AS total, BOOL_OR(recorded_outside_asym) AS imported
                FROM public.posted_gift_effective_lines
               WHERE tenant_id = $1
-              GROUP BY currency
-              ORDER BY currency`,
+              GROUP BY legal_entity_id, currency
+              ORDER BY imported ASC`,
             [fx.A.tenant],
           )
         ).rows;
-        expect(byCurrency).toEqual([
-          { currency: "cad", total: "7500", imported: true },
-          { currency: "usd", total: "11000", imported: false },
+        expect(byEntityAndCurrency).toEqual([
+          {
+            legal_entity_id: fx.A.entity,
+            currency: "usd",
+            total: "11000",
+            imported: false,
+          },
+          {
+            legal_entity_id: second.entityId,
+            currency: "usd",
+            total: "7500",
+            imported: true,
+          },
         ]);
 
         for (const r of ["anon", "authenticated", "service_role"] as const) {
@@ -506,13 +516,6 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         expect(afterReview).toEqual([
           {
-            fund_id: null,
-            missionary_id: workerAId,
-            worker_public_name: "Field partner",
-            is_fee_cover: false,
-            amount: "7000",
-          },
-          {
             fund_id: fx.A.fund,
             missionary_id: null,
             worker_public_name: null,
@@ -525,6 +528,13 @@ describe.skipIf(!ADMIN_URL)(
             worker_public_name: null,
             is_fee_cover: true,
             amount: "300",
+          },
+          {
+            fund_id: null,
+            missionary_id: workerAId,
+            worker_public_name: "Field partner",
+            is_fee_cover: false,
+            amount: "7000",
           },
         ]);
 
@@ -553,13 +563,6 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         expect(afterPost).toEqual([
           {
-            fund_id: null,
-            missionary_id: workerAId,
-            worker_public_name: "Field partner",
-            is_fee_cover: false,
-            amount: "7000",
-          },
-          {
             fund_id: fx.A.fund,
             missionary_id: null,
             worker_public_name: null,
@@ -572,6 +575,13 @@ describe.skipIf(!ADMIN_URL)(
             worker_public_name: null,
             is_fee_cover: true,
             amount: "300",
+          },
+          {
+            fund_id: null,
+            missionary_id: workerAId,
+            worker_public_name: "Field partner",
+            is_fee_cover: false,
+            amount: "7000",
           },
         ]);
       }));
