@@ -33,6 +33,7 @@ CREATE TABLE public.ministry_profile_revisions (
   photo_asset_id UUID,
   review_state TEXT NOT NULL CHECK (review_state IN ('submitted','approved','rejected','withdrawn')),
   safety_withdrawn BOOLEAN NOT NULL DEFAULT false,
+  human_approved BOOLEAN NOT NULL DEFAULT false,
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, id, photo_asset_id),
@@ -155,8 +156,18 @@ BEGIN
    WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND review_state='submitted';
   INSERT INTO public.ministry_profile_revisions(tenant_id,ministry_assignment_id,author_user_id,story,tagline,display_name,photo_asset_id,review_state)
   VALUES(v_ctx.tenant_id,v_ministry,v_ctx.actor_id,p_story,p_tagline,p_display_name,p_photo_asset_id,'submitted') RETURNING id INTO v_revision;
-  SELECT EXISTS (SELECT 1 FROM public.publication_policies
-     WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND path='profile' AND mode='automatic') INTO v_automatic;
+  SELECT EXISTS (
+      SELECT 1 FROM public.publication_policies
+       WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND path='profile' AND mode='automatic'
+    ) AND NOT (
+      EXISTS (
+        SELECT 1 FROM public.ministry_profile_revisions
+         WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND safety_withdrawn
+      ) AND NOT EXISTS (
+        SELECT 1 FROM public.ministry_profile_revisions
+         WHERE tenant_id=v_ctx.tenant_id AND ministry_assignment_id=v_ministry AND NOT safety_withdrawn AND human_approved
+      )
+    ) INTO v_automatic;
   IF v_automatic THEN PERFORM private.approve_profile_revision(v_ctx.tenant_id,v_ministry,v_revision,v_ctx.actor_id); END IF;
   INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
   VALUES(v_ctx.tenant_id,v_ctx.actor_id,'profile.submit','profile_revision',v_revision::TEXT,pg_catalog.jsonb_build_object('assignment_id',v_ctx.assignment_id,'automatic',v_automatic));
@@ -211,6 +222,8 @@ BEGIN
   IF p_decision='approve' THEN
     IF NOT v_safe THEN RAISE EXCEPTION 'This public profile is restricted' USING ERRCODE='42501'; END IF;
     PERFORM private.approve_profile_revision(v_ctx.tenant_id,v_ministry,p_revision_id,v_ctx.actor_id);
+    UPDATE public.ministry_profile_revisions SET human_approved=true
+      WHERE id=p_revision_id AND tenant_id=v_ctx.tenant_id;
   ELSE
     IF v_revision.review_state <> 'submitted' AND NOT (p_decision='withdraw' AND v_revision.review_state='approved') THEN
       RAISE EXCEPTION 'Revision no longer current' USING ERRCODE='22023';
@@ -535,6 +548,7 @@ SELECT v.record_type,v.field_key,s,s='mission_control',false,false,v.category::p
     ('ministry_profile_revisions', 'photo_asset_id', 'internal'),
     ('ministry_profile_revisions', 'review_state', 'care'),
     ('ministry_profile_revisions', 'safety_withdrawn', 'security'),
+    ('ministry_profile_revisions', 'human_approved', 'internal'),
     ('ministry_profile_revisions', 'submitted_at', 'internal'),
     ('media_uses', 'profile_revision_id', 'internal')
   ) v(record_type,field_key,category)

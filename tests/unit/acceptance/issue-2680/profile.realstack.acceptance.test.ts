@@ -430,10 +430,6 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         photoFor: ["reviewer"],
       });
       expect(await uses(revision)).toEqual([{ asset_id: asset }]);
-      await act(
-        admin,
-        `select public.set_publication_policy(${lit(id.TA)},${lit(id.mA)},'profile','review','Require review after return')`,
-      );
       const freshAsset = await ready(author);
       const fresh = await submit("Fresh after lift", freshAsset);
       await expectMatrix(fresh, freshAsset, {
@@ -442,9 +438,18 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         recordFor: ["author", "reviewer"],
         photoFor: ["author", "reviewer"],
       });
-      await act(reviewer, decision(fresh, "approve"));
-      await expectMatrix(fresh, freshAsset, {
-        story: "Fresh after lift",
+      await act(reviewer, decision(fresh, "reject", "Needs a fresh look"));
+      const retryAsset = await ready(author);
+      const retry = await submit("Retry after rejection", retryAsset);
+      await expectMatrix(retry, retryAsset, {
+        story: "Retry after rejection",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
+      });
+      await act(reviewer, decision(retry, "approve"));
+      await expectMatrix(retry, retryAsset, {
+        story: "Retry after rejection",
         state: "approved",
         recordFor: [
           "author",
@@ -462,6 +467,50 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           "reviewer",
           "revokedDonor",
         ],
+      });
+      const autoAgainAsset = await ready(author);
+      const autoAgain = await submit("Automatic resumes", autoAgainAsset);
+      await expectMatrix(autoAgain, autoAgainAsset, {
+        story: "Automatic resumes",
+        state: "approved",
+        recordFor: [
+          "author",
+          "other",
+          "follower",
+          "donor",
+          "reviewer",
+          "revokedDonor",
+        ],
+        photoFor: [
+          "author",
+          "other",
+          "follower",
+          "donor",
+          "reviewer",
+          "revokedDonor",
+        ],
+      });
+      await act(
+        admin,
+        restrict(
+          level === "do_not_publish" ? "sensitive" : level,
+          level === "do_not_publish",
+        ),
+      );
+      await act(
+        admin,
+        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},'Returned home again')`,
+      );
+      const afterSecondLiftAsset = await ready(author);
+      const afterSecondLift = await submit(
+        "Waits again after second lift",
+        afterSecondLiftAsset,
+      );
+      await expectMatrix(afterSecondLift, afterSecondLiftAsset, {
+        story: "Waits again after second lift",
+        state: "submitted",
+        recordFor: ["author", "reviewer"],
+        photoFor: ["author", "reviewer"],
       });
     },
   );
