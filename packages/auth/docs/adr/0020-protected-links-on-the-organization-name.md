@@ -195,20 +195,33 @@ person meets changes: the provider's mail, the browser's sign-up,
 10. **Change of e-mail (ruling D3).** With the switch on, each surface's
     settings offer it, and `POST <surface base>/api/auth/email-change` takes the
     new address and the current password, checked by sign-in's own
-    current-password check with its limits. It answers one body before any work
-    that depends on the new address; the issuance runs after the answer.
-    Issuance needs the organization's ready sender (no platform fallback),
-    sends nothing to a hard-suppressed address on either side, and shares
-    recovery's limits per login and per client address and its lease. It goes
-    only to an active member who is not a platform operator, never to the
-    login's own address, and never to an address another login's pending
-    request in that organization names. One request
+    current-password check with its limits. A change is asked and confirmed
+    only on a surface the person may sign in to: an active membership whose
+    role is that surface's (staff, missionary or donor), and no platform
+    operator. Anyone else signed in is answered as that surface answers any
+    signed-in person it does not admit (403), before the password is checked,
+    and nothing is issued. After the password check the answer, its timing and
+    the mail to the current address are the same whatever the new address is:
+    the login's own address (answered as accepted, with nothing issued or
+    mailed), an address that already has a login, one hard-suppressed in the
+    organization, or one that another login's live request in the organization
+    names. Only the new address's own inbox differs: it gets a link, or nothing
+    when it is suppressed or held. A suppressed or held address's link is
+    issued ended, so that request never completes. The issuance runs after the
+    answer. It needs the organization's ready sender (no platform fallback),
+    sends nothing to a hard-suppressed address, and shares recovery's limits per
+    login and per client address and its lease. Only a live request holds an
+    address. One that has expired, whose epoch has ended, or whose login the
+    surface no longer admits holds nothing; the issue retires such rows and any
+    other login's link for the caller's own address. One request
     (`public.issue_address_change`, `private.login_address_changes`) advances
     the login's epoch, so every earlier link of the login ends, and issues two
     links for that login on its own surface name: `address_change_current` to
-    its address and `address_change_new` to the new one. Each link is pressed
-    and confirmed only in a browser signed in as that login; a press made
-    signed out, or signed in as anyone else, answers the sign-in page and
+    its address and `address_change_new` to the new one. Every command that
+    takes a login's link rows and its epoch lock takes the rows first; the
+    migration's header states the order. Each link is pressed, and pressed
+    again, and confirmed only in a browser signed in as that login; a press
+    made signed out, or signed in as anyone else, answers the sign-in page and
     spends nothing. A confirmed link lands and records its side
     (`public.record_address_change`); the second side, in either order, marks
     the request used in the same statement and answers the new address of that
@@ -219,13 +232,24 @@ person meets changes: the provider's mail, the browser's sign-up,
     again finishes it with the same request's address. A newer request, a
     password change or a recovery ends a pending or recorded request. When the
     new address already has a login, or the provider refuses it, nothing
-    changes and the person reads one sentence. After the change the old
-    address gets one sentence from the organization's sender, with no link.
+    changes and the person reads one sentence. Once the provider has changed
+    the address, the old address (the one the request's current link went to,
+    whatever the session reads by then) gets one sentence from the
+    organization's sender, with no link. The sentence is sent under one key per
+    request, so every attempt that finishes the request sends the same message.
     A test fails when the provider call that sets a login's address appears
     anywhere but that one function, or is reached by any route but the
     doorway's (`tests/unit/auth/login-address-gate.test.ts`; issue 2852's gate).
-    With the switch off the settings keep the read-only address and their
-    sentence.
+    It reads each source file's syntax tree:
+    - every address update the gate cannot read;
+    - provider paths folded from literal pieces;
+    - SQL that writes `auth.users` email in any spelling;
+    - every import form of the modules on that route.
+
+    It cannot see a name built from strings while the program runs: a property,
+    export, module path or provider path joined at run time. A reviewer must
+    look for one. With the switch off the settings keep the read-only address
+    and their sentence.
 
 ## Consequences
 
@@ -243,7 +267,9 @@ token is redeemed would close it, and ruling D2 names no such call.
 
 Asking to change the sign-in e-mail ends the login's other pending links too,
 since it advances the epoch. Two people of one organization cannot both have a
-pending change to the same new address: the later request issues nothing and
-reads the same. The provider must keep its own e-mail-change and
-changed-address notices off, so the person meets only the organization's
-mail.
+live change to the same new address. The later request's own inbox reads the
+same, but its new address gets nothing, and that request never completes. An
+abandoned request stops holding its address once it expires or its epoch ends.
+The provider must keep its own e-mail-change, changed-address and "Password
+changed" notices off, so the person meets only the organization's mail:
+registration and invitation write the password twice.
