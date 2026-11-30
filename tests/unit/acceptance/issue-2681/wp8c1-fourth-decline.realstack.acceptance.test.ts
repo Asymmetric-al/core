@@ -901,13 +901,33 @@ describe.skipIf(!ADMIN_URL)(
             contact: guestContact(),
           };
           const started = begun(await begin(db, request));
-          await role(db, null);
-          await db.query("SET LOCAL session_replication_role = replica");
-          await db.query(
-            "UPDATE public.donation_saga_outbox SET status = 'dead_letter', outcome_unknown = $2 WHERE id = $1",
-            [started.operation_id, !known],
-          );
-          await db.query("SET LOCAL session_replication_role = origin");
+          let outcome = "";
+          for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
+            await due(db, started.operation_id);
+            const claimed = await claim(db, started.operation_id);
+            outcome = (
+              await report(
+                db,
+                started.operation_id,
+                claimed.attempt as number,
+                {
+                  result: "not_performed",
+                  error_code: "stripe_rate_limited",
+                  retry_delay_seconds: 30,
+                },
+              )
+            ).outcome as string;
+          }
+          expect(outcome).toBe("dead_letter");
+          if (!known) {
+            await role(db, null);
+            await db.query("SET LOCAL session_replication_role = replica");
+            await db.query(
+              "UPDATE public.donation_saga_outbox SET outcome_unknown = true WHERE id = $1",
+              [started.operation_id],
+            );
+            await db.query("SET LOCAL session_replication_role = origin");
+          }
           expect((await replay(db, request)).gift_state, String(known)).toBe(
             known ? "closed" : "unconfirmed",
           );
