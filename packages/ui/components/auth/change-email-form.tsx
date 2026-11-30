@@ -25,7 +25,6 @@ const NOT_SENT = "We couldn’t send the links. Reload the page and try again.";
 const FIELD_REFUSALS: Record<string, Field> = {
   CURRENT_PASSWORD_REFUSED: "current",
   CURRENT_PASSWORD_REQUIRED: "current",
-  EMAIL_CHANGE_SAME: "email",
 };
 
 type Outcome =
