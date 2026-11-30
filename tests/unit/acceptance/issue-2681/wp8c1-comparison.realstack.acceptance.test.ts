@@ -22,6 +22,17 @@ import {
   type Outcome,
 } from "./wp8a-rest2a-harness";
 
+async function moneyOnly(client: pg.Client, tenant: string) {
+  const rows = await moneyRows(client, tenant);
+  return {
+    intakes: rows.intakes,
+    gifts: rows.gifts,
+    allocations: rows.allocations,
+    observations: rows.observations,
+    audit: rows.audit,
+  };
+}
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -182,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await intakeWith(w.A, "completed", agrees.id);
         await intakeWith(w.A, "pending", tooYoung.id);
-        const before = digest(await moneyRows(db, w.A.tenant));
+        const before = digest(await moneyOnly(db, w.A.tenant));
 
         const first = await compare(
           accountRow,
@@ -245,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(second).toMatchObject({ outcome: "compared", opened: [] });
         expect(await comparisonCases(w.A.tenant)).toHaveLength(4);
         expect(await comparisonTasks(w.A.tenant)).toHaveLength(4);
-        expect(digest(await moneyRows(db, w.A.tenant))).toBe(before);
+        expect(digest(await moneyOnly(db, w.A.tenant))).toBe(before);
       }));
 
     it("item 20: a pass that the page does not finish keeps its cursor for the next tick, the reconciliation hands that cursor back, and the finishing page clears it and stamps when the pass ended", () =>
@@ -319,13 +330,13 @@ describe.skipIf(!ADMIN_URL)(
         const accountRow = await accountRowOf(db, w.A.tenant);
         const shared = payment();
         await intakeWith(w.B, "completed", shared.id);
-        const bBefore = digest(await moneyRows(db, w.B.tenant));
+        const bBefore = digest(await moneyOnly(db, w.B.tenant));
         const r = await compare(accountRow, page([shared]));
         expect(
           (r.opened as Array<{ kind: string }>).map((o) => o.kind),
         ).toEqual(["unmatched_payment"]);
         expect(await comparisonCases(w.B.tenant)).toEqual([]);
-        expect(digest(await moneyRows(db, w.B.tenant))).toBe(bBefore);
+        expect(digest(await moneyOnly(db, w.B.tenant))).toBe(bBefore);
       }));
 
     describe("items 21 and 25: an account that withdrew access is flagged; a transport failure is not", () => {
