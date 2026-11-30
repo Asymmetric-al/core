@@ -3,8 +3,9 @@
 **Status:** Recorded on 2026-11-29 with N4, pull request 2a, of the Core CRM,
 CMS and database foundation program (AL-2671; `adopt-tenant-owned-domains`
 tasks 6.1 and 6.2), and amended on 2026-11-30 with pull request 2b
-(registration and invitations; ruling D4). It describes the code as it is and ratifies no product
-intent. Accepted platform intent is in
+(registration and invitations; ruling D4) and pull request 2c (change of
+e-mail, ruling D3; issue 2877 items 31 to 53). It describes the code as it is
+and ratifies no product intent. Accepted platform intent is in
 [`docs/adr/`](../../../../docs/adr/README.md); this record carries out
 [ADR 0025](../../../../docs/adr/0025-producer-owned-protected-actions.md) and
 the outbound-communications contract's protected-action clause as amended on
@@ -36,7 +37,8 @@ person meets changes: the provider's mail, the browser's sign-up,
    It also needs a form-encoded body and the CSRF token of a cookie set by the
    `GET`. It is served only with the switch on and a verified name. On the
    donor app the proxy forwards the name's generation to the doorway and to
-   the recovery and registration requests alone (`carriesNameGeneration` in
+   the recovery, registration and change-of-e-mail requests alone
+   (`carriesNameGeneration` in
    `apps/donor/lib/route-policy.ts`); every other donor path still carries
    the organization alone, so the portal's own requests keep the scope rules
    they have. Every call the doorway makes names its own route's selector and
@@ -68,7 +70,13 @@ person meets changes: the provider's mail, the browser's sign-up,
    same address replaces it. A change of the login's password advances the
    login's epoch (`private.login_link_epochs`), which ends every link and
    landing issued before it; a save whose advance fails twice reads as
-   unconfirmed, never as done. Every refusal reads the same page. Every call
+   unconfirmed, never as done. A registration link ends once its login is
+   confirmed by any route, at the press, the seal, and the read and opening of
+   a landing that does not yet hold the verified session; a landing that holds
+   it can still be tried again, because the provider confirmed the login when
+   that landing redeemed its token. A confirmation needs a sealed landing. The
+   issuance lease is extended only after its row is locked, by the clock read
+   then. Every refusal reads the same page. Every call
    reads the clock after it holds the link's row, compares verifier digests in
    constant time, and a press redeems the link and stores its landing seal in
    one statement (`public.press_protected_link`), so a failure between the two
@@ -86,10 +94,23 @@ person meets changes: the provider's mail, the browser's sign-up,
    advanced, the verified session ended, and the person signed in afresh on the
    surface they asked from, which marks the shared origin's session change as
    every sign-in does. A password the provider refuses is asked for again with
-   its true reason; an outage reads as an outage and keeps the landing.
-   Whatever fails after the save, the landing cookie is cleared and the epoch
-   advances; a landing the records refuse after the save ends the verified
-   session.
+   its true reason; an outage reads as an outage and keeps the landing. A
+   stash that fails is tried three times, and again before any answer that
+   asks the person to try again, so a refused or unsaved password can be tried
+   again in the same landing. After the save, a refusal (the landing's
+   confirmation refused, or a `409` or `410` from the step after it) clears the
+   landing cookie and advances the epoch, and a landing the records refuse
+   ends the verified session. An outage of the step after the save (a `503`)
+   keeps the landing and advances nothing, so the person can try again; until
+   they do, each earlier link of the login stays bounded by its own expiry,
+   and the landing by its own. The step answers `503`, keeps the landing and
+   ends no session while it cannot end the login's earlier links: the advance
+   is tried three times whenever the landing could not be used. A saved
+   password whose fresh sign-in fails sends the person to sign in, saying the
+   password is saved. The value that replaces an earlier password is 64
+   characters holding a lower-case and an upper-case letter, a digit and one of
+   the provider's symbols, so no rule set the provider can be given refuses
+   it.
 
 5. **Asking for a link.** `POST <surface base>/api/auth/recovery` answers
    known, unknown and unconfirmed addresses with one body and status, decided
@@ -110,10 +131,11 @@ person meets changes: the provider's mail, the browser's sign-up,
 6. **The provider's secret key.** `packages/api/src/auth/auth-links.ts` is the
    only module that reads `SUPABASE_SECRET_KEY` (ruling D-266-Q2). It builds no
    client and exports only its calls: generate a token of a kind (recovery, or
-   sign-up with a random password no one keeps), redeem a token, and a fetch
-   that forwards the visitor's address on the provider's Auth calls. Sign-in,
-   the current-password check, recovery, registration and invitations use
-   them; no other module names the key.
+   sign-up with a random password no one keeps), redeem a token, a fetch that
+   forwards the visitor's address on the provider's Auth calls, and set a
+   login's address (`setLoginAddress`, the one address update of ruling D3).
+   Sign-in, the current-password check, recovery, registration, invitations
+   and the change of e-mail use them; no other module names the key.
 
 7. **A later producer.** A producer adds its kind, its landing step and its
    action to `doorway-producers.ts`; it gets no route, page or token system of
@@ -146,7 +168,12 @@ person meets changes: the provider's mail, the browser's sign-up,
    any row is written (ruling Q1). It then mails the invitation from that sender
    as an `invitation` doorway link on that home name, read from the stored home
    of the verified name's organization by the name's generation
-   (`public.name_home_generation`). Staff get no link, only whether it was
+   (`public.name_home_generation`). The link records the invitation it was
+   issued for (`public.issue_invitation_link`, by the invitation's selector,
+   address and role in that organization); its admission, the retry after an
+   acceptance and its expiry read that one invitation
+   (`private.bound_invitation_admits_link`), and the older issuance call no
+   longer issues invitation links. Staff get no link, only whether it was
    mailed. Every step of the link, from the press to the confirmation, refuses
    it once its invitation is revoked or lapsed, before any provider call, unless
    its recipient accepted it after the link was issued. A link
@@ -165,6 +192,41 @@ person meets changes: the provider's mail, the browser's sign-up,
    never touched. A membership the login already holds is refused, not taken
    as an acceptance.
 
+10. **Change of e-mail (ruling D3).** With the switch on, each surface's
+    settings offer it, and `POST <surface base>/api/auth/email-change` takes the
+    new address and the current password, checked by sign-in's own
+    current-password check with its limits. It answers one body before any work
+    that depends on the new address; the issuance runs after the answer.
+    Issuance needs the organization's ready sender (no platform fallback),
+    sends nothing to a hard-suppressed address on either side, and shares
+    recovery's limits per login and per client address and its lease. It goes
+    only to an active member who is not a platform operator, never to the
+    login's own address, and never to an address another login's pending
+    request in that organization names. One request
+    (`public.issue_address_change`, `private.login_address_changes`) advances
+    the login's epoch, so every earlier link of the login ends, and issues two
+    links for that login on its own surface name: `address_change_current` to
+    its address and `address_change_new` to the new one. Each link is pressed
+    and confirmed only in a browser signed in as that login; a press made
+    signed out, or signed in as anyone else, answers the sign-in page and
+    spends nothing. A confirmed link lands and records its side
+    (`public.record_address_change`); the second side, in either order, marks
+    the request used in the same statement and answers the new address of that
+    request alone. Only then does the one function in `address-change.ts` set
+    the login's address through `setLoginAddress`, and finish the request
+    (`public.finish_address_change`), which advances the epoch again. A provider
+    failure leaves the request recorded and the landing kept: pressing Confirm
+    again finishes it with the same request's address. A newer request, a
+    password change or a recovery ends a pending or recorded request. When the
+    new address already has a login, or the provider refuses it, nothing
+    changes and the person reads one sentence. After the change the old
+    address gets one sentence from the organization's sender, with no link.
+    A test fails when the provider call that sets a login's address appears
+    anywhere but that one function, or is reached by any route but the
+    doorway's (`tests/unit/auth/login-address-gate.test.ts`; issue 2852's gate).
+    With the switch off the settings keep the read-only address and their
+    sentence.
+
 ## Consequences
 
 The provider's own mail for public sign-up and recovery stays on until the
@@ -178,3 +240,10 @@ provider failure before the replacement, or the records refusing to keep the
 verified session straight after the provider's confirmation, leaves it until
 the step is tried again or the link ends. Only a password write before the
 token is redeemed would close it, and ruling D2 names no such call.
+
+Asking to change the sign-in e-mail ends the login's other pending links too,
+since it advances the epoch. Two people of one organization cannot both have a
+pending change to the same new address: the later request issues nothing and
+reads the same. The provider must keep its own e-mail-change and
+changed-address notices off, so the person meets only the organization's
+mail.

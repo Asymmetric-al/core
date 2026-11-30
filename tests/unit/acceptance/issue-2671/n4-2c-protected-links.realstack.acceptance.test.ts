@@ -296,6 +296,35 @@ describe.skipIf(!ADMIN_URL)(
         ).toMatchObject({ status: "resumed" });
       });
 
+      it("bounds an earlier link by its own expiry, and the landing by its own, when the step after a password save answered 503 and nothing advanced the epoch (item 33)", async () => {
+        const who = await staff();
+        await member(who, tenantB);
+        const earlier = await issue(who, { generation: g.B });
+        const saved = await issue(who);
+        const mine = await pressed(saved);
+        const before = await epochOf(who);
+        expect(
+          await press(earlier, landing(), { generation: g.B }),
+        ).toMatchObject({
+          status: "sealable",
+        });
+        await admin.query(
+          "update public.protected_action_links set created_at = now() - interval '40 minutes', expires_at = now() - interval '1 second' where selector = $1",
+          [earlier.selector],
+        );
+        await admin.query(
+          "update public.protected_action_links set landing_expires_at = now() - interval '1 second' where selector = $1",
+          [saved.selector],
+        );
+        expect(await press(earlier, landing(), { generation: g.B })).toEqual(
+          refused,
+        );
+        expect(await confirm(saved, mine, g.A, ["recovery", who.user])).toEqual(
+          refused,
+        );
+        expect(await epochOf(who)).toBe(before);
+      });
+
       it("refuses to confirm a landing that has no seal (item 45)", async () => {
         const who = await staff();
         const link = await issue(who);
