@@ -807,5 +807,111 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
+    async function due(client: pg.Client, operationId: string) {
+      await role(client, null);
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE public.donation_saga_outbox SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
+        [operationId],
+      );
+      await client.query("SET LOCAL session_replication_role = origin");
+    }
+
+    async function closedGift(client: pg.Client, side: Side, host: string) {
+      const gift = await openGift(client, side, host);
+      for (let n = 1; n <= 4; n += 1)
+        await work(client, (await decline(side, gift.pi)).id);
+      const [cancel] = await cancels(client, gift.donationId);
+      return { ...gift, cancel: cancel!.id };
+    }
+
+    it("third list A14 (a): a cancel the provider cannot perform while an attempt is in flight is tried again; the attempt fails, the retried cancel is performed, and the key's replay answers closed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await closedGift(db, w.A, w.hostsA.site);
+        const first = await claim(db, gift.cancel);
+        expect(
+          await report(db, gift.cancel, first.attempt as number, {
+            result: "not_performed",
+            error_code: "stripe_cancel_in_flight",
+            retry_delay_seconds: 30,
+          }),
+        ).toMatchObject({ outcome: "retry_scheduled" });
+        expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
+        await work(db, (await decline(w.A, gift.pi)).id);
+        await due(db, gift.cancel);
+        const second = await claim(db, gift.cancel);
+        await report(db, gift.cancel, second.attempt as number, {
+          result: "succeeded",
+          provider_object_id: gift.pi,
+        });
+        expect((await replay(db, gift.request)).gift_state).toBe("closed");
+      }));
+
+    it("third list A14 (b): a cancel refused because the PaymentIntent was already cancelled is recorded as performed, and the key's replay answers closed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await closedGift(db, w.A, w.hostsA.site);
+        const claimed = await claim(db, gift.cancel);
+        await report(db, gift.cancel, claimed.attempt as number, {
+          result: "succeeded",
+          provider_object_id: gift.pi,
+        });
+        expect((await replay(db, gift.request)).gift_state).toBe("closed");
+      }));
+
+    it("third list A14 (3): a cancel whose tries are spent without either ending dead-letters with a task, and the key's replay stays unconfirmed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await closedGift(db, w.A, w.hostsA.site);
+        let outcome = "";
+        for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
+          await due(db, gift.cancel);
+          const claimed = await claim(db, gift.cancel);
+          outcome = (
+            await report(db, gift.cancel, claimed.attempt as number, {
+              result: "not_performed",
+              error_code: "stripe_unexpected_state",
+              retry_delay_seconds: 30,
+            })
+          ).outcome as string;
+        }
+        expect(outcome).toBe("dead_letter");
+        await role(db, null);
+        const tasks = (
+          await db.query(
+            `SELECT t.issue_type FROM public.mission_control_task_links AS l
+               JOIN public.mission_control_tasks AS t ON t.id = l.task_id
+              WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
+            [gift.cancel],
+          )
+        ).rows.map((r) => r.issue_type as string);
+        expect(tasks).toEqual(["provider_request_dead_letter"]);
+        expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
+      }));
+
+    it("third list A15: a create known never to have been performed answers closed; one whose outcome is unknown answers unconfirmed", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        for (const known of [true, false]) {
+          const request: GiftRequest = {
+            host: w.hostsA.site,
+            key: randomUUID(),
+            lines: [{ fund: w.A.fund, amount: AMOUNT }],
+            contact: guestContact(),
+          };
+          const started = begun(await begin(db, request));
+          await role(db, null);
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            "UPDATE public.donation_saga_outbox SET status = 'dead_letter', outcome_unknown = $2 WHERE id = $1",
+            [started.operation_id, !known],
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          expect((await replay(db, request)).gift_state, String(known)).toBe(
+            known ? "closed" : "unconfirmed",
+          );
+        }
+      }));
   },
 );

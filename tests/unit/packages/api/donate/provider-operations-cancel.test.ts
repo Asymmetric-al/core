@@ -93,7 +93,14 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
   it("a PaymentIntent the provider will not cancel (it succeeded) is refused stripe_unexpected_state; a server error is unknown", async () => {
     for (const [behaviour, result] of [
       [
-        unexpectedState(),
+        unexpectedState({
+          intent: {
+            id: PI,
+            object: "payment_intent",
+            livemode: false,
+            status: "succeeded",
+          },
+        }),
         { result: "refused", error_code: "stripe_unexpected_state" },
       ],
       [
@@ -180,5 +187,47 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         { payment_intent: PI },
       ),
     ).toEqual({ result: "succeeded", providerObjectId: PI });
+  });
+
+  it("third list A14: a cancel refused because the PaymentIntent is already cancelled is the confirmation; one refused while an attempt is in flight is tried again; one refused for a reason not understood is tried again until its tries are spent", async () => {
+    const intent = (status: string) => ({
+      id: PI,
+      object: "payment_intent",
+      livemode: false,
+      status,
+    });
+    for (const [behaviour, result] of [
+      [
+        unexpectedState({ intent: intent("canceled") }),
+        { result: "succeeded", provider_object_id: PI },
+      ],
+      [
+        unexpectedState({ intent: intent("processing") }),
+        { result: "not_performed", error_code: "stripe_cancel_in_flight" },
+      ],
+      [
+        unexpectedState(),
+        { result: "not_performed", error_code: "stripe_unexpected_state" },
+      ],
+      [
+        unexpectedState({ intent: { ...intent("canceled"), id: "pi_other1" } }),
+        { result: "not_performed", error_code: "stripe_unexpected_state" },
+      ],
+    ] as const) {
+      const fake = createStripeProviderFake();
+      fake.script(behaviour);
+      const { rpc, calls } = rpcFor(claimed());
+      await runProviderOperation({
+        rpc,
+        adapter: createStripePaymentAdapter({
+          secretKey: TEST_KEY,
+          transport: fake.transport,
+        }),
+        operationId: OPERATION,
+      });
+      expect(
+        (calls.at(-1)!.args as { p_result: unknown }).p_result,
+      ).toMatchObject(result);
+    }
   });
 });

@@ -187,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
           amount_received: 0,
         });
         const agrees = payment();
-        const tooYoung = payment({ created: now() - 60 });
+        const tooYoung = payment({ created: now() - 60, paid_at: now() - 60 });
         const pending = await intakeWith(w.A, "pending", missingInCore.id);
         const mismatched = await intakeWith(w.A, "pending", differs.id);
         const paidInCore = await intakeWith(
@@ -603,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).toEqual({ refusal: "22023 comparison_page_malformed" });
       }));
-    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, never the intent's creation, and from the listing when the page gives none; a page item with no amount received is a malformed page and writes nothing", () =>
+    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, never the intent's creation, and from the listing when the page gives none; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -638,6 +638,43 @@ describe.skipIf(!ADMIN_URL)(
           refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
         });
         expect(await comparisonCases(w.A.tenant)).toEqual(before);
+      }));
+    it("third list A13 and A16 (b): a succeeded payment with no time of its own runs its hour from the intent's creation, never from the listing, and stays opened on the next run; an item without a whole amount or creation time is a malformed page", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const untimed = payment({ created: now() - 7200, paid_at: null });
+        await intakeWith(w.A, "pending", untimed.id);
+        const first = await compare(
+          accountRow,
+          page([untimed], true, null, now()),
+        );
+        expect(
+          (
+            first.opened as Array<{ kind: string; payment_object_id: string }>
+          ).map((o) => `${o.payment_object_id}:${o.kind}`),
+        ).toEqual([`${untimed.id}:effect_missing_in_core`]);
+        await compare(accountRow, page([untimed], true, null, now() + 1800));
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) =>
+              (c as { payment_object_id: string }).payment_object_id ===
+              untimed.id,
+          ),
+        ).toHaveLength(1);
+
+        for (const broken of [{ amount: null }, { created: null }]) {
+          const before = await comparisonCases(w.A.tenant);
+          const refused = await compare(
+            accountRow,
+            page([{ ...payment(), ...broken } as unknown as Payment]),
+          );
+          expect(refused, JSON.stringify(broken)).toMatchObject({
+            refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+          });
+          expect(await comparisonCases(w.A.tenant)).toEqual(before);
+        }
       }));
   },
 );

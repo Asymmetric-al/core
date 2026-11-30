@@ -1546,3 +1546,85 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
     });
   });
 });
+
+describe("AL-2681 WP8c third list A16: a page the comparison refuses is never silent", () => {
+  const account = (id: string, detail: string): Due => ({
+    kind: "account",
+    id,
+    tenant_id: TENANT,
+    detail,
+  });
+
+  it("(a) the refusal is kept with its code in the account's part, every other account is still compared, and the run ends failed", async () => {
+    const second = "77777777-7777-4777-8777-777777777777";
+    const { rpc, calls } = fakeRpc(
+      [account(ACCOUNT_ROW, "acct_alpha1"), account(second, "acct_beta1")],
+      {
+        reconcile_payment_account: {
+          data: { outcome: "in_line", payments_cursor: null },
+          error: null,
+        },
+        compare_provider_payments: {
+          data: null,
+          error: { code: "22023", message: "comparison_page_malformed" },
+        },
+      },
+    );
+    const list = vi.fn(async () => ({
+      payments: [
+        {
+          id: "pi_listed3",
+          object: "payment_intent" as const,
+          status: "succeeded",
+          amount: 2000,
+          amount_received: null,
+          currency: "usd",
+          livemode: false,
+          created: 1_895_000_000,
+        },
+      ],
+      hasMore: false,
+    }));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(
+      calls
+        .filter((c) => c.fn === "compare_provider_payments")
+        .map((c) => c.args.p_account_id),
+    ).toEqual([ACCOUNT_ROW, second]);
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ failures: 2 });
+    expect(part.error).toMatch(/22023/);
+    expect(part.error).toMatch(/comparison_page_malformed/);
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).rejects.toThrow(/comparison_page_malformed/);
+  });
+
+  it("(b) a creation time Stripe did not give is passed as it came, never as zero", async () => {
+    const listMock = vi.fn(async () => ({
+      data: [
+        {
+          id: "pi_listed4",
+          object: "payment_intent",
+          status: "succeeded",
+          amount: 2000,
+          amount_received: 2000,
+          currency: "usd",
+          livemode: false,
+          created: null,
+        },
+      ],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+    expect(page.payments[0]).toMatchObject({ created: null });
+  });
+});
