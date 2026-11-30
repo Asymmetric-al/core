@@ -224,29 +224,35 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION tenant_guard.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) TO authenticated;
 ALTER FUNCTION tenant_guard.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) OWNER TO tenant_guard;
 CREATE FUNCTION public.submit_profile_revision(p_tenant_id UUID,p_story TEXT,p_tagline TEXT,p_display_name TEXT,p_photo_asset_id UUID)
 RETURNS UUID LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
   SELECT tenant_guard.submit_profile_revision(p_tenant_id,p_story,p_tagline,p_display_name,p_photo_asset_id);
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID), public.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID), public.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.submit_profile_revision(UUID,TEXT,TEXT,TEXT,UUID) TO authenticated;
 
+REVOKE ALL ON FUNCTION tenant_guard.withdraw_own_profile_revision(UUID,UUID) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.withdraw_own_profile_revision(UUID,UUID) TO authenticated;
 ALTER FUNCTION tenant_guard.withdraw_own_profile_revision(UUID,UUID) OWNER TO tenant_guard;
 CREATE FUNCTION public.withdraw_own_profile_revision(p_tenant_id UUID,p_revision_id UUID)
 RETURNS VOID LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
   SELECT tenant_guard.withdraw_own_profile_revision(p_tenant_id,p_revision_id);
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.withdraw_own_profile_revision(UUID,UUID), public.withdraw_own_profile_revision(UUID,UUID) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.withdraw_own_profile_revision(UUID,UUID), public.withdraw_own_profile_revision(UUID,UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.withdraw_own_profile_revision(UUID,UUID) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.withdraw_own_profile_revision(UUID,UUID) TO authenticated;
 
+REVOKE ALL ON FUNCTION tenant_guard.review_profile_revision(UUID,UUID,TEXT,TEXT) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.review_profile_revision(UUID,UUID,TEXT,TEXT) TO authenticated;
 ALTER FUNCTION tenant_guard.review_profile_revision(UUID,UUID,TEXT,TEXT) OWNER TO tenant_guard;
 CREATE FUNCTION public.review_profile_revision(p_tenant_id UUID,p_revision_id UUID,p_decision TEXT,p_reason TEXT)
 RETURNS VOID LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
   SELECT tenant_guard.review_profile_revision(p_tenant_id,p_revision_id,p_decision,p_reason);
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.review_profile_revision(UUID,UUID,TEXT,TEXT), public.review_profile_revision(UUID,UUID,TEXT,TEXT) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.review_profile_revision(UUID,UUID,TEXT,TEXT), public.review_profile_revision(UUID,UUID,TEXT,TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.review_profile_revision(UUID,UUID,TEXT,TEXT) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.review_profile_revision(UUID,UUID,TEXT,TEXT) TO authenticated;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION private.approved_worker_profile(p_tenant UUID,p_ministry UUID)

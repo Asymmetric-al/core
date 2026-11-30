@@ -195,6 +195,11 @@ below record the set as #2256 froze it, not current authorization:
     too, because the release already running reads it there (plan 7.4). The
     column grants nothing under WP2a; the migration that drops it (WP5) ends
     the write.
+  - `authz.approved_profile_photo_uses` (WP7 2b, AL-2680): approved custody
+    profile-photo uses for `public.resolve_signed_in_media_access` inside the
+    request's active tenant. It reads `public.media_uses` and
+    `public.ministry_profile_revisions`, never `profiles.tenant_id`; the
+    lexical scan matches `profile_revision_id` beside `tenant_id`.
   - `authz.post_comment_author_names` (called by `public.post_comment_authors`, WP7 2a): the commenters' display names and
     avatars of a published, approved update. The helper checks the caller’s request tenant and the update’s audience before returning any identity. It names profiles beside `posts.tenant_id` and
     `authz.memberships.tenant_id`, so the lexical scan keeps it, and reads no
