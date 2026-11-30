@@ -90,7 +90,6 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   set_eve_retention_hold: true,
   expire_eve_retention_records: true,
   handle_new_user: true,
-  approved_profile_photo_uses: true,
   post_comment_author_names: true,
   // Added by the handler-authority package of WP2 (AL-2675; D-18):
   // `authz.selected_missionary` joins profiles to `authz.memberships` by

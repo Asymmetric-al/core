@@ -209,6 +209,13 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     status: "'uploading'",
     declared_mime_type: "'image/jpeg'",
   },
+  media_uses: {
+    post_id: "gen_random_uuid()",
+    content_version: "1",
+  },
+  ministry_profile_revisions: {
+    review_state: "'submitted'",
+  },
 };
 
 /**
