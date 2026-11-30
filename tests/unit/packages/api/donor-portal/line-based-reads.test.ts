@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  beginGiftIntake,
-  isReservedIdempotencyKey,
-} from "../../../../../packages/api/src/donate/begin-gift-intake";
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 import {
   COUNTED_INTAKE_FILTER,
@@ -350,50 +346,5 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       giftCount: 2,
       receiptCount: 1,
     });
-  });
-});
-
-describe("AL-2681 WP8a part 2 rest, PR 1, ruling Q-C: beginGiftIntake refuses a key whose first five bytes, ASCII letters lowercased, are gift:", () => {
-  const base = {
-    tenantId: "t1",
-    profileId: "p1",
-    actorUserId: "u1",
-    missionaryId: null,
-    fundId: null,
-    amountCents: 2500,
-    currency: "usd",
-    ipAddress: null,
-    userAgent: null,
-  };
-
-  it("refuses gift:, GIFT:, Gift: and the same after the JavaScript trim (a no-break space included), before the saga is called", async () => {
-    for (const key of [
-      "gift:x",
-      "GIFT:abc",
-      "Gift:",
-      "  gift:1:create_payment\n",
-    ]) {
-      const rpc = vi.fn();
-      expect(
-        await beginGiftIntake({ ...base, idempotencyKey: key, rpc }),
-      ).toEqual({
-        ok: false,
-        code: "invalid",
-        message: "Idempotency keys that begin with gift: are reserved.",
-      });
-      expect(rpc).not.toHaveBeenCalled();
-    }
-  });
-
-  it("admits every other key: gift without the colon, a non-ASCII letter that lowercases to i, a fullwidth colon, the prefix later in the key", () => {
-    for (const key of [
-      "gift",
-      "gift-1",
-      "gİft:x",
-      "gift：x",
-      "x-gift:1",
-      "gif:t",
-    ])
-      expect(isReservedIdempotencyKey(key)).toBe(false);
   });
 });

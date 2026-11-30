@@ -43,10 +43,7 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
   }),
 }));
 
-import {
-  GET as donationsGET,
-  POST as donationsPOST,
-} from "../../../../packages/api/src/donations";
+import { GET as donationsGET } from "../../../../packages/api/src/donations";
 import { GET as postsGET } from "../../../../packages/api/src/posts/index";
 
 import type * as SessionModule from "../../../../packages/api/src/shared/request-session-client";
@@ -158,7 +155,7 @@ function reExports(path: string): string {
   return readFileSync(`${root}${path}`, "utf8").trim();
 }
 
-describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor membership can pass (D-18, AL-2681 PR 2b: POST /api/donate is now the guest intake, which needs no membership)", () => {
+describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor membership can pass (D-18, AL-2681 PR 2b: POST /api/donate is now the guest intake, which needs no membership; part C-2a: /api/donations serves GET only)", () => {
   it.each([
     [
       "GET",
@@ -166,11 +163,6 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
         donationsGET(
           watchedRequest("http://localhost:3000/api/donations", "GET"),
         ),
-    ],
-    [
-      "POST",
-      () =>
-        donationsPOST(watchedRequest("http://localhost:3000/api/donations")),
     ],
   ] as const)(
     "%s /api/donations refuses a staff-only membership with 403 'requires a donor membership' before any read",
@@ -219,11 +211,6 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
         donationsGET(
           watchedRequest("http://localhost:3000/api/donations", "GET"),
         ),
-    ],
-    [
-      "POST /api/donations",
-      () =>
-        donationsPOST(watchedRequest("http://localhost:3000/api/donations")),
     ],
   ] as const)(
     "guard: a donor membership passes the gate of %s",

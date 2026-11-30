@@ -3,10 +3,9 @@
  * 6385584133, approved 6385601889; OQ3: no CI step, Acceptance runs this
  * before sign-off and pastes the output into the PR). The real handlers run
  * with a real supabase-js admin client against a live PostgREST; mocked only:
- * getAuthContext, resolveTenantStripe, processDonationSagaOutboxEvent
- * (`completed`) and beginGiftIntake / beginGraphQLGiftIntake, which really
- * insert a donation row. Skips unless all three env vars are set (every CI job),
- * except the A1-C8 block at the end, which needs no DB and always runs.
+ * getAuthContext. Skips unless all three env vars are set (every CI job).
+ * AL-2681 part C-2a retires POST /api/donations and GraphQL createDonation,
+ * and with them the cases that drove them.
  *
  * Recipe (spec §0): PostgREST v14.18 static binary,
  *   postgrest-v14.18-linux-static-x86-64.tar.xz
@@ -37,14 +36,13 @@ import {
   afterAll,
   afterEach,
   beforeAll,
-  beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
 
-import { GET, POST } from "../../../../packages/api/src/donations";
+import { GET } from "../../../../packages/api/src/donations";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 
 import type { AuthContext } from "../../../../packages/auth/context";
@@ -82,14 +80,6 @@ const s = vi.hoisted(() => ({
   db: null as unknown as pg.Client,
   /** Fault injection: a request whose URL matches gets develop's real PGRST200 body. */
   fail: null as RegExp | null,
-  /** A1-C8: in-memory PostgREST (no DB) and the donation id a replayed key returns. */
-  fake: null as ((url: string, init?: RequestInit) => Response) | null,
-  replay: null as string | null | undefined,
-  /** A1-C8b: the saga result, saga calls and PostgREST writes; a fresh (not replayed) key. */
-  saga: null as Record<string, unknown> | null,
-  sagaRuns: 0,
-  writes: 0,
-  fresh: false,
 }));
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
@@ -103,13 +93,12 @@ vi.mock("@asym/database/supabase/admin", () => {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: async (input, init) =>
-          s.fake?.(String(input), init) ??
-          (s.fail?.test(String(input))
+          s.fail?.test(String(input))
             ? new Response(JSON.stringify(PGRST200), {
                 status: 400,
                 headers: { "content-type": "application/json" },
               })
-            : fetch(String(input).replace(`${base}/rest/v1`, URL_), init)),
+            : fetch(String(input).replace(`${base}/rest/v1`, URL_), init),
       },
     });
     return { client, error: null };
@@ -117,43 +106,6 @@ vi.mock("@asym/database/supabase/admin", () => {
   return { getAdminClient };
 });
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: async () => ({ ok: true, stripe: {} }),
-}));
-vi.mock("../../../../packages/api/src/donate/saga", () => ({
-  processDonationSagaOutboxEvent: async () => (
-    s.sagaRuns++,
-    s.saga ?? { status: "completed" }
-  ),
-}));
-/** Really inserts the donation (from the profiled donor DN1) and returns its id. */
-async function insertGift(input: {
-  missionaryId: string;
-  amountCents: number;
-}) {
-  const { rows } = await s.db.query<{ id: string }>(
-    "insert into public.donations (tenant_id, donor_id, missionary_id, amount, status) values ($1, $2, $3, $4, 'completed') returning id",
-    [TA, DN1, input.missionaryId, input.amountCents],
-  );
-  return { donationId: rows[0]!.id, outboxId: randomUUID(), replayed: false };
-}
-vi.mock("../../../../packages/api/src/donate/begin-gift-intake", () => ({
-  beginGiftIntake: async (i: {
-    missionaryId: string;
-    amountCents: number;
-  }) => ({
-    ok: true,
-    ...(await replayOr(i)),
-  }),
-}));
-vi.mock("../../../../packages/graphql/gift-intake", () => ({
-  beginGraphQLGiftIntake: (i: { missionaryId: string; amountCents: number }) =>
-    replayOr(i),
-}));
-const replayOr = async (i: { missionaryId: string; amountCents: number }) =>
-  s.replay
-    ? { donationId: s.replay, outboxId: randomUUID(), replayed: !s.fresh }
-    : insertGift(i);
 
 const as = (profileId: string, role: string): AuthContext =>
   ({
@@ -166,15 +118,6 @@ const as = (profileId: string, role: string): AuthContext =>
     profileId,
     isAuthenticated: true,
   }) as AuthContext;
-const count = async () =>
-  Number(
-    (
-      await s.db.query(
-        "select count(*) n from public.donations where tenant_id = $1",
-        [TA],
-      )
-    ).rows[0].n,
-  );
 type Gql = {
   data?: Record<
     string,
@@ -195,7 +138,7 @@ async function gql(query: string): Promise<Gql> {
   );
   return (await res.json()) as Gql;
 }
-const rest = (method: "GET" | "POST", body?: object) =>
+const rest = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
     headers: {
@@ -312,44 +255,6 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
     }
   });
 
-  it("C5 (P): REST POST /api/donations → 201 { donation, donationId } with donor.profile, exactly +1 row", async () => {
-    s.auth = as(PD, "donor");
-    const before = await count();
-    const res = await POST(
-      rest("POST", { missionaryId: MI2, amount: 2500, currency: "usd" }),
-    );
-    const body = (await res.json()) as Row;
-    expect(await count()).toBe(before + 1);
-    expect(res.status, JSON.stringify(body)).toBe(201);
-    expect(body.donationId).toEqual(expect.any(String));
-    expect(body.donation).toMatchObject({
-      id: body.donationId,
-      amount: 2500,
-      donor: { id: DN1, profile: { id: PD } },
-      missionary: { id: MI2, profile: { id: PM2 } },
-    });
-  });
-
-  it("C6 (P): GraphQL createDonation → the created id, donor mapped, no errors, exactly +1 row", async () => {
-    s.auth = as(PD, "donor");
-    const before = await count();
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${MI2}", amount: 3100 }) { ${FIELDS} amount } }`,
-    );
-    expect(await count()).toBe(before + 1);
-    expect(r.errors, JSON.stringify(r.errors)).toBeUndefined();
-    const created = r.data!.createDonation as Record<string, unknown>;
-    const { rows } = await s.db.query(
-      "select id from public.donations where tenant_id = $1 and missionary_id = $2 and amount = 3100",
-      [TA, MI2],
-    );
-    expect(created).toEqual({
-      id: rows[0].id,
-      amount: 3100,
-      donor: { id: PD },
-      missionary: { id: MI2, profile: { id: PM2 } },
-    });
-  });
   it.each([
     ["donations query", /\/donations\?/],
     ["donor lookup", /\/donors\?/],
@@ -402,238 +307,6 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
       expect(r.data?.[field] ?? null).toBeNull();
       expect(r.errors, JSON.stringify(r)).toHaveLength(1);
       if (code) expect(r.errors![0]!.extensions?.code).toBe(code);
-    },
-  );
-
-  it('C5 (P, injected): REST POST with a failing read-back → 201 { donation: null, donationId, readBack: "failed" }, +1 row', async () => {
-    [s.auth, s.fail] = [as(PD, "donor"), /\/donations\?/];
-    const before = await count();
-    const res = await POST(rest("POST", { missionaryId: MI2, amount: 2700 }));
-    const body = (await res.json()) as Row;
-    expect(await count()).toBe(before + 1);
-    expect(res.status, JSON.stringify(body)).toBe(201);
-    const { rows } = await s.db.query(
-      "select id from public.donations where tenant_id = $1 and amount = 2700",
-      [TA],
-    );
-    expect(body).toEqual({
-      donation: null,
-      donationId: rows[0].id,
-      readBack: "failed",
-    });
-  });
-
-  it("C6 (P, injected): GraphQL createDonation with a failing read-back → DONATION_READBACK_FAILED with donationId, +1 row", async () => {
-    [s.auth, s.fail] = [as(PD, "donor"), /\/donations\?/];
-    const before = await count();
-    const r = await gql(
-      `mutation { createDonation(input: { missionaryId: "${MI2}", amount: 2900 }) { id } }`,
-    );
-    expect(await count()).toBe(before + 1);
-    const { rows } = await s.db.query(
-      "select id from public.donations where tenant_id = $1 and amount = 2900",
-      [TA],
-    );
-    expect(r.errors?.[0]?.message).not.toBe("Unexpected error.");
-    expect(r.errors?.[0]?.extensions).toMatchObject({
-      code: "DONATION_READBACK_FAILED",
-      donationId: rows[0].id,
-    });
-  });
-});
-
-// A1-C8 (final C8 ruling, issue comment 6391426341): a replayed idempotency key
-// resolves to a donation that is not the caller's gift as requested. Runs in CI
-// with no DB: an in-memory PostgREST applies the request's eq. filters to ROWS.
-const [V1, V2, PV, DNV, TB, DNX] = Array.from({ length: 6 }, u);
-const ROWS: Row[] = [
-  [V1, TA, DNV, PV, "victim@example.test"],
-  [V2, TB, DNX, PD, "tenantb@example.test"],
-  [G1, TA, DN1, PD, "caller@example.test"],
-  [G2, TA, DN1, PD, "caller@example.test", MI2],
-].map(([id, tenant_id, did, pid, email, fund]) => ({
-  id,
-  tenant_id,
-  missionary_id: MI,
-  fund_id: fund ?? null,
-  amount: 2500,
-  currency: "usd",
-  donor: { id: did, profile: { id: pid, tenant_id, email } },
-}));
-function fakePostgrest(url: string, init?: RequestInit) {
-  if (!/^(GET|HEAD)?$/.test(init?.method ?? "")) s.writes++;
-  const q = new URL(url).searchParams;
-  const rows = ROWS.filter((r) =>
-    [...q].every(
-      ([k, v]) => !v.startsWith("eq.") || String(r[k]) === v.slice(3),
-    ),
-  );
-  const one = new Headers(init?.headers)
-    .get("accept")
-    ?.includes("pgrst.object");
-  if (one && rows.length !== 1)
-    return Response.json(
-      { code: "PGRST116", message: "0 rows" },
-      { status: 406 },
-    );
-  return Response.json(one ? rows[0] : rows);
-}
-const VICTIM = [V1, PV, DNV, "victim@"];
-const REQ = { missionaryId: MI, amount: 2500, currency: "usd" };
-/** [case, replayed donation id, request overrides]: each is a C8 mismatch. */
-const MISMATCH = [
-  ["another donor in the tenant", V1, {}],
-  ["the caller's gift with another amount", G1, { amount: 99 }],
-  ["the caller's gift with another currency", G1, { currency: "eur" }],
-  ["the caller's gift with another missionary", G1, { missionaryId: MI2 }],
-  ["the caller's gift to a fund (A1-C8b NIT 3)", G2, {}],
-] as const;
-const gqlCreate = (
-  req: typeof REQ,
-  fields = "id tenantId amount donor { id email }",
-) =>
-  gql(
-    `mutation { createDonation(input: { missionaryId: "${req.missionaryId}", amount: ${req.amount}, currency: "${req.currency}" }) { ${fields} } }`,
-  );
-
-describe("A1-C8 replayed idempotency key (in-memory PostgREST, no DB)", () => {
-  beforeEach(() =>
-    Object.assign(s, { auth: as(PD, "donor"), fake: fakePostgrest }),
-  );
-  afterEach(() =>
-    Object.assign(s, {
-      fake: null,
-      replay: null,
-      saga: null,
-      sagaRuns: 0,
-      writes: 0,
-      fresh: false,
-    }),
-  );
-
-  it.each(MISMATCH)(
-    'A1-C8: REST POST replay resolving to %s → 409 exactly {error:"Idempotency key already used"}',
-    async (_n, id, over) => {
-      s.replay = id;
-      const res = await POST(rest("POST", { ...REQ, ...over }));
-      const body: unknown = await res.json();
-      expect(res.status, JSON.stringify(body)).toBe(409);
-      expect(body).toEqual({ error: "Idempotency key already used" });
-    },
-  );
-
-  it.each(MISMATCH)(
-    "A1-C8: GraphQL createDonation replay resolving to %s → data null, unmasked IDEMPOTENCY_KEY_REUSED, nothing leaked",
-    async (_n, id, over) => {
-      s.replay = id;
-      const r = await gqlCreate({ ...REQ, ...over });
-      expect(r.data ?? null, JSON.stringify(r)).toBeNull();
-      expect(r.errors).toHaveLength(1);
-      expect(r.errors![0]!.message).not.toBe("Unexpected error.");
-      expect(r.errors![0]!.extensions?.code).toBe("IDEMPOTENCY_KEY_REUSED");
-      for (const leak of [id, ...VICTIM])
-        expect(JSON.stringify(r)).not.toContain(leak);
-    },
-  );
-
-  it("A1-C8: replay resolving to another tenant's donation → no row data from that tenant (REST and GraphQL)", async () => {
-    s.replay = V2;
-    const res = await POST(rest("POST", REQ));
-    const r = await gqlCreate(REQ);
-    const body = (await res.json()) as Row;
-    expect(body.donation ?? null).toBeNull();
-    expect(r.data ?? null).toBeNull();
-    for (const leak of [TB, DNX, "tenantb@"])
-      expect(JSON.stringify([body, r])).not.toContain(leak);
-  });
-
-  it("A1-C8 control: the caller's own replayed gift, as requested, still reads back (REST 201 + GraphQL data)", async () => {
-    s.replay = G1;
-    const res = await POST(rest("POST", REQ));
-    expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({
-      donationId: G1,
-      donation: { id: G1 },
-    });
-    expect(await gqlCreate(REQ, "id donor { id }")).toEqual({
-      data: { createDonation: { id: G1, donor: { id: PD } } },
-    });
-  });
-
-  // A1-C8b (ruling 6391807123): a replay is checked before any saga work, and UUIDs match case-insensitively.
-  it.each([
-    [
-      "processing",
-      { status: "processing", error: "Donation is still processing" },
-    ],
-    [
-      "dead_letter",
-      { status: "dead_letter", error: "card_declined: do not honor" },
-    ],
-    ["not yet started", null],
-  ] as const)(
-    "A1-C8b: REST POST replay of another donor's key, saga %s → 409 with no saga output, saga never run",
-    async (_n, saga) => {
-      Object.assign(s, { replay: V1, saga });
-      const res = await POST(rest("POST", REQ));
-      expect(await res.json()).toEqual({
-        error: "Idempotency key already used",
-      });
-      expect(res.status).toBe(409);
-      expect({ sagaRuns: s.sagaRuns, writes: s.writes }).toEqual({
-        sagaRuns: 0,
-        writes: 0,
-      });
-    },
-  );
-
-  it.each([
-    ["a fresh key", true],
-    ["an own replay", false],
-  ] as const)(
-    "A1-C8b: uppercase missionary UUID (and currency) on %s matches the gift → REST 201 and GraphQL data, no 409 / IDEMPOTENCY_KEY_REUSED",
-    async (_n, fresh) => {
-      Object.assign(s, { replay: G1, fresh });
-      const req = { ...REQ, missionaryId: MI.toUpperCase(), currency: "USD" };
-      const res = await POST(rest("POST", req));
-      expect(await res.json()).toMatchObject({
-        donationId: G1,
-        donation: { id: G1 },
-      });
-      expect(res.status).toBe(201);
-      expect(await gqlCreate(req, "id")).toEqual({
-        data: { createDonation: { id: G1 } },
-      });
-    },
-  );
-
-  // Fail closed (rulings 6391991201 item 3, C8c, C8d): an unconfirmed replay does no saga work and echoes no donationId.
-  it.each([
-    ["finds nothing (another tenant's gift)", V2, 0],
-    ["errors", G1, 400],
-  ] as const)(
-    'A1-C8b/d: replay whose pre-saga read-back %s → REST 201 exactly {donation:null, readBack:"failed"}; GraphQL code-only DONATION_READBACK_FAILED (C8c); no saga, no writes',
-    async (_n, id, err) => {
-      s.replay = id;
-      if (err)
-        s.fake = (u, i) => (
-          fakePostgrest(u, i),
-          Response.json(PGRST200, { status: err })
-        );
-      const [res, r] = [await POST(rest("POST", REQ)), await gqlCreate(REQ)];
-      const body = { donation: null, readBack: "failed" };
-      expect([res.status, await res.json(), s.sagaRuns, s.writes]).toEqual([
-        201,
-        body,
-        0,
-        0,
-      ]);
-      const ext = [{ code: "DONATION_READBACK_FAILED" }];
-      expect([r.data ?? null, r.errors?.map((e) => e.extensions)]).toEqual([
-        null,
-        ext,
-      ]);
-      expect(JSON.stringify(r)).not.toContain(id);
     },
   );
 });

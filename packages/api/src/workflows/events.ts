@@ -7,8 +7,6 @@ import { z } from "zod";
  */
 export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
-export const DONATION_SAGA_RECOVERY_EVENT = "donations/saga.recovery.requested";
-
 export const STRIPE_EVENT_PROCESS_EVENT =
   "giving/stripe-event.process.requested";
 
