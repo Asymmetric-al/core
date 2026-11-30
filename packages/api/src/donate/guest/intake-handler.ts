@@ -417,7 +417,11 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         });
         parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
       }
-      if (asked.error?.code === "42501" || asked.error?.code === "22023")
+      if (
+        asked.error?.code === "42501" ||
+        asked.error?.code === "22023" ||
+        asked.error?.code === "55000"
+      )
         return refusal(asked.error);
       if (!parsed?.success || parsed.data.state === "needs_provider")
         return notStarted();
