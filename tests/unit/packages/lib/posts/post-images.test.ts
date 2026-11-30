@@ -85,6 +85,28 @@ describe("legacy post formatting", () => {
 
   it.each([
     [formatted, formatted],
+    ["<!-- from <a<b --> <p>Real update</p>", " <p>Real update</p>"],
+    [
+      '<p title="a<b<c">Safe text</p><p>Second paragraph</p>',
+      "<p>Safe text</p><p>Second paragraph</p>",
+    ],
+    ['Intro<p title="a<b<c">News</p>', "Intro<p>News</p>"],
+    [
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+    ],
+    [
+      '<p>See <a href="https://example.org/?q=&lt;a&lt;b">link</a> and more.</p>',
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+    ],
+    [
+      "<p>When x<y</p><p>Please pray for our clinic.</p>",
+      "<p>When x</p><p>Please pray for our clinic.</p>",
+    ],
+    [
+      "<p>Hello <b</p><p>Second paragraph</p>",
+      "<p>Hello </p><p>Second paragraph</p>",
+    ],
     ["News<img alt=it's>", "News"],
     ['News<img alt="it\'s">', "News"],
     [

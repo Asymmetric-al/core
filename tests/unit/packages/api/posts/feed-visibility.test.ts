@@ -296,7 +296,7 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
 
 it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
   const content =
-    '<p style="color:red">News <strong>today</strong><video></video></p>';
+    '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
   const expected = "<p>News <strong>today</strong></p>";
   s.getAuthContext.mockResolvedValue(signedIn("missionary"));
   const response = await POST(
