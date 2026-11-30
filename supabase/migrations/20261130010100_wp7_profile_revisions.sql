@@ -127,8 +127,7 @@ GRANT SELECT,INSERT,UPDATE ON public.ministry_profile_revisions TO tenant_guard;
 CREATE POLICY profile_revision_read ON public.ministry_profile_revisions FOR SELECT TO authenticated USING (
   tenant_id=(SELECT authz.current_tenant_id()) AND (
     (SELECT authz.assignment_holds('updates.review')) OR
-    (NOT safety_withdrawn
-      AND author_user_id=(SELECT authz.current_user_id())
+    (author_user_id=(SELECT authz.current_user_id())
       AND (SELECT authz.assignment_is('missionary'))
       AND ministry_assignment_id IN (SELECT authz.caller_missionary_ids()))
   )

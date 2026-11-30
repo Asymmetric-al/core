@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await expectMatrix(revision, asset, {
         story: "Approved automatically",
         state: "withdrawn",
-        recordFor: ["reviewer"],
+        recordFor: ["author", "reviewer"],
         photoFor: ["reviewer"],
       });
       expect(
@@ -408,7 +408,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await expectMatrix(revision, asset, {
         story: "Approved automatically",
         state: "withdrawn",
-        recordFor: ["reviewer"],
+        recordFor: ["author", "reviewer"],
         photoFor: ["reviewer"],
       });
       expect(await uses(revision)).toEqual([{ asset_id: asset }]);

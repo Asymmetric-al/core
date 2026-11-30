@@ -49,17 +49,28 @@ export async function readOwnProfileRevision(
   return data as ProfileRevision | null;
 }
 
+type FallbackPublicBaseline = {
+  story?: string | null;
+  tagline?: string | null;
+};
+
 export async function submitProfileChanges(
   request: Request,
   auth: AuthenticatedContext,
   ministryId: string,
   patch: PublicPatch,
+  fallback?: FallbackPublicBaseline,
 ) {
   const previous = await readOwnProfileRevision(request, auth, ministryId);
   const previousPhoto =
     previous?.review_state === "withdrawn"
       ? null
       : (previous?.photo_asset_id ?? null);
+  const baselineStory =
+    (previous ? previous.story : fallback?.story)?.trim() || null;
+  const baselineTagline =
+    (previous ? previous.tagline : fallback?.tagline)?.trim() || null;
+  const baselineName = previous?.display_name?.trim() || null;
   const assetId =
     patch.avatarUrl === undefined
       ? previousPhoto
@@ -69,29 +80,24 @@ export async function submitProfileChanges(
   if (assetId === undefined || assetId?.includes("?"))
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
   const story =
-    patch.bio === undefined
-      ? (previous?.story ?? null)
-      : patch.bio?.trim() || null;
+    patch.bio === undefined ? baselineStory : patch.bio?.trim() || null;
   const tagline =
     patch.tagline === undefined
-      ? (previous?.tagline ?? null)
+      ? baselineTagline
       : patch.tagline?.trim() || null;
   const name =
     patch.displayName === undefined
-      ? (previous?.display_name ?? null)
+      ? baselineName
       : patch.displayName?.trim() || null;
   const hasPublicPatch =
     patch.bio !== undefined ||
     patch.tagline !== undefined ||
     patch.displayName !== undefined ||
     patch.avatarUrl !== undefined;
-  const previousStory = previous?.story?.trim() || null;
-  const previousTagline = previous?.tagline?.trim() || null;
-  const previousName = previous?.display_name?.trim() || null;
   const publicChanged =
-    story !== previousStory ||
-    tagline !== previousTagline ||
-    name !== previousName ||
+    story !== baselineStory ||
+    tagline !== baselineTagline ||
+    name !== baselineName ||
     assetId !== previousPhoto;
   if (!patch.submitPublicProfile && (!hasPublicPatch || !publicChanged))
     return previous;

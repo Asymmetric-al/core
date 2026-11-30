@@ -299,6 +299,7 @@ export async function PATCH(request: NextRequest) {
           ctx,
           missionaryRow.id,
           patch,
+          { story: missionaryRow.bio, tagline: missionaryRow.tagline },
         );
       } catch (error) {
         if (

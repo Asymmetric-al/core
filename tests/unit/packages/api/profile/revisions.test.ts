@@ -308,7 +308,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     expect(edited?.photo_asset_id).toBe(NEW_PHOTO_ID);
   });
 
-  it("R6: returns a missionary's existing stored story and tagline when no revision exists yet and submits them on the first save", async () => {
+  it("R6 & A3: shows stored pre-release story/tagline only when no revision exists, never submits it on a personal-fields save, and submits it when explicitly submitted or edited", async () => {
     const storedStory = Array.from({ length: 400 }, (_, i) => `word${i}`).join(
       " ",
     );
@@ -327,7 +327,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     expect(loadedBody.profile.missionary.bio).toBe(storedStory);
     expect(loadedBody.profile.missionary.tagline).toBe("Existing tagline");
 
-    const saved = await PATCH(
+    const phoneOnly = await PATCH(
       patchRequest({
         displayName: "",
         firstName: "Ada",
@@ -335,12 +335,30 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         bio: storedStory,
         tagline: "Existing tagline",
         location: "Chiang Mai",
-        phone: "+15551112222",
+        phone: "+15559990000",
         avatarUrl: null,
         socialLinks: {},
       }),
     );
-    expect(saved.status).toBe(200);
+    expect(phoneOnly.status).toBe(200);
+    expect(state.rpcCalls).toEqual([]);
+    expect(state.missionaryRow.phone).toBe("+15559990000");
+
+    const explicitSubmit = await PATCH(
+      patchRequest({
+        displayName: "",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        bio: storedStory,
+        tagline: "Existing tagline",
+        location: "Chiang Mai",
+        phone: "+15559990000",
+        avatarUrl: null,
+        socialLinks: {},
+        submitPublicProfile: true,
+      }),
+    );
+    expect(explicitSubmit.status).toBe(200);
     expect(state.rpcCalls).toHaveLength(1);
     expect(state.rpcCalls[0]).toEqual({
       fn: "submit_profile_revision",
@@ -352,6 +370,57 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         p_photo_asset_id: null,
       },
     });
+  });
+
+  it("A3: after a safety withdrawal, the author reads their own withdrawn revision rather than pre-release stored text and a phone-only save submits nothing", async () => {
+    state.missionaryRow.bio = "Old pre-release story";
+    state.missionaryRow.tagline = "Old pre-release tagline";
+    state.revisions = [
+      {
+        id: "50000000-0000-4000-8000-000000000099",
+        story: "New story before restriction",
+        tagline: "New tagline",
+        display_name: "Field Worker",
+        photo_asset_id: PHOTO_ID,
+        review_state: "withdrawn",
+      },
+    ];
+
+    const loaded = await GET(new NextRequest("http://localhost/api/profile"));
+    expect(loaded.status).toBe(200);
+    const loadedBody = (await loaded.json()) as {
+      profile: {
+        public_revision: { id: string; state: string } | null;
+        avatar_url: string | null;
+        missionary: { bio: string | null; tagline: string | null };
+      };
+    };
+    expect(loadedBody.profile.public_revision).toEqual({
+      id: "50000000-0000-4000-8000-000000000099",
+      state: "withdrawn",
+    });
+    expect(loadedBody.profile.avatar_url).toBeNull();
+    expect(loadedBody.profile.missionary.bio).toBe(
+      "New story before restriction",
+    );
+    expect(loadedBody.profile.missionary.tagline).toBe("New tagline");
+
+    const phoneOnly = await PATCH(
+      patchRequest({
+        displayName: "Field Worker",
+        firstName: "Ada",
+        lastName: "Lovelace",
+        bio: "New story before restriction",
+        tagline: "New tagline",
+        location: "Chiang Mai",
+        phone: "+15559990000",
+        avatarUrl: null,
+        socialLinks: {},
+      }),
+    );
+    expect(phoneOnly.status).toBe(200);
+    expect(state.rpcCalls).toEqual([]);
+    expect(state.missionaryRow.phone).toBe("+15559990000");
   });
 
   it("R8: saves personal fields when a restricted missionary saves personal and public changes together and reports the restriction without 403", async () => {
