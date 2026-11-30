@@ -169,7 +169,9 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.rows = [
       { id: ASSET, tenant_id: TENANT_A, status: "ready", ministry: true },
     ];
-    expect((await call(register, { assetId: ASSET })).status).toBe(404);
+    expect(
+      (await call(register, { assetId: ASSET, alt: "Update photo" })).status,
+    ).toBe(404);
     expect(store.register).not.toHaveBeenCalled();
   });
 

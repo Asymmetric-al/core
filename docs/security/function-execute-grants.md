@@ -612,8 +612,12 @@ security and grantees unchanged.
 | `authz.media_use_is_live(uuid, uuid, integer)`, `authz.media_in_readable_update(uuid, uuid, uuid)`                                 | INVOKER  | `postgres` (owner), `authenticated`                 |
 | `authz.ministry_update_asset_ids(text, jsonb)`                                                                                     | INVOKER  | `postgres` (owner), `authenticated`, `tenant_guard` |
 | `private.require_own_update_media(uuid, uuid, uuid, text, jsonb)`, `private.record_media_uses(uuid, uuid, uuid)`                   | INVOKER  | `postgres` (owner), `tenant_guard`                  |
+| `private.retained_update_media(uuid, uuid, uuid, uuid)`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`                  |
+| `private.approved_update_audience(public.posts)`                                                                                   | INVOKER  | `postgres` (owner)                                  |
 
-Changed in place, with owner and grantees unchanged: `tenant_guard.submit_ministry_update` (refuses an update naming an image that is not the caller's own ready upload; under the automatic policy writes the media uses of what it approved), `tenant_guard.review_ministry_update` (an approval writes the media uses), `public.resolve_staff_media_access(uuid)` (no ministry upload), and `public.post_comment_authors(uuid)`, now INVOKER over `authz.post_comment_author_names` (issue 2850 item 12).
+The privileged readers check the request tenant and the approved update’s audience before returning candidate uses or commenter identities. The tenant resolver also returns the caller’s live reviewer assignment for cookie-only Mission Control requests.
+
+Changed in place, with owner and grantees unchanged: `tenant_guard.delete_media_asset` (Web Studio assets only), `tenant_guard.save_ministry_update` and `tenant_guard.submit_ministry_update` (refuses an update naming an image that is not the caller's own ready upload; under the automatic policy writes the media uses of what it approved), `tenant_guard.review_ministry_update` (an approval writes the media uses), `public.resolve_staff_media_access(uuid)` (no ministry upload), and `public.post_comment_authors(uuid)`, now INVOKER over `authz.post_comment_author_names` (issue 2850 item 12).
 
 Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
 before granting (`20261127070000_wp7_1_review.sql`,

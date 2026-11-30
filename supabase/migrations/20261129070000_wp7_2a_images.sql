@@ -9,8 +9,8 @@
 -- 2. public.media_uses is append-only: one row for each image an update
 --    names, at the content version that was approved. Only an approval
 --    (tenant_guard.review_ministry_update) and a submit whose own write
---    approves it (tenant_guard.submit_ministry_update under the automatic
---    policy) write one, through private.record_media_uses, and only for
+--    approves it (tenant_guard.submit_ministry_update or
+--    tenant_guard.save_ministry_update under the automatic policy) write one, through private.record_media_uses, and only for
 --    ready ministry uploads of the update's ministry started by its
 --    author. Nothing updates or deletes a row (no grant allows it), except
 --    that a deleted update takes its uses with it.
@@ -75,7 +75,8 @@
 -- public.resolve_staff_media_access as 20261123020000 creates it; restore
 -- tenant_guard.review_ministry_update as 20261127070000 creates it; GRANT
 -- CREATE ON SCHEMA tenant_guard TO tenant_guard, SET LOCAL ROLE
--- tenant_guard, restore tenant_guard.save_ministry_update from 20261129060000
+-- tenant_guard, restore tenant_guard.delete_media_asset from 20261123020000,
+-- then tenant_guard.save_ministry_update from 20261129060000
 -- and tenant_guard.submit_ministry_update as
 -- 20261127070000 creates it, RESET ROLE, REVOKE CREATE ON SCHEMA
 -- tenant_guard FROM tenant_guard; DROP the public wrappers
@@ -85,6 +86,7 @@
 -- public.resolve_signed_in_media_tenant, authz.media_in_readable_update,
 -- authz.media_asset_candidates, authz.media_use_is_live,
 -- private.record_media_uses, private.require_own_update_media and
+-- private.retained_update_media, private.approved_update_audience, and
 -- authz.ministry_update_asset_ids; DELETE FROM public.field_policies WHERE
 -- record_type IN ('media_uses', 'ministry_media_uploads') AND tenant_id IS
 -- NULL; DROP TABLE public.media_uses, then public.ministry_media_uploads;
@@ -231,20 +233,56 @@ IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  SELECT COALESCE(
-           pg_catalog.array_agg(DISTINCT pg_catalog.lower(found.match[1])::UUID),
-           '{}'::UUID[]
-         )
-    FROM pg_catalog.regexp_matches(
-           COALESCE(p_content, '') || ' ' || COALESCE(p_media::TEXT, ''),
-           '"(?:src|url)"\s*:\s*"/api/media/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:\?variant=w(?:320|960|1600))?"',
-           'g'
-         ) AS found(match);
+  WITH addresses(value) AS (
+    SELECT src #>> '{}'
+      FROM pg_catalog.jsonb_path_query(
+        CASE WHEN p_content IS JSON OBJECT THEN p_content::JSONB END,
+        'strict $.**.src', '{}', true
+      ) AS src
+    UNION ALL
+    SELECT item ->> 'url'
+      FROM pg_catalog.jsonb_array_elements(
+        CASE WHEN pg_catalog.jsonb_typeof(p_media) = 'array' THEN p_media ELSE '[]'::JSONB END
+      ) AS item
+  )
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT capture[1]::UUID), '{}'::UUID[])
+    FROM addresses
+    CROSS JOIN LATERAL pg_catalog.regexp_matches(
+      value, '^(?:/(?:admin|missionary))?/api/media/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?]variant=w(?:320|960|1600))?$', 'i'
+    ) AS capture;
 $$;
 
 ALTER FUNCTION authz.ministry_update_asset_ids(TEXT, JSONB) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.ministry_update_asset_ids(TEXT, JSONB) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION authz.ministry_update_asset_ids(TEXT, JSONB) TO authenticated, tenant_guard;
+
+CREATE FUNCTION private.retained_update_media(
+  p_tenant_id UUID, p_ministry_id UUID, p_actor_id UUID, p_post_id UUID
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH locked AS (
+    SELECT post.media FROM public.posts AS post
+     WHERE post.id = p_post_id AND post.tenant_id = p_tenant_id
+       AND post.ministry_assignment_id = p_ministry_id AND post.author_user_id = p_actor_id
+       FOR UPDATE
+  )
+  SELECT COALESCE(pg_catalog.jsonb_agg(item ORDER BY ord), '[]'::JSONB)
+    FROM locked
+    CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+      CASE WHEN pg_catalog.jsonb_typeof(locked.media) = 'array' THEN locked.media ELSE '[]'::JSONB END
+    ) WITH ORDINALITY AS entries(item, ord)
+   WHERE item ->> 'type' = 'image'
+     AND pg_catalog.cardinality(authz.ministry_update_asset_ids(NULL, pg_catalog.jsonb_build_array(item))) > 0;
+$$;
+
+ALTER FUNCTION private.retained_update_media(UUID, UUID, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.retained_update_media(UUID, UUID, UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.retained_update_media(UUID, UUID, UUID, UUID) TO tenant_guard;
 
 CREATE FUNCTION private.require_own_update_media(
   p_tenant_id UUID,
@@ -375,6 +413,35 @@ ALTER FUNCTION authz.media_in_readable_update(UUID, UUID, UUID) OWNER TO postgre
 REVOKE ALL ON FUNCTION authz.media_in_readable_update(UUID, UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION authz.media_in_readable_update(UUID, UUID, UUID) TO authenticated;
 
+CREATE FUNCTION private.approved_update_audience(post public.posts)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT post.tenant_id = (SELECT authz.current_tenant_id())
+     AND post.status = 'published' AND post.review_state = 'approved' AND NOT post.worker_withheld
+     AND (
+       post.visibility = 'public'
+       OR (post.author_user_id = (SELECT auth.uid()) AND (SELECT authz.assignment_is('missionary')))
+       OR (SELECT authz.assignment_holds('updates.review'))
+       OR (
+         post.visibility = 'partners_only' AND (SELECT authz.assignment_is('donor'))
+         AND EXISTS (
+           SELECT 1 FROM public.follows AS follow
+           JOIN public.donors AS donor ON donor.tenant_id = follow.tenant_id AND donor.id = follow.donor_id
+           JOIN public.account_links AS link ON link.tenant_id = donor.tenant_id AND link.party_id = donor.party_id
+           WHERE follow.tenant_id = post.tenant_id AND follow.ministry_assignment_id = post.ministry_assignment_id
+             AND follow.status = 'approved' AND link.user_id = (SELECT auth.uid())
+         )
+       )
+     );
+$$;
+
+ALTER FUNCTION private.approved_update_audience(public.posts) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.approved_update_audience(public.posts) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION authz.media_asset_candidates(p_asset_id UUID)
 RETURNS TABLE (
   tenant_id UUID,
@@ -400,28 +467,16 @@ AS $$
      AND tenant.status = 'active'
    WHERE p_asset_id IS NOT NULL
      AND media_use.asset_id = p_asset_id
+     AND media_use.tenant_id = (SELECT authz.current_tenant_id())
+     AND EXISTS (
+       SELECT 1 FROM public.posts AS post
+        WHERE post.tenant_id = media_use.tenant_id AND post.id = media_use.post_id
+          AND post.content_version = media_use.content_version
+          AND private.approved_update_audience(post)
+     )
   UNION ALL
   SELECT upload.tenant_id, NULL::UUID, NULL::INTEGER, upload.ministry_assignment_id,
-         upload.created_by = auth.uid()
-         AND EXISTS (
-           SELECT 1
-             FROM authz.memberships AS member
-            WHERE member.tenant_id = upload.tenant_id
-              AND member.user_id = auth.uid()
-              AND member.role = 'missionary'::authz.membership_role
-              AND member.is_active
-              AND member.revoked_at IS NULL
-         )
-         AND EXISTS (
-           SELECT 1
-             FROM public.missionaries AS worker
-             JOIN public.account_links AS link
-               ON link.tenant_id = worker.tenant_id
-              AND link.party_id = worker.party_id
-            WHERE worker.tenant_id = upload.tenant_id
-              AND worker.id = upload.ministry_assignment_id
-              AND link.user_id = auth.uid()
-         )
+         ownership.own_pending
     FROM public.ministry_media_uploads AS upload
     JOIN public.media_assets AS asset
       ON asset.tenant_id = upload.tenant_id
@@ -430,24 +485,41 @@ AS $$
     JOIN public.tenants AS tenant
       ON tenant.id = asset.tenant_id
      AND tenant.status = 'active'
+    CROSS JOIN LATERAL (
+      SELECT upload.created_by = (SELECT auth.uid())
+         AND (SELECT authz.assignment_is('missionary'))
+         AND upload.ministry_assignment_id IN (SELECT authz.caller_missionary_ids()) AS own_pending
+    ) AS ownership
    WHERE p_asset_id IS NOT NULL
-     AND upload.asset_id = p_asset_id;
+     AND upload.asset_id = p_asset_id
+     AND upload.tenant_id = (SELECT authz.current_tenant_id())
+     AND (
+       ownership.own_pending
+       OR ((SELECT authz.assignment_holds('updates.review'))
+           AND authz.media_in_readable_update(upload.tenant_id, upload.ministry_assignment_id, p_asset_id))
+     );
 $$;
 
 COMMENT ON FUNCTION authz.media_asset_candidates(UUID) IS
-  'WP7 PR 2a (AL-2680): what may make a ready asset of an active organization servable: its uses, and its ministry upload with whether the caller is its uploader holding a live missionary assignment in their own ministry. Read by public.resolve_signed_in_media_access only.';
+  'WP7 PR 2a (AL-2680): what may make a ready asset of an active organization servable: its uses, and its ministry upload with whether the caller is its uploader holding a live missionary assignment in their own ministry. Each candidate is scoped to the request tenant and its reader, uploader or reviewer.';
 ALTER FUNCTION authz.media_asset_candidates(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.media_asset_candidates(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION authz.media_asset_candidates(UUID) TO authenticated;
 
 CREATE FUNCTION public.resolve_signed_in_media_tenant(p_asset_id UUID)
-RETURNS TABLE (tenant_id UUID)
+RETURNS TABLE (tenant_id UUID, reviewer_assignment_id UUID)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT asset.tenant_id
+  SELECT asset.tenant_id, (
+    SELECT m.id FROM authz.memberships AS m
+     WHERE m.tenant_id = asset.tenant_id AND m.user_id = (SELECT auth.uid())
+       AND m.is_active AND m.revoked_at IS NULL AND m.role = 'staff'
+       AND 'updates.review' = ANY (authz.assignment_capabilities(m.id))
+     ORDER BY m.id LIMIT 1
+  )
     FROM public.media_assets AS asset
     JOIN public.tenants AS tenant
       ON tenant.id = asset.tenant_id
@@ -647,6 +719,118 @@ ALTER FUNCTION tenant_guard.admit_own_media_finalize(UUID, UUID) OWNER TO tenant
 -- own, and under the automatic policy it writes the uses of what it
 -- approved.
 SET LOCAL ROLE tenant_guard;
+CREATE OR REPLACE FUNCTION tenant_guard.delete_media_asset(
+  p_tenant_id UUID,
+  p_asset_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_tenant_status TEXT;
+  v_member_user_id UUID;
+  v_member_tenant_id UUID;
+  v_member_active BOOLEAN;
+  v_member_revoked_at TIMESTAMPTZ;
+  v_member_found BOOLEAN;
+  v_asset_found BOOLEAN;
+  v_now TIMESTAMPTZ;
+  v_purge_after TIMESTAMPTZ;
+  v_existing_id UUID;
+  v_existing_status TEXT;
+  v_existing_deleted_at TIMESTAMPTZ;
+  v_existing_purge_after TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.edit');
+
+  IF p_asset_id IS NULL THEN
+    RAISE EXCEPTION 'media_delete: asset id is required'
+      USING ERRCODE = '22004';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_member_user_id, v_member_tenant_id, v_member_active, v_member_revoked_at
+    FROM authz.memberships AS m
+   WHERE m.id = v_ctx.assignment_id
+     AND m.tenant_id = v_ctx.tenant_id
+     FOR SHARE;
+  v_member_found := FOUND;
+
+  SELECT a.id, a.status, a.deleted_at, a.purge_after
+    INTO v_existing_id, v_existing_status, v_existing_deleted_at, v_existing_purge_after
+    FROM public.media_assets AS a
+   WHERE a.id = p_asset_id
+     AND a.tenant_id = v_ctx.tenant_id
+     AND NOT EXISTS (
+       SELECT 1 FROM public.ministry_media_uploads AS upload
+        WHERE upload.tenant_id = a.tenant_id AND upload.asset_id = a.id
+     )
+     FOR UPDATE;
+  v_asset_found := FOUND;
+
+  IF v_tenant_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'tenant_guard: tenant is not active'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT v_member_found
+     OR v_member_user_id IS DISTINCT FROM v_ctx.actor_id
+     OR v_member_tenant_id IS DISTINCT FROM v_ctx.tenant_id
+     OR NOT COALESCE(v_member_active, false)
+     OR v_member_revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'tenant_guard: the selected assignment is not a live assignment of the caller in this tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT ('web_studio.edit' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) THEN
+    RAISE EXCEPTION 'tenant_guard: the selected assignment does not hold the capability this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT v_asset_found THEN
+    RAISE EXCEPTION 'media_delete: media asset not found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_existing_status = 'deleted' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'asset_id', v_existing_id,
+      'tenant_id', v_ctx.tenant_id,
+      'status', 'deleted',
+      'deleted_at', v_existing_deleted_at,
+      'purge_after', v_existing_purge_after,
+      'already_deleted', true
+    );
+  END IF;
+
+  v_now := pg_catalog.now();
+  v_purge_after := v_now + INTERVAL '35 days';
+
+  UPDATE public.media_assets AS a
+     SET status = 'deleted',
+         deleted_at = v_now,
+         purge_after = v_purge_after,
+         updated_at = v_now
+   WHERE a.id = p_asset_id
+     AND a.tenant_id = v_ctx.tenant_id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'asset_id', p_asset_id,
+    'tenant_id', v_ctx.tenant_id,
+    'status', 'deleted',
+    'deleted_at', v_now,
+    'purge_after', v_purge_after,
+    'already_deleted', false
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.submit_ministry_update(
   p_tenant_id UUID,
   p_post_id UUID,
@@ -681,9 +865,6 @@ BEGIN
   IF p_media IS NOT NULL AND pg_catalog.jsonb_typeof(p_media) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Media must be a list' USING ERRCODE = '22023';
   END IF;
-  PERFORM private.require_own_update_media(
-    v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_content, p_media
-  );
   SELECT worker.profile_id, worker.party_id
     INTO v_worker
     FROM public.missionaries AS worker
@@ -704,6 +885,12 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: the caller''s worker record is not linked to their sign-in'
       USING ERRCODE = '42501', HINT = 'worker_not_linked';
   END IF;
+  IF p_post_id IS NOT NULL AND p_media IS NULL THEN
+    p_media := private.retained_update_media(v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_post_id);
+  END IF;
+  PERFORM private.require_own_update_media(
+    v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_content, p_media
+  );
   IF p_post_id IS NULL THEN
     INSERT INTO public.posts (
       tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content,
@@ -719,7 +906,7 @@ BEGIN
     UPDATE public.posts AS post
        SET title = p_title,
            content = p_content,
-           media = COALESCE(p_media, post.media),
+           media = p_media,
            image_url = NULL,
            visibility = p_visibility,
            post_type = COALESCE(p_post_type, post.post_type),
@@ -801,9 +988,6 @@ BEGIN
   IF p_media IS NOT NULL AND pg_catalog.jsonb_typeof(p_media) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Media must be a list' USING ERRCODE = '22023';
   END IF;
-  PERFORM private.require_own_update_media(
-    v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_content, p_media
-  );
   SELECT worker.profile_id, worker.party_id
     INTO v_worker
     FROM public.missionaries AS worker
@@ -824,6 +1008,12 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: the caller''s worker record is not linked to their sign-in'
       USING ERRCODE = '42501', HINT = 'worker_not_linked';
   END IF;
+  IF p_post_id IS NOT NULL AND p_media IS NULL THEN
+    p_media := private.retained_update_media(v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_post_id);
+  END IF;
+  PERFORM private.require_own_update_media(
+    v_ctx.tenant_id, v_ministry, v_ctx.actor_id, p_content, p_media
+  );
   IF p_post_id IS NULL THEN
     INSERT INTO public.posts (
       tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content,
@@ -839,7 +1029,7 @@ BEGIN
     UPDATE public.posts AS post
        SET title = p_title,
            content = p_content,
-           media = COALESCE(p_media, post.media),
+           media = p_media,
            image_url = NULL,
            visibility = p_visibility,
            post_type = COALESCE(p_post_type, post.post_type),
@@ -1036,6 +1226,7 @@ AS $$
       FROM public.posts AS post
      WHERE post.id = p_post_id
        AND post.tenant_id = (SELECT authz.current_tenant_id())
+       AND private.approved_update_audience(post)
        AND post.status = 'published'
        AND post.visibility IN ('public', 'partners_only')
        AND post.review_state = 'approved'
@@ -1126,7 +1317,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION authz.post_comment_author_names(UUID) IS
-  'The naming rules of public.post_comment_authors (AL-2675 JB11, AL-2678 r2a, AL-2680) for a published, approved, not withheld public or partners-only post of the request''s organization. Read only through public.post_comment_authors, whose own read of the post decides whether the caller may have them (WP7 PR 2a, issue 2850 item 12).';
+  'The naming rules of public.post_comment_authors (AL-2675 JB11, AL-2678 r2a, AL-2680) for a published, approved, not withheld public or partners-only post of the request''s organization. The helper checks the approved update audience before reading commenters (WP7 PR 2a, issue 2850 item 12).';
 ALTER FUNCTION authz.post_comment_author_names(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.post_comment_author_names(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION authz.post_comment_author_names(UUID) TO authenticated;

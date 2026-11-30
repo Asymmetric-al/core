@@ -24,7 +24,7 @@ function custodyMedia(media: unknown): unknown {
   });
 }
 
-function withheldImages(post: FeedPostRow): FeedPostRow {
+export function withheldImages(post: FeedPostRow): FeedPostRow {
   return {
     ...post,
     ...("media" in post ? { media: custodyMedia(post.media) } : {}),

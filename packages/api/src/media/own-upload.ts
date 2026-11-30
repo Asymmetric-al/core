@@ -88,6 +88,7 @@ export const finalizePOST = withOperation(
     const asset = await finalizeMediaUpload(auth, {
       assetId,
       lane: "ministry",
+      sessionClient: commandClient(sessionClient),
       signal: request.signal,
     });
     return NextResponse.json({ assetId: asset.id }, { status: 200 });

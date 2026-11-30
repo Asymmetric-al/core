@@ -143,7 +143,11 @@ export function normalizeStoredPostContent(content: string): string {
   const doc = parsedDoc(content);
   return doc
     ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
-    : content;
+    : stripHtmlImages(content);
+}
+
+function stripHtmlImages(content: string) {
+  return content.replace(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*(?:>|$)/gi, "");
 }
 
 export function withholdPostImages(
@@ -153,5 +157,5 @@ export function withholdPostImages(
   const doc = parsedDoc(content);
   return doc
     ? JSON.stringify(mapPostImages(doc, source))
-    : content.replace(/<img\b[^>]*>/gi, "");
+    : stripHtmlImages(content);
 }

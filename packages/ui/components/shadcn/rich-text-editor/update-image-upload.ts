@@ -18,6 +18,8 @@ async function messageOf(response: Response, fallback: string) {
 export async function uploadUpdateImage(file: File): Promise<string> {
   if (!UPDATE_IMAGE_TYPES.includes(file.type))
     throw new Error("Choose a JPEG, PNG or WebP image.");
+  if (file.size <= 0)
+    throw new Error("This image is empty. Choose another file.");
   if (file.size > UPDATE_IMAGE_MAX_BYTES)
     throw new Error("This image is larger than 15 MB.");
   const start = await ownApiFetch(

@@ -4,6 +4,10 @@ import {
   requireCapability,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import {
+  ASSIGNMENT_HEADER,
+  ROLE_CLASS_HEADER,
+} from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { captureError } from "@asym/lib/monitoring/sentry";
@@ -181,7 +185,14 @@ async function serveSignedIn(
     return emptyResponse(404);
   }
 
+  const row = Array.isArray(tenantRows) ? tenantRows[0] : tenantRows;
+  const reviewer = row?.reviewer_assignment_id;
+  const useReviewer =
+    typeof reviewer === "string" &&
+    request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
+    !request.headers.has(ASSIGNMENT_HEADER);
   const authContext = await getAuthContext(request, {
+    ...(useReviewer ? { proposedAssignmentId: reviewer } : {}),
     expectedTenantId: tenantId,
     ...(isServeUnderPathsEnabled()
       ? { allowAbsentScopeGeneration: true as const }

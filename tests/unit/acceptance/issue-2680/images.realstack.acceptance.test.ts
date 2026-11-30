@@ -792,6 +792,46 @@ describe.skipIf(!ADMIN_URL)(
         expect(await served(nonFollower, kept)).toBe(true);
       }));
 
+    it("selects the reviewer assignment when a reviewer also works in finance", () =>
+      inSavepoint(async () => {
+        await db.query(
+          "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1,$2,'staff','finance',true)",
+          [id.UST, id.TA],
+        );
+        const asset = await ownImage();
+        await submit("For review", { media: [asset] });
+        const result = await queryAs(
+          "authenticated",
+          { sub: "UST" } as never,
+          `select reviewer_assignment_id from public.resolve_signed_in_media_tenant(${lit(asset)})`,
+        );
+        expect(result.code, result.message).toBeNull();
+        expect(result.rows).toHaveLength(1);
+        const selected = await db.query(
+          "select 'updates.review' = any(authz.assignment_capabilities($1)) as can_review",
+          [result.rows[0]!.reviewer_assignment_id],
+        );
+        expect(selected.rows).toEqual([{ can_review: true }]);
+      }));
+
+    it("keeps an unused image on the missionary assignment when its uploader also has a donor assignment", () =>
+      inSavepoint(async () => {
+        const member = await db.query(
+          "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1,$2,'donor',true) returning id",
+          [id.UM, id.TA],
+        );
+        const asset = await ownImage();
+        const donor = {
+          sub: "UM",
+          headers: {
+            "x-asym-tenant": id.TA,
+            "x-asym-assignment": member.rows[0].id,
+          },
+        };
+        expect(await served(missionary, asset)).toBe(true);
+        expect(await served(donor, asset)).toBe(false);
+      }));
+
     it("the staff path keeps to Web Studio's assets: a missionary's image is not served through it, a Web Studio image still is", () =>
       inSavepoint(async () => {
         const asset = await ownImage();

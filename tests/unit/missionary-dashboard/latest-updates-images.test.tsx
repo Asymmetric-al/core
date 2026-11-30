@@ -28,7 +28,7 @@ vi.mock("next/image", () => ({
     alt: string;
     unoptimized?: boolean;
   }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- test double that shows what next/image was asked to load
+    // eslint-disable-next-line @next/next/no-img-element -- AL-2680: test double for next/image.
     <img src={src} alt={alt} data-unoptimized={String(Boolean(unoptimized))} />
   ),
 }));

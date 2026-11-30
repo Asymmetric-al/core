@@ -263,7 +263,13 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
     single: vi.fn(async () => {
       order.push("token read");
       return {
-        data: { id: "post-1", missionary_id: "profile-1" },
+        data: {
+          id: "post-1",
+          missionary_id: "profile-1",
+          media: [{ type: "image", url: "https://example.org/a.jpg" }],
+          image_url: "https://example.org/a.jpg",
+          content: 'News<img src="https://example.org/a.jpg">',
+        },
         error: null,
       };
     }),
@@ -283,6 +289,11 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
     { params: Promise.resolve({ postId: "post-1" }) },
   );
   expect(response.status).toBe(200);
+  expect((await response.json()).post).toMatchObject({
+    media: [],
+    image_url: null,
+    content: "News",
+  });
   expect(order).toEqual(["token read", 'service key ["id",["post-1"]]']);
   expect(row.eq).toHaveBeenCalledWith("id", "post-1");
   expect(row.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
