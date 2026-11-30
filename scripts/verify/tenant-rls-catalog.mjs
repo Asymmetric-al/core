@@ -1964,6 +1964,11 @@ export function evaluatePostedMigrationSources(files) {
   return failures;
 }
 
+/**
+ * Runs the catalog query through psql (the census pattern) and evaluates it
+ * against the exception list and the anon allowlist. Throws when psql fails
+ * or prints no complete snapshot.
+ */
 export function runTenantRlsCatalogGate({
   databaseUrl,
   psqlBin = "psql",

@@ -1285,7 +1285,7 @@
   "scripts/verify/shadcn-diff.mjs": 38,
   "scripts/verify/shadcn-registry-smoke.mjs": 2,
   "scripts/verify/supabase-migrations.mjs": 8,
-  "scripts/verify/tenant-rls-catalog.mjs": 107,
+  "scripts/verify/tenant-rls-catalog.mjs": 108,
   "scripts/verify/typescript-programs.mts": 22,
   "scripts/verify/typescript-toolchain.mjs": 3,
   "scripts/verify/unit-tests.mjs": 7,
