@@ -1546,6 +1546,33 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       amount_received: null,
     });
   });
+
+  it("issue 2857 item 103: a status Stripe did not give, or gave as something other than text, is passed as it came, never as the text 'undefined' or 'null', so the comparison refuses the page as malformed", async () => {
+    const listMock = vi.fn(async () => ({
+      data: [
+        listed({ id: "pi_nostatus", status: undefined }),
+        listed({ id: "pi_nullstatus", status: null }),
+        listed({ id: "pi_numberstatus", status: 7 }),
+        listed({ id: "pi_textstatus" }),
+      ],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+    expect(
+      page.payments.map((p) => [p.id, (p as { status?: unknown }).status]),
+    ).toEqual([
+      ["pi_nostatus", undefined],
+      ["pi_nullstatus", null],
+      ["pi_numberstatus", 7],
+      ["pi_textstatus", "succeeded"],
+    ]);
+  });
 });
 
 describe("AL-2681 WP8c third list A16: a page the comparison refuses is never silent", () => {
