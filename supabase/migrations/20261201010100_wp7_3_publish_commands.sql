@@ -365,12 +365,12 @@ BEGIN
         '#', 1
       );
       v_host := pg_catalog.regexp_replace(v_authority, '^.*@', '');
-      v_rest := pg_catalog.substring(v_after_scheme FROM pg_catalog.char_length(v_authority) + 1);
+      v_rest := pg_catalog.substr(v_after_scheme, pg_catalog.char_length(v_authority) + 1);
       IF v_rest = '' THEN
         v_rest := '/';
       END IF;
     ELSIF pg_catalog.left(v_href, 2) = '//' THEN
-      v_after_scheme := pg_catalog.substring(v_href FROM 3);
+      v_after_scheme := pg_catalog.substr(v_href, 3);
       v_authority := pg_catalog.split_part(
         pg_catalog.split_part(
           pg_catalog.split_part(v_after_scheme, '/', 1),
@@ -379,7 +379,7 @@ BEGIN
         '#', 1
       );
       v_host := pg_catalog.regexp_replace(v_authority, '^.*@', '');
-      v_rest := pg_catalog.substring(v_after_scheme FROM pg_catalog.char_length(v_authority) + 1);
+      v_rest := pg_catalog.substr(v_after_scheme, pg_catalog.char_length(v_authority) + 1);
       IF v_rest = '' THEN
         v_rest := '/';
       END IF;
@@ -398,7 +398,7 @@ BEGIN
     v_raw_path := pg_catalog.split_part(v_no_frag, '?', 1);
     v_raw_query := CASE
       WHEN pg_catalog.strpos(v_no_frag, '?') > 0
-        THEN pg_catalog.substring(v_no_frag FROM pg_catalog.strpos(v_no_frag, '?') + 1)
+        THEN pg_catalog.substr(v_no_frag, pg_catalog.strpos(v_no_frag, '?') + 1)
       ELSE ''
     END;
 
@@ -409,7 +409,7 @@ BEGIN
           CONTINUE;
         END IF;
         v_key := pg_catalog.lower(pg_catalog.btrim(pg_catalog.left(v_pair, v_eq_pos - 1)));
-        v_val := pg_catalog.substring(v_pair FROM v_eq_pos + 1);
+        v_val := pg_catalog.substr(v_pair, v_eq_pos + 1);
         v_val := pg_catalog.replace(v_val, '+', ' ');
         v_val := pg_catalog.regexp_replace(v_val, '%20', ' ', 'gi');
         v_val := pg_catalog.regexp_replace(v_val, '%2c', ',', 'gi');
