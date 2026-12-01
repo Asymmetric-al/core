@@ -16,7 +16,35 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { useDocumentReleaseHead } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
+
+const payloadUiMocks = vi.hoisted(() => ({
+  docInfo: {
+    id: "11111111-1111-4111-8111-111111111111",
+    collectionSlug: "pages",
+    data: {
+      id: "11111111-1111-4111-8111-111111111111",
+      site: "22222222-2222-4222-8222-222222222222",
+      tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      updatedAt: "2026-12-01T07:00:00.000Z",
+    },
+    docPermissions: { read: true },
+    isInitializing: false,
+    isTrashed: false,
+    lastUpdateTime: 1,
+    versionCount: 1,
+  },
+}));
+
+vi.mock(
+  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+  () => ({
+    useDocumentInfo: () => payloadUiMocks.docInfo,
+    useConfig: () => ({ config: { routes: { api: "/web-studio/api" } } }),
+    useLocale: () => ({ code: "en" }),
+  }),
+);
 
 const mocks = vi.hoisted(() => ({
   capabilities: ["sites.manage", "safety.restrict_publication"] as string[],
@@ -514,5 +542,179 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
         .disabled,
     ).toBe(false);
+  });
+
+  it("B6: useDocumentReleaseHead reports unavailable with retry before first success, keeps last confirmed state and open dialog during refetch/failure, and clears on document switch", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    payloadUiMocks.docInfo = {
+      id: DOC_ID,
+      collectionSlug: "pages",
+      data: {
+        id: DOC_ID,
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+      docPermissions: { read: true },
+      isInitializing: false,
+      isTrashed: false,
+      lastUpdateTime: 1,
+      versionCount: 1,
+    };
+
+    function Harness({ tick }: { tick: number }) {
+      const releaseHead = useDocumentReleaseHead({
+        slug: "pages",
+      } as never) as ReturnType<typeof useDocumentReleaseHead> & {
+        status?: string;
+      };
+      return (
+        <div data-tick={tick}>
+          <span data-testid="head-status">{releaseHead.status ?? "none"}</span>
+          <span data-testid="head-path">
+            {releaseHead.data?.head?.path ?? "no-link"}
+          </span>
+          {releaseHead.status === "unavailable" ? (
+            <button
+              type="button"
+              onClick={() => {
+                void releaseHead.refetch();
+              }}
+            >
+              Retry publication state
+            </button>
+          ) : null}
+          {releaseHead.data?.canPublish ? (
+            <DocumentPublishControls
+              apiRoute={releaseHead.apiRoute}
+              docKind="page"
+              docId={releaseHead.documentId!}
+              siteId={releaseHead.siteId!}
+              locale={releaseHead.locale}
+              latestVersionId={releaseHead.data.latestVersionId}
+              navigationUpdatedAt={null}
+              modified={false}
+              headState={releaseHead.data}
+              onChanged={() => {
+                void releaseHead.refetch();
+              }}
+            />
+          ) : null}
+        </div>
+      );
+    }
+
+    let resolveRefetch!: (res: Response) => void;
+    let callCount = 0;
+    fetchMock.mockImplementation(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+          }),
+        );
+      }
+      if (callCount === 2) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              canPublish: true,
+              orgDefaultReach: "listed",
+              latestVersionId: VER_ID,
+              head: {
+                id: "66666666-6666-4666-8666-666666666666",
+                status: "live",
+                path: "/live-page",
+                releaseId: "77777777-7777-4777-8777-777777777777",
+                headRevision: 1,
+                reach: "listed",
+                sourceVersionId: VER_ID,
+                sourceUpdatedAt: null,
+                withdrawalCause: null,
+                publishedAt: "2026-12-01T07:00:00.000Z",
+                updatedAt: "2026-12-01T07:00:00.000Z",
+              },
+              siteNavigations: [],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (callCount === 3) {
+        return new Promise<Response>((resolve) => {
+          resolveRefetch = resolve;
+        });
+      }
+      return new Promise<Response>(() => undefined);
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <Harness tick={1} />
+      </QueryClientProvider>,
+    );
+
+    const retryBtn = await screen.findByRole("button", {
+      name: "Retry publication state",
+    });
+    expect(screen.getByTestId("head-status").textContent).toBe("unavailable");
+    expect(screen.getByTestId("head-path").textContent).toBe("no-link");
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+
+    fireEvent.click(retryBtn);
+    const publishBtn = await screen.findByRole("button", { name: "Publish" });
+    expect(screen.getByTestId("head-status").textContent).toBe("ready");
+    expect(screen.getByTestId("head-path").textContent).toBe("/live-page");
+
+    fireEvent.click(publishBtn);
+    await screen.findByRole("dialog", { name: /Publish page/i });
+
+    payloadUiMocks.docInfo = {
+      ...payloadUiMocks.docInfo,
+      lastUpdateTime: 2,
+      versionCount: 2,
+    };
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Harness tick={2} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(callCount).toBe(3));
+    expect(screen.getByTestId("head-status").textContent).toBe("ready");
+    expect(screen.getByRole("dialog", { name: /Publish page/i })).toBeTruthy();
+
+    resolveRefetch(
+      new Response(JSON.stringify({ error: "Network blip" }), { status: 503 }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("head-status").textContent).toBe("ready"),
+    );
+    expect(screen.getByRole("dialog", { name: /Publish page/i })).toBeTruthy();
+
+    const otherDoc = "99999999-9999-4999-8999-999999999999";
+    payloadUiMocks.docInfo = {
+      ...payloadUiMocks.docInfo,
+      id: otherDoc,
+      data: {
+        ...payloadUiMocks.docInfo.data,
+        id: otherDoc,
+      },
+      lastUpdateTime: 3,
+      versionCount: 1,
+    };
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Harness tick={3} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("head-path").textContent).toBe("no-link"),
+    );
+    expect(screen.getByTestId("head-status").textContent).toBe("loading");
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
   });
 });

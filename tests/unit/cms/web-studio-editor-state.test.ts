@@ -331,6 +331,43 @@ describe("describeUnpublishedVersions", () => {
     expect(describeUnpublishedVersions(1)).toBe("1 saved version");
     expect(describeUnpublishedVersions(3)).toBe("3 saved versions");
   });
+
+  it("B6: failed or loading publication read claims neither live nor unpublished while preserving autosave editing state", () => {
+    const unavailable = buildNativeDocumentStateItems({
+      ...baseInput,
+      mostRecentVersionIsAutosaved: true,
+      hasPublishedDoc: false,
+      coreHead: null,
+      coreHeadStatus: "unavailable",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    } as never);
+    expect(unavailable.find((item) => item.id === "editing")?.label).toBe(
+      "Autosaved draft",
+    );
+    const unavailablePub = unavailable.find(
+      (item) => item.id === "publication",
+    )!;
+    expect(unavailablePub.label).toBe("Publication state unavailable");
+    expect(unavailablePub.tone).toBe("warning");
+    expect(unavailablePub.label).not.toBe("Editors only");
+    expect(unavailablePub.label).not.toBe("Public");
+
+    const loading = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasPublishedDoc: false,
+      coreHead: null,
+      coreHeadStatus: "loading",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    } as never);
+    const loadingPub = loading.find((item) => item.id === "publication")!;
+    expect(loadingPub.label).toBe("Checking publication state");
+    expect(loadingPub.label).not.toBe("Editors only");
+    expect(loadingPub.label).not.toBe("Public");
+  });
 });
 
 describe("documentHeading", () => {

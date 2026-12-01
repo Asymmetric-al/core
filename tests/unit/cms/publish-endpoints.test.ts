@@ -36,6 +36,7 @@ vi.mock("@asym/api/cms/publish/fulfil", () => ({
   fulfilSitePublish: mocks.fulfilSitePublish,
 }));
 
+import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
 import {
   webStudioHeadsEndpoint,
   webStudioPublishEndpoint,
@@ -475,6 +476,17 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ) as never,
     );
     expect(res.status).toBe(503);
+  });
+
+  it("B14: heads endpoint returns 503 without marking Web Studio no_session refusal when no Core session is open", async () => {
+    mocks.openCoreSession.mockResolvedValueOnce(null);
+    const req = makeReq(
+      `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
+      "GET",
+    );
+    const res = await webStudioHeadsEndpoint.handler(req as never);
+    expect(res.status).toBe(503);
+    expect(readWebStudioRefusal(req as never)).toBeNull();
   });
 
   it("R1: sends navigation worker/fund references to request_site_publish and names the offending item identically for unknown and foreign workers", async () => {
