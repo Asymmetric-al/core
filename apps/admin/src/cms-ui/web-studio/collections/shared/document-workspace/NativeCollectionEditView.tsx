@@ -992,6 +992,8 @@ function NativeDocumentFormBridge({
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
     coreHead,
+    currentUpdatedAt:
+      typeof data?.updatedAt === "string" ? data.updatedAt : null,
     currentVersionId: releaseHead.data?.latestVersionId ?? null,
     documentId: documentIdFromData(data),
     documentIsLocked: isLockedByAnotherEditor({

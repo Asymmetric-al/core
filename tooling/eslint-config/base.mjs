@@ -106,6 +106,20 @@ export const baseConfig = [
     },
   },
   {
+    files: [
+      "src/cms/publish-endpoints.ts",
+      "**/apps/admin/src/cms/publish-endpoints.ts",
+      "tests/**",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": restrictedImports({
+        exclude: ["fulfilPublish"],
+      }),
+    },
+  },
+  {
     files: ["**/*.{ts,tsx,mts,cts}"],
     rules: {
       "@typescript-eslint/no-unused-vars": [

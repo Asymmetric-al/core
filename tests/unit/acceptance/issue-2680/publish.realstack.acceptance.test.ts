@@ -1769,13 +1769,14 @@ describe.skipIf(!ADMIN_URL)(
         [dnpWorker.partyId],
       );
       expect(
-        (
-          await scalar<string>(
-            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
-            [id.TA, dnpDoc],
-          )
-        )?.status,
-      ).toBe("withdrawn");
+        await scalar<string>(
+          "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+          [id.TA, dnpDoc],
+        ),
+      ).toMatchObject({
+        status: "withdrawn",
+        withdrawal_cause: "worker_restriction",
+      });
 
       const hrWorker = await makeWorker("R3 HighRisk Worker");
       const hrDoc = await publishPage({

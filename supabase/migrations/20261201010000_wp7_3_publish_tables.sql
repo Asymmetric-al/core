@@ -9,7 +9,7 @@
 -- media_assets_ready_fields_check (keeping media_assets at 17 columns;
 -- containment actor/assignment/time/reason are recorded in public.audit_logs),
 -- grants SELECT (missionary_id, system_purpose) on public.funds to
--- tenant_guard, and inserts 330 baseline rows in public.field_policies.
+-- tenant_guard, and inserts 335 baseline rows in public.field_policies.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - ACCESS EXCLUSIVE on new tables (publication_reach_defaults,
@@ -19,9 +19,18 @@
 --     public.missionaries, public.funds)
 --   - ROW EXCLUSIVE on public.field_policies
 --
+-- Down precondition: Down restores the pre-migration two-way media_use_subject
+-- check constraint and therefore fails atomically with SQLSTATE 23514 (leaving
+-- no partial change) once any page with an image has been published, i.e. when
+-- EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL). Down
+-- succeeds cleanly only when NOT EXISTS (SELECT 1 FROM public.media_uses WHERE
+-- release_id IS NOT NULL).
+--
 -- Recovery. Re-running fails at the first CREATE TABLE (42P07) with no partial
--- change. This file has committed when this read-only check returns true
--- (false before it, never an error):
+-- change. Once EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT
+-- NULL), the Down block below refuses atomically with 23514 rather than
+-- dropping live release media references. This file has committed when this
+-- read-only check returns true (false before it, never an error):
 -- Check begins
 --   SELECT to_regclass('public.publication_reach_defaults') IS NOT NULL
 --      AND to_regclass('public.publish_intents') IS NOT NULL
@@ -40,7 +49,8 @@
 --      ) AS committed;
 -- Check ends
 --
--- Down (one transaction; run after 20261201010100's Down):
+-- Down (one transaction; run after 20261201010100's Down; fails atomically
+-- with 23514 if EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL)):
 -- Down begins
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
@@ -309,6 +319,9 @@ CREATE TABLE public.site_release_heads (
   status TEXT NOT NULL
     CONSTRAINT site_release_heads_status_check
       CHECK (status IN ('live', 'withdrawn')),
+  withdrawal_cause TEXT
+    CONSTRAINT site_release_heads_withdrawal_cause_check
+      CHECK (withdrawal_cause IS NULL OR withdrawal_cause IN ('manual', 'worker_restriction')),
   head_revision BIGINT NOT NULL DEFAULT 1
     CONSTRAINT site_release_heads_revision_check
       CHECK (head_revision >= 1),
@@ -326,6 +339,10 @@ CREATE TABLE public.site_release_heads (
   CONSTRAINT site_release_heads_live_release_check CHECK (
     (status = 'live' AND release_id IS NOT NULL)
     OR (status = 'withdrawn' AND release_id IS NULL)
+  ),
+  CONSTRAINT site_release_heads_withdrawal_cause_status_check CHECK (
+    (status = 'live' AND withdrawal_cause IS NULL)
+    OR (status = 'withdrawn' AND withdrawal_cause IS NOT NULL)
   )
 );
 
@@ -485,6 +502,7 @@ FROM (
     ('site_release_heads', 'path', 'internal'),
     ('site_release_heads', 'release_id', 'internal'),
     ('site_release_heads', 'status', 'care'),
+    ('site_release_heads', 'withdrawal_cause', 'internal'),
     ('site_release_heads', 'head_revision', 'internal'),
     ('site_release_heads', 'updated_at', 'internal'),
     ('media_uses', 'release_id', 'internal')

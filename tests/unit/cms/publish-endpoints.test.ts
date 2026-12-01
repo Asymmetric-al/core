@@ -384,7 +384,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(selects.site_releases).toBe(
-      "id, reach, doc_version_id, published_at",
+      "id, reach, doc_version_id, doc_updated_at, published_at",
     );
     expect(await res.json()).toEqual({
       canPublish: false,
@@ -398,6 +398,8 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         headRevision: 3,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
+        sourceUpdatedAt: null,
+        withdrawalCause: null,
         publishedAt: "2026-12-01T07:40:00.000Z",
         updatedAt: "2026-12-01T07:40:00.000Z",
       },

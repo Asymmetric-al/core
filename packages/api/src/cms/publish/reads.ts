@@ -19,6 +19,8 @@ export type PublishReadClient = {
   from: (table: string) => QueryChain;
 };
 
+export type WithdrawalCause = "manual" | "worker_restriction";
+
 export type WebStudioReleaseHeadRead = {
   head: {
     id: string;
@@ -28,11 +30,17 @@ export type WebStudioReleaseHeadRead = {
     headRevision: number;
     reach: "listed" | "link_only" | null;
     sourceVersionId: string | null;
+    sourceUpdatedAt: string | null;
+    withdrawalCause: WithdrawalCause | null;
     publishedAt: string | null;
     updatedAt: string | null;
   } | null;
   orgDefaultReach: "listed" | "link_only" | null;
 };
+
+function parseWithdrawalCause(value: unknown): WithdrawalCause | null {
+  return value === "manual" || value === "worker_restriction" ? value : null;
+}
 
 export async function readWebStudioReleaseHead(
   client: PublishReadClient,
@@ -47,7 +55,9 @@ export async function readWebStudioReleaseHead(
   const [headRes, defaultRes] = await Promise.all([
     client
       .from("site_release_heads")
-      .select("id, status, path, release_id, head_revision, updated_at")
+      .select(
+        "id, status, path, release_id, head_revision, withdrawal_cause, updated_at",
+      )
       .eq("tenant_id", input.tenantId)
       .eq("site_id", input.siteId)
       .eq("doc_kind", input.docKind)
@@ -71,19 +81,26 @@ export async function readWebStudioReleaseHead(
     path?: string | null;
     release_id?: string | null;
     head_revision?: number;
+    withdrawal_cause?: string | null;
     updated_at?: string;
   } | null;
 
   let releaseInfo: {
     reach: "listed" | "link_only" | null;
     sourceVersionId: string | null;
+    sourceUpdatedAt: string | null;
     publishedAt: string | null;
-  } = { reach: null, sourceVersionId: null, publishedAt: null };
+  } = {
+    reach: null,
+    sourceVersionId: null,
+    sourceUpdatedAt: null,
+    publishedAt: null,
+  };
 
   if (rawHead?.release_id) {
     const relRes = await client
       .from("site_releases")
-      .select("id, reach, doc_version_id, published_at")
+      .select("id, reach, doc_version_id, doc_updated_at, published_at")
       .eq("tenant_id", input.tenantId)
       .eq("id", rawHead.release_id)
       .maybeSingle();
@@ -93,6 +110,7 @@ export async function readWebStudioReleaseHead(
     const rel = relRes.data as {
       reach?: string;
       doc_version_id?: string | null;
+      doc_updated_at?: string | null;
       published_at?: string | null;
     } | null;
     if (rel) {
@@ -105,6 +123,8 @@ export async function readWebStudioReleaseHead(
           typeof rel.doc_version_id === "string"
             ? rel.doc_version_id.toLowerCase()
             : null,
+        sourceUpdatedAt:
+          typeof rel.doc_updated_at === "string" ? rel.doc_updated_at : null,
         publishedAt:
           typeof rel.published_at === "string" ? rel.published_at : null,
       };
@@ -135,6 +155,8 @@ export async function readWebStudioReleaseHead(
               headRevision: Number(rawHead.head_revision ?? 0),
               reach: releaseInfo.reach,
               sourceVersionId: releaseInfo.sourceVersionId,
+              sourceUpdatedAt: releaseInfo.sourceUpdatedAt,
+              withdrawalCause: parseWithdrawalCause(rawHead.withdrawal_cause),
               publishedAt: releaseInfo.publishedAt,
               updatedAt:
                 typeof rawHead.updated_at === "string"

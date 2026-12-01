@@ -14,6 +14,8 @@ export type DocumentReleaseHead = {
   headRevision: number;
   reach: "listed" | "link_only" | null;
   sourceVersionId: string | null;
+  sourceUpdatedAt: string | null;
+  withdrawalCause: "manual" | "worker_restriction" | null;
   publishedAt: string | null;
   updatedAt: string | null;
 };
@@ -62,6 +64,13 @@ function parseHead(value: unknown): DocumentReleaseHead | null {
     reach: parseReach(value.reach),
     sourceVersionId:
       typeof value.sourceVersionId === "string" ? value.sourceVersionId : null,
+    sourceUpdatedAt:
+      typeof value.sourceUpdatedAt === "string" ? value.sourceUpdatedAt : null,
+    withdrawalCause:
+      value.withdrawalCause === "manual" ||
+      value.withdrawalCause === "worker_restriction"
+        ? value.withdrawalCause
+        : null,
     publishedAt:
       typeof value.publishedAt === "string" ? value.publishedAt : null,
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null,

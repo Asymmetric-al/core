@@ -30,7 +30,7 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   {
     file: "packages/api/src/cms/publish/reads.ts",
     table: "site_release_heads",
-    match: "status, path, release_id, head_revision",
+    match: "status, path, release_id, head_revision, withdrawal_cause",
     reason:
       "Web Studio reads release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },
@@ -44,7 +44,7 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   {
     file: "packages/api/src/cms/publish/reads.ts",
     table: "site_releases",
-    match: "reach, doc_version_id, published_at",
+    match: "reach, doc_version_id, doc_updated_at, published_at",
     reason:
       "Web Studio reads the live site_releases record on the caller's session; service_role has no privilege on site_releases.",
   },

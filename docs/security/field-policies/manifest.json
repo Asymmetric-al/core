@@ -5854,6 +5854,16 @@
         "public": "---",
         "export": "---"
       },
+      "withdrawal_cause": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "head_revision": {
         "type": "bigint",
         "nullable": false,

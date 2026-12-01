@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { canContainMediaAsset } from "../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
+
 import { baseConfig } from "../../../tooling/eslint-config/base.mjs";
 import {
   appRestrictedImports,
@@ -50,6 +52,19 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     expect(source).toContain("@asym/auth/capabilities");
     expect(source).toContain("web_studio.publish");
     expect(source).not.toMatch(/staffRole\s*===\s*["']development["']/);
+    expect(
+      canContainMediaAsset({ staffRole: "development", isTenantAdmin: false }),
+    ).toBe(true);
+    expect(
+      canContainMediaAsset({ staffRole: "finance", isTenantAdmin: true }),
+    ).toBe(true);
+    expect(
+      canContainMediaAsset({ staffRole: "finance", isTenantAdmin: false }),
+    ).toBe(false);
+    expect(
+      canContainMediaAsset({ staffRole: "member_care", isTenantAdmin: false }),
+    ).toBe(false);
+    expect(canContainMediaAsset(null)).toBe(false);
   });
 
   it("R5e: fulfilSitePublish is imported only by apps/admin/src/cms/publish-endpoints.ts and blocked everywhere else by ESLint", () => {

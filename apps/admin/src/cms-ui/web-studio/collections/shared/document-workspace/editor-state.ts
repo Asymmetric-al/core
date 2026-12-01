@@ -4,6 +4,8 @@ export type CoreReleaseHeadState = {
   status: "live" | "withdrawn";
   reach?: "listed" | "link_only" | null;
   sourceVersionId?: string | null;
+  sourceUpdatedAt?: string | null;
+  withdrawalCause?: "manual" | "worker_restriction" | null;
 };
 
 export type NativeDocumentPrimaryStateInput = {
@@ -37,6 +39,7 @@ type NativeDocumentStateItem = NativeDocumentPrimaryState & {
 
 type NativeDocumentStateItemsInput = NativeDocumentPrimaryStateInput & {
   currentVersionId?: string | null;
+  currentUpdatedAt?: string | null;
   hasPublishedDoc: boolean;
   previewSupported: boolean;
   previewURL: string | null;
@@ -194,6 +197,19 @@ export function glanceNativeDocumentStateItems(
   });
 }
 
+function instantsDiffer(
+  current: string | null | undefined,
+  published: string | null | undefined,
+): boolean {
+  if (!current || !published) return false;
+  const currentMs = Date.parse(current);
+  const publishedMs = Date.parse(published);
+  if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
+    return currentMs !== publishedMs;
+  }
+  return current !== published;
+}
+
 function resolvePublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
@@ -206,12 +222,15 @@ function resolvePublicationState(
   }
 
   if (input.coreHead?.status === "live") {
-    const hasNewerDraft =
+    const hasNewerPageDraft =
       input.hasDrafts &&
       Boolean(input.currentVersionId) &&
       Boolean(input.coreHead.sourceVersionId) &&
       input.currentVersionId !== input.coreHead.sourceVersionId;
-    if (hasNewerDraft) {
+    const hasNewerNavigationEdit =
+      !input.hasDrafts &&
+      instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+    if (hasNewerPageDraft || hasNewerNavigationEdit) {
       return {
         description:
           "The site can show the last published version. Publish to share these changes.",
@@ -236,6 +255,14 @@ function resolvePublicationState(
   }
 
   if (input.coreHead?.status === "withdrawn") {
+    if (input.coreHead.withdrawalCause === "worker_restriction") {
+      return {
+        description:
+          "Withdrawn automatically because a person it names may no longer be published. Remove or update that reference before publishing again.",
+        label: "Withdrawn automatically",
+        tone: "warning",
+      };
+    }
     return {
       description:
         "This document was withdrawn from the site. Publish again to make it live.",

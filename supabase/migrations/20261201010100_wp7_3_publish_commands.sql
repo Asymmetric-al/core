@@ -464,6 +464,7 @@ BEGIN
   UPDATE public.site_release_heads AS h
      SET status = 'withdrawn',
          release_id = NULL,
+         withdrawal_cause = 'worker_restriction',
          head_revision = h.head_revision + 1,
          updated_at = pg_catalog.now()
     FROM public.site_releases AS r
@@ -1230,6 +1231,7 @@ BEGIN
       UPDATE public.site_release_heads
          SET release_id = v_nav_release_id,
              status = 'live',
+             withdrawal_cause = NULL,
              head_revision = head_revision + 1,
              updated_at = v_now
        WHERE id = v_head.id
@@ -1292,6 +1294,7 @@ BEGIN
          SET path = v_path,
              release_id = v_page_release_id,
              status = 'live',
+             withdrawal_cause = NULL,
              head_revision = head_revision + 1,
              updated_at = v_now
        WHERE id = v_head.id
@@ -1408,6 +1411,7 @@ BEGIN
   UPDATE public.site_release_heads
      SET status = 'withdrawn',
          release_id = NULL,
+         withdrawal_cause = 'manual',
          head_revision = head_revision + 1,
          updated_at = v_now
    WHERE id = v_head.id
