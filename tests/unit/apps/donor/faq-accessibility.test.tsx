@@ -225,4 +225,63 @@ describe("donor FAQ accessibility", () => {
         .getAttribute("href"),
     ).toBe("/donor-dashboard");
   });
+
+  it("AL-2681 #2857 item 76: does not promise self-service card updates in Wallet or pausing or canceling recurring gifts in Pledges", async () => {
+    showFAQ();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "How do I update my credit card information?",
+        exact: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", {
+          name: "How do I update my credit card information?",
+          exact: true,
+        }),
+      ).toBeTruthy(),
+    );
+    const cardAnswer =
+      screen.getByRole("region", {
+        name: "How do I update my credit card information?",
+        exact: true,
+      }).textContent ?? "";
+    expect(cardAnswer).not.toMatch(/add a new payment method/i);
+    expect(cardAnswer).not.toMatch(
+      /update your active pledges to use the new card/i,
+    );
+    expect(cardAnswer).not.toMatch(/navigate to the 'Wallet' section/i);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "How do I cancel my monthly pledge?",
+        exact: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", {
+          name: "How do I cancel my monthly pledge?",
+          exact: true,
+        }),
+      ).toBeTruthy(),
+    );
+    const cancelAnswer =
+      screen.getByRole("region", {
+        name: "How do I cancel my monthly pledge?",
+        exact: true,
+      }).textContent ?? "";
+    expect(cancelAnswer).not.toMatch(
+      /pause or cancel your recurring gift at any time directly from the 'Pledges' tab/i,
+    );
+    expect(cancelAnswer).not.toMatch(/directly from the 'Pledges' tab/i);
+
+    expect(
+      screen.queryByText(
+        /Your gifts, receipts and saved payment methods are all in the donor portal/i,
+      ),
+    ).toBeNull();
+  });
 });

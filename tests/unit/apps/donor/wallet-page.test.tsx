@@ -486,4 +486,62 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
     expect(document.activeElement).toBe(heading());
   });
+
+  it("AL-2681 #2857 item 75: when cached billing is unavailable and a refetch fails, shows only the failure view and not the unavailable sentence", async () => {
+    const pending = deferred<unknown>();
+    state.wallet.refetch.mockReturnValue(pending.promise);
+    state.wallet.data = { status: "unavailable", methods: [] };
+    state.wallet.error = new Error("offline");
+
+    const view = render(<WalletPage />);
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "We couldn’t load your payment methods.",
+    );
+    expect(
+      screen.queryByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
+    ).toBeNull();
+
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    state.wallet.error = null;
+    view.rerender(<WalletPage />);
+
+    expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
+    expect(
+      screen.queryByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
+    ).toBeNull();
+
+    await act(async () =>
+      pending.resolve({
+        isError: false,
+        data: { status: "unavailable", methods: [] },
+      }),
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
+    expect(
+      screen.getByText(
+        "Saved payment methods and billing settings aren't available here yet.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("AL-2681 #2857 item 75: when cached linked methods fail to refetch, hides Manage payment methods while the failure view is shown", () => {
+    state.wallet.error = new Error("offline");
+    render(<WalletPage />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Manage payment methods" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(/Confirm or change which method will be charged/),
+    ).toBeNull();
+  });
 });
