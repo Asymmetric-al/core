@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(0);
     });
 
-    it("A3 (guard): every live statement of index section 2.7 that reads or updates a stored legacy row, run unchanged, returns what it returns on the base; each statement that called a dropped legacy function is 42883 (D-18, AL-2681 WP8b: begin_donation_saga, atomic_create_donation_with_audit and the saga's claims, completion and failure are dropped, so the legacy rows are stored as their owner)", () =>
+    it("A3 (guard): every live statement of index section 2.7 that reads or updates a stored legacy row, run unchanged, returns what it returns on the base; each statement that called a dropped legacy function is 42883 (D-18, AL-2681 WP8b: begin_donation_saga, atomic_create_donation_with_audit and the saga's claims, completion and failure are dropped, so the legacy rows are stored as their owner; addendum C3: a legacy outbox row is history, so the stored row's fee_extras update by service_role is now 23514 donation_saga_outbox_legacy_frozen, and the reads return what they returned)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, HOSTED_SERVICE_GRANTS);
@@ -335,16 +335,21 @@ describe.skipIf(!ADMIN_URL)(
         expect(scanner.sort()).toEqual(
           [first.outbox_id, again.outbox_id, third.outbox_id].sort(),
         );
-        await db.query(
-          "UPDATE public.donation_saga_outbox SET fee_extras = $2::jsonb WHERE id = $1",
-          [
-            first.outbox_id,
-            JSON.stringify({
-              payment_method: "ach",
-              gift_amount_cents: "5000",
-            }),
-          ],
-        );
+        expect(
+          refusal(
+            await attempt(
+              db,
+              "UPDATE public.donation_saga_outbox SET fee_extras = $2::jsonb WHERE id = $1",
+              [
+                first.outbox_id,
+                JSON.stringify({
+                  payment_method: "ach",
+                  gift_amount_cents: "5000",
+                }),
+              ],
+            ),
+          ),
+        ).toBe("23514 donation_saga_outbox_legacy_frozen");
         const dropped: string[] = [];
         for (const [sql, params] of [
           [
