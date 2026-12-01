@@ -211,12 +211,12 @@ export async function uploadOnce(
 }
 
 export function assertUploadSession(request: Request): void {
-  if (!requestCarriesSupabaseSession(request)) {
-    throw new ApiHttpError(401, "Unauthorized");
-  }
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) {
     throw new ApiHttpError(503, "Image upload is not configured.");
+  }
+  if (!requestCarriesSupabaseSession(request)) {
+    throw new ApiHttpError(401, "Unauthorized");
   }
 }
 
