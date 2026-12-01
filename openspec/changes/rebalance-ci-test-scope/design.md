@@ -199,6 +199,10 @@ runner-minutes; the repository is public, so minutes are free).
 `test-e2e` keeps `needs: [smoke, test-e2e-smoke]` unchanged. Required check
 names and the gates' `needs` lists do not change.
 
+Later, on 2 December 2026 (AL-2671), `test-e2e` stopped waiting for `smoke`
+for the same reason: it builds its own database and servers. It now has
+`needs: [test-e2e-smoke]`; `docs/ci.md` owns the current graph.
+
 ### 4. Axe spec: not promoted
 
 The spec that best covers sign-in is `tests/e2e/accessibility.spec.ts`
