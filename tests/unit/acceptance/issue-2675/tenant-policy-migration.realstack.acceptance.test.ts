@@ -216,6 +216,37 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   ministry_profile_revisions: {
     review_state: "'submitted'",
   },
+  publication_reach_defaults: {
+    default_reach: "'link_only'",
+    reason: "'acc2675'",
+  },
+  publish_intents: {
+    requested_reach: "'link_only'",
+    resolved_reach: "'link_only'",
+    page_doc_id: "gen_random_uuid()",
+    page_version_id: "gen_random_uuid()",
+    page_path: "'/about'",
+    expected_page_head_revision: "0",
+    subject_kind: "'standard'",
+    status: "'pending'",
+    expires_at: "now() + interval '5 minutes'",
+  },
+  site_releases: {
+    doc_kind: "'page'",
+    doc_version_id: "gen_random_uuid()",
+    path: "'/about'",
+    subject_kind: "'standard'",
+    reach: "'link_only'",
+    content_digest:
+      "'0000000000000000000000000000000000000000000000000000000000000000'",
+    body: "'{}'::jsonb",
+  },
+  site_release_heads: {
+    doc_kind: "'page'",
+    path: "'/about'",
+    status: "'withdrawn'",
+    head_revision: "1",
+  },
 };
 
 /**

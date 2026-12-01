@@ -391,7 +391,7 @@ export async function readPublishDocuments(
       limit: 1,
       overrideAccess: true,
       pagination: false,
-      sort: "-createdAt",
+      sort: "-updatedAt",
       where: {
         and: [{ parent: { equals: pageDocId } }, { latest: { equals: true } }],
       },

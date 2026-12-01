@@ -443,7 +443,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
                 overrideAccess: false,
                 pagination: false,
                 req,
-                sort: "-createdAt",
+                sort: "-updatedAt",
                 user: req.user,
                 where: {
                   and: [
@@ -485,13 +485,16 @@ export const webStudioHeadsEndpoint: Endpoint = {
     if (rawHead?.release_id) {
       const relRes = await session.client
         .from("site_releases")
-        .select("id, reach, source_version_id, published_at")
+        .select("id, reach, doc_version_id, published_at")
         .eq("tenant_id", actor.tenantId)
         .eq("id", rawHead.release_id)
         .maybeSingle();
+      if (relRes.error) {
+        return json({ error: "Could not read publication state." }, 503);
+      }
       const rel = relRes.data as {
         reach?: string;
-        source_version_id?: string | null;
+        doc_version_id?: string | null;
         published_at?: string | null;
       } | null;
       if (rel) {
@@ -501,8 +504,8 @@ export const webStudioHeadsEndpoint: Endpoint = {
               ? rel.reach
               : null,
           sourceVersionId:
-            typeof rel.source_version_id === "string"
-              ? rel.source_version_id.toLowerCase()
+            typeof rel.doc_version_id === "string"
+              ? rel.doc_version_id.toLowerCase()
               : null,
           publishedAt:
             typeof rel.published_at === "string" ? rel.published_at : null,

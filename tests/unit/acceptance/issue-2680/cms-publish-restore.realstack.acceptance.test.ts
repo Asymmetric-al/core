@@ -121,6 +121,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and live-head delete ref
         ),
       });
 
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
       const restored = await s.payload.restoreVersion({
         collection: "pages",
         id: publishedVersionId,
@@ -143,11 +145,26 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and live-head delete ref
       expect(stillPublished.rows[0].version_title).toBe("Published Title");
 
       const latestVersion = await s.admin.query(
-        "select version__status, version_title from cms._pages_v where parent_id = $1 and latest = true",
+        "select id, version__status, version_title from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc",
         [page.id],
       );
+      expect(latestVersion.rows).toHaveLength(1);
       expect(latestVersion.rows[0].version__status).toBe("draft");
       expect(latestVersion.rows[0].version_title).toBe("Published Title");
+
+      const restoredReadable = await s.service.readPublishDocuments(
+        s.payload as never,
+        {
+          tenantId: A,
+          siteId: SITE_A,
+          page: {
+            docId: String(page.id),
+            versionId: String(latestVersion.rows[0].id),
+          },
+          navigation: null,
+        },
+      );
+      expect(restoredReadable.ok).toBe(true);
 
       await s.service.serviceDelete(s.payload as never, {
         collection: "pages",
