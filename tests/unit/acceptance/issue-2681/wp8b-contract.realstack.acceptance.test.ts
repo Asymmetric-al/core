@@ -874,6 +874,43 @@ describe.skipIf(!ADMIN_URL)(
             row.name,
           ).toEqual([]);
 
+        const downRefusal = async () => {
+          await db.query("SAVEPOINT wp8b_down");
+          try {
+            await db.query(downBody());
+            return "ran";
+          } catch (e) {
+            const err = e as { code?: string; message?: string };
+            return `${err.code} ${err.message}`;
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT wp8b_down");
+          }
+        };
+        const ledger = (
+          await db.query(
+            "SELECT pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present",
+          )
+        ).rows[0].present as boolean;
+        const later = ledger
+          ? ((
+              await db.query(
+                "SELECT max(version) AS v FROM supabase_migrations.schema_migrations WHERE version > '20261201030000'",
+              )
+            ).rows[0].v as string | null)
+          : null;
+        if (ledger && !later) {
+          await db.query("SAVEPOINT wp8b_ledger");
+          await db.query(
+            "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
+          );
+          expect(await downRefusal()).toBe("55000 wp8b_contract_down_refused");
+          await db.query("ROLLBACK TO SAVEPOINT wp8b_ledger");
+        }
+        if (later) {
+          expect(await downRefusal()).toBe("55000 wp8b_contract_down_refused");
+          return;
+        }
+
         await db.query(downBody());
 
         for (const row of [...of("function"), ...of("replaced")]) {

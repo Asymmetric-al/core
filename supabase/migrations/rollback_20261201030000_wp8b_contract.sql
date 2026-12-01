@@ -1,0 +1,190 @@
+-- AL-2681 (WP8b pull request 1): the Down of 20261201030000_wp8b_contract.sql.
+--
+-- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
+-- and this one is never applied by it. An operator's last resort, only after
+-- the build of the release before is back and only while 20261201030000 is
+-- the newest migration applied: run this file as written, in one psql
+-- session, as postgres.
+--
+-- It refuses (wp8b_contract_down_refused, 55000) when a later migration is
+-- in the ledger, or when private.wp8b_contract_down is missing. Otherwise, in
+-- one transaction, it puts back what the Up recorded before it changed
+-- anything: each dropped and replaced function with the same definition,
+-- owner and privileges (no role gains EXECUTE); the two donor keys as they
+-- were; the privileges on public.donations (table and columns) and on
+-- public.stripe_raw_events exactly. It removes the seal, the outbox's gift
+-- key and its index, and the record. The catch-up's links and their audit
+-- rows stay, as people may already have signed in through them.
+--
+-- Locks, all taken first and held to COMMIT, the outbox before donations:
+-- public.donation_saga_outbox, public.donations, public.staged_gifts,
+-- public.donors and public.stripe_raw_events, each ACCESS EXCLUSIVE.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = public, pg_catalog;
+
+LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.donations IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.stripe_raw_events IN ACCESS EXCLUSIVE MODE;
+
+DO $refuse$
+DECLARE
+  v_later TEXT;
+BEGIN
+  IF pg_catalog.to_regclass('private.wp8b_contract_down') IS NULL THEN
+    RAISE EXCEPTION 'wp8b_contract_down_refused'
+      USING ERRCODE = '55000',
+            DETAIL = 'private.wp8b_contract_down is missing: 20261201030000 is not applied, or its Down has already run.';
+  END IF;
+  IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT pg_catalog.max(version) FROM supabase_migrations.schema_migrations WHERE version > ''20261201030000'''
+      INTO v_later;
+    IF v_later IS NOT NULL THEN
+      RAISE EXCEPTION 'wp8b_contract_down_refused'
+        USING ERRCODE = '55000',
+              DETAIL = pg_catalog.format('A later migration is applied (%s); this Down is only for 20261201030000 as the newest.', v_later);
+    END IF;
+  END IF;
+END;
+$refuse$;
+
+ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT donation_saga_outbox_donation_same_tenant_fk;
+DROP INDEX public.donations_tenant_id_id_key;
+
+DROP TRIGGER stripe_raw_events_sealed ON public.stripe_raw_events;
+DROP TRIGGER stripe_raw_events_no_truncate ON public.stripe_raw_events;
+DROP FUNCTION private.stripe_raw_events_sealed();
+
+DO $restore$
+DECLARE
+  r RECORD;
+  g RECORD;
+  v_tbl TEXT;
+  v_con TEXT;
+BEGIN
+  FOR r IN
+    SELECT d.name, d.definition, d.owner, d.acl
+      FROM private.wp8b_contract_down AS d
+     WHERE d.kind IN ('function', 'replaced')
+     ORDER BY d.kind, d.name
+  LOOP
+    EXECUTE r.definition;
+    EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', r.name, r.owner);
+    FOR g IN
+      SELECT DISTINCT x.grantee
+        FROM pg_catalog.pg_proc AS p,
+             pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
+       WHERE p.oid = pg_catalog.to_regprocedure(r.name)
+         AND x.grantee <> p.proowner
+    LOOP
+      EXECUTE pg_catalog.format(
+        'REVOKE ALL ON FUNCTION %s FROM %s CASCADE',
+        r.name,
+        CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END
+      );
+    END LOOP;
+    FOR g IN
+      SELECT x.grantee, x.privilege_type, x.is_grantable
+        FROM pg_catalog.aclexplode(COALESCE(r.acl::ACLITEM[], pg_catalog.acldefault('f', r.owner::REGROLE))) AS x
+       WHERE x.grantee <> r.owner::REGROLE
+    LOOP
+      EXECUTE pg_catalog.format(
+        'GRANT %s ON FUNCTION %s TO %s%s',
+        g.privilege_type,
+        r.name,
+        CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END,
+        CASE WHEN g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+      );
+    END LOOP;
+  END LOOP;
+
+  FOR r IN
+    SELECT d.name, d.owner, d.acl
+      FROM private.wp8b_contract_down AS d
+     WHERE d.kind = 'table_acl'
+     ORDER BY d.name
+  LOOP
+    FOR g IN
+      SELECT x.grantee, x.privilege_type
+        FROM pg_catalog.pg_class AS c,
+             pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x
+       WHERE c.oid = pg_catalog.to_regclass(r.name)
+         AND x.grantee <> c.relowner
+    LOOP
+      EXECUTE pg_catalog.format(
+        'REVOKE %s ON TABLE %s FROM %s CASCADE',
+        g.privilege_type,
+        r.name,
+        CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END
+      );
+    END LOOP;
+    FOR g IN
+      SELECT x.grantee, x.privilege_type, x.is_grantable
+        FROM pg_catalog.aclexplode(COALESCE(r.acl::ACLITEM[], pg_catalog.acldefault('r', r.owner::REGROLE))) AS x
+       WHERE x.grantee <> r.owner::REGROLE
+    LOOP
+      EXECUTE pg_catalog.format(
+        'GRANT %s ON TABLE %s TO %s%s',
+        g.privilege_type,
+        r.name,
+        CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END,
+        CASE WHEN g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+      );
+    END LOOP;
+  END LOOP;
+
+  FOR g IN
+    SELECT a.attname, x.grantee, x.privilege_type
+      FROM pg_catalog.pg_attribute AS a,
+           pg_catalog.aclexplode(a.attacl) AS x
+     WHERE a.attrelid = 'public.donations'::REGCLASS
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+       AND a.attacl IS NOT NULL
+  LOOP
+    EXECUTE pg_catalog.format(
+      'REVOKE %s (%I) ON TABLE public.donations FROM %s CASCADE',
+      g.privilege_type,
+      g.attname,
+      CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END
+    );
+  END LOOP;
+  FOR g IN
+    SELECT d.name AS attname, x.grantee, x.privilege_type, x.is_grantable
+      FROM private.wp8b_contract_down AS d,
+           pg_catalog.aclexplode(d.acl::ACLITEM[]) AS x
+     WHERE d.kind = 'column_acl'
+  LOOP
+    EXECUTE pg_catalog.format(
+      'GRANT %s (%I) ON TABLE public.donations TO %s%s',
+      g.privilege_type,
+      g.attname,
+      CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(g.grantee::REGROLE::TEXT) END,
+      CASE WHEN g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+    );
+  END LOOP;
+
+  FOR r IN
+    SELECT d.name, d.definition
+      FROM private.wp8b_contract_down AS d
+     WHERE d.kind = 'constraint'
+     ORDER BY d.name
+  LOOP
+    v_tbl := pg_catalog.split_part(r.name, ' ', 1);
+    v_con := pg_catalog.split_part(r.name, ' ', 2);
+    EXECUTE pg_catalog.format(
+      'ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I %s',
+      v_tbl, v_con, v_con, r.definition
+    );
+  END LOOP;
+END;
+$restore$;
+
+DROP TABLE private.wp8b_contract_down;
+
+COMMIT;
+
+SELECT pg_notify('pgrst', 'reload schema');

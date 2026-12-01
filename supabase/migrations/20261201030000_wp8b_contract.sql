@@ -20,17 +20,22 @@
 --    a link there, the Party already has a linked login, or another login
 --    would be linked to the same Party in this run; each link writes one
 --    audit row (account_link_catch_up) that names this migration.
--- 3. The legacy saga's functions, donor_portal_lifetime and the three-
+-- 3. What the Down restores is recorded, before anything below changes it,
+--    in private.wp8b_contract_down: each function dropped or replaced here
+--    (its definition, owner and privileges), the privileges on
+--    public.donations (table and columns) and public.stripe_raw_events, and
+--    the two donor keys as they were.
+-- 4. The legacy saga's functions, donor_portal_lifetime and the three-
 --    argument replace_staged_gift_allocations are dropped (no caller in
 --    release 10). The four-argument replace_staged_gift_allocations,
 --    donor_portal_login_lifetime, donor_party_for_insert and the anonymous
 --    checkout_giving_config stay.
--- 4. No role but postgres inserts a legacy_header intake or staged gift or a
+-- 5. No role but postgres inserts a legacy_header intake or staged gift or a
 --    legacy_saga outbox row (23514), whether it names the format or leaves
 --    it to the default, or moves a staged gift onto a legacy_header intake
 --    it did not point at (23514); a row's format never changes (as before);
 --    existing rows are not touched.
--- 5. staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey become
+-- 6. staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey become
 --    (tenant_id, donor_id) keys to donors (tenant_id, id): a donor of
 --    another organization can no longer be attached, and deleting a donor
 --    never removes a staged gift or an outbox row. A staged gift's key is
@@ -42,11 +47,11 @@
 --    (the coordinator's ruling of 1 December 2026). An outbox row names a
 --    gift of its own organization (donation_saga_outbox_donation_same_tenant_fk,
 --    on the new unique index donations_tenant_id_id_key), whatever its kind.
--- 6. authenticated reads public.donations only by the columns the field
+-- 7. authenticated reads public.donations only by the columns the field
 --    manifest lists (docs/security/field-policies/manifest.json; at this
 --    file all forty), so a column added later is not readable until the
 --    manifest names it.
--- 7. public.stripe_raw_events is read-only: INSERT, UPDATE, DELETE and
+-- 8. public.stripe_raw_events is read-only: INSERT, UPDATE, DELETE and
 --    TRUNCATE are revoked from anon, authenticated, service_role and
 --    tenant_guard by name, and an origin-mode trigger refuses every write
 --    (23514). Its two readers select only.
@@ -68,50 +73,25 @@
 -- on donations is built under the held lock.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
--- next run at its first DROP FUNCTION (42883, function
--- public.begin_donation_saga(...) does not exist), rolling back and changing
--- nothing. This file has committed when this read-only check is true (false,
--- never an error, before it has):
+-- next run at CREATE TABLE private.wp8b_contract_down (42P07, relation
+-- "wp8b_contract_down" already exists), rolling back and changing nothing.
+-- This file has committed when this read-only check is true (false, never
+-- an error, before it has):
 --   SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = pg_catalog.to_regclass('public.stripe_raw_events'))
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261201030000.
 --
 -- Down, an operator's last resort, only after the build of the release
--- before is back and only while this is the newest migration applied (the
--- catch-up's links stay):
---   BEGIN;
---   SET LOCAL lock_timeout = '5s';
---   DO $$ BEGIN
---     IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version > '20261201030000') THEN
---       RAISE EXCEPTION 'wp8b_contract_down_refused'
---         USING DETAIL = 'A later migration is applied; roll that back first.';
---     END IF;
---   END $$;
---   DROP TRIGGER stripe_raw_events_sealed ON public.stripe_raw_events;
---   DROP TRIGGER stripe_raw_events_no_truncate ON public.stripe_raw_events;
---   DROP FUNCTION private.stripe_raw_events_sealed();
---   GRANT INSERT, UPDATE, DELETE ON public.stripe_raw_events TO service_role;
---   REVOKE SELECT ON public.donations FROM authenticated;
---   GRANT SELECT ON public.donations TO authenticated;
---   ALTER TABLE public.staged_gifts DROP CONSTRAINT staged_gifts_donor_id_fkey,
---     ADD CONSTRAINT staged_gifts_donor_id_fkey FOREIGN KEY (donor_id) REFERENCES public.donors (id) ON DELETE SET NULL;
---   ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT donation_saga_outbox_donor_id_fkey,
---     ADD CONSTRAINT donation_saga_outbox_donor_id_fkey FOREIGN KEY (donor_id) REFERENCES public.donors (id) ON DELETE CASCADE;
---   re-run, verbatim, the CREATE OR REPLACE of private.donations_intake_generation
---     from 20261127050100, of private.staged_gifts_generation from 20261126170200
---     and of private.donation_saga_outbox_kind from 20261126020100;
---   re-run, verbatim, with their grants to service_role, the newest CREATE of each
---     dropped function: begin_donation_saga and atomic_create_donation_with_audit
---     from 20261127060000; claim_donation_saga_event, claim_due_donation_saga_events,
---     complete_donation_saga_event and the six-argument record_donation_saga_failure
---     from 20260223170000; the seven-argument record_donation_saga_failure from
---     20260226100000; claim_donation_saga_event_with_fee_quote from 20261001053404;
---     the three stripe_raw_event functions from 20260512190000; the three-argument
---     replace_staged_gift_allocations from 20261127030400; donor_portal_lifetime
---     from 20261127050000;
---   COMMIT;
---   SELECT pg_notify('pgrst', 'reload schema');
+-- before is back and only while this is the newest migration applied: run
+-- supabase/migrations/rollback_20261201030000_wp8b_contract.sql as written,
+-- in one psql session. It refuses when a later migration is applied, and
+-- restores each dropped and replaced function with the same definition,
+-- owner and privileges, the two donor keys and the privileges on
+-- public.donations and public.stripe_raw_events exactly as
+-- private.wp8b_contract_down recorded them; it removes the seal, the
+-- outbox's gift key and its index, and the record. The catch-up's links and
+-- their audit rows stay.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -249,7 +229,71 @@ SELECT l.tenant_id, l.user_id, 'account_link_catch_up', 'party', l.party_id::TEX
   FROM linked AS l;
 -- catch-up: end
 
--- 3. The drops.
+-- 3. What the Down restores, recorded before anything below changes it.
+CREATE TABLE private.wp8b_contract_down (
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  definition TEXT,
+  owner TEXT,
+  acl TEXT,
+  PRIMARY KEY (kind, name)
+);
+ALTER TABLE private.wp8b_contract_down ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.wp8b_contract_down FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.wp8b_contract_down FROM PUBLIC, anon, authenticated, service_role;
+
+INSERT INTO private.wp8b_contract_down (kind, name, definition, owner, acl)
+SELECT CASE WHEN f.replaced THEN 'replaced' ELSE 'function' END,
+       f.name,
+       pg_catalog.pg_get_functiondef(p.oid),
+       pg_catalog.pg_get_userbyid(p.proowner),
+       p.proacl::TEXT
+  FROM (VALUES
+    ('public.begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)', false),
+    ('public.atomic_create_donation_with_audit(uuid,uuid,uuid,uuid,bigint,text,uuid,text,text,jsonb,text,text)', false),
+    ('public.claim_donation_saga_event(uuid,uuid)', false),
+    ('public.claim_due_donation_saga_events(uuid,integer,uuid)', false),
+    ('public.claim_donation_saga_event_with_fee_quote(uuid,uuid,jsonb)', false),
+    ('public.complete_donation_saga_event(uuid,uuid,text,text,jsonb)', false),
+    ('public.record_donation_saga_failure(uuid,uuid,text,text,integer,integer)', false),
+    ('public.record_donation_saga_failure(uuid,uuid,text,text,integer,integer,uuid)', false),
+    ('public.claim_stripe_raw_event(uuid,uuid)', false),
+    ('public.complete_stripe_raw_event(uuid,uuid,text,jsonb,uuid)', false),
+    ('public.record_stripe_raw_event_failure(uuid,uuid,text,text,boolean,integer,integer)', false),
+    ('public.replace_staged_gift_allocations(uuid,uuid,jsonb)', false),
+    ('public.donor_portal_lifetime(uuid,uuid,uuid[])', false),
+    ('private.donations_intake_generation()', true),
+    ('private.staged_gifts_generation()', true),
+    ('private.donation_saga_outbox_kind()', true)
+  ) AS f(name, replaced)
+  JOIN pg_catalog.pg_proc AS p
+    ON p.oid = pg_catalog.to_regprocedure(f.name);
+
+INSERT INTO private.wp8b_contract_down (kind, name, definition, owner, acl)
+SELECT 'table_acl', t.name, NULL, pg_catalog.pg_get_userbyid(c.relowner), c.relacl::TEXT
+  FROM (VALUES ('public.donations'), ('public.stripe_raw_events')) AS t(name)
+  JOIN pg_catalog.pg_class AS c
+    ON c.oid = pg_catalog.to_regclass(t.name);
+
+INSERT INTO private.wp8b_contract_down (kind, name, definition, owner, acl)
+SELECT 'column_acl', a.attname::TEXT, NULL, NULL, a.attacl::TEXT
+  FROM pg_catalog.pg_attribute AS a
+ WHERE a.attrelid = 'public.donations'::REGCLASS
+   AND a.attnum > 0
+   AND NOT a.attisdropped
+   AND a.attacl IS NOT NULL;
+
+INSERT INTO private.wp8b_contract_down (kind, name, definition, owner, acl)
+SELECT 'constraint', k.tbl || ' ' || k.conname, pg_catalog.pg_get_constraintdef(c.oid), NULL, NULL
+  FROM (VALUES
+    ('public.staged_gifts', 'staged_gifts_donor_id_fkey'),
+    ('public.donation_saga_outbox', 'donation_saga_outbox_donor_id_fkey')
+  ) AS k(tbl, conname)
+  JOIN pg_catalog.pg_constraint AS c
+    ON c.conrelid = pg_catalog.to_regclass(k.tbl)
+   AND c.conname = k.conname;
+
+-- 4. The drops.
 DROP FUNCTION public.begin_donation_saga(UUID, UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT, TEXT, TEXT, JSONB);
 DROP FUNCTION public.atomic_create_donation_with_audit(UUID, UUID, UUID, UUID, BIGINT, TEXT, UUID, TEXT, TEXT, JSONB, TEXT, TEXT);
 DROP FUNCTION public.claim_donation_saga_event(UUID, UUID);
@@ -264,7 +308,7 @@ DROP FUNCTION public.record_stripe_raw_event_failure(UUID, UUID, TEXT, TEXT, BOO
 DROP FUNCTION public.replace_staged_gift_allocations(UUID, UUID, JSONB);
 DROP FUNCTION public.donor_portal_lifetime(UUID, UUID, UUID[]);
 
--- 4. No role but postgres writes a legacy-format row.
+-- 5. No role but postgres writes a legacy-format row.
 CREATE OR REPLACE FUNCTION private.donations_intake_generation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -494,7 +538,7 @@ BEGIN
 END;
 $$;
 
--- 5. The two donor keys, and the outbox's gift, name the organization.
+-- 6. The two donor keys, and the outbox's gift, name the organization.
 ALTER TABLE public.staged_gifts
   DROP CONSTRAINT staged_gifts_donor_id_fkey,
   ADD CONSTRAINT staged_gifts_donor_id_fkey
@@ -517,7 +561,7 @@ ALTER TABLE public.donation_saga_outbox
     NOT VALID;
 ALTER TABLE public.donation_saga_outbox VALIDATE CONSTRAINT donation_saga_outbox_donation_same_tenant_fk;
 
--- 6. authenticated reads donations by the manifest's columns.
+-- 7. authenticated reads donations by the manifest's columns.
 REVOKE SELECT ON public.donations FROM authenticated;
 GRANT SELECT (
   id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status,
@@ -530,7 +574,7 @@ GRANT SELECT (
   source_code_id, unlisted_source_code, abandoned_by
 ) ON public.donations TO authenticated;
 
--- 7. The raw-event ledger is read-only.
+-- 8. The raw-event ledger is read-only.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.stripe_raw_events
   FROM anon, authenticated, service_role, tenant_guard;
 
