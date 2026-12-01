@@ -51,16 +51,6 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
   expect(shell).not.toContain("first-letter:uppercase");
 });
 
-it("keeps the agent setup notice above the summary so it cannot split filters from conversations", () => {
-  const inbox = readFileSync(
-    resolve("apps/admin/features/support-hub/components/SupportInbox.tsx"),
-    "utf8",
-  );
-  const notice = inbox.indexOf("<SupportAgentSetupNotice ");
-  expect(notice).toBeGreaterThanOrEqual(0);
-  expect(notice).toBeLessThan(inbox.indexOf("<StatsStrip />"));
-});
-
 it("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {
   for (const route of [
     "tickets/page.tsx",

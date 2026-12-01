@@ -69,6 +69,19 @@ const inboxResponses: Record<string, unknown> = {
   "notification-preferences": { preferences: [], access },
 };
 
+it("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
+  ownApiFetch.mockImplementation(async (path) =>
+    Response.json(inboxResponses[path.split("/").at(-1) ?? ""]),
+  );
+  renderInbox();
+
+  const notice = await screen.findByText("Support agent setup");
+  const summary = screen.getByRole("region", { name: "Inbox summary" });
+  expect(notice.compareDocumentPosition(summary)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 it.each(["agents", "saved-views"])(
   "keeps the inbox available when a failed %s read retries and recovers",
   async (failedRead) => {
@@ -100,7 +113,8 @@ it.each(["agents", "saved-views"])(
       response.resolve(Response.json(inboxResponses[failedRead]));
     });
     const notice = await screen.findByText("Support agent setup");
-    expect(statusFilter.compareDocumentPosition(notice)).toBe(
+    const emptyState = await screen.findByText("No conversations yet");
+    expect(emptyState.compareDocumentPosition(notice)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(screen.getByRole("combobox", { name: "Status filter" })).toBe(
