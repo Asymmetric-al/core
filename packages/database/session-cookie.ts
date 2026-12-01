@@ -180,6 +180,14 @@ export function isSessionCookieName(
   return /^\d+$/.test(name.slice(policy.name.length + 1));
 }
 
+export function preReleaseSessionPolicy(
+  policy: SessionCookiePolicy,
+): SessionCookiePolicy | null {
+  if (!policy.secure) return null;
+  const name = policy.name.slice(HOST_PREFIX.length);
+  return { ...policy, name, verifierName: `${name}-code-verifier` };
+}
+
 function isLegacyName(policy: SessionCookiePolicy, name: string): boolean {
   if (!policy.secure) return false;
   const base = policy.name.slice(HOST_PREFIX.length);

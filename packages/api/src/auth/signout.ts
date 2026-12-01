@@ -9,9 +9,12 @@ import { clearedWebStudioCookie } from "@asym/auth/web-studio";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import {
   SESSION_CACHE_HEADERS,
+  isSessionCookieName,
+  preReleaseSessionPolicy,
   sessionCookieClears,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
+  type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
@@ -50,6 +53,14 @@ function normalizeCookieOptions(options?: PendingCookie["options"]) {
   return sameSite ? { ...rest, sameSite } : rest;
 }
 
+function decodedValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function parseCookieHeader(cookieHeader: string | null) {
   if (!cookieHeader) return [];
   return cookieHeader
@@ -61,9 +72,31 @@ function parseCookieHeader(cookieHeader: string | null) {
       if (idx === -1) return { name: pair, value: "" };
       return {
         name: pair.slice(0, idx),
-        value: decodeURIComponent(pair.slice(idx + 1)),
+        value: decodedValue(pair.slice(idx + 1)),
       };
     });
+}
+
+async function revokePreReleaseSession(
+  request: Request,
+  policy: SessionCookiePolicy | null,
+  url: string,
+  key: string,
+) {
+  const preRelease = policy ? preReleaseSessionPolicy(policy) : null;
+  if (!preRelease) return;
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+  if (!cookies.some(({ name }) => isSessionCookieName(preRelease, name)))
+    return;
+  const session = sessionCookieClient(preRelease, { getAll: () => cookies });
+  try {
+    const { error } = await signOutCurrentSession(
+      createServerClient(url, key, session.options),
+    );
+    if (error) console.error("[auth] pre_release_session_revoke_failed");
+  } catch {
+    console.error("[auth] pre_release_session_revoke_failed");
+  }
 }
 
 function createAuthClient(request: Request) {
@@ -79,6 +112,8 @@ function createAuthClient(request: Request) {
   if (!policy) {
     return { supabase: null, settle: null, pendingCookies, pendingHeaders };
   }
+  const revokePreRelease = () =>
+    revokePreReleaseSession(request, policy, url, key);
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
   const currentCookies = () => {
     const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
@@ -107,7 +142,13 @@ function createAuthClient(request: Request) {
   });
   const supabase = createServerClient(url, key, session.options);
 
-  return { supabase, settle: session.settle, pendingCookies, pendingHeaders };
+  return {
+    supabase,
+    settle: session.settle,
+    revokePreRelease,
+    pendingCookies,
+    pendingHeaders,
+  };
 }
 
 function parseOrigin(value: string | null) {
@@ -219,9 +260,9 @@ export async function POST(request: Request) {
     return markSharedOriginSessionChange(response);
   }
 
-  const { supabase, settle, pendingCookies, pendingHeaders } =
+  const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
     createAuthClient(request);
-  if (!supabase || !settle) {
+  if (!supabase || !settle || !revokePreRelease) {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
@@ -236,6 +277,7 @@ export async function POST(request: Request) {
     );
   }
 
+  await revokePreRelease();
   await settle();
   const response = noStoreJson({ ok: true }, { headers: pendingHeaders });
   pendingCookies.forEach((cookie) => {
