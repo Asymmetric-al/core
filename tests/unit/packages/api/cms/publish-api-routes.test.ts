@@ -195,6 +195,8 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       p_content_digest: "a".repeat(64),
       p_navigation_referenced_worker_ids: [],
       p_navigation_referenced_fund_ids: [],
+      p_page_referenced_page_paths: [],
+      p_navigation_referenced_page_paths: [],
     });
     expect(result).toEqual({
       tenantId: tenantA,
