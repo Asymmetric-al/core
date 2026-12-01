@@ -1657,5 +1657,271 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
     });
+
+    it("R3: Invariant 6 withdraws live releases on every trigger branch (do_not_publish, high_risk, project fund, block reference, navigation) and leaves unrelated workers and non-restricting edits live", async () => {
+      const makeWorker = async (label: string) => {
+        const partyId = randomUUID();
+        const workerId = randomUUID();
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, 'standard', 'confirmed', false)`,
+          [partyId, id.TA, label],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+           values ($1, $2, $3, null, $4)`,
+          [workerId, id.TA, partyId, id.TA],
+        );
+        return { partyId, workerId };
+      };
+
+      const assertRemainsLiveOnNegatives = async (
+        targetPartyId: string,
+        docId: string,
+        label: string,
+      ) => {
+        const bystander = await makeWorker(`Bystander ${label}`);
+        await db.query(
+          "update public.parties set security_level = 'restricted', do_not_publish = true where id = $1",
+          [bystander.partyId],
+        );
+        let head = await scalar<string>(
+          "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+          [id.TA, docId],
+        );
+        expect(head?.status, `${label}: unrelated worker`).toBe("live");
+
+        await db.query(
+          "update public.parties set security_level = 'sensitive', public_alias = $2 where id = $1",
+          [targetPartyId, `Alias ${label}`],
+        );
+        head = await scalar<string>(
+          "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+          [id.TA, docId],
+        );
+        expect(head?.status, `${label}: sensitive + alias`).toBe("live");
+
+        await db.query(
+          "update public.parties set security_level = 'standard' where id = $1",
+          [targetPartyId],
+        );
+        head = await scalar<string>(
+          "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+          [id.TA, docId],
+        );
+        expect(head?.status, `${label}: back to standard`).toBe("live");
+      };
+
+      const publishPage = async (opts: {
+        slug: string;
+        subjectKind: "standard" | "missionary" | "project";
+        missionary?: string | null;
+        fund?: string | null;
+        refWorkers?: string[];
+        refFunds?: string[];
+        reach?: "listed" | "link_only";
+      }) => {
+        const docId = randomUUID();
+        const verId = randomUUID();
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: opts.slug,
+            subjectKind: opts.subjectKind,
+            missionary: opts.missionary ?? null,
+            fund: opts.fund ?? null,
+            refWorkers: opts.refWorkers ?? [],
+            refFunds: opts.refFunds ?? [],
+            reach: opts.reach ?? "listed",
+          }),
+        );
+        expect(req.ok, `${opts.slug}: ${req.message}`).toBe(true);
+        const intentId = (req.row?.res as { intent_id: string }).intent_id;
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: opts.slug,
+            pageBody: { title: opts.slug, blocks: [] },
+            refWorkers: opts.refWorkers ?? [],
+            refFunds: opts.refFunds ?? [],
+            digest: sha256(`r3-${opts.slug}-${docId}`),
+          }),
+        );
+        expect(ful.ok, `${opts.slug}: ${ful.message}`).toBe(true);
+        return docId;
+      };
+
+      const dnpWorker = await makeWorker("R3 DNP Worker");
+      const dnpDoc = await publishPage({
+        slug: "r3-dnp-page",
+        subjectKind: "missionary",
+        missionary: dnpWorker.workerId,
+      });
+      await assertRemainsLiveOnNegatives(dnpWorker.partyId, dnpDoc, "dnp");
+      await db.query(
+        "update public.parties set do_not_publish = true where id = $1",
+        [dnpWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, dnpDoc],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+
+      const hrWorker = await makeWorker("R3 HighRisk Worker");
+      const hrDoc = await publishPage({
+        slug: "r3-high-risk-page",
+        subjectKind: "missionary",
+        missionary: hrWorker.workerId,
+      });
+      await assertRemainsLiveOnNegatives(hrWorker.partyId, hrDoc, "high_risk");
+      await db.query(
+        "update public.parties set security_level = 'high_risk', security_level_source = 'confirmed' where id = $1",
+        [hrWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, hrDoc],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+
+      const restrictedToHrWorker = await makeWorker("R3 RestrictedToHR Worker");
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        [restrictedToHrWorker.partyId],
+      );
+      const r2hrDoc = await publishPage({
+        slug: "r3-restricted-to-hr-page",
+        subjectKind: "missionary",
+        missionary: restrictedToHrWorker.workerId,
+        reach: "link_only",
+      });
+      await db.query(
+        "update public.parties set security_level = 'high_risk', security_level_source = 'confirmed' where id = $1",
+        [restrictedToHrWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, r2hrDoc],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+
+      const projWorker = await makeWorker("R3 Project Worker");
+      const projFundId = randomUUID();
+      await db.query(
+        `insert into public.funds (id, tenant_id, name, description, missionary_id, is_active)
+         values ($1, $2, 'R3 Project Fund', 'Project fund desc', $3, true)`,
+        [projFundId, id.TA, projWorker.workerId],
+      );
+      const projDoc = await publishPage({
+        slug: "r3-project-page",
+        subjectKind: "project",
+        fund: projFundId,
+      });
+      await assertRemainsLiveOnNegatives(
+        projWorker.partyId,
+        projDoc,
+        "project",
+      );
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        [projWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, projDoc],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+
+      const blockWorker = await makeWorker("R3 Block Worker");
+      const blockDoc = await publishPage({
+        slug: "r3-block-only-page",
+        subjectKind: "standard",
+        refWorkers: [blockWorker.workerId],
+      });
+      await assertRemainsLiveOnNegatives(
+        blockWorker.partyId,
+        blockDoc,
+        "block_worker",
+      );
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        [blockWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, blockDoc],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+
+      const navWorker = await makeWorker("R3 Nav Worker");
+      const navDocId = randomUUID();
+      const navUpdatedAt = "2026-12-01T11:00:00Z";
+      const navReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          navDoc: navDocId,
+          navUpdatedAt,
+          navRefWorkers: [navWorker.workerId],
+        }),
+      );
+      expect(navReq.ok, navReq.message).toBe(true);
+      const navFul = await runService(
+        fulfilPublishSql({
+          intentId: (navReq.row?.res as { intent_id: string }).intent_id,
+          navDoc: navDocId,
+          navUpdatedAt,
+          navBody: {
+            label: "R3 Nav",
+            items: [
+              {
+                label: "Support",
+                href: `https://org-a.example/checkout?missionary_id=${navWorker.workerId}`,
+                openInNewTab: false,
+              },
+            ],
+          },
+          navRefWorkers: [navWorker.workerId],
+          digest: sha256(`r3-nav-${navDocId}`),
+        }),
+      );
+      expect(navFul.ok, navFul.message).toBe(true);
+      await assertRemainsLiveOnNegatives(navWorker.partyId, navDocId, "nav");
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        [navWorker.partyId],
+      );
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, navDocId],
+          )
+        )?.status,
+      ).toBe("withdrawn");
+    });
   },
 );
