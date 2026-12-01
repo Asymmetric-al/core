@@ -5,7 +5,11 @@ import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-po
 type Row = Record<string, unknown>;
 
 /** Answers each table's query, honoring `.limit()` like PostgREST. */
-function fakeAdmin(donations: Row[], pledges: Row[] = []) {
+function fakeAdmin(
+  donations: Row[],
+  pledges: Row[] = [],
+  postedLines: Row[] = [],
+) {
   const limits: number[] = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
   const client = {
@@ -13,7 +17,11 @@ function fakeAdmin(donations: Row[], pledges: Row[] = []) {
       rpcs.push({ fn, args });
       if (fn === "posted_gift_effective_lines_for_tenant") {
         return {
-          range: () => Promise.resolve({ data: [], error: null }),
+          range: (from: number, to: number) =>
+            Promise.resolve({
+              data: postedLines.slice(from, to + 1),
+              error: null,
+            }),
         };
       }
       return Promise.resolve({
@@ -359,5 +367,84 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
     });
     expect(holderAfter.donations).toEqual([]);
     expect(guestAfter.donations.map((d) => d.id)).toEqual(["gift-held-1"]);
+  });
+});
+
+describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends older posted gifts past the cutoff", () => {
+  it("251 legacy 2026 gifts plus an older 2025 posted gift keeps donationsComplete false and omits the 2025 posted gift so YTD never claims complete", async () => {
+    const legacy251 = Array.from({ length: 251 }, (_, index) => ({
+      id: `g-2026-${index}`,
+      amount: 100,
+      currency: "usd",
+      status: "completed",
+      intake_format: "legacy_header",
+      gift_date: "2026-03-01",
+      created_at: "2026-03-01T00:00:00.000Z",
+    }));
+    const olderPosted2025 = [
+      {
+        tenant_id: "t-1",
+        posted_gift_id: "pg-2025-old",
+        donation_id: null,
+        fund_id: null,
+        missionary_id: null,
+        legal_entity_id: "le-1",
+        donor_id: "d-1",
+        is_anonymous: false,
+        gift_date: "2025-12-15",
+        currency: "usd",
+        effective_amount_cents: 5000,
+        fee_cover_amount_cents: 0,
+        recorded_outside_asym: true,
+        posted_at: "2025-12-15T12:00:00.000Z",
+      },
+    ];
+    const { client } = fakeAdmin(legacy251, [], olderPosted2025);
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    expect(snapshot.donationsComplete).toBe(false);
+    expect(snapshot.donations).toHaveLength(250);
+    expect(
+      snapshot.donations.some(
+        (gift) => new Date(gift.date).getUTCFullYear() < 2026,
+      ),
+    ).toBe(false);
+  });
+
+  it("includes older posted gifts when the history list is complete", async () => {
+    const legacy5 = gifts(5);
+    const olderPosted2025 = [
+      {
+        tenant_id: "t-1",
+        posted_gift_id: "pg-2025-old",
+        donation_id: null,
+        fund_id: null,
+        missionary_id: null,
+        legal_entity_id: "le-1",
+        donor_id: "d-1",
+        is_anonymous: false,
+        gift_date: "2025-12-15",
+        currency: "usd",
+        effective_amount_cents: 5000,
+        fee_cover_amount_cents: 0,
+        recorded_outside_asym: true,
+        posted_at: "2025-12-15T12:00:00.000Z",
+      },
+    ];
+    const { client } = fakeAdmin(legacy5, [], olderPosted2025);
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    expect(snapshot.donationsComplete).toBe(true);
+    expect(snapshot.donations.map((gift) => gift.id)).toContain("pg-2025-old");
   });
 });

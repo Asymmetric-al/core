@@ -830,6 +830,163 @@ describe.skipIf(!ADMIN_URL)(
         expect(crossTenant.rows).toEqual([]);
       }));
 
+    it("A8(b) & A8(c): CRM list, lastGiftAt sort, search, text page and crm_donor_posted_summaries include posted gift_date and scope per-page summaries", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const financeB = await staff(db, fx.B, "finance");
+        const emailA = uniqueEmail("a8-alpha");
+        const emailB = uniqueEmail("a8-beta");
+        const emailC = uniqueEmail("a8-gamma");
+        const donorA = await existingDonor(db, fx.A, {
+          name: "Alpha A8",
+          email: emailA,
+        });
+        const donorB = await existingDonor(db, fx.A, {
+          name: "Beta A8",
+          email: emailB,
+        });
+        const donorC = await existingDonor(db, fx.A, {
+          name: "Gamma A8",
+          email: emailC,
+        });
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donors SET total_given = 50000, last_gift_date = '2026-10-01T00:00:00Z'::timestamptz WHERE id = $1",
+          [donorA],
+        );
+        await db.query(
+          "UPDATE public.donors SET total_given = 55000, last_gift_date = '2026-10-15T00:00:00Z'::timestamptz WHERE id = $1",
+          [donorB],
+        );
+        await db.query(
+          "UPDATE public.donors SET total_given = 0, last_gift_date = NULL WHERE id = $1",
+          [donorC],
+        );
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+          [fx.A.entity],
+        );
+
+        const inReviewB = await giftIntake(db, fx.A, {
+          contact: { email: emailB, first: "Beta", last: "A8" },
+          lines: [{ amount: 9900 }],
+        });
+        await pay(db, inReviewB);
+
+        const postedA = await giftIntake(db, fx.A, {
+          contact: { email: emailA, first: "Alpha", last: "A8" },
+          lines: [{ amount: 10000 }],
+        });
+        await pay(db, postedA);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donations SET gift_date = DATE '2026-11-20' WHERE id = $1",
+          [postedA.donationId],
+        );
+        const sgA = (await giftOf(db, postedA.donationId))!;
+        const revA = await stagedUpdatedAt(sgA.id);
+        expect(
+          (
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [fx.A.tenant, sgA.id, revA, randomUUID(), "Post A8 gift A"],
+            )
+          ).ok,
+        ).toBe(true);
+
+        const postedC = await giftIntake(db, fx.A, {
+          contact: { email: emailC, first: "Gamma", last: "A8" },
+          lines: [{ amount: 3500 }],
+        });
+        await pay(db, postedC);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donations SET gift_date = DATE '2026-11-18' WHERE id = $1",
+          [postedC.donationId],
+        );
+        const sgC = (await giftOf(db, postedC.donationId))!;
+        const revC = await stagedUpdatedAt(sgC.id);
+        expect(
+          (
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [fx.A.tenant, sgC.id, revC, randomUUID(), "Post A8 gift C"],
+            )
+          ).ok,
+        ).toBe(true);
+
+        const sortedByLastGift = await asCaller(
+          db,
+          financeA,
+          `SELECT id, (last_gift_date AT TIME ZONE 'UTC')::date::text AS last_day
+             FROM public.crm_donors_list($1)
+            ORDER BY last_gift_date DESC NULLS LAST, id DESC`,
+          [fx.A.tenant],
+        );
+        expect(sortedByLastGift.ok, sortedByLastGift.message).toBe(true);
+        expect(sortedByLastGift.rows).toEqual([
+          { id: donorA, last_day: "2026-11-20" },
+          { id: donorC, last_day: "2026-11-18" },
+          { id: donorB, last_day: "2026-10-15" },
+        ]);
+
+        const searchedC = await asCaller(
+          db,
+          financeA,
+          `SELECT id, total_given::text AS total_given, (last_gift_date AT TIME ZONE 'UTC')::date::text AS last_day
+             FROM public.search_crm_donors($1, $2)`,
+          [fx.A.tenant, "Gamma A8"],
+        );
+        expect(searchedC.ok, searchedC.message).toBe(true);
+        expect(searchedC.rows).toEqual([
+          { id: donorC, total_given: "3500", last_day: "2026-11-18" },
+        ]);
+
+        const textPage = await asCaller(
+          db,
+          financeA,
+          `SELECT id, (last_gift_date AT TIME ZONE 'UTC')::date::text AS last_day
+             FROM public.crm_donor_text_page($1, 'name', false, 10)`,
+          [fx.A.tenant],
+        );
+        expect(textPage.ok, textPage.message).toBe(true);
+        expect(textPage.rows).toEqual([
+          { id: donorA, last_day: "2026-11-20" },
+          { id: donorB, last_day: "2026-10-15" },
+          { id: donorC, last_day: "2026-11-18" },
+        ]);
+
+        const pageSummaries = await asCaller(
+          db,
+          financeA,
+          `SELECT donor_id, posted_cents::text AS posted_cents, (last_posted_at AT TIME ZONE 'UTC')::date::text AS last_day
+             FROM public.crm_donor_posted_summaries($1, $2::uuid[])
+            ORDER BY donor_id`,
+          [fx.A.tenant, [donorA, donorC]],
+        );
+        expect(pageSummaries.ok, pageSummaries.message).toBe(true);
+        expect(pageSummaries.rows).toEqual(
+          [
+            { donor_id: donorA, posted_cents: "10000", last_day: "2026-11-20" },
+            { donor_id: donorC, posted_cents: "3500", last_day: "2026-11-18" },
+          ].sort((a, b) => a.donor_id.localeCompare(b.donor_id)),
+        );
+
+        const crossTenantSummary = await asCaller(
+          db,
+          financeB,
+          "SELECT donor_id FROM public.crm_donor_posted_summaries($1, $2::uuid[])",
+          [fx.A.tenant, [donorA, donorC]],
+        );
+        expect(crossTenantSummary.ok).toBe(true);
+        expect(crossTenantSummary.rows).toEqual([]);
+      }));
+
     it("R4: missionary_workspace_follower_requests counts non-anonymous posted gifts in donor_total_given, never anonymous or in-review gifts", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);

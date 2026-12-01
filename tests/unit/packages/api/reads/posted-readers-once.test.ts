@@ -760,6 +760,73 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       detail.support.byMissionary.find((row) => row.missionaryId === WORKER_1)
         ?.amountCents,
     ).toBe(9500);
+    expect(detail.support.lastGiftAt).toBe("2026-11-15T00:00:00.000Z");
+  });
+
+  it("A8(b): CRM donor detail fills empty lastGiftAt from posted gifts and ignores zero-effective lines", async () => {
+    const { client } = createFakeClient(
+      {
+        donors: [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            name: "Ada",
+            email: "ada@example.test",
+            status: "active",
+            total_given: 0,
+            last_gift_date: null,
+            tags: [],
+          },
+        ],
+        donations: [],
+        staged_gifts: [],
+        donor_activities: [],
+        donor_pledges: [],
+        donor_merge_candidates: [],
+        donation_crm_links: [],
+        contribution_adjustments: [],
+        funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
+        missionaries: [],
+      },
+      {
+        posted_gift_effective_lines_for_staff: () => [
+          {
+            tenant_id: TENANT,
+            posted_gift_id: "pg-positive",
+            fund_id: FUND_A,
+            missionary_id: null,
+            legal_entity_id: "le-1",
+            donor_id: DONOR,
+            gift_date: "2026-11-14",
+            currency: "usd",
+            effective_amount_cents: 4500,
+            recorded_outside_asym: false,
+          },
+          {
+            tenant_id: TENANT,
+            posted_gift_id: "pg-zero",
+            fund_id: FUND_A,
+            missionary_id: null,
+            legal_entity_id: "le-1",
+            donor_id: DONOR,
+            gift_date: "2026-12-01",
+            currency: "usd",
+            effective_amount_cents: 0,
+            recorded_outside_asym: false,
+          },
+        ],
+        crm_missionary_labels: () => [],
+      },
+    );
+
+    const detail = await getAdminCrmDonorDetail({
+      sessionClient: client,
+      tenantId: TENANT,
+      donorId: DONOR,
+      isTenantAdministrator: false,
+    });
+
+    expect(detail.support.lastGiftAt).toBe("2026-11-14T00:00:00.000Z");
   });
 
   it("R4: missionary portal donorRelationships and partner rows count each named posted gift once and never attach anonymous or in-review gifts to a donor row", async () => {

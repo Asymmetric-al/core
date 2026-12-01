@@ -334,4 +334,109 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       args: ["total_given", { ascending: false, nullsFirst: false }],
     });
   });
+
+  it("A8(c): non-posted sorts (updatedAt, createdAt, filtered name) read indexed donors directly and enrich only page IDs through crm_donor_posted_summaries", async () => {
+    const calls: Call[] = [];
+    const fromTables: string[] = [];
+    const pageRows = [
+      {
+        ...donor,
+        id: "donor-a",
+        total_given: 5000,
+        last_gift_date: "2026-10-01T00:00:00.000Z",
+      },
+      {
+        ...donor,
+        id: "donor-b",
+        total_given: 0,
+        last_gift_date: null,
+      },
+    ];
+    const builder: Record<string, unknown> = {};
+    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
+      builder[method] = (...args: unknown[]) => {
+        calls.push({ args, method });
+        return builder;
+      };
+    }
+    builder.limit = async () => ({ data: pageRows, error: null });
+    const client = {
+      from(table: string) {
+        fromTables.push(table);
+        return builder;
+      },
+      rpc(method: string, args: Record<string, unknown>) {
+        calls.push({ method, args: [args] });
+        if (method === "crm_donor_posted_summaries") {
+          return Promise.resolve({
+            data: [
+              {
+                donor_id: "donor-a",
+                posted_cents: 10000,
+                last_posted_at: "2026-11-20T00:00:00.000Z",
+              },
+              {
+                donor_id: "donor-b",
+                posted_cents: 3500,
+                last_posted_at: "2026-11-18T00:00:00.000Z",
+              },
+            ],
+            error: null,
+          });
+        }
+        return builder;
+      },
+    };
+
+    const result = await listAdminCrmRecords(
+      client as never,
+      "tenant-1",
+      parseAdminCrmParams(
+        new URLSearchParams({ sort: "updatedAt", dir: "desc" }),
+      ),
+    );
+
+    expect(fromTables).toContain("donors");
+    expect(calls.some((call) => call.method === "crm_donors_list")).toBe(false);
+    expect(calls).toContainEqual({
+      method: "crm_donor_posted_summaries",
+      args: [
+        {
+          p_tenant_id: "tenant-1",
+          p_donor_ids: ["donor-a", "donor-b"],
+        },
+      ],
+    });
+    expect(result.rows).toEqual([
+      expect.objectContaining({
+        id: "donor-a",
+        lifetimeGiving: 15000,
+        lastGiftAt: "2026-11-20T00:00:00.000Z",
+      }),
+      expect.objectContaining({
+        id: "donor-b",
+        lifetimeGiving: 3500,
+        lastGiftAt: "2026-11-18T00:00:00.000Z",
+      }),
+    ]);
+  });
+
+  it("A8(b): lastGiftAt sort reads through crm_donors_list so posted gift dates determine order", async () => {
+    const { calls, client } = createRecordingSupabase();
+    await listAdminCrmRecords(
+      client as never,
+      "tenant-1",
+      parseAdminCrmParams(
+        new URLSearchParams({ sort: "lastGiftAt", dir: "desc" }),
+      ),
+    );
+    expect(calls).toContainEqual({
+      method: "crm_donors_list",
+      args: [{ p_tenant_id: "tenant-1" }],
+    });
+    expect(calls).toContainEqual({
+      method: "order",
+      args: ["last_gift_date", { ascending: false, nullsFirst: false }],
+    });
+  });
 });
