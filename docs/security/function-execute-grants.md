@@ -1041,6 +1041,7 @@ grantees unchanged; it also removes expired pause rows.
 | `public.line_based_gift_lines(uuid, uuid[])`                                                                           | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                                                 | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.admin_contributions_summary(uuid)`                                                                             | INVOKER                                          | `postgres` (owner), `service_role`            |
+| `public.crm_donor_posted_summaries(uuid, uuid[])`                                                                      | DEFINER                                          | `postgres` (owner), `authenticated`           |
 | `public.crm_donors_list(uuid)`                                                                                         | INVOKER                                          | `postgres` (owner), `authenticated`           |
 | `public.search_crm_donors(uuid, text)`                                                                                 | INVOKER                                          | `postgres` (owner), `authenticated`           |
 | `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                             | INVOKER                                          | `postgres` (owner), `authenticated`           |
@@ -1066,5 +1067,7 @@ so they can lock `public.contribution_correction_requests`, `public.donations`, 
 `service_role` table grants; `tenant_guard.approve_and_post_staged_gift` preserves its
 `tenant_guard` owner and `authenticated`-only grant; `public.admin_contributions_summary`
 and `public.missionary_workspace_follower_requests` are `SECURITY INVOKER` granted to
-`service_role` only; `public.crm_donors_list`, `public.search_crm_donors`, and
+`service_role` only; `public.crm_donor_posted_summaries` is `SECURITY DEFINER` (`authenticated` only, gated by
+`authz.current_tenant_id()` and `authz.assignment_is('staff')`) so indexed CRM pages can
+aggregate posted totals and last-gift dates for only the page's donor IDs; `public.crm_donors_list`, `public.search_crm_donors`, and
 `public.crm_donor_text_page` are `SECURITY INVOKER` granted to `authenticated` only.

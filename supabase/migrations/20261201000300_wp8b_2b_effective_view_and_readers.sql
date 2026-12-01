@@ -3,7 +3,8 @@
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
 --   public.posted_gift_effective_lines_for_staff,
 --   public.posted_gift_effective_lines_for_tenant,
---   public.crm_donors_list, public.claim_correction_receipt_snapshot,
+--   public.crm_donor_posted_summaries, public.crm_donors_list,
+--   public.claim_correction_receipt_snapshot,
 --   public.check_correction_receipt_claim_current,
 --   public.claim_contribution_refund_attempt_locked, and
 --   public.apply_contribution_adjustment_locked;
@@ -20,6 +21,7 @@
 --     to_regclass('public.posted_gift_effective_lines') IS NOT NULL
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)') IS NOT NULL
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)') IS NOT NULL
+--     AND to_regprocedure('public.crm_donor_posted_summaries(uuid,uuid[])') IS NOT NULL
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
@@ -543,6 +545,94 @@ REVOKE ALL ON FUNCTION public.admin_contributions_summary(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_contributions_summary(UUID) TO service_role;
 
+CREATE FUNCTION public.crm_donor_posted_summaries(
+  p_tenant_id UUID,
+  p_donor_ids UUID[]
+)
+RETURNS TABLE (
+  donor_id UUID,
+  posted_cents BIGINT,
+  last_posted_at TIMESTAMPTZ
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+  WITH target_gifts AS (
+    SELECT g.tenant_id,
+           g.id AS posted_gift_id,
+           g.donor_id,
+           g.gift_date
+      FROM public.posted_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.tenant_id = (SELECT authz.current_tenant_id())
+       AND (SELECT authz.assignment_is('staff'))
+       AND g.donor_id = ANY(COALESCE(p_donor_ids, ARRAY[]::UUID[]))
+  ),
+  line_entries AS (
+    SELECT e.posted_gift_id,
+           e.posted_gift_line_id,
+           COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS line_delta_cents
+      FROM target_gifts AS tg
+      JOIN public.posted_gift_entries AS e
+        ON e.tenant_id = tg.tenant_id
+       AND e.posted_gift_id = tg.posted_gift_id
+     WHERE e.posted_gift_line_id IS NOT NULL
+     GROUP BY e.posted_gift_id, e.posted_gift_line_id
+  ),
+  gift_entries AS (
+    SELECT e.posted_gift_id,
+           COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS gift_delta_cents
+      FROM target_gifts AS tg
+      JOIN public.posted_gift_entries AS e
+        ON e.tenant_id = tg.tenant_id
+       AND e.posted_gift_id = tg.posted_gift_id
+     WHERE e.posted_gift_line_id IS NULL
+     GROUP BY e.posted_gift_id
+  ),
+  gift_bases AS (
+    SELECT tg.posted_gift_id,
+           tg.donor_id,
+           tg.gift_date,
+           COALESCE(
+             pg_catalog.sum(GREATEST(0::BIGINT, l.amount + COALESCE(le.line_delta_cents, 0::BIGINT))),
+             0::BIGINT
+           )::BIGINT AS gift_base_cents,
+           COALESCE(ge.gift_delta_cents, 0::BIGINT) AS gift_delta_cents
+      FROM target_gifts AS tg
+      JOIN public.posted_gift_lines AS l
+        ON l.tenant_id = tg.tenant_id
+       AND l.posted_gift_id = tg.posted_gift_id
+      LEFT JOIN line_entries AS le
+        ON le.posted_gift_id = l.posted_gift_id
+       AND le.posted_gift_line_id = l.id
+      LEFT JOIN gift_entries AS ge
+        ON ge.posted_gift_id = tg.posted_gift_id
+     WHERE NOT l.is_fee_cover
+     GROUP BY tg.posted_gift_id, tg.donor_id, tg.gift_date, ge.gift_delta_cents
+  ),
+  gift_effective AS (
+    SELECT gb.donor_id,
+           gb.gift_date,
+           CASE
+             WHEN gb.gift_base_cents <= 0 THEN 0::BIGINT
+             ELSE GREATEST(0::BIGINT, gb.gift_base_cents + gb.gift_delta_cents)::BIGINT
+           END AS gift_effective_cents
+      FROM gift_bases AS gb
+  )
+  SELECT ge.donor_id,
+         COALESCE(pg_catalog.sum(ge.gift_effective_cents), 0)::BIGINT AS posted_cents,
+         pg_catalog.max(ge.gift_date::TIMESTAMP AT TIME ZONE 'UTC') FILTER (WHERE ge.gift_effective_cents > 0) AS last_posted_at
+    FROM gift_effective AS ge
+   GROUP BY ge.donor_id;
+$fn$;
+
+ALTER FUNCTION public.crm_donor_posted_summaries(UUID, UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.crm_donor_posted_summaries(UUID, UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.crm_donor_posted_summaries(UUID, UUID[]) TO authenticated;
+
 CREATE FUNCTION public.crm_donors_list(p_tenant_id UUID)
 RETURNS TABLE (
   tenant_id UUID,
@@ -573,7 +663,8 @@ SET search_path = ''
 AS $fn$
   WITH posted_totals AS (
     SELECT v.donor_id,
-           COALESCE(pg_catalog.sum(GREATEST(0::BIGINT, v.effective_amount_cents)), 0)::BIGINT AS posted_cents
+           COALESCE(pg_catalog.sum(GREATEST(0::BIGINT, v.effective_amount_cents)), 0)::BIGINT AS posted_cents,
+           pg_catalog.max(v.gift_date::TIMESTAMP AT TIME ZONE 'UTC') FILTER (WHERE v.effective_amount_cents > 0) AS last_posted_at
       FROM public.posted_gift_effective_lines_for_staff() AS v
      GROUP BY v.donor_id
   )
@@ -589,7 +680,7 @@ AS $fn$
          d.type,
          d.status,
          (COALESCE(d.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT AS total_given,
-         d.last_gift_date,
+         GREATEST(d.last_gift_date, p.last_posted_at) AS last_gift_date,
          d.tags,
          d.organization,
          d.title,
@@ -637,17 +728,41 @@ LANGUAGE sql
 STABLE
 SECURITY INVOKER
 SET search_path = ''
-BEGIN ATOMIC
-  SELECT d.tenant_id, d.id, d.profile_id, d.missionary_id, d.name,
-         d.email, d.phone, d.avatar_url, d.location, d.type,
-         d.status, d.total_given, d.last_gift_date, d.tags, d.organization,
-         d.title, d.notes, d.created_at, d.updated_at, d.ministry_assignment_id
-    FROM public.crm_donors_list(p_tenant_id) AS d
-   WHERE pg_catalog.lower(d.name) LIKE '%' || pg_catalog.lower(p_term) || '%'
-      OR pg_catalog.lower(d.email) LIKE '%' || pg_catalog.lower(p_term) || '%'
-      OR pg_catalog.lower(d.organization) LIKE '%' || pg_catalog.lower(p_term) || '%'
-      OR pg_catalog.lower(d.phone) LIKE '%' || pg_catalog.lower(p_term) || '%';
-END;
+AS $fn$
+  WITH matched AS MATERIALIZED (
+    SELECT d.tenant_id, d.id, d.profile_id, d.missionary_id, d.name,
+           d.email, d.phone, d.avatar_url, d.location, d.type,
+           d.status, d.total_given, d.last_gift_date, d.tags, d.organization,
+           d.title, d.notes, d.created_at, d.updated_at, d.ministry_assignment_id
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.tenant_id = (SELECT authz.current_tenant_id())
+       AND (SELECT authz.assignment_is('staff'))
+       AND (
+         pg_catalog.lower(d.name) LIKE '%' || pg_catalog.lower(p_term) || '%'
+         OR pg_catalog.lower(d.email) LIKE '%' || pg_catalog.lower(p_term) || '%'
+         OR pg_catalog.lower(d.organization) LIKE '%' || pg_catalog.lower(p_term) || '%'
+         OR pg_catalog.lower(d.phone) LIKE '%' || pg_catalog.lower(p_term) || '%'
+       )
+  ),
+  posted AS (
+    SELECT s.donor_id, s.posted_cents, s.last_posted_at
+      FROM public.crm_donor_posted_summaries(
+             p_tenant_id,
+             ARRAY(SELECT m.id FROM matched AS m)
+           ) AS s
+  )
+  SELECT m.tenant_id, m.id, m.profile_id, m.missionary_id, m.name,
+         m.email, m.phone, m.avatar_url, m.location, m.type,
+         m.status,
+         (COALESCE(m.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT AS total_given,
+         GREATEST(m.last_gift_date, p.last_posted_at) AS last_gift_date,
+         m.tags, m.organization, m.title, m.notes, m.created_at, m.updated_at,
+         m.ministry_assignment_id
+    FROM matched AS m
+    LEFT JOIN posted AS p
+      ON p.donor_id = m.id;
+$fn$;
 
 ALTER FUNCTION public.search_crm_donors(UUID, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.search_crm_donors(UUID, TEXT)
@@ -684,7 +799,7 @@ BEGIN
     ), oversized AS MATERIALIZED (
       SELECT * FROM scoped
        WHERE GREATEST(pg_catalog.octet_length(name), pg_catalog.octet_length(type), pg_catalog.octet_length(status), 0) > 1536
-    ), top_rows AS (
+    ), top_rows AS MATERIALIZED (
       SELECT candidates.* FROM (
         (SELECT * FROM scoped
           WHERE GREATEST(pg_catalog.octet_length(name), pg_catalog.octet_length(type), pg_catalog.octet_length(status), 0) <= 1536
@@ -694,24 +809,25 @@ BEGIN
           ORDER BY %1$I %2$s NULLS LAST, id %2$s LIMIT $2)
       ) AS candidates
       ORDER BY %1$I %2$s NULLS LAST, id %2$s LIMIT $2
-    ), listed AS (
-      SELECT l.id, l.total_given
-        FROM public.crm_donors_list($1) AS l
-       WHERE l.id IN (SELECT id FROM top_rows)
+    ), posted AS (
+      SELECT s.donor_id, s.posted_cents, s.last_posted_at
+        FROM public.crm_donor_posted_summaries($1, ARRAY(SELECT id FROM top_rows)) AS s
     )
     SELECT (pg_catalog.jsonb_populate_record(
              d,
              pg_catalog.jsonb_build_object(
                'total_given',
-               COALESCE(l.total_given, d.total_given)
+               (COALESCE(d.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT,
+               'last_gift_date',
+               GREATEST(d.last_gift_date, p.last_posted_at)
              )
            )).*
       FROM top_rows AS t
       JOIN public.donors AS d
         ON d.id = t.id
        AND d.tenant_id = $1
-      LEFT JOIN listed AS l
-        ON l.id = d.id
+      LEFT JOIN posted AS p
+        ON p.donor_id = d.id
      ORDER BY d.%1$I %2$s NULLS LAST, d.id %2$s
   $page$, p_column, sort_direction) USING p_tenant_id, p_limit;
 END;

@@ -225,10 +225,17 @@ function buildSupportSummary(input: {
   }
 
   let postedTotalCents = 0;
+  let latestPostedGiftDate: string | null = null;
   for (const line of input.postedLines) {
     const amountCents = Math.max(0, line.effective_amount_cents);
     if (amountCents <= 0) continue;
     postedTotalCents += amountCents;
+    if (
+      line.gift_date &&
+      (!latestPostedGiftDate || line.gift_date > latestPostedGiftDate)
+    ) {
+      latestPostedGiftDate = line.gift_date;
+    }
     if (line.fund_id || !line.missionary_id) {
       const fundKey = line.fund_id ?? "unassigned";
       const fund = byFund.get(fundKey) ?? {
@@ -269,6 +276,26 @@ function buildSupportSummary(input: {
     return Number.isFinite(nextPaymentAt) && nextPaymentAt < now;
   }).length;
 
+  const postedLastGiftAt = latestPostedGiftDate
+    ? latestPostedGiftDate.includes("T")
+      ? latestPostedGiftDate
+      : `${latestPostedGiftDate}T00:00:00.000Z`
+    : null;
+  const legacyLastGiftAt = input.donor.last_gift_date;
+  let lastGiftAt = legacyLastGiftAt;
+  if (postedLastGiftAt) {
+    const legacyMs = legacyLastGiftAt
+      ? Date.parse(legacyLastGiftAt)
+      : Number.NaN;
+    const postedMs = Date.parse(postedLastGiftAt);
+    if (
+      !Number.isFinite(legacyMs) ||
+      (Number.isFinite(postedMs) && postedMs > legacyMs)
+    ) {
+      lastGiftAt = postedLastGiftAt;
+    }
+  }
+
   return {
     activeRecurringCommitments,
     atRiskCommitments,
@@ -285,7 +312,7 @@ function buildSupportSummary(input: {
       }),
     ),
     lapsedCommitments,
-    lastGiftAt: input.donor.last_gift_date,
+    lastGiftAt,
     lifetimeGivingCents: toCents(input.donor.total_given) + postedTotalCents,
   };
 }

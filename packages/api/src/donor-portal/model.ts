@@ -459,6 +459,7 @@ export function buildDonorPortalSnapshot(input: {
   feedPreferences: DonorPortalFeedPreferencesRow | null;
   now?: Date;
   lifetime?: { givenCents: number; giftCount: number };
+  donationsComplete?: boolean;
   postedGiftLines?: PostedEffectiveLineForTenant[];
   postedDesignations?: {
     fundsById?: ReadonlyMap<string, string>;
@@ -596,10 +597,26 @@ export function buildDonorPortalSnapshot(input: {
       fund: lineFund(donation) ?? giftFund(donation),
     } satisfies DonorPortalDonation;
   });
+  let visibleImportedPosted = importedPostedDonations;
+  if (input.donationsComplete === false && importedPostedDonations.length > 0) {
+    let oldestBaseTime = Number.POSITIVE_INFINITY;
+    for (const baseDonation of baseDonationModels) {
+      const parsed = Date.parse(baseDonation.date);
+      if (Number.isFinite(parsed) && parsed < oldestBaseTime) {
+        oldestBaseTime = parsed;
+      }
+    }
+    visibleImportedPosted = Number.isFinite(oldestBaseTime)
+      ? importedPostedDonations.filter((gift) => {
+          const parsed = Date.parse(gift.date);
+          return Number.isFinite(parsed) && parsed >= oldestBaseTime;
+        })
+      : [];
+  }
   const donationModels =
-    importedPostedDonations.length > 0
-      ? [...baseDonationModels, ...importedPostedDonations].sort(
-          (left, right) => right.date.localeCompare(left.date),
+    visibleImportedPosted.length > 0
+      ? [...baseDonationModels, ...visibleImportedPosted].sort((left, right) =>
+          right.date.localeCompare(left.date),
         )
       : baseDonationModels;
 

@@ -760,7 +760,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       detail.support.byMissionary.find((row) => row.missionaryId === WORKER_1)
         ?.amountCents,
     ).toBe(9500);
-    expect(detail.support.lastGiftAt).toBe("2026-11-15T00:00:00.000Z");
+    expect(detail.support.lastGiftAt).toBe("2026-11-14T00:00:00.000Z");
   });
 
   it("A8(b): CRM donor detail fills empty lastGiftAt from posted gifts and ignores zero-effective lines", async () => {

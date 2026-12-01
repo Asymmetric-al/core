@@ -123,12 +123,77 @@ function getCursorValue(donor: DonorRow, field: CrmSortField) {
   }
 }
 
+function toWholeCents(value: number | string | null | undefined): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+function newerIsoTimestamp(
+  first: string | null | undefined,
+  second: string | null | undefined,
+): string | null {
+  if (!first) return second ?? null;
+  if (!second) return first;
+  const firstMs = Date.parse(first);
+  const secondMs = Date.parse(second);
+  if (!Number.isFinite(firstMs)) return second;
+  if (!Number.isFinite(secondMs)) return first;
+  return secondMs > firstMs ? second : first;
+}
+
+type DonorPostedSummaryRow = {
+  donor_id: string;
+  posted_cents: number | string | null;
+  last_posted_at: string | null;
+};
+
+async function loadDonorPostedSummaries(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  donorIds: string[],
+): Promise<Map<string, { postedCents: number; lastPostedAt: string | null }>> {
+  const summaries = new Map<
+    string,
+    { postedCents: number; lastPostedAt: string | null }
+  >();
+  if (donorIds.length === 0) return summaries;
+  const { data, error } = await (
+    sessionClient as unknown as {
+      rpc: (
+        fn: "crm_donor_posted_summaries",
+        args: { p_tenant_id: string; p_donor_ids: string[] },
+      ) => PromiseLike<{
+        data: DonorPostedSummaryRow[] | null;
+        error: { message: string } | null;
+      }>;
+    }
+  ).rpc("crm_donor_posted_summaries", {
+    p_tenant_id: tenantId,
+    p_donor_ids: donorIds,
+  });
+  if (error) {
+    throw new ApiHttpError(500, error.message);
+  }
+  for (const row of data ?? []) {
+    if (!row?.donor_id) continue;
+    summaries.set(row.donor_id, {
+      postedCents: toWholeCents(row.posted_cents),
+      lastPostedAt: row.last_posted_at ?? null,
+    });
+  }
+  return summaries;
+}
+
 async function fetchFilteredDonorRows(
   sessionClient: RequestSessionClient,
   tenantId: string,
   params: AdminCrmParams,
   limit: number,
-) {
+): Promise<{ rows: DonorRow[]; needsPostedEnrichment: boolean }> {
   const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
   const { filters } = params;
   const firstUnfilteredTextPage =
@@ -138,7 +203,11 @@ async function fetchFilteredDonorRows(
     !filters.lifecycleStatuses.length &&
     !filters.tags.length &&
     filters.hasPortal === null;
+  const sortNeedsFullPostedProjection =
+    params.sort.field === "lifetimeGiving" ||
+    params.sort.field === "lastGiftAt";
   let donors;
+  let needsPostedEnrichment = false;
   if (params.search) {
     donors = sessionClient.rpc("search_crm_donors", {
       p_tenant_id: tenantId,
@@ -151,10 +220,13 @@ async function fetchFilteredDonorRows(
       p_limit: limit,
       p_tenant_id: tenantId,
     });
-  } else {
+  } else if (sortNeedsFullPostedProjection) {
     donors = sessionClient.rpc("crm_donors_list", {
       p_tenant_id: tenantId,
     });
+  } else {
+    donors = sessionClient.from("donors");
+    needsPostedEnrichment = true;
   }
   let query = donors
     .select(
@@ -183,7 +255,10 @@ async function fetchFilteredDonorRows(
     throw new ApiHttpError(500, error.message);
   }
 
-  return (data ?? []) as DonorRow[];
+  return {
+    rows: (data ?? []) as DonorRow[],
+    needsPostedEnrichment,
+  };
 }
 
 export async function listAdminCrmRecords(
@@ -191,7 +266,7 @@ export async function listAdminCrmRecords(
   tenantId: string,
   params: AdminCrmParams,
 ): Promise<AdminCrmListResponse> {
-  const rows = await fetchFilteredDonorRows(
+  const { rows, needsPostedEnrichment } = await fetchFilteredDonorRows(
     sessionClient,
     tenantId,
     params,
@@ -204,13 +279,38 @@ export async function listAdminCrmRecords(
   const assignmentIds = normalizeIds(
     pageRows.map((d) => d.ministry_assignment_id || ""),
   );
-  const missionaryNames = await loadCrmMissionaryLabels(
-    sessionClient,
-    tenantId,
-    assignmentIds,
-  );
+  const [missionaryNames, postedSummaries] = await Promise.all([
+    loadCrmMissionaryLabels(sessionClient, tenantId, assignmentIds),
+    needsPostedEnrichment
+      ? loadDonorPostedSummaries(
+          sessionClient,
+          tenantId,
+          pageRows.map((d) => d.id),
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            { postedCents: number; lastPostedAt: string | null }
+          >(),
+        ),
+  ]);
 
-  const gridRows = pageRows.map((donor) => {
+  const enrichedPageRows = needsPostedEnrichment
+    ? pageRows.map((donor) => {
+        const posted = postedSummaries.get(donor.id);
+        if (!posted) return donor;
+        return {
+          ...donor,
+          total_given: toWholeCents(donor.total_given) + posted.postedCents,
+          last_gift_date: newerIsoTimestamp(
+            donor.last_gift_date,
+            posted.lastPostedAt,
+          ),
+        };
+      })
+    : pageRows;
+
+  const gridRows = enrichedPageRows.map((donor) => {
     const key = donor.ministry_assignment_id;
     const owner = key && missionaryNames.has(key) ? key : null;
     return buildCrmGridRow(
@@ -221,8 +321,8 @@ export async function listAdminCrmRecords(
   });
 
   let nextCursor: string | null = null;
-  if (hasMore && pageRows.length > 0) {
-    const last = pageRows[pageRows.length - 1]!;
+  if (hasMore && enrichedPageRows.length > 0) {
+    const last = enrichedPageRows[enrichedPageRows.length - 1]!;
     nextCursor = encodeCrmCursor({
       id: last.id,
       field: params.sort.field,

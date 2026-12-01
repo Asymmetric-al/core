@@ -224,6 +224,8 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
         from: () => builder,
         rpc(method: string, args: Record<string, unknown>) {
           calls.push({ method, args: [args] });
+          if (method === "crm_donor_posted_summaries")
+            return Promise.resolve({ data: [], error: null });
           if (method === "crm_missionary_labels")
             return Promise.resolve({
               data: (args.p_ids as string[])

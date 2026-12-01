@@ -478,6 +478,7 @@ export async function getDonorPortalSnapshot(input: {
       pledges,
       feedPreferences: preferencesResult.data,
       lifetime,
+      donationsComplete,
       postedGiftLines,
       postedDesignations: { fundsById, workersById },
     }),
