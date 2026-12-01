@@ -2207,5 +2207,51 @@ describe.skipIf(!ADMIN_URL)(
           ).domain.state,
         ).toBe("active");
       }));
+
+    it("A11: commands Down locks attempts and evidence tables before checking, and tables Down refuses 55000 when owner-added reserved hosts exist", () =>
+      fixture(async () => {
+        const commandsDown = extractDocumentedDownSql(
+          "supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql",
+        );
+        const tablesDown = extractDocumentedDownSql(
+          "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
+        );
+
+        expect(commandsDown).toMatch(
+          /LOCK TABLE[\s\S]*public\.site_domain_verification_attempts[\s\S]*IN SHARE ROW EXCLUSIVE MODE/i,
+        );
+        expect(commandsDown).toMatch(
+          /LOCK TABLE[\s\S]*public\.site_domain_proof_evidence[\s\S]*IN SHARE ROW EXCLUSIVE MODE/i,
+        );
+        expect(tablesDown).toMatch(
+          /LOCK TABLE[\s\S]*private\.reserved_domain_hosts[\s\S]*IN ACCESS EXCLUSIVE MODE/i,
+        );
+
+        const customReserved = `a11-ops-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        await db.query(
+          "insert into private.reserved_domain_hosts(host, reason) values ($1, 'Owner added manual reservation')",
+          [customReserved],
+        );
+
+        await db.query("savepoint a11_down_check");
+        let downErr: { code?: string; message?: string } | null = null;
+        try {
+          await db.query(tablesDown);
+        } catch (error) {
+          downErr = error as { code?: string; message?: string };
+        } finally {
+          await db.query("rollback to savepoint a11_down_check");
+        }
+        expect(downErr?.code, "20261201040000 Down must refuse 55000").toBe(
+          "55000",
+        );
+        expect(downErr?.message ?? "").toMatch(/reserved_domain_hosts/);
+
+        const preserved = await db.query(
+          "select host from private.reserved_domain_hosts where host = $1",
+          [customReserved],
+        );
+        expect(preserved.rows).toHaveLength(1);
+      }));
   },
 );
