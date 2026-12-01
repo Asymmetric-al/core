@@ -7,12 +7,14 @@
  * publicly displayable fields, so no donor/missionary PII can reach an
  * anonymous viewer even if extra columns are present on the raw input.
  */
+import { custodyImagePath } from "@asym/database/media-address";
+import { withholdPostImages } from "@asym/lib/posts/link-policy";
+
 import type {
   PublicWorker,
   PublicWorkerUpdate,
   RawMissionaryForPublic,
   RawPostForPublic,
-  RawProfileForPublic,
 } from "./types";
 
 const DEFAULT_CATEGORY = "Ministry";
@@ -33,14 +35,8 @@ function centsToDollars(cents: number | null | undefined): number {
 }
 
 /** Public, non-identifying title for a worker. */
-export function publicWorkerTitle(
-  profile?: RawProfileForPublic | null,
-): string {
-  return (
-    nonEmpty(profile?.display_name) ??
-    nonEmpty(profile?.first_name) ??
-    ANONYMOUS_WORKER_TITLE
-  );
+export function publicWorkerTitle(name?: string | null): string {
+  return nonEmpty(name) ?? ANONYMOUS_WORKER_TITLE;
 }
 
 /** Map a raw missionary row (+ optional public profile) to the public view. */
@@ -55,11 +51,14 @@ export function toPublicWorker(row: RawMissionaryForPublic): PublicWorker {
 
   return {
     id: row.id,
-    title: publicWorkerTitle(row.profile),
+    title: publicWorkerTitle(row.worker_public_name),
     location: nonEmpty(row.location) ?? DEFAULT_LOCATION,
     category,
-    description: nonEmpty(row.tagline) ?? nonEmpty(row.bio) ?? "",
-    image: nonEmpty(row.profile?.avatar_url) ?? "",
+    description:
+      nonEmpty(row.worker_public_profile?.tagline) ??
+      nonEmpty(row.worker_public_profile?.story) ??
+      "",
+    image: custodyImagePath(row.worker_public_profile?.photo_url) ?? "",
     raised: centsToDollars(row.current_funding),
     goal,
   };
@@ -78,7 +77,7 @@ export function computePercentRaised(
 function firstPublicImage(media: RawPostForPublic["media"]): string | null {
   if (!Array.isArray(media)) return null;
   for (const item of media) {
-    const url = nonEmpty(item?.url);
+    const url = item?.type === "image" ? custodyImagePath(item.url) : null;
     if (url) return url;
   }
   return null;
@@ -90,7 +89,7 @@ export function toPublicWorkerUpdate(
 ): PublicWorkerUpdate {
   return {
     id: row.id,
-    content: row.content ?? "",
+    content: withholdPostImages(row.content ?? ""),
     createdAt: row.created_at,
     image: firstPublicImage(row.media),
     likeCount: Math.max(0, Math.trunc(row.like_count ?? 0)),

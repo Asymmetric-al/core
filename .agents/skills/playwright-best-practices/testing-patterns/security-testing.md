@@ -233,9 +233,6 @@ test("handles concurrent session limit", async ({ browser }) => {
 
 ```typescript
 test("password reset token is single-use", async ({ page, request }) => { // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
   // Request password reset // pragma: allowlist secret
   await page.goto("/forgot-password"); // pragma: allowlist secret
   await page.getByLabel("Email").fill("user@example.com");
@@ -245,14 +242,14 @@ test("password reset token is single-use", async ({ page, request }) => { // pra
   const resetToken = "mock-reset-token";
 
   // Use token first time
-  await page.goto(`/reset-password?token=${resetToken}`); // pragma: allowlist secret
-  await page.getByLabel("New Password").fill("NewPassword123"); // pragma: allowlist secret
+  await page.goto(`/reset-password?token=${resetToken}`);
+  await page.getByLabel("New Password").fill("NewPassword123");
   await page.getByRole("button", { name: "Reset" }).click();
 
-  await expect(page.getByText("Password updated")).toBeVisible(); // pragma: allowlist secret
+  await expect(page.getByText("Password updated")).toBeVisible();
 
   // Try to use same token again
-  await page.goto(`/reset-password?token=${resetToken}`); // pragma: allowlist secret
+  await page.goto(`/reset-password?token=${resetToken}`);
 
   await expect(page.getByText("Invalid or expired token")).toBeVisible();
 });

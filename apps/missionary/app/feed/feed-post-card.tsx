@@ -195,6 +195,7 @@ export function PublishedPostCard({
 }) {
   const { formatDate } = useLocaleFormat();
   const authorName = post.post_author_public_name?.trim() || "Unknown author";
+  const authorAvatar = custodyImageSource(post.author?.avatar_url);
   const visibility = normalizeVisibility(post.visibility);
   const headline = post.title?.trim();
   const name = usePostName(post);
@@ -207,9 +208,7 @@ export function PublishedPostCard({
       <CardHeader>
         <div className="flex min-w-0 items-center gap-3">
           <Avatar size="lg">
-            {post.author?.avatar_url ? (
-              <AvatarImage src={post.author.avatar_url} alt="" />
-            ) : null}
+            {authorAvatar ? <AvatarImage src={authorAvatar} alt="" /> : null}
             <AvatarFallback>{authorName.charAt(0)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">

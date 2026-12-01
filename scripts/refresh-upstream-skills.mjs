@@ -71,9 +71,11 @@ const emilKowalskiSkillNames = [
   "animation-vocabulary",
   "apple-design",
   "ask-sonner",
+  "break-ui",
   "emil-design-eng",
   "emil-prototype",
   "improve-animations",
+  "learn-taste",
   "mobile-native",
   "pick-ui-library",
   "review-animations",
@@ -82,7 +84,9 @@ const emilKowalskiSkillNames = [
 const EMIL_EXPLICIT_ONLY_SKILLS = new Set([
   "animate",
   "animate-expo",
+  "break-ui",
   "emil-prototype",
+  "learn-taste",
   "mobile-native",
   "pick-ui-library",
   "review-animations",
@@ -888,7 +892,7 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "ask-sonner",
     relativePath: "SKILL.md",
     search:
-      "1. **One `<Toaster />`, mounted once**, as close to the root as possible (in Next.js: `layout.tsx` — it works inside server components). Never render it per-page or conditionally; a second mounted Toaster duplicates every toast.",
+      "1. **One `<Toaster />`, mounted once**, as close to the root as possible (in Next.js: `layout.tsx` — it works inside server components). Never render it per-page or conditionally; a second Toaster without its own `id` duplicates every toast.",
     replace:
       "1. **Do not mount a Toaster.** Core layouts already mount `@asym/ui`'s `<Toaster />` once. Reuse that host. A second mounted Toaster duplicates every toast.",
     required: true,
@@ -1010,13 +1014,6 @@ const POST_REFRESH_REPLACEMENTS = [
     required: true,
   },
   {
-    skillName: "emil-design-eng",
-    relativePath: "SKILL.md",
-    search: /import \{ useSpring \} from ["']framer-motion["'];/u,
-    replace: 'import { useSpring } from "motion/react";',
-    required: true,
-  },
-  {
     skillName: "emil-prototype",
     relativePath: "SKILL.md",
     search: "name: prototype\n",
@@ -1067,34 +1064,9 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "animate",
     relativePath: "SKILL.md",
     search:
-      "If the task needs a _component_ rather than an animation — a toast, a drawer, a command menu, a dropdown — stop and invoke `pick-ui-library`. Hand-rolling those is how you end up with a `<div>` dropdown and no focus management.",
+      "If the task needs a _component_ rather than an animation — a toast, a drawer, a command menu, a dropdown — stop and read `../pick-ui-library/SKILL.md` to pick one. Hand-rolling those is how you end up with a `<div>` dropdown and no focus management.",
     replace:
       "If the task needs a _component_ rather than an animation — a toast, a drawer, a command menu, a dropdown — reuse `@asym/ui` and Base UI. Do not invoke `pick-ui-library` unless the user explicitly asked which library to use. Hand-rolling those is how you end up with a `<div>` dropdown and no focus management.",
-    required: true,
-  },
-  {
-    skillName: "animate",
-    relativePath: "SKILL.md",
-    search:
-      "- **In Motion, use the full transform string.** `x`/`y`/`scale` shorthands are not hardware-accelerated and drop frames under load:",
-    replace:
-      "- **In Motion, `x`, `y`, and `scale` are supported independent transforms.** They are performant. Use a full `transform` string only when the animation must stay on the compositor while the main thread is busy:",
-    required: true,
-  },
-  {
-    skillName: "animate",
-    relativePath: "SKILL.md",
-    search:
-      "<motion.div animate={{ x: 100 }} />                          // drops frames under load",
-    replace: "<motion.div animate={{ x: 100 }} />",
-    required: true,
-  },
-  {
-    skillName: "animate",
-    relativePath: "SKILL.md",
-    search:
-      '<motion.div animate={{ transform: "translateX(100px)" }} />  // hardware accelerated',
-    replace: '<motion.div animate={{ transform: "translateX(100px)" }} />',
     required: true,
   },
   {
@@ -1211,7 +1183,7 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "ask-sonner",
     relativePath: "SKILL.md",
     search:
-      "**Multiple toasters** — give each an `id` and target with `toast('…', { toasterId: 'canvas' })`. Without `toasterId`, every toaster renders the toast.",
+      "**Multiple toasters** — give each an `id` and target with `toast('…', { toasterId: 'canvas' })`. A toaster with an `id` renders only toasts targeted at it; a toaster without one renders only untargeted toasts.",
     replace:
       "**One toaster** — Core mounts a single `@asym/ui` `<Toaster />`. Do not add a second host.",
     required: true,
@@ -1238,7 +1210,7 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "write-swift",
     relativePath: "SKILL.md",
     search:
-      "**Toolchain baseline: Swift 6.3** (current release as of August 2026). Everything here compiles on 6.3 unless marked ⚠, which flags unreleased Swift 6.4 features. Concurrency guidance assumes the Swift 6.2 model — if the project is on 6.1 or earlier, §3's rules about `async` and `@concurrent` do not apply.",
+      "**Toolchain baseline: Swift 6.3.** Check `swift --version`. Everything here compiles on 6.3 unless marked ⚠, which flags unreleased Swift 6.4 features. Concurrency guidance assumes the Swift 6.2 model — if the project is on 6.1 or earlier, §3's rules about `async` and `@concurrent` do not apply.",
     replace:
       "**Toolchain baseline: Swift 6.4** (current public release). Rows and notes marked ⚠ require Swift 6.4; keep the older form when the project toolchain is Swift 6.3 or earlier. Concurrency guidance assumes the Swift 6.2 model — if the project is on 6.1 or earlier, §3's rules about `async` and `@concurrent` do not apply.",
     required: true,
@@ -1370,7 +1342,8 @@ const POST_REFRESH_REPLACEMENTS = [
   {
     skillName: "improve-animations",
     relativePath: "AUDIT.md",
-    search: "Duration budgets — **UI animations stay under 300ms**:",
+    search:
+      "Duration budgets — **UI animations stay under 300ms. Modals, drawers, sheets, and toasts are the documented exceptions** (modals and drawers up to 500ms; Sonner-style toasts use 400ms `ease`):",
     replace:
       "Duration budgets — **most UI animations stay under 300ms; modals and drawers may use 200–500ms when the larger spatial transition warrants it**:",
     required: true,
@@ -1379,7 +1352,7 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "improve-animations",
     relativePath: "AUDIT.md",
     search:
-      "Hunt for: `ease-in` anywhere, bare `ease`/`linear` on entrances, durations > 300ms on UI elements, tooltip delay + animation on every tooltip in a toolbar (after the first, they should be instant).",
+      "Hunt for: `ease-in` anywhere, bare `ease`/`linear` on entrances (Sonner-style toasts excepted), durations > 300ms on UI elements other than modals, drawers, sheets, and toasts, tooltip delay + animation on every tooltip in a toolbar (after the first, they should be instant).",
     replace:
       "Hunt for: `ease-in` anywhere, bare `ease`/`linear` on entrances, durations > 300ms on ordinary UI, modals/drawers above 500ms, modal/drawer durations above 300ms without a documented reason, or tooltip delay + animation on every tooltip in a toolbar (after the first, they should be instant).",
     required: true,
@@ -1397,7 +1370,7 @@ const POST_REFRESH_REPLACEMENTS = [
     skillName: "review-animations",
     relativePath: "STANDARDS.md",
     search:
-      "**Rule: UI animations stay under 300ms.** A 180ms dropdown feels more responsive than a 400ms one. Faster spinners make load feel faster (same actual time). Instant tooltips after the first (skip delay + animation) make a toolbar feel faster.",
+      "**Rule: UI animations stay under 300ms. Modals, drawers, sheets, and toasts are the documented exceptions** (modals and drawers up to 500ms; toasts use Sonner's 400ms `ease`, see Cohesion). A 180ms dropdown feels more responsive than a 400ms one. Faster spinners make load feel faster (same actual time). Instant tooltips after the first (skip delay + animation) make a toolbar feel faster.",
     replace:
       "**Rule: Most UI animations stay under 300ms; modals and drawers may use up to 500ms when their larger spatial transition warrants it.** A 180ms dropdown feels more responsive than a 400ms one. Faster spinners make load feel faster (same actual time). Instant tooltips after the first (skip delay + animation) make a toolbar feel faster.",
     required: true,

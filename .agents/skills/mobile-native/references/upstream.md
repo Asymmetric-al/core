@@ -5,9 +5,9 @@ source_path: skills/mobile-native/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 888b7651d66d66dbac4e72b7c554638eb19bd971d686d6cbdf030a5ef3788f55
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 705e267bc47ea61e4c6f94d121efeebdb994055f482673b8a72f4a0dd62f1968
 ---
 
 # Upstream: mobile-native
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/mobile-native/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/mobile-native/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `888b7651d66d66dbac4e72b7c554638eb19bd971d686d6cbdf030a5ef3788f55`.
+- Raw upstream `SKILL.md` SHA-256: `705e267bc47ea61e4c6f94d121efeebdb994055f482673b8a72f4a0dd62f1968`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

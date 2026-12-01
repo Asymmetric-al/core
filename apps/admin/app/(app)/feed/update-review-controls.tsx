@@ -23,9 +23,17 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useRef, useState, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
+  ModerationNotice,
   authorName,
   useModerationActions,
   type ModerationPost,
@@ -49,7 +57,7 @@ function useSubmit() {
   return { pending, error, setError, run };
 }
 
-function ReasonDialog({
+export function ReasonDialog({
   trigger,
   triggerLabel,
   title,
@@ -69,6 +77,8 @@ function ReasonDialog({
   onOpen?: () => void;
 }) {
   const id = useId();
+  const { dialogVisibility } = useContext(ModerationNotice);
+  useEffect(() => () => dialogVisibility(id, false), [dialogVisibility, id]);
   const field = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -77,9 +87,13 @@ function ReasonDialog({
   return (
     <Dialog
       open={open}
+      onOpenChangeComplete={(open) => {
+        if (!open) dialogVisibility(id, false);
+      }}
       onOpenChange={(next) => {
         if (submit.pending) return;
         if (next) {
+          dialogVisibility(id, true);
           setReason("");
           setBlank(false);
           submit.setError(null);
@@ -276,27 +290,35 @@ export function PublicationPolicyDialog({
   ministryAssignmentId,
   author,
   mode,
+  path = "update",
 }: {
   ministryAssignmentId: string;
   author: string;
   mode: PublicationMode;
+  path?: "update" | "profile";
 }) {
   const id = useId();
+  const label =
+    path === "profile" ? "Profile publication policy" : "Publication policy";
   const { setPolicy } = useModerationActions();
   const [choice, setChoice] = useState<PublicationMode>(mode);
   return (
     <ReasonDialog
       trigger="Publication policy"
-      triggerLabel={`Publication policy for ${author}`}
-      title={`Publication policy for ${author}`}
-      description="Choose whether this missionary’s updates wait for someone else to approve them."
+      triggerLabel={`${label} for ${author}`}
+      title={`${label} for ${author}`}
+      description={
+        path === "profile"
+          ? "Choose whether changes to the public profile need approval."
+          : "Choose whether this missionary’s updates wait for someone else to approve them."
+      }
       submitLabel="Save policy"
       onOpen={() => setChoice(mode)}
       onSubmit={(reason) =>
         setPolicy(
           {
             ministryAssignmentId,
-            path: "update",
+            path,
             mode: choice,
             reason,
           },
@@ -305,7 +327,7 @@ export function PublicationPolicyDialog({
       }
     >
       <RadioGroup
-        aria-label="Updates"
+        aria-label={path === "profile" ? "Profile revisions" : "Updates"}
         value={choice}
         onValueChange={(next) =>
           setChoice(next === "automatic" ? "automatic" : "review")
@@ -315,7 +337,9 @@ export function PublicationPolicyDialog({
           <RadioGroupItem id={`${id}-review`} value="review" />
           <FieldContent>
             <FieldLabel htmlFor={`${id}-review`}>
-              Review each update first
+              {path === "profile"
+                ? "Review each revision first"
+                : "Review each update first"}
             </FieldLabel>
           </FieldContent>
         </Field>

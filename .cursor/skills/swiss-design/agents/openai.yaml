@@ -1,0 +1,6 @@
+interface:
+  display_name: "Swiss Design"
+  short_description: "Swiss International Style grid and typographic exploration system"
+
+policy:
+  allow_implicit_invocation: false

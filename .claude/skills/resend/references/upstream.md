@@ -3,17 +3,17 @@ source_name: resend/resend-skills
 source_url: https://github.com/resend/resend-skills
 source_type: github
 upstream_path: skills/resend/SKILL.md
-reviewed_commit: b2ae7b1798b70134faf679f35fc05b4331462988
-skills_lock_hash: 56b5f80dc21a4ef7e7b92586d98af3e00dfdad802fc7be98fd143d95092cdfb3
+reviewed_commit: 7135798c12daeed1ac05b0f3be6377188b2f24bd
+skills_lock_hash: 206ee6f7a06d40f8eb31466c69775284c5e4b385a349e99a4c8cda02f2941609
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ownership: ecosystem
 ---
 
 # Upstream: resend
 
-Reviewed source: https://github.com/resend/resend-skills/tree/b2ae7b1798b70134faf679f35fc05b4331462988/skills/resend
-Raw upstream `SKILL.md` SHA-256: `56b5f80dc21a4ef7e7b92586d98af3e00dfdad802fc7be98fd143d95092cdfb3`. License notices are preserved in `UPSTREAM-LICENSE`.
+Reviewed source: https://github.com/resend/resend-skills/tree/7135798c12daeed1ac05b0f3be6377188b2f24bd/skills/resend
+Raw upstream `SKILL.md` SHA-256: `d7c1c0dc7867f2c6e405a936bbe909ef6a7a5732865028d91ce2e7ff3c19e636`. License notices are preserved in `UPSTREAM-LICENSE`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: a marked Core overlay (AL-2715) points at Core's email owners in `packages/email` and `packages/api/src/email/` and at `docs/guides/features/resend-integration.md`.
 

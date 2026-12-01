@@ -1,8 +1,10 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { useAuth } from "@asym/lib/hooks";
 import { MISSIONARY_SETTINGS_HEADER_VT_NAME } from "@asym/lib/view-transitions";
+import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
 import { ChangePasswordForm } from "@asym/ui/components/auth/change-password-form";
 import { SignOutOtherSessions } from "@asym/ui/components/auth/sign-out-other-sessions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -42,9 +44,22 @@ export default function SettingsPage() {
           <ReadOnlyField
             label="Sign-in email"
             value={accountEmail || "Loading…"}
-            description="Your organization’s administrator can change it."
+            description={
+              isServeUnderPathsEnabled()
+                ? "Change it below."
+                : "Your organization’s administrator can change it."
+            }
           />
         </SettingsCard>
+
+        {isServeUnderPathsEnabled() ? (
+          <SettingsCard
+            title="Sign-in e-mail"
+            description="Enter your current password to move your sign-in to another address."
+          >
+            <ChangeEmailForm />
+          </SettingsCard>
+        ) : null}
 
         <SettingsCard
           title="Password"

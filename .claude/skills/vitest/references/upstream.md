@@ -38,6 +38,10 @@ canonical `docs/ai/skills/vitest/SKILL.md` is the routed authority inside Core.
 
 This canonical adapter is not updated by `bun run skills:refresh-upstream`.
 
+## Upstream check, 2026-12-01
+
+Checked `antfu/skills` `skills/vitest/` at `0ecc25a6dcc805074133f7315fb6965450c70990` (generated 2026-10-23 against Vitest `5.1.0-beta.1`, adding `--since-last-run`, `--last-failed`, and 5.1 beta options). Core remains on stable Vitest `5.0.5`, so 5.1-beta-only CLI/config flags were intentionally not imported into the Core adapter.
+
 ## Runtime requalification, October 21, 2026
 
 Core's adapter was rechecked against Vitest 5.0.5 and its current official

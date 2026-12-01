@@ -96,13 +96,13 @@ test.describe("Products API", () => {
     expect(res.status()).toBe(422);
     const err = await res.json();
     expect(err.errors).toContainEqual(
-      expect.objectContaining({ field: "sku" }),
+      expect.objectContaining({ field: "sku" })
     );
   });
 
   test("staff role cannot delete products", async ({ request }) => {
     const staffLogin = await request.post("/api/auth/token", {
-      data: { email: "staff@shop.io", password: "staff-pass" }, // pragma: allowlist secret
+      data: { email: "staff@shop.io", password: "staff-pass" },
     });
     const staffToken = (await staffLogin.json()).accessToken;
 
@@ -249,7 +249,7 @@ test.describe("subscription flow", () => {
   test("upgrades to premium plan", async ({ page }) => {
     await test.step("select plan", async () => {
       await expect(
-        page.getByRole("heading", { name: "Choose Your Plan" }),
+        page.getByRole("heading", { name: "Choose Your Plan" })
       ).toBeVisible();
       await page.getByRole("button", { name: "Select Premium" }).click();
     });
@@ -274,7 +274,7 @@ test.describe("subscription flow", () => {
     await test.step("verify success", async () => {
       await page.waitForURL("**/account/subscription/success**");
       await expect(
-        page.getByRole("heading", { name: "Welcome to Premium" }),
+        page.getByRole("heading", { name: "Welcome to Premium" })
       ).toBeVisible();
       await expect(page.getByText(/Subscription #\d+/)).toBeVisible();
     });

@@ -171,7 +171,7 @@ Keep it short — this is one of the few animations that costs layout on every f
 
 ## Stagger a group entrance
 
-For a list or grid the user sees occasionally — not for a list they scroll past all day.
+For a list or grid the user sees occasionally — not for a list they scroll past all day. For group entrances, follow `../choreograph/SKILL.md` (one entrance per container, non-uniform delays).
 
 ```css
 .item {
@@ -184,10 +184,10 @@ For a list or grid the user sees occasionally — not for a list they scroll pas
   animation-delay: 50ms;
 }
 .item:nth-child(3) {
-  animation-delay: 100ms;
+  animation-delay: 90ms;
 }
 .item:nth-child(4) {
-  animation-delay: 150ms;
+  animation-delay: 120ms;
 }
 
 @keyframes fadeIn {

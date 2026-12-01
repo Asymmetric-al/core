@@ -93,13 +93,13 @@ it("keeps the sliding pill and the quiet icon buttons", () => {
   }
 });
 
-it("names the cover photo control by its label and opens the file picker", () => {
+it("opens the photo picker and withholds the legacy cover control", () => {
   const pick = vi
     .spyOn(HTMLInputElement.prototype, "click")
     .mockImplementation(() => undefined);
   render(
     <ProfileFormColumn
-      profile={{ ...initialProfile, coverUrl: "" }}
+      profile={initialProfile}
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
@@ -107,16 +107,7 @@ it("names the cover photo control by its label and opens the file picker", () =>
       onSave={vi.fn()}
     />,
   );
-  const cover = screen.getByRole("button", {
-    name: "Cover photo Click to upload cover photo",
-  });
-  expect(cover.tabIndex).toBe(0);
-  const describedBy = cover.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  expect(document.getElementById(describedBy!)?.textContent).toMatch(
-    /Shown across the top of your giving page/,
-  );
-
-  fireEvent.click(cover);
+  expect(screen.queryByRole("button", { name: /cover photo/i })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Upload photo" }));
   expect(pick).toHaveBeenCalledTimes(1);
 });

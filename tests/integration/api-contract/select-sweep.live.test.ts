@@ -10,14 +10,22 @@ import path from "node:path";
 
 import { expect, it } from "vitest";
 
+import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import { KNOWN_SELECT_DEFECTS } from "./known-defects";
-import { describeLive, serviceClient } from "./live-stack";
+import {
+  adminDatabase,
+  describeLive,
+  serviceClient,
+  userClient,
+} from "./live-stack";
 import {
   compactSelect as compact,
   triageFailures,
+  verifySessionSelects,
   type SelectFailure as Failure,
 } from "./select-failures";
 import { inventorySelects, type SelectSite } from "./select-inventory";
+import { SESSION_READ_SELECTS } from "./session-read-selects";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const ROOTS = ["packages/api/src"] as const;
@@ -58,30 +66,52 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       groups.set(key, [...(groups.get(key) ?? []), site]);
     }
 
-    const failures: Failure[] = [];
-    const queue = [...groups.values()];
-    const worker = async () => {
-      for (let group = queue.shift(); group; group = queue.shift()) {
-        const site = group[0]!;
-        const from = site.schema ? client.schema(site.schema) : client;
-        const { error } = await from
-          .from(site.table!)
-          .select(site.select!)
-          .limit(0);
-        if (error)
-          failures.push({
-            sites: group,
+    const probe = async (c: typeof client, s: SelectSite) => {
+      const from = s.schema ? c.schema(s.schema) : c;
+      const { error } = await from.from(s.table!).select(s.select!).limit(0);
+      return error
+        ? {
             code: error.code ?? "unknown",
             message: error.message,
             details: error.details ?? "",
-          });
+          }
+        : null;
+    };
+    const serviceFailures: Failure[] = [];
+    const queue = [...groups.values()];
+    const worker = async () => {
+      for (let group = queue.shift(); group; group = queue.shift()) {
+        const error = await probe(client, group[0]!);
+        if (error) serviceFailures.push({ sites: group, ...error });
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
 
+    const db = await adminDatabase(stack);
+    let fixture: Awaited<ReturnType<typeof createTenantFixture>> | null = null;
+    let session: Awaited<ReturnType<typeof verifySessionSelects>>;
+    try {
+      fixture = await createTenantFixture(db, "Sweep");
+      const user = await userClient(stack, db, fixture.userId);
+      session = await verifySessionSelects(
+        serviceFailures,
+        SESSION_READ_SELECTS,
+        (s) => probe(user, s),
+      );
+    } finally {
+      const problems = fixture ? await removeTenantFixture(db, fixture) : [];
+      await db.end();
+      expect(problems, "fixture cleanup").toEqual([]);
+    }
+    const { failures } = session;
+
     console.info(
       [
         `API contract: ${groups.size} distinct selects from ${resolved.length} call sites executed in ${ROOTS.join(", ")}.`,
+        `Executed with signed-in token (${session.verified.length}):`,
+        ...session.verified.map(
+          ([s]) => `  ${s!.file}:${s!.line} (${s!.table})`,
+        ),
         `Not statically resolvable (${unresolved.length}), so not verified here:`,
         ...unresolved.map((s) => `  ${s.file}:${s.line} ${s.unresolved}`),
       ].join("\n"),
@@ -117,6 +147,17 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
             `- ${entry.file} (${entry.table}, ${entry.code}, "${entry.match}", "${entry.message}")`,
         )
         .join("\n")}`,
+    ).toEqual([]);
+    expect(
+      session.ambiguous.map(({ entry, failures: matched }) => ({
+        entry: `${entry.file} (${entry.table}, "${entry.match}")`,
+        selects: matched.map((f) => `${f.sites[0]!.line}`),
+      })),
+      "These session-read-selects.ts entries match more than one failing select; narrow `match`.",
+    ).toEqual([]);
+    expect(
+      session.stale,
+      `These session-read-selects.ts entries passed as service_role or no longer fail 42501; delete them:\n${session.stale.map((e) => `- ${e.file} (${e.table}, "${e.match}")`).join("\n")}`,
     ).toEqual([]);
   });
 

@@ -322,14 +322,14 @@ jobs:
   run: npx playwright test
   env:
     TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
-    TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }} # pragma: allowlist secret
+    TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 ```
 
 ```typescript
 // tests use environment variables
 test("login", async ({ page }) => {
   await page.getByLabel("Email").fill(process.env.TEST_EMAIL!);
-  await page.getByLabel("Password").fill(process.env.TEST_PASSWORD!); // pragma: allowlist secret
+  await page.getByLabel("Password").fill(process.env.TEST_PASSWORD!);
 });
 ```
 

@@ -30,7 +30,7 @@ const SELECT_TS = "packages/api/src/donations/select.ts";
 const NAME = "DONATION_WITH_PARTIES_SELECT";
 // D-18 (22 Nov 2026): no key hint, so the embed resolves before and after WP3a's composite key (plan 7.4).
 const SPEC_SELECT =
-  "*, donor:donors(id, profile:profiles!profile_id(*)), missionary:missionaries(id, tenant_id, bio, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id, avatar_url))";
+  "*, donor:donors(id, profile:profiles!profile_id(*)), missionary:missionaries(id, tenant_id, worker_public_profile, mission_field, funding_goal, current_funding, created_at, updated_at, worker_public_name, profile:profiles!profile_id(id))";
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 
 const SUPPORTER = "SUPPORTER_DONATION_SELECT";

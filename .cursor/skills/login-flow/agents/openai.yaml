@@ -1,0 +1,6 @@
+interface:
+  display_name: "Login Flow"
+  short_description: "Mobile login and authentication flow exploration reference"
+
+policy:
+  allow_implicit_invocation: false

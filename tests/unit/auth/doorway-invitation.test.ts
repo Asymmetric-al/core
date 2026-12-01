@@ -1,4 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from "vitest";
+
+import type * as Accept from "../../../packages/api/src/invitations/accept";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
@@ -142,7 +152,7 @@ beforeEach(() => {
   h.verified.getUser.mockResolvedValue({ data: { user: USER }, error: null });
   h.verified.updateUser.mockImplementation(
     async ({ password }: { password: string }) => {
-      h.order.push(password.length === 43 ? "save:unkept" : `save:${password}`);
+      h.order.push(password.length === 64 ? "save:unkept" : `save:${password}`);
       return { data: { user: { id: USER.id } }, error: null };
     },
   );
@@ -262,7 +272,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     h.open.mockResolvedValue(opening(true));
     h.verified.updateUser.mockImplementation(
       async ({ password }: { password: string }) =>
-        password.length === 43
+        password.length === 64
           ? { data: { user: { id: USER.id } }, error: null }
           : {
               data: { user: null },
@@ -465,5 +475,13 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect((await producer().landing(context())).title).toBe(
       "This link can’t be used",
     );
+  });
+});
+
+describe("AL-2671 N4 2c item 41: the shared acceptance helper", () => {
+  it("is typed at its boundary: its client must offer the calls it makes", () => {
+    type Client = Parameters<typeof Accept.acceptMembershipInvitation>[0];
+    expectTypeOf<Client>().not.toEqualTypeOf<unknown>();
+    expectTypeOf<Record<string, never>>().not.toMatchTypeOf<Client>();
   });
 });

@@ -23,9 +23,7 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import {
   AlertCircle,
-  Camera,
   Save,
-  ImageIcon,
   Smartphone,
   Monitor,
   Loader2,
@@ -41,12 +39,7 @@ import {
   MOBILE_PREVIEW_HEIGHT,
   MOBILE_PREVIEW_WIDTH,
 } from "./profile-model";
-import {
-  fadeInUp,
-  springTransition,
-  smoothTransition,
-  gentleTransition,
-} from "./profile-motion";
+import { fadeInUp, springTransition, gentleTransition } from "./profile-motion";
 
 export function ProfileSkeleton() {
   return (
@@ -159,92 +152,6 @@ export function SocialIcon({
       transition={springTransition}
     >
       <Icon className="size-4 text-muted-foreground hover:text-muted-foreground transition-colors" />
-    </motion.div>
-  );
-}
-
-// ImageUpload hands its trigger props (role, tabIndex, handlers) to this area.
-type CoverTriggerProps = Pick<
-  React.ComponentProps<"div">,
-  | "className"
-  | "onClick"
-  | "onKeyDown"
-  | "role"
-  | "tabIndex"
-  | "aria-disabled"
-  | "aria-label"
-  | "aria-labelledby"
-  | "aria-describedby"
->;
-
-export function CoverUploadArea({
-  coverUrl,
-  className,
-  "aria-labelledby": labelledBy,
-  ...triggerProps
-}: { coverUrl: string } & CoverTriggerProps) {
-  const actionId = React.useId();
-  return (
-    <motion.div
-      {...triggerProps}
-      aria-labelledby={labelledBy ? `${labelledBy} ${actionId}` : actionId}
-      className={cn(
-        "w-full aspect-3/1 rounded-xl sm:rounded-2xl border-2 border-dashed flex flex-col items-center justify-center transition-colors relative overflow-hidden cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        coverUrl
-          ? "border-transparent"
-          : "border-border bg-muted hover:bg-muted hover:border-border",
-        className,
-      )}
-      whileHover={{ scale: 1.005 }}
-      whileTap={{ scale: 0.995 }}
-      transition={smoothTransition}
-    >
-      {coverUrl ? (
-        <>
-          <motion.img
-            src={coverUrl}
-            alt="Cover"
-            className="absolute inset-0 size-full object-cover"
-            initial={{ opacity: 0, scale: 1.02 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={gentleTransition}
-          />
-          <motion.div
-            className="absolute inset-0 bg-media-scrim/0 hover:bg-media-scrim/40 flex items-center justify-center transition-colors"
-            initial={false}
-          >
-            <motion.div className="bg-card rounded-lg px-3 py-1.5 shadow-lg transition-opacity">
-              <span
-                id={actionId}
-                className="text-xs font-medium flex items-center gap-1.5"
-              >
-                <Camera className="size-3.5" />
-                Change cover
-              </span>
-            </motion.div>
-          </motion.div>
-        </>
-      ) : (
-        <motion.div
-          className="flex flex-col items-center"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={smoothTransition}
-        >
-          <motion.div className="size-10 sm:h-12 sm:w-12 rounded-xl bg-card shadow-sm border border-border flex items-center justify-center mb-2 sm:mb-3">
-            <ImageIcon className="size-5 sm:h-6 sm:w-6 text-muted-foreground" />
-          </motion.div>
-          <p
-            id={actionId}
-            className="text-xs sm:text-sm font-medium text-foreground"
-          >
-            Click to upload cover photo
-          </p>
-          <p className="text-xs sm:text-xs text-muted-foreground mt-0.5">
-            1200x400px recommended
-          </p>
-        </motion.div>
-      )}
     </motion.div>
   );
 }

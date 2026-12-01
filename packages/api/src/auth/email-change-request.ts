@@ -1,0 +1,315 @@
+import {
+  readNameGeneration,
+  readNameTenantState,
+} from "@asym/auth/request-headers";
+import {
+  appBasePath,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
+import { createClient } from "@asym/database/supabase/server";
+import { after } from "next/server";
+import { z } from "zod";
+
+import {
+  addressChangeCurrentMail,
+  addressChangeNewMail,
+  readAuthSender,
+  sendAuthMail,
+  type AuthSender,
+} from "./auth-mail";
+import { surfaceOfBase } from "./doorway-page";
+import { linkOrigin } from "./link-request";
+import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
+import { checkCurrentPassword } from "./password";
+import {
+  noStoreJson,
+  providerUnavailable,
+  readEmail,
+  readPassword,
+  signInAccountKey,
+  signInClientAddress,
+} from "./sign-in-answers";
+import { hasHardSuppression } from "../identity/auth-mail-store";
+import {
+  admitLinkRecipient,
+  extendLinkIssuanceLease,
+  issueAddressChange,
+  readLoginLinkEpoch,
+  releaseLinkIssuanceLease,
+  takeLinkIssuance,
+  takeLinkIssuanceLease,
+  type AddressChangeKind,
+  type ProtectedSurface,
+} from "../identity/protected-links";
+import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+
+export const ADDRESS_CHANGE_LINK_SECONDS = 60 * 60;
+export const ADDRESS_CHANGE_CREDENTIAL = "asym-address-change:v1";
+const SEND_LEASE_SECONDS = 300;
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const EMAIL_CHANGE_SENT = {
+  ok: true,
+  message:
+    "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+} as const;
+
+const ANSWERS = {
+  invalid: {
+    status: 400,
+    code: "EMAIL_CHANGE_INVALID",
+    error: "Enter the new address and your current password.",
+  },
+  signedOut: {
+    status: 401,
+    code: "EMAIL_CHANGE_SIGNED_OUT",
+    error: "Sign in again, then change your sign-in e-mail.",
+  },
+  unavailable: {
+    status: 503,
+    code: "EMAIL_CHANGE_UNAVAILABLE",
+    error: "We can’t send the links right now. Try again in a few minutes.",
+  },
+  senderUnready: {
+    status: 503,
+    code: "EMAIL_CHANGE_MAIL_UNAVAILABLE",
+    error:
+      "This organization can’t send email right now, so we couldn’t send the links. Ask the organization for help.",
+  },
+  checkRefused: {
+    status: 403,
+    code: "EMAIL_CHANGE_CHECK_REFUSED",
+    error: "We couldn’t check your current password, so we sent no links.",
+  },
+} as const;
+
+type Answer = { status: number; code: string; error: string };
+
+const PASSWORD_ANSWERS: Record<string, Answer> = {
+  PASSWORD_UNAVAILABLE: ANSWERS.unavailable,
+  PASSWORD_CHECK_REFUSED: ANSWERS.checkRefused,
+};
+
+const refuse = ({ status, code, error }: Answer) =>
+  noStoreJson({ ok: false, code, error }, status);
+
+const SURFACE_ROLE: Record<ProtectedSurface, string> = {
+  staff: "staff",
+  missionary: "missionary",
+  donor_account: "donor",
+};
+
+const notAdmitted = (surface: ProtectedSurface) =>
+  noStoreJson(
+    { error: `Forbidden: requires a ${SURFACE_ROLE[surface]} membership` },
+    403,
+  );
+
+export const emailChangeBody = z.object({
+  currentPassword: z.string(),
+  newEmail: z.string(),
+});
+
+interface AddressChangeIssue {
+  tenantId: string;
+  nameGeneration: number;
+  surface: ProtectedSurface;
+  basePath: string;
+  userId: string;
+  currentEmail: string;
+  newEmail: string;
+  address: string;
+  sender: AuthSender;
+  expectedEpoch: number;
+}
+
+function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
+  const { selector, verifier } = newLinkSecrets();
+  return {
+    verifier,
+    link: {
+      selector,
+      verifierDigest: verifierDigest(selector, verifier),
+      sealed: sealWithVerifier(ADDRESS_CHANGE_CREDENTIAL, verifier, {
+        tenantId: issue.tenantId,
+        nameGeneration: issue.nameGeneration,
+        surface: issue.surface,
+        kind,
+        selector,
+      }),
+    },
+  };
+}
+
+async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
+  if (
+    !(await takeLinkIssuance(
+      signInAccountKey(issue.currentEmail),
+      issue.address,
+    ))
+  )
+    return "limited";
+  if (await hasHardSuppression(issue.tenantId, issue.currentEmail))
+    return "suppressed";
+  const deliverNew = !(await hasHardSuppression(
+    issue.tenantId,
+    issue.newEmail,
+  ));
+  const lease = await takeLinkIssuanceLease(issue.currentEmail);
+  if (!lease) return "leased";
+  try {
+    const current = sealedLink(issue, "address_change_current");
+    const fresh = sealedLink(issue, "address_change_new");
+    const issued = await issueAddressChange({
+      nameGeneration: issue.nameGeneration,
+      surface: issue.surface,
+      userId: issue.userId,
+      currentEmail: issue.currentEmail,
+      newEmail: issue.newEmail,
+      current: current.link,
+      fresh: fresh.link,
+      lifetimeSeconds: ADDRESS_CHANGE_LINK_SECONDS,
+      deliverNew,
+      expectedEpoch: issue.expectedEpoch,
+    });
+    if (!issued) return "not-issued";
+    if (
+      !(await extendLinkIssuanceLease(
+        issue.currentEmail,
+        lease,
+        SEND_LEASE_SECONDS,
+      ))
+    )
+      return "lease-lost";
+    const urlOf = (side: typeof current) =>
+      `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
+    const toCurrent = await sendAuthMail(
+      issue.sender,
+      issue.currentEmail,
+      addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
+      `auth-link:${current.link.selector}`,
+    );
+    const toNew =
+      deliverNew && issued.deliverNew
+        ? await sendAuthMail(
+            issue.sender,
+            issue.newEmail,
+            addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+            `auth-link:${fresh.link.selector}`,
+          )
+        : true;
+    return toCurrent && toNew ? "sent" : "send-failed";
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(issue.currentEmail, lease);
+    } catch {
+      console.error("[auth] address_change_lease_not_released");
+    }
+  }
+}
+
+async function issueQuietly(issue: AddressChangeIssue): Promise<void> {
+  try {
+    const outcome = await issueAndSend(issue);
+    if (outcome === "send-failed")
+      console.error("[auth] address_change_link_send_failed");
+  } catch {
+    console.error("[auth] address_change_link_unavailable");
+  }
+}
+
+async function readChange(
+  request: Request,
+): Promise<{ current: string; newEmail: string } | Answer> {
+  let body: unknown;
+  try {
+    body = await ensureJsonBody(request);
+  } catch (error) {
+    return error instanceof ApiHttpError
+      ? { ...ANSWERS.invalid, error: error.message }
+      : ANSWERS.invalid;
+  }
+  const parsed = emailChangeBody.safeParse(body);
+  if (!parsed.success) return ANSWERS.invalid;
+  const current = readPassword(parsed.data.currentPassword);
+  const newEmail = readEmail(parsed.data.newEmail)?.toLowerCase() ?? null;
+  if (!current || !newEmail || !ADDRESS.test(newEmail)) return ANSWERS.invalid;
+  return { current, newEmail };
+}
+
+export async function POST(request: Request): Promise<Response> {
+  if (!isServeUnderPathsEnabled()) return new Response(null, { status: 404 });
+  const change = await readChange(request);
+  if ("status" in change) return refuse(change);
+
+  let person: { id: string; email?: string } | null;
+  try {
+    const supabase = await createClient(null);
+    const { data, error } = await supabase.auth.getUser();
+    if (error && providerUnavailable(error)) return refuse(ANSWERS.unavailable);
+    person = data.user;
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
+  if (!person?.email) return refuse(ANSWERS.signedOut);
+  const currentEmail = person.email.toLowerCase();
+
+  const name = readNameTenantState(request.headers);
+  const generation = readNameGeneration(request.headers);
+  if (name.kind !== "valid" || generation.kind !== "valid")
+    return refuse(ANSWERS.unavailable);
+  const base = appBasePath();
+  const surface = surfaceOfBase(base);
+  let admitted: boolean;
+  try {
+    admitted = await admitLinkRecipient(
+      generation.generation,
+      surface,
+      "address_change_current",
+      currentEmail,
+    );
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
+  if (!admitted) return notAdmitted(surface);
+  const address = signInClientAddress(request);
+  if (!address) return refuse(ANSWERS.unavailable);
+
+  let sender: AuthSender | null;
+  try {
+    sender = await readAuthSender(name.tenantId);
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
+  if (!sender) return refuse(ANSWERS.senderUnready);
+
+  let expectedEpoch: number;
+  try {
+    expectedEpoch = await readLoginLinkEpoch(person.id);
+  } catch {
+    return refuse(ANSWERS.unavailable);
+  }
+  const refusal = await checkCurrentPassword(
+    request,
+    person.id,
+    person.email,
+    change.current,
+  );
+  if (refusal) return refuse(PASSWORD_ANSWERS[refusal.code] ?? refusal);
+  if (change.newEmail === currentEmail) return noStoreJson(EMAIL_CHANGE_SENT);
+
+  const issue: AddressChangeIssue = {
+    tenantId: name.tenantId,
+    nameGeneration: generation.generation,
+    surface,
+    basePath: base,
+    userId: person.id,
+    currentEmail,
+    newEmail: change.newEmail,
+    address,
+    sender,
+    expectedEpoch,
+  };
+  after(() => issueQuietly(issue));
+  return noStoreJson(EMAIL_CHANGE_SENT);
+}

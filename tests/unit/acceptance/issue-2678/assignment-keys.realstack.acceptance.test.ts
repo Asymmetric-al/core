@@ -795,6 +795,9 @@ describe.skipIf(!ADMIN_URL)(
           .sort(),
       ).toEqual([
         "ministry_media_uploads ministry_media_uploads_assignment_fkey",
+        "ministry_profile_revisions ministry_profile_approved",
+        "ministry_profile_revisions ministry_profile_candidate",
+        "ministry_profile_revisions ministry_profile_revisions_tenant_id_ministry_assignment_i_fkey",
         "publication_policies publication_policies_assignment_fkey",
         "publication_policies publication_policies_one_per_path",
         "publication_policies publication_policies_one_per_path",
@@ -804,13 +807,19 @@ describe.skipIf(!ADMIN_URL)(
           where table_schema = 'public' and column_name = 'ministry_assignment_id' order by 1`,
       );
       expect(columns.rows).toEqual(
-        [...TABLES, "ministry_media_uploads", "publication_policies"]
+        [
+          ...TABLES,
+          "ministry_media_uploads",
+          "ministry_profile_revisions",
+          "publication_policies",
+        ]
           .sort()
           .map((table_name) => ({
             table_name,
             data_type: "uuid",
             is_nullable: [
               "ministry_media_uploads",
+              "ministry_profile_revisions",
               "publication_policies",
             ].includes(table_name)
               ? "NO"

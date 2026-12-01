@@ -173,6 +173,7 @@ export function proofEnvironment(
     N2_ON_PASSWORD: secrets.password,
     N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
     N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
+    N2_ON_SUPABASE_URL: stack.apiUrl,
     N2_ON_REQUIRED: "1",
   };
 }

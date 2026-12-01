@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 it("renders only legacy text, formatting and navigable links from either a stored row or a projection", () => {
   const input =
-    '<p style="color:red">News <strong>today</strong><input type="image"><picture><source></picture><audio></audio><video></video><img alt=it\'s> <a href="https://example.org">Visit</a></p>';
+    '<p title="a<b<c" background="" style="color:red">News <strong>today</strong><input type="image"><picture><source srcset=""></picture><audio src="">Fallback</audio><video poster=""><track></video><iframe></iframe><object></object><embed><svg></svg><math></math><img alt=it\'s> <a href="https://example.org">Visit</a></p>';
   for (const value of [
     input,
     withholdPostImages(normalizeStoredPostContent(input)),

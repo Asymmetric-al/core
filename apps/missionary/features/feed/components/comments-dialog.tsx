@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImageSource } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   Avatar,
@@ -135,7 +136,12 @@ export function CommentsDialog({
                 <div key={comment.id} className="flex gap-3">
                   <Avatar className="size-8">
                     {comment.user?.avatar_url && (
-                      <AvatarImage src={comment.user.avatar_url} />
+                      <AvatarImage
+                        src={
+                          custodyImageSource(comment.user.avatar_url) ??
+                          comment.user.avatar_url
+                        }
+                      />
                     )}
                     <AvatarFallback>
                       {authorInitials(comment) ?? (

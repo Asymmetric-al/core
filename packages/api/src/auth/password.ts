@@ -30,7 +30,7 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 export const PASSWORD_MIN_LENGTH = 8;
 
-type Refusal = { status: number; code: string; error: string };
+export type Refusal = { status: number; code: string; error: string };
 
 const REFUSALS = {
   invalid: {
@@ -184,7 +184,7 @@ async function giveBack(
   }
 }
 
-async function checkCurrentPassword(
+export async function checkCurrentPassword(
   request: Request,
   subject: string,
   email: string,

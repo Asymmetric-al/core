@@ -346,7 +346,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         for (const post of feed.data ?? [])
           expect(
             Object.keys((post as { author: object }).author).sort(),
-          ).toEqual(["avatar_url", "id"]);
+          ).toEqual(["id"]);
 
         s.auth = asDonor();
         const rest = await getDonations(
@@ -599,7 +599,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
           ).toEqual({
             [worker.W]: ["Cedar", null],
-            [worker.V]: ["Party Vale", avatar(worker.V)],
+            [worker.V]: ["Party Vale", null],
             [worker.X]: [null, null],
             [user.giver]: ["Donor Dee", avatar(user.giver)],
           });
@@ -627,7 +627,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
           ).toEqual({
             [worker.W]: ["Cedar", null],
-            [worker.V]: ["Party Vale", avatar(worker.V)],
+            [worker.V]: ["Party Vale", null],
             [worker.X]: ["", null],
             [user.giver]: ["Donor Dee", avatar(user.giver)],
           });

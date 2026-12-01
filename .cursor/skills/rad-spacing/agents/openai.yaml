@@ -1,0 +1,6 @@
+interface:
+  display_name: "Rad Spacing"
+  short_description: "Hierarchical Gestalt proximity spacing for Figma layouts"
+
+policy:
+  allow_implicit_invocation: false

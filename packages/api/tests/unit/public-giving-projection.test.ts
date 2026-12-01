@@ -25,7 +25,13 @@ const rawMissionaryWithPII = {
   id: "miss-001",
   tenant_id: "tenant-1",
   profile_id: "profile-1",
-  tagline: "Bringing clean water to the highlands.",
+  worker_public_name: "The Rivers Family",
+  worker_public_profile: {
+    tagline: "Approved story",
+    story: null,
+    photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+  },
+  tagline: "Legacy tagline",
   bio: "Long-form biography paragraph.",
   mission_field: "Water & Sanitation",
   location: "Nairobi, Kenya",
@@ -39,7 +45,7 @@ const rawMissionaryWithPII = {
   last_check_in: "2026-06-01",
   manual_attention: true,
   profile: {
-    display_name: "The Rivers Family",
+    display_name: "Login name",
     first_name: "Aroon",
     last_name: "Ratana",
     avatar_url: "https://cdn.example.com/a.jpg",
@@ -58,8 +64,10 @@ describe("toPublicWorker", () => {
     expect(worker.title).toBe("The Rivers Family");
     expect(worker.location).toBe("Nairobi, Kenya");
     expect(worker.category).toBe("Water"); // first token of "Water & Sanitation"
-    expect(worker.description).toBe("Bringing clean water to the highlands.");
-    expect(worker.image).toBe("https://cdn.example.com/a.jpg");
+    expect(worker.description).toBe("Approved story");
+    expect(worker.image).toBe(
+      "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+    );
     // DB stores cents; the public view exposes DOLLARS to match formatCurrency.
     expect(worker.raised).toBe(4800);
     expect(worker.goal).toBe(12000);
@@ -117,7 +125,7 @@ describe("toPublicWorker", () => {
     expect(worker.goal).toBeNull();
   });
 
-  it("prefers first_name when display_name is blank and clamps negatives", () => {
+  it("withholds legacy identity and biography and clamps negatives", () => {
     const worker = toPublicWorker({
       id: "miss-003",
       tagline: "  ",
@@ -129,8 +137,8 @@ describe("toPublicWorker", () => {
       profile: { display_name: "  ", first_name: "Maria", avatar_url: null },
     } as unknown as Parameters<typeof toPublicWorker>[0]);
 
-    expect(worker.title).toBe("Maria");
-    expect(worker.description).toBe("Serving the coast.");
+    expect(worker.title).toBe("Field Worker");
+    expect(worker.description).toBe("");
     expect(worker.raised).toBe(0);
     expect(worker.goal).toBe(9000);
   });
@@ -155,20 +163,25 @@ describe("toPublicWorkerUpdate", () => {
   it("maps a raw post row to the public update view", () => {
     const update: PublicWorkerUpdate = toPublicWorkerUpdate({
       id: "post-1",
-      content: "<p>Foundation complete!</p>",
+      content: '<p>Foundation complete!<img src="old.jpg"></p>',
       created_at: "2026-06-30T12:00:00Z",
       like_count: 24,
       comment_count: 5,
       media: [
         { type: "image", url: "https://cdn.example.com/img.jpg" },
-        { type: "image", url: "https://cdn.example.com/img2.jpg" },
+        {
+          type: "image",
+          url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+        },
       ],
     } as unknown as Parameters<typeof toPublicWorkerUpdate>[0]);
 
     expect(update.id).toBe("post-1");
     expect(update.content).toBe("<p>Foundation complete!</p>");
     expect(update.createdAt).toBe("2026-06-30T12:00:00Z");
-    expect(update.image).toBe("https://cdn.example.com/img.jpg");
+    expect(update.image).toBe(
+      "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
+    );
     expect(update.likeCount).toBe(24);
     expect(update.commentCount).toBe(5);
   });

@@ -1,0 +1,552 @@
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
+
+import { createClient as createSupabase } from "@supabase/supabase-js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { protectedLinkFixtures } from "./protected-links-fixtures";
+
+const API = process.env.N4_SIGN_IN_IT_URL ?? "";
+const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
+const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
+const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+const REQUIRED =
+  process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
+  process.env.GITHUB_JOB === "local-supabase";
+const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
+it.runIf(REQUIRED && !READY)(
+  "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
+  () => expect(READY).toBe(true),
+);
+
+const h = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  tasks: [] as Array<() => Promise<void> | void>,
+  sent: [] as Array<{ to: string; subject: string; text: string }>,
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
+    get: (name: string) =>
+      h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
+    set: (name: string, value: string, options?: { maxAge?: number }) => {
+      if (!value || options?.maxAge === 0) h.jar.delete(name);
+      else h.jar.set(name, value);
+    },
+  }),
+  headers: async () => new Headers(),
+}));
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  after: (task: () => Promise<void>) => {
+    h.tasks.push(task);
+  },
+}));
+vi.mock(
+  "../../../../packages/api/src/auth/auth-mail",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    readAuthSender: async () => ({
+      apiKey: "re_never_used",
+      fromEmail: "accounts@d3.example.test",
+      fromName: "D3 Organization",
+      replyTo: null,
+    }),
+    sendAuthMail: async (
+      _sender: unknown,
+      to: string,
+      mail: { subject: string; text: string },
+    ) => {
+      h.sent.push({ to, subject: mail.subject, text: mail.text });
+      return true;
+    },
+  }),
+);
+
+type Route = { params: Promise<{ selector: string }> };
+type Handler = (request: Request, route?: Route) => Promise<Response>;
+type Link = { selector: string; verifier: string };
+type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
+
+const ORIGIN = "http://localhost:3000";
+const phrase = () => `d3 ${randomBytes(12).toString("base64url")} phrase`;
+const visitor = () => `198.18.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+const browser = (): Browser => ({ cookies: new Map(), jar: new Map() });
+const address = (tag: string) => `d3-${tag}-${randomUUID()}@example.test`;
+
+describe.skipIf(!READY)(
+  "AL-2671 N4 2c: a registration link ends with a confirmed login, and a login's address changes only through both links of one request (local stack)",
+  () => {
+    const f = protectedLinkFixtures(
+      DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
+      "n4-2c-d3",
+    );
+    let register: Handler;
+    let askChange: Handler;
+    let doorwayGet: Handler;
+    let doorwayPost: Handler;
+    let accountKey: (email: string) => string;
+    let csrfCookie = "";
+    let serverClient: () => Promise<{
+      auth: {
+        signInWithPassword(credentials: {
+          email: string;
+          password: string;
+        }): Promise<{ error: unknown }>;
+      };
+    }>;
+    let links: {
+      generateProviderToken: (
+        kind: "signup",
+        email: string,
+        visitor: string | null,
+      ) => Promise<
+        { userId: string; email: string; tokenHash: string } | null | string
+      >;
+      redeemProviderToken: (
+        kind: "signup",
+        tokenHash: string,
+        visitor: string | null,
+      ) => Promise<unknown>;
+    };
+
+    beforeAll(async () => {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE);
+      vi.stubEnv("SUPABASE_SECRET_KEY", SERVICE);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      await f.setup();
+      ({ POST: register } =
+        await import("../../../../packages/api/src/auth/registration-request"));
+      ({ POST: askChange } =
+        await import("../../../../packages/api/src/auth/email-change-request"));
+      ({ GET: doorwayGet, POST: doorwayPost } =
+        (await import("../../../../packages/api/src/auth/doorway")) as unknown as {
+          GET: Handler;
+          POST: Handler;
+        });
+      ({ signInAccountKey: accountKey } =
+        await import("../../../../packages/api/src/auth/sign-in-answers"));
+      ({ CSRF_COOKIE: csrfCookie } =
+        await import("../../../../packages/api/src/auth/doorway-page"));
+      ({ createClient: serverClient } =
+        (await import("@asym/database/supabase/server")) as unknown as {
+          createClient: typeof serverClient;
+        });
+      links =
+        (await import("../../../../packages/api/src/auth/auth-links")) as unknown as typeof links;
+    });
+
+    afterAll(async () => {
+      await f.admin.query(
+        "delete from auth.sessions where user_id = any($1::uuid[])",
+        [f.users],
+      );
+      await f.admin.query(
+        "delete from authz.memberships where user_id = any($1::uuid[])",
+        [f.users],
+      );
+      await f.admin.query(
+        "delete from public.profiles where id = any($1::uuid[])",
+        [f.users],
+      );
+      await f.teardown();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    const names = () => ({
+      "x-asym-name-tenant": f.tenantA,
+      "x-asym-name-generation": String(f.g.A),
+    });
+
+    async function login(email: string) {
+      const { rows } = await f.admin.query<{
+        id: string;
+        email: string;
+        confirmed: boolean;
+        hash: string;
+      }>(
+        "select id, email, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
+        [email],
+      );
+      const row = rows[0];
+      if (row && !f.users.includes(row.id)) f.users.push(row.id);
+      return row ?? null;
+    }
+
+    async function emailOf(user: string) {
+      const { rows } = await f.admin.query<{ email: string }>(
+        "select email from auth.users where id = $1",
+        [user],
+      );
+      return rows[0]?.email;
+    }
+
+    async function staffWithPassword() {
+      const email = address("staff");
+      const password = phrase();
+      const created = await fetch(`${API}/auth/v1/admin/users`, {
+        method: "POST",
+        headers: {
+          apikey: SERVICE,
+          Authorization: `Bearer ${SERVICE}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, password, email_confirm: true }),
+      });
+      expect(created.status).toBe(200);
+      const row = await login(email);
+      await f.member({ user: row!.id, email });
+      f.trackWindowKey(accountKey(email));
+      f.trackLeaseAccount(email);
+      return { user: row!.id, email, password };
+    }
+
+    async function confirmElsewhere(user: string) {
+      const confirmed = await fetch(`${API}/auth/v1/admin/users/${user}`, {
+        method: "PUT",
+        headers: {
+          apikey: SERVICE,
+          Authorization: `Bearer ${SERVICE}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email_confirm: true }),
+      });
+      expect(confirmed.status).toBe(200);
+    }
+
+    async function signIn(who: Browser, email: string, password: string) {
+      h.jar = who.jar;
+      const client = await serverClient();
+      const { error } = await client.auth.signInWithPassword({
+        email,
+        password,
+      });
+      expect(error).toBeNull();
+    }
+
+    async function signsIn(email: string, password: string) {
+      const client = createSupabase(API, ANON, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await client.auth.signInWithPassword({
+        email,
+        password,
+      });
+      return !error && !!data.session;
+    }
+
+    const sessions = async (user: string) =>
+      (
+        await f.admin.query<{ n: number }>(
+          "select count(*)::int as n from auth.sessions where user_id = $1",
+          [user],
+        )
+      ).rows[0]!.n;
+
+    function mailed(email: string): Array<Link & { subject: string }> {
+      return h.sent
+        .filter((mail) => mail.to === email)
+        .map((mail) => {
+          const found = /open this link: (\S+)/.exec(mail.text);
+          if (!found)
+            return { selector: "", verifier: "", subject: mail.subject };
+          const url = new URL(found[1]!);
+          return {
+            selector: url.pathname.split("/").pop()!,
+            verifier: url.hash.replace(/^#v1\./, ""),
+            subject: mail.subject,
+          };
+        });
+    }
+
+    function keep(who: Browser, response: Response) {
+      for (const line of response.headers.getSetCookie()) {
+        const [pair] = line.split(";");
+        const at = pair!.indexOf("=");
+        const name = pair!.slice(0, at).trim();
+        const value = pair!.slice(at + 1);
+        if (
+          !value ||
+          /max-age=0/i.test(line) ||
+          /expires=thu, 01 jan 1970/i.test(line)
+        )
+          who.cookies.delete(name);
+        else who.cookies.set(name, value);
+      }
+    }
+
+    const route = (link: Link): Route => ({
+      params: Promise.resolve({ selector: link.selector }),
+    });
+
+    async function post(
+      who: Browser,
+      link: Link,
+      fields: Record<string, string>,
+      base: string,
+    ) {
+      if (!who.cookies.has(csrfCookie))
+        keep(
+          who,
+          await doorwayGet(
+            new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+              headers: names(),
+            }),
+            route(link),
+          ),
+        );
+      h.jar = who.jar;
+      const response = await doorwayPost(
+        new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+          method: "POST",
+          headers: {
+            ...names(),
+            origin: ORIGIN,
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+            "x-forwarded-for": visitor(),
+            "x-asym-front-visitor": visitor(),
+            cookie: [...who.cookies]
+              .map(([name, value]) => `${name}=${value}`)
+              .join("; "),
+          },
+          body: new URLSearchParams({
+            csrf: who.cookies.get(csrfCookie)!,
+            ...fields,
+          }).toString(),
+        }),
+        route(link),
+      );
+      keep(who, response);
+      return response;
+    }
+
+    const linkStatus = async (link: Link) =>
+      (
+        await f.admin.query<{ status: string }>(
+          "select status from public.protected_action_links where selector = $1",
+          [link.selector],
+        )
+      ).rows[0]?.status;
+
+    const requestStatus = async (link: Link) =>
+      (
+        await f.admin.query<{ status: string }>(
+          `select c.status from private.login_address_changes c
+             join public.protected_action_links l on l.id in (c.current_link_id, c.new_link_id)
+            where l.selector = $1`,
+          [link.selector],
+        )
+      ).rows[0]?.status;
+
+    async function requestChange(
+      who: Browser,
+      person: { email: string; password: string },
+      newEmail: string,
+    ) {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      h.jar = who.jar;
+      h.sent.length = 0;
+      const answer = await askChange(
+        new Request(`${ORIGIN}/admin/api/auth/email-change`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": visitor(),
+            "x-asym-front-visitor": visitor(),
+            ...names(),
+          },
+          body: JSON.stringify({
+            currentPassword: person.password,
+            newEmail,
+          }),
+        }),
+      );
+      expect(answer.status, await answer.clone().text()).toBe(200);
+      while (h.tasks.length) await h.tasks.shift()!();
+      const [toCurrent] = mailed(person.email);
+      const [toNew] = mailed(newEmail);
+      expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
+      expect(toNew?.selector, "a link to the new address").toBeTruthy();
+      return { current: toCurrent!, fresh: toNew! };
+    }
+
+    const press = (who: Browser, link: Link) =>
+      post(who, link, { step: "redeem", verifier: link.verifier }, "/admin");
+    const confirm = (who: Browser, link: Link) =>
+      post(who, link, { step: "confirm" }, "/admin");
+
+    it("item 44: a sign-up token ends when its login is confirmed by another route, and Core refuses the link at the press: no credential is returned and the password stays", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      const direct = address("token");
+      const token = await links.generateProviderToken("signup", direct, null);
+      expect(token).toMatchObject({ email: direct });
+      const made = await login(direct);
+      expect(made).toMatchObject({ confirmed: false });
+      await confirmElsewhere(made!.id);
+      expect(
+        await links.redeemProviderToken(
+          "signup",
+          (token as { tokenHash: string }).tokenHash,
+          null,
+        ),
+      ).toBe("refused");
+
+      const email = address("reg");
+      const request = new Request(`${ORIGIN}/api/auth/registration`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": visitor(),
+          ...names(),
+        },
+        body: JSON.stringify({ email }),
+      });
+      f.trackWindowKey(accountKey(email));
+      f.trackLeaseAccount(email);
+      h.sent.length = 0;
+      expect((await register(request)).status).toBe(200);
+      while (h.tasks.length) await h.tasks.shift()!();
+      const [link] = mailed(email);
+      expect(link?.selector).toBeTruthy();
+      const before = await login(email);
+      expect(before).toMatchObject({ confirmed: false });
+      await confirmElsewhere(before!.id);
+      const pressing = browser();
+      const pressed = await post(
+        pressing,
+        link!,
+        { step: "redeem", verifier: link!.verifier },
+        "",
+      );
+      expect(pressed.status).toBe(410);
+      expect(await linkStatus(link!)).toBe("issued");
+      expect(await login(email)).toMatchObject({
+        confirmed: true,
+        hash: before!.hash,
+      });
+      expect(
+        [...pressing.jar.keys()].some((name) => /auth-token/.test(name)),
+      ).toBe(false);
+    });
+
+    it("changes the address only after both links of one request, either side first, at the provider; a provider failure in between leaves the request recorded and pressing again finishes it; earlier links end; no session is added; the old address is told (D3 rules 1 to 3)", async () => {
+      const person = await staffWithPassword();
+      const who = browser();
+      await signIn(who, person.email, person.password);
+      const newEmail = address("new");
+      const before = await sessions(person.user);
+      const { current, fresh } = await requestChange(who, person, newEmail);
+      expect(await sessions(person.user)).toBe(before);
+
+      const stranger = browser();
+      const signedOut = await press(stranger, fresh);
+      expect(signedOut.status).toBe(401);
+      expect(await linkStatus(fresh)).toBe("issued");
+
+      expect((await press(who, current)).status).toBe(200);
+      const first = await confirm(who, current);
+      expect(first.status).toBe(200);
+      expect(await first.text()).toContain("One more step");
+      expect(await emailOf(person.user)).toBe(person.email);
+
+      const earlier = await f.issue(
+        { user: person.user, email: person.email },
+        { surface: "staff" },
+      );
+      expect(earlier.answer).toMatchObject({ issued: true });
+
+      expect((await press(who, fresh)).status).toBe(200);
+      const realFetch = globalThis.fetch;
+      let failNext = true;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (
+            failNext &&
+            /\/auth\/v1\/admin\/users\//.test(url) &&
+            (init?.method ?? "GET").toUpperCase() === "PUT"
+          ) {
+            failNext = false;
+            return new Response("{}", { status: 503 });
+          }
+          return realFetch(input, init);
+        },
+      );
+      try {
+        const failed = await confirm(who, fresh);
+        expect(failed.status).toBe(503);
+        expect(await requestStatus(fresh)).toBe("recorded");
+        expect(await emailOf(person.user)).toBe(person.email);
+        const done = await confirm(who, fresh);
+        expect(done.status).toBe(200);
+        expect(await done.text()).toContain("Your sign-in e-mail is changed");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(
+        await sessions(person.user),
+        "the change adds no live session of the login (PR 1's rule)",
+      ).toBe(before);
+      expect(await requestStatus(fresh)).toBe("applied");
+      expect(await emailOf(person.user)).toBe(newEmail);
+      expect(await login(newEmail)).toMatchObject({ confirmed: true });
+      expect(await signsIn(newEmail, person.password)).toBe(true);
+      expect(await signsIn(person.email, person.password)).toBe(false);
+      expect((await f.press(earlier, f.landing())).status).toBe("refused");
+      while (h.tasks.length) await h.tasks.shift()!();
+      const notice = h.sent.filter((mail) => mail.to === person.email);
+      expect(notice.map((mail) => mail.subject)).toContain(
+        "Your sign-in e-mail was changed",
+      );
+      for (const mail of notice.filter(
+        (m) => m.subject === "Your sign-in e-mail was changed",
+      )) {
+        expect(mail.text).not.toMatch(/https?:\/\//);
+        expect(mail.text).not.toContain(newEmail);
+      }
+      expect((await confirm(who, fresh)).status).toBe(410);
+    });
+
+    it("never combines the links of two requests, and a newer request ends the older (D3 rules 1 and 3)", async () => {
+      const person = await staffWithPassword();
+      const who = browser();
+      await signIn(who, person.email, person.password);
+      const older = await requestChange(who, person, address("older"));
+      expect((await press(who, older.current)).status).toBe(200);
+      expect((await confirm(who, older.current)).status).toBe(200);
+      const newer = await requestChange(who, person, address("newer"));
+      expect((await press(who, older.fresh)).status).toBe(410);
+      expect((await press(who, newer.fresh)).status).toBe(200);
+      const halfway = await confirm(who, newer.fresh);
+      expect(await halfway.text()).toContain("One more step");
+      expect(await emailOf(person.user)).toBe(person.email);
+    });
+
+    it("changes nothing, and gives one sentence, when the new address already has a login (D3 rule 4)", async () => {
+      const person = await staffWithPassword();
+      const other = await staffWithPassword();
+      const who = browser();
+      await signIn(who, person.email, person.password);
+      const taken = await requestChange(who, person, other.email);
+      expect((await press(who, taken.current)).status).toBe(200);
+      expect((await confirm(who, taken.current)).status).toBe(200);
+      expect((await press(who, taken.fresh)).status).toBe(200);
+      const answer = await confirm(who, taken.fresh);
+      expect(answer.status).toBe(200);
+      expect(await answer.text()).toContain(
+        "Your sign-in e-mail wasn’t changed",
+      );
+      expect(await emailOf(person.user)).toBe(person.email);
+      expect(await emailOf(other.user)).toBe(other.email);
+      expect(await signsIn(person.email, person.password)).toBe(true);
+    });
+  },
+);

@@ -598,6 +598,26 @@ security and grantees unchanged.
 | `private.posts_review_on_write()`, `private.parties_withhold_posts()`, `private.post_child_tenant()` (triggers)                                                                                               | DEFINER  | `postgres` (owner)                      |
 | `private.ministry_update_mode(uuid, uuid)`, `private.ministry_assignment_withheld(uuid, uuid)`                                                                                                                | INVOKER  | `postgres` (owner)                      |
 
+## Functions added by AL-2680 (WP7 pull request 2b, profile)
+
+`20261130010000_wp7_profile_update_image_nodes.sql` and `20261130010100_wp7_profile_revisions.sql`. Profile revisions and approved profile photos follow the same split: signed-in callers reach `public` wrappers and `authz` helpers; `private` stays owned by `postgres` (granted to `tenant_guard` only where commands need it).
+
+| Function                                                                                                                                      | Security | EXECUTE grantees (exact)                |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.submit_profile_revision(uuid, text, text, text, uuid)`, `tenant_guard.withdraw_own_profile_revision(uuid, uuid)` (own-ministry) | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.review_profile_revision(uuid, uuid, text, text)` (`updates.review`)                                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.submit_profile_revision(uuid, text, text, text, uuid)`, `public.withdraw_own_profile_revision(uuid, uuid)` (wrappers)                 | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.review_profile_revision(uuid, uuid, text, text)` (wrapper)                                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.worker_public_profile(public.missionaries)`, `public.post_author_photo(public.posts)` (computed columns)                              | DEFINER  | `postgres` (owner), `service_role`      |
+| `authz.approved_profile_photo_uses(uuid)`                                                                                                     | DEFINER  | `postgres` (owner), `authenticated`     |
+| `private.lock_profile_party(uuid, uuid)`, `private.approve_profile_revision(uuid, uuid, uuid, uuid)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.approved_worker_profile(uuid, uuid)`                                                                                                 | INVOKER  | `postgres` (owner)                      |
+| `private.withdraw_restricted_profile_revisions()` (trigger function for `parties_withdraw_profile` on `public.parties`)                       | DEFINER  | `postgres` (owner)                      |
+
+`authz.approved_profile_photo_uses(uuid)` is not listed in `docs/security/identity-person-anchor.md` because it does not read `public.profiles` (it joins `media_uses`, `media_assets`, `tenants`, `ministry_profile_revisions`, `missionaries` and `parties`), and `#2256` keeps that file to the exact set of `profiles` readers.
+
+Changed in place, with owner and grantees unchanged: `authz.ministry_update_asset_ids(text, jsonb)` (`20261130010000`, walks `content` arrays from a `type='doc'` root only), `private.worker_public_name_for(uuid, uuid)` (uses approved profile `display_name` and applies `parties.do_not_publish`), `authz.media_asset_candidates(uuid)`, `public.resolve_signed_in_media_access(uuid)` (adds approved profile photos and reviewer/author profile candidates), and `authz.post_comment_author_names(uuid)` (serves only a worker's approved custody photo, never `profiles.avatar_url`).
+
 ## Functions added by AL-2680 (WP7 pull request 2a, images)
 
 `20261129070000_wp7_2a_images.sql`. The helpers a signed-in caller reaches live in `authz`, where `authenticated` holds USAGE and PostgREST serves nothing; `private` stays the command role's.
@@ -901,3 +921,41 @@ longer live, unless its recipient accepted it after the link was issued
 emailed membership invitation of the surface's role
 (`private.live_invitation_expiry`), a registration link only on the donor
 account surface for an address with no confirmed login.
+
+## Functions added by AL-2671 (N4 2c, change of e-mail)
+
+| Function                                                                                                                                    | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                                 | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.issue_address_change(bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.record_address_change(text, text, bytea, bigint, text, uuid)`                                                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.finish_address_change(text, text, bytea, bigint, text, uuid, uuid, boolean)`                                                        | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.login_link_epoch(uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.issue_address_change(uuid, bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.record_address_change(uuid, text, text, bytea, bigint, text, uuid)`                                                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.finish_address_change(uuid, text, text, bytea, bigint, text, uuid, uuid, boolean)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.bound_invitation_admits_link(uuid, uuid, text, text, uuid, timestamptz)`                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.open_address_change(uuid, uuid, text, text, bigint, uuid, uuid)`                                                                   | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.record_address_change_side(uuid, text, uuid, bigint, timestamptz)`                                                                 | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz)`                                                             | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.address_change_admits(uuid, uuid, text)`                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261130030000_n4_2c_change_of_email_and_link_rules.sql` revokes `PUBLIC`,
+`anon`, `authenticated` and `service_role` by name before granting. It replaces
+`public.extend_link_issuance_lease`, the 2b recipient admission
+(`tenant_guard.admit_link_recipient`, which gains the two address-change kinds)
+and the 2b link commands (`issue`, `press`, `redeem`, `seal`, `read`, `open`,
+`stash` and `confirm`) with their signatures,
+owners, security and grantees unchanged. The wrappers take no organization:
+issuance reads it from the verified name's generation, recording and finishing
+from the link's row by its selector. An invitation link records its own
+invitation (`public.protected_action_links.invitation_id`), and every later call
+admits it through `private.bound_invitation_admits_link`; the older
+`tenant_guard.issue_protected_link` no longer issues invitation links. A change
+of address issues two links of one request in `private.login_address_changes`
+(row security forced, no grant to any API role), records each pressed side, and
+marks the request used when both are recorded; no function here sets a login's
+address. `public.login_link_epoch` reads a login's link epoch for
+`service_role`: the request route reads it before its password check, and
+`public.issue_address_change` issues nothing once that epoch has moved.

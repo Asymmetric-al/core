@@ -58,20 +58,19 @@ export interface PublicWorkerUpdate {
  */
 export interface RawMissionaryForPublic {
   id: string;
-  tagline: string | null;
-  bio: string | null;
+  worker_public_name: string | null;
+  worker_public_profile: RawProfileForPublic | null;
   mission_field: string | null;
   location: string | null;
   current_funding: number | null;
   funding_goal: number | null;
-  profile?: RawProfileForPublic | null;
 }
 
 /** Public-safe subset of a joined `Profile` row. */
 export interface RawProfileForPublic {
-  display_name?: string | null;
-  first_name?: string | null;
-  avatar_url?: string | null;
+  tagline: string | null;
+  story: string | null;
+  photo_url: string | null;
 }
 
 /** Minimal raw post row the public update projection accepts. */

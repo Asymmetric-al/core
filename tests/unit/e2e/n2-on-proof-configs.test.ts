@@ -145,6 +145,7 @@ describe("the runner", () => {
     expect(proof).toMatchObject({
       N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
       N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
+      N2_ON_SUPABASE_URL: "http://127.0.0.1:34201",
     });
     expect(Object.values(proof)).not.toContain("sb_secret_local");
   });

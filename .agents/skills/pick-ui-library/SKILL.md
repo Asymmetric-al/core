@@ -58,8 +58,9 @@ A lookup skill. When invoked with a task ("I need toasts", "what should I use fo
 | Unstyled, accessible UI components (dialogs, popovers, menus, selects…) | [base-ui](https://base-ui.com)                                                                                 |
 | Command menus (⌘K palettes)                                             | `@asym/ui` `Command` (`packages/ui/components/shadcn/command.tsx`). Do not add another `cmdk` tree.            |
 | Toasts / notifications                                                  | [Sonner](https://sonner.emilkowal.ski)                                                                         |
+| Drawers / bottom sheets                                                 | [Base UI Drawer](https://base-ui.com/react/components/drawer)                                                  |
 | OTP / verification code inputs                                          | `@asym/ui` `InputOTP` (`packages/ui/components/shadcn/input-otp.tsx`). Do not add another `input-otp` package. |
-| Customizable GUIs / control panels                                      | [Leva](https://github.com/pmndrs/leva) — [dialkit](https://joshpuckett.me/dialkit) is an alternative           |
+| Customizable GUIs / control panels                                      | [Leva](https://github.com/pmndrs/leva)                                                                         |
 
 ### Motion & visuals
 
@@ -69,7 +70,7 @@ A lookup skill. When invoked with a task ("I need toasts", "what should I use fo
 | Animating numbers (counters, prices, stats)                        | [NumberFlow](https://number-flow.barvian.me) |
 | Animated text components                                           | [torph](https://torph.lochie.me/)            |
 | 3D globes                                                          | [Cobe](https://cobe.vercel.app)              |
-| Dynamic OG images (HTML/CSS → SVG/PNG)                             | [Satori](https://github.com/vercel/satori)   |
+| Dynamic OG images (HTML/CSS → SVG)                                 | [Satori](https://github.com/vercel/satori)   |
 | Syntax highlighting                                                | [shiki](https://shiki.style)                 |
 
 Reach for motion when you need springs, layout animations, exit animations, or gesture-driven values. A simple hover or fade doesn't need it — plain CSS transitions are the right tool there.

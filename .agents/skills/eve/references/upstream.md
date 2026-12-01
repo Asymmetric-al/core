@@ -3,8 +3,8 @@ source_name: vercel/eve
 source_url: https://github.com/vercel/eve
 source_type: github
 upstream_path: skills/eve/SKILL.md
-skills_lock_hash: 35a7c82f96e20871ff91e9a3a0054ac110f341d35050ed72cd79f441fb9be8a6
-last_reviewed: 2026-09-16
+skills_lock_hash: d61bb9d3bedc5a49b97983157983d4169e80a0026e801cd145d59d5d6b0b5362
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: eve
