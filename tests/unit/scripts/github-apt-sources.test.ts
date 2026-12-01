@@ -856,5 +856,98 @@ describeLinux(
       expect(warningLines[0]).not.toContain("ci-user");
       expect(warningLines[0]).not.toContain("/private/apt");
     });
+
+    it.each([
+      [
+        "install-canvas-deps.sh",
+        "deb822 PPA file",
+        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.sources",
+        "Types: deb\nURIs: https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg\n",
+      ],
+      [
+        "install-canvas-deps.sh",
+        "one-line PPA file",
+        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.list",
+        "deb [signed-by=/etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg] https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu noble main\n",
+      ],
+      [
+        "install-postgresql-client.sh",
+        "deb822 PPA file",
+        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.sources",
+        "Types: deb\nURIs: https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg\n",
+      ],
+      [
+        "install-postgresql-client.sh",
+        "one-line PPA file",
+        "sources.list.d/ubuntu-toolchain-r-ubuntu-test-noble.list",
+        "deb [signed-by=/etc/apt/keyrings/ubuntu-toolchain-r-ppa.gpg] https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu noble main\n",
+      ],
+    ] as const)(
+      "%s warns, exits 0, and installs when a third-party %s whose name starts with ubuntu fails",
+      (script, _label, filePath, fileContents) => {
+        const fixture = aptFixture({
+          ...runnerImageAptFiles,
+          [filePath]: fileContents,
+        });
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["ppa.launchpadcontent.net"],
+        });
+
+        expect({
+          status: result.status,
+          updateCount: result.updateUris.length,
+          installCount: result.installUris.length,
+          warnsUnrelated: result.stderr.includes(
+            "Warning: apt-get update reported failure(s) only for unrelated source(s) (https://ppa.launchpadcontent.net); Ubuntu indexes refreshed",
+          ),
+        }).toEqual({
+          status: 0,
+          updateCount: 1,
+          installCount: 1,
+          warnsUnrelated: true,
+        });
+      },
+    );
+
+    it.each([
+      [
+        "sources.list",
+        "deb https://regional.mirror.example/ubuntu noble main\n",
+      ],
+      [
+        "sources.list.d/ubuntu.list",
+        "deb https://regional.mirror.example/ubuntu noble main\n",
+      ],
+      [
+        "sources.list.d/ubuntu.sources",
+        "Types: deb\nURIs: https://regional.mirror.example/ubuntu\nSuites: noble\nComponents: main\n",
+      ],
+      [
+        "sources.list.d/custom-mirror.sources",
+        "Types: deb\nURIs: https://regional.mirror.example/ubuntu\nSuites: noble\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
+      ],
+    ] as const)(
+      "still treats %s as an Ubuntu source when its regional mirror fails",
+      (filePath, fileContents) => {
+        const fixture = aptFixture({
+          [filePath]: fileContents,
+        });
+        const result = fixture.run({
+          script: "prepare-apt.sh",
+          unreachableHosts: ["regional.mirror.example"],
+        });
+
+        expect({
+          status: result.status,
+          updateCount: result.updateUris.length,
+          warnsUnrelated: result.stderr.includes("unrelated source(s)"),
+        }).toEqual({
+          status: 100,
+          updateCount: 2,
+          warnsUnrelated: false,
+        });
+      },
+    );
   },
 );
