@@ -60,8 +60,6 @@ export const OPERATOR_MFA_MESSAGES = {
     "Two-step sign-in is switched off for this project. Ask the release owner to switch on TOTP.",
   tooMany:
     "This account has the most authenticators allowed. Remove one first.",
-  lastFactor:
-    "Keep at least one authenticator. Add another before you remove this one.",
   nameConflict: "Try again in a minute.",
   rejected:
     "A security check refused this code. Wait a few minutes, then enter a new code. If it happens again, ask the release owner.",

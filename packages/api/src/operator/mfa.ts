@@ -132,8 +132,7 @@ function refusal(status: number, message: string): Response {
 const higherLevelRequired = () =>
   noStoreJson(operatorMfaFailure({ code: "insufficient_aal" }), 403);
 const unknownFactor = () => refusal(404, OPERATOR_MFA_MESSAGES.generic);
-const keepOneFactor = () => refusal(409, OPERATOR_MFA_MESSAGES.lastFactor);
-const anotherChangeRunning = () => refusal(409, OPERATOR_MFA_MESSAGES.generic);
+const keepOneFactor = () => refusal(409, OPERATOR_MFA_MESSAGES.generic);
 const factorsUnavailable = () => noStoreJson(operatorMfaFailure(null), 503);
 
 async function removeVerifiedFactor(
@@ -149,7 +148,7 @@ async function removeVerifiedFactor(
     console.error("[operator] mfa_lease_unavailable");
     return factorsUnavailable();
   }
-  if (!lease) return anotherChangeRunning();
+  if (!lease) return keepOneFactor();
   try {
     const current = await readFactors(operator.client);
     if (!current) return factorsUnavailable();
