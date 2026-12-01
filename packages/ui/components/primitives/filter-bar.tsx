@@ -19,6 +19,7 @@ interface FilterBarProps {
     onChange: (value: string) => void;
     placeholder?: string;
     label?: string;
+    inputRef?: React.RefObject<HTMLInputElement | null>;
   };
   filters?: React.ReactNode;
   activeFilters?: {
@@ -41,7 +42,8 @@ export function FilterBar({
   className,
 }: FilterBarProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
-  const searchRef = React.useRef<HTMLInputElement | null>(null);
+  const fallbackSearchRef = React.useRef<HTMLInputElement | null>(null);
+  const searchRef = search?.inputRef ?? fallbackSearchRef;
   const chipsRef = React.useRef<HTMLDivElement | null>(null);
   // Removing a chip (or Clear all) unmounts the focused button. Once the
   // filters update, move focus to the next chip's remove control, else the
@@ -57,7 +59,7 @@ export function FilterBar({
       ) ?? [];
     const next = removeButtons[Math.min(index, removeButtons.length - 1)];
     (next ?? searchRef.current ?? rootRef.current)?.focus();
-  }, [activeFilters, search?.value]);
+  }, [activeFilters, search?.value, searchRef]);
 
   return (
     <div
