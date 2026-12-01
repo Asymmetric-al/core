@@ -1,10 +1,14 @@
+\set ON_ERROR_STOP on
 -- AL-2681 (WP8b pull request 1): the Down of 20261201030000_wp8b_contract.sql.
 --
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this one is never applied by it. An operator's last resort, only after
 -- the build of the release before is back and only while 20261201030000 is
 -- the newest migration applied: run this file as written, in one psql
--- session, as postgres.
+-- session, as postgres:
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201030000_wp8b_contract.sql
+-- The file sets ON_ERROR_STOP itself too: a refusal or any error ends psql at
+-- once with a non-zero status, and nothing after it runs.
 --
 -- It refuses (wp8b_contract_down_refused, 55000) when a later migration is
 -- in the ledger, or when private.wp8b_contract_down is missing. Otherwise, in
@@ -13,8 +17,12 @@
 -- owner and privileges (no role gains EXECUTE); the two donor keys as they
 -- were; the privileges on public.donations (table and columns) and on
 -- public.stripe_raw_events exactly. It removes the seal, the outbox's gift
--- key and its index, and the record. The catch-up's links and their audit
--- rows stay, as people may already have signed in through them.
+-- key and its index, the legacy outbox freeze, and the record, and deletes
+-- 20261201030000 from supabase_migrations.schema_migrations in the same
+-- transaction, so the ledger agrees with the schema and the next release
+-- counts the version as pending and applies it again. The catch-up's links
+-- and their audit rows stay, as people may already have signed in through
+-- them.
 --
 -- Locks, under the Up's rule: it never waits for a lock while it holds one.
 -- It takes public.donation_saga_outbox, public.donations,
@@ -85,6 +93,10 @@ DROP INDEX public.donations_tenant_id_id_key;
 DROP TRIGGER stripe_raw_events_sealed ON public.stripe_raw_events;
 DROP TRIGGER stripe_raw_events_no_truncate ON public.stripe_raw_events;
 DROP FUNCTION private.stripe_raw_events_sealed();
+
+DROP TRIGGER donation_saga_outbox_legacy_frozen ON public.donation_saga_outbox;
+DROP TRIGGER donation_saga_outbox_legacy_no_truncate ON public.donation_saga_outbox;
+DROP FUNCTION private.donation_saga_outbox_legacy_frozen();
 
 DO $restore$
 DECLARE
@@ -212,6 +224,14 @@ END;
 $restore$;
 
 DROP TABLE private.wp8b_contract_down;
+
+DO $ledger$
+BEGIN
+  IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version = ''20261201030000''';
+  END IF;
+END
+$ledger$;
 
 COMMIT;
 

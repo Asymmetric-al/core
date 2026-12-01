@@ -94,14 +94,19 @@
 --
 -- Down, an operator's last resort, only after the build of the release
 -- before is back and only while this is the newest migration applied: run
--- supabase/migrations/rollback_20261201030000_wp8b_contract.sql as written,
--- in one psql session. It refuses when a later migration is applied, and
--- restores each dropped and replaced function with the same definition,
--- owner and privileges, the two donor keys and the privileges on
--- public.donations and public.stripe_raw_events exactly as
--- private.wp8b_contract_down recorded them; it removes the seal, the
--- outbox's gift key and its index, and the record. The catch-up's links and
--- their audit rows stay.
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201030000_wp8b_contract.sql
+-- once, in one session. The file also sets ON_ERROR_STOP itself, so a
+-- refusal or any error ends psql with a non-zero status and nothing after it
+-- runs. Under the same lock rule as this file, it locks
+-- supabase_migrations.schema_migrations EXCLUSIVE before it reads it, refuses
+-- when a later version is there, and in the same transaction restores each
+-- dropped and replaced function with the same definition, owner and
+-- privileges, the two donor keys and the privileges on public.donations and
+-- public.stripe_raw_events exactly as private.wp8b_contract_down recorded
+-- them; removes the seal, the outbox's gift key and its index, the legacy
+-- outbox freeze and the record; and deletes this version's ledger row, so the
+-- next release counts 20261201030000 as pending and applies it again. The
+-- catch-up's links and their audit rows stay.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
