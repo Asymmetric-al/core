@@ -28,12 +28,21 @@ export type GivingWorld = {
   tenants: { A: string; B: string };
   hosts: { siteA: string; homeA: string; siteB: string };
   sites: { siteA: string; homeA: string; siteB: string };
-  funds: { A1: string; A2: string; B1: string };
+  funds: {
+    A1: string;
+    A2: string;
+    B1: string;
+    hidden: string;
+    closed: string;
+    feeCover: string;
+    unsafeName: string;
+  };
   workers: { named: string; unpublished: string };
   accounts: GivingAccounts;
 };
 
 export const JOURNEY_WORKER_ALIAS = "Field Team North";
+export const JOURNEY_INTERNAL_FUND_NOTE = "Internal staff note never shown";
 
 const PROOFS =
   "control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at";
@@ -53,10 +62,11 @@ async function entityWithAccount(
   tenant: string,
   name: string,
   account: string,
-): Promise<{ entity: string; fund: string }> {
+): Promise<{ entity: string; fund: string; feeCover: string }> {
   const entity = randomUUID();
   const intent = randomUUID();
   const fund = randomUUID();
+  const feeCover = randomUUID();
   await db.query(
     `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
      VALUES ($1, $2, $3, 'US', 'usd', $3 || ' Inc.')`,
@@ -84,16 +94,16 @@ async function entityWithAccount(
     [tenant, entity, account, intent],
   );
   await db.query(
-    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility)
-     VALUES ($1, $2, $3, $4 || ' fund', 'direct_link_only')`,
-    [fund, tenant, entity, name],
+    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, description, public_visibility)
+     VALUES ($1, $2, $3, $4 || ' fund', $5, 'direct_link_only')`,
+    [fund, tenant, entity, name, JOURNEY_INTERNAL_FUND_NOTE],
   );
   await db.query(
-    `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
-     VALUES ($1, $2, 'Fee cover', 'fee_cover')`,
-    [tenant, entity],
+    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, system_purpose)
+     VALUES ($1, $2, $3, 'Fee cover', 'fee_cover')`,
+    [feeCover, tenant, entity],
   );
-  return { entity, fund };
+  return { entity, fund, feeCover };
 }
 
 async function workerOf(
@@ -169,6 +179,23 @@ export async function createGivingWorld(
     const a1 = await entityWithAccount(db, tenants.A, "Entity A1", accounts.A1);
     const a2 = await entityWithAccount(db, tenants.A, "Entity A2", accounts.A2);
     const b1 = await entityWithAccount(db, tenants.B, "Entity B1", accounts.B1);
+    const hiddenFund = randomUUID();
+    const closedFund = randomUUID();
+    const unsafeNameFund = randomUUID();
+    await db.query(
+      `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility, is_active)
+       VALUES ($1, $4, $5, 'Hidden Internal Fund', 'hidden', true),
+              ($2, $4, $5, 'Closed Legacy Fund', 'listed', false),
+              ($3, $4, $5, $6, 'direct_link_only', true)`,
+      [
+        hiddenFund,
+        closedFund,
+        unsafeNameFund,
+        tenants.A,
+        a1.entity,
+        "Unsafe\u202EFund",
+      ],
+    );
     const workers = {
       named: await workerOf(
         db,
@@ -219,7 +246,15 @@ export async function createGivingWorld(
       tenants,
       hosts,
       sites: { siteA, homeA, siteB },
-      funds: { A1: a1.fund, A2: a2.fund, B1: b1.fund },
+      funds: {
+        A1: a1.fund,
+        A2: a2.fund,
+        B1: b1.fund,
+        hidden: hiddenFund,
+        closed: closedFund,
+        feeCover: a1.feeCover,
+        unsafeName: unsafeNameFund,
+      },
       workers,
       accounts,
     };
