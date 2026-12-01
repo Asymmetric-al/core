@@ -338,14 +338,31 @@ export async function verifyCode(
   code: string,
   client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
+  return (await judgeCode(factorId, code, client)).outcome;
+}
+
+export interface JudgedCode {
+  outcome: { ok: true } | OperatorMfaFailure;
+  judged: boolean;
+}
+
+export async function judgeCode(
+  factorId: string,
+  code: string,
+  client: OperatorMfaClient,
+): Promise<JudgedCode> {
   try {
     const { error } = await client.auth.mfa.challengeAndVerify({
       factorId,
       code,
     });
-    return error ? operatorMfaFailure(error) : { ok: true };
+    if (!error) return { outcome: { ok: true }, judged: true };
+    const status = error.status;
+    const unjudged =
+      typeof status === "number" && (status === 0 || status >= 500);
+    return { outcome: operatorMfaFailure(error), judged: !unjudged };
   } catch {
-    return operatorMfaFailure(null);
+    return { outcome: operatorMfaFailure(null), judged: false };
   }
 }
 

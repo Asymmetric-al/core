@@ -4,7 +4,7 @@ import {
   readFactorState,
   removeFactor,
   startEnrolment,
-  verifyCode,
+  judgeCode,
   type OperatorMfaClient,
   type OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
@@ -201,18 +201,17 @@ export async function verifyPOST(request: Request) {
   if (!reservation)
     return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
 
-  const result = await verifyCode(body.factorId, body.code, operator.client);
-  if (result.ok) {
+  const { outcome, judged } = await judgeCode(
+    body.factorId,
+    body.code,
+    operator.client,
+  );
+  if (outcome.ok) {
     await giveBack(reservation, { cleared: true });
-    return noStoreJson(result);
+    return noStoreJson(outcome);
   }
-  if (
-    !result.mismatch &&
-    !result.reread &&
-    result.message === operatorMfaFailure(null).message
-  )
-    await giveBack(reservation, { cleared: false });
-  return noStoreJson(result);
+  if (!judged) await giveBack(reservation, { cleared: false });
+  return noStoreJson(outcome);
 }
 
 export async function removePOST(request: Request) {
