@@ -461,10 +461,14 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     account's own events move a binding. It locks the account and stamps
     `reconciled_at` as its first write, whatever its outcome (a failed
     provider read is handed over as `read_failed`, stamped and opens
-    nothing), and the due work orders accounts by it, never read first:
-    every account is read again within ceil(N / limit) ticks, a failing
-    read goes to the back, and two reconciliations of one account open one
-    task (fix round F5).
+    nothing; a refusal for the account itself, `account_invalid`, is handed
+    over as access lost and opens one drift task), and the due work orders
+    accounts by it, never read first. Within the schedule's budget every
+    account is read again within ceil(N / limit) ticks; an account the
+    budget does not reach is not reconciled or stamped and keeps its place
+    at the front (WP8c pull request 1, issue 2857 item 28), a failing read
+    goes to the back, and two reconciliations of one account open one task
+    (fix round F5).
 56. **`donations.tenant_id` is NOT NULL behind its migration's count gate
     (W8-R16, record line 964):** it refuses with the count and changes
     nothing while a gift has no organization; the database's three writers

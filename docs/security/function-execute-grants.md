@@ -987,6 +987,26 @@ and `service_role` by name before granting. Every new human command opens with
 `tenant_guard.begin_human_command`, requires `READ COMMITTED`, re-checks the locked
 assignment, and writes SHA-256 digest-only `crm_command_logs` rows.
 
+## Functions added or changed by AL-2681 (WP8c, pull request 1)
+
+| Function                                                    | Security | EXECUTE grantees (exact)               |
+| ----------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.compare_provider_payments(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.compare_provider_payments(uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261201000000_wp8c1_payment_comparison_and_drift.sql` adds the comparison:
+the guard function enters the account's organization first, locks the account,
+refuses a live account or payment (`22023 live_mode_refused`) and a malformed
+page, and stores at most one open reconciliation case and one task for each
+PaymentIntent and kind; it writes no money row. The wrapper answers
+`unknown_anchor` for an account it cannot find. The migration also replaces
+`tenant_guard.reconcile_payment_account` (an access-lost reading is drift; it
+answers the account's payments cursor) and `20261201000100_wp8c1_fourth_decline.sql`
+replaces `tenant_guard.money_apply_payment_event` and, as its owner,
+`tenant_guard.begin_line_gift` (a replay answers `unconfirmed` rather than
+`closed` while a closed gift's PaymentIntent may still be paid), each with its
+owner, security and grantees unchanged.
+
 ## Functions added by AL-2676 (N5 pull request 1, domain onboarding and proofs)
 
 | Function                                                                                      | Security | EXECUTE grantees (exact)                |
