@@ -345,6 +345,247 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
   }, 120_000);
 });
 
+describe("AL-2671 issue 2874 item 32 addendum A1: an external that failed stays failed for every entry that reaches it", () => {
+  it("fails a later importer though an earlier consumer caught the throw, and fails every consumer when none catches it", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "caught.ts":
+        'try {\n  require("dual-fixture");\n} catch {\n  console.error("caught");\n}\nexport const caught = true;\n',
+      "uncaught.ts":
+        'const value = require("dual-fixture");\nexport const uncaught = value;\n',
+      "imported.ts":
+        'import dual from "dual-fixture";\nexport const imported = dual;\n',
+      ...DUAL_REQUIRES_ESM,
+    });
+    const caught = loadFixture(
+      root,
+      [
+        { name: "caught", file: path.join(root, "caught.ts") },
+        { name: "imported", file: path.join(root, "imported.ts") },
+      ],
+      ["dual-fixture"],
+    );
+    expect(caught.loaded).toEqual(["caught"]);
+    expect(caught.failures).toEqual([
+      expect.objectContaining({ name: "imported", code: "ERR_REQUIRE_ESM" }),
+    ]);
+    const uncaught = loadFixture(
+      root,
+      [
+        { name: "uncaught", file: path.join(root, "uncaught.ts") },
+        { name: "imported", file: path.join(root, "imported.ts") },
+      ],
+      ["dual-fixture"],
+    );
+    expect(uncaught.loaded).toEqual([]);
+    expect(uncaught.failures.map((failure) => failure.name)).toEqual([
+      "uncaught",
+      "imported",
+    ]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external's own value", () => {
+  it("gives a default import the very object hosting gives, a namespace import the external's own names, and loads a JSON import", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "values.ts": [
+        'import Foo from "class-fixture";',
+        'import table from "map-fixture";',
+        'import plain from "plain-fixture";',
+        'import Make from "babel-fixture";',
+        'import data from "json-fixture/data.json";',
+        'import * as ns from "ns-fixture";',
+        'import * as plainNs from "plain-fixture";',
+        "const check = (ok: boolean, what: string) => {",
+        "  if (!ok) throw new Error(what);",
+        "};",
+        'check(new Foo().method() === 1, "a class default lost its prototype");',
+        'check(new Foo() instanceof Foo, "instanceof failed on a class default");',
+        'check(table instanceof Map && table.get(1) === 2, "a Map default lost its slots");',
+        'check(Object.keys(plain).join() === "a,b", "a plain default lost its keys");',
+        'check(JSON.stringify({ ...plain }) === \'{"a":1,"b":2}\', "a spread lost its keys");',
+        'check(Make.tag === "fn", "the default\'s own tag was shadowed");',
+        'check(data.answer === 42, "the JSON import did not load");',
+        'check(Object.keys(ns).sort().join() === "default,tag", `the namespace has ${Object.keys(ns).sort().join()}`);',
+        'check(Object.keys(plainNs).sort().join() === "a,b,default", `the plain namespace has ${Object.keys(plainNs).sort().join()}`);',
+        "export const checked = true;",
+        "",
+      ].join("\n"),
+      "node_modules/class-fixture/package.json": JSON.stringify({
+        name: "class-fixture",
+        main: "./index.js",
+      }),
+      "node_modules/class-fixture/index.js":
+        "class Foo {\n  method() {\n    return 1;\n  }\n}\nmodule.exports = Foo;\n",
+      "node_modules/map-fixture/package.json": JSON.stringify({
+        name: "map-fixture",
+        main: "./index.js",
+      }),
+      "node_modules/map-fixture/index.js":
+        "module.exports = new Map([[1, 2]]);\n",
+      "node_modules/plain-fixture/package.json": JSON.stringify({
+        name: "plain-fixture",
+        main: "./index.js",
+      }),
+      "node_modules/plain-fixture/index.js":
+        "module.exports = { a: 1, b: 2 };\n",
+      "node_modules/babel-fixture/package.json": JSON.stringify({
+        name: "babel-fixture",
+        main: "./index.js",
+      }),
+      "node_modules/babel-fixture/index.js":
+        'Object.defineProperty(exports, "__esModule", { value: true });\nfunction Make() {\n  return 1;\n}\nMake.tag = "fn";\nexports.default = Make;\nexports.tag = "exports";\n',
+      "node_modules/json-fixture/package.json": JSON.stringify({
+        name: "json-fixture",
+        type: "module",
+        exports: { "./data.json": "./data.json" },
+      }),
+      "node_modules/json-fixture/data.json": '{ "answer": 42 }\n',
+      "node_modules/ns-fixture/package.json": JSON.stringify({
+        name: "ns-fixture",
+        type: "module",
+        exports: "./index.js",
+      }),
+      "node_modules/ns-fixture/index.js":
+        'export default function Fn() {}\nexport const tag = "tag";\n',
+    });
+    const outcome = loadFixture(
+      root,
+      [{ name: "values", file: path.join(root, "values.ts") }],
+      [
+        "class-fixture",
+        "map-fixture",
+        "plain-fixture",
+        "babel-fixture",
+        "json-fixture",
+        "ns-fixture",
+      ],
+    );
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.loaded).toEqual(["values"]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 addendum A3: a bundled require() of an external is a require()", () => {
+  it("fails a bundled CommonJS module that requires an ES-module-only external, and imports that external for an import", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "cjs-caller.cjs": 'module.exports = require("esm-only-fixture");\n',
+      "required.ts":
+        'import caller from "./cjs-caller.cjs";\nexport const required = caller;\n',
+      "imported.ts":
+        'import esm from "esm-only-fixture";\nexport const imported = esm;\n',
+      ...ESM_ONLY,
+    });
+    const outcome = loadFixture(
+      root,
+      [
+        { name: "required", file: path.join(root, "required.ts") },
+        { name: "imported", file: path.join(root, "imported.ts") },
+      ],
+      ["esm-only-fixture"],
+    );
+    expect(outcome.loaded).toEqual(["imported"]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({ name: "required", code: "ERR_REQUIRE_ESM" }),
+    ]);
+  }, 120_000);
+});
+
+const EXTERNALS_OR_ERROR = `
+const { hostingExternals } = await import(process.env.GATE);
+try {
+  const found = await hostingExternals(process.env.FIXTURE, JSON.parse(process.env.APPS));
+  process.stdout.write(JSON.stringify({ externals: [...found].sort() }));
+} catch (error) {
+  process.stdout.write(JSON.stringify({ error: String(error?.message ?? error) }));
+}
+`;
+
+describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is read whole, or the gate fails", () => {
+  it("fails, naming the app, on a list it cannot read as plain string literals", () => {
+    const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/spread/next.config.ts":
+        'const extra = ["hidden-external"];\nconst nextConfig = {\n  serverExternalPackages: [...extra],\n};\n\nexport default nextConfig;\n',
+    });
+    expect(
+      inBun(EXTERNALS_OR_ERROR, {
+        FIXTURE: root,
+        APPS: JSON.stringify(["spread"]),
+      }),
+    ).toEqual({
+      error: expect.stringMatching(
+        /apps\/spread\/next\.config\.ts.*serverExternalPackages.*plain list of string literals/,
+      ),
+    });
+  }, 120_000);
+
+  it("ignores the word in a comment and reads the list", () => {
+    const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/commented/next.config.ts":
+        '// serverExternalPackages are listed below\nconst nextConfig = {\n  /* serverExternalPackages: [...nothing] */\n  serverExternalPackages: ["listed-external"],\n};\n\nexport default nextConfig;\n',
+    });
+    expect(
+      inBun(EXTERNALS_OR_ERROR, {
+        FIXTURE: root,
+        APPS: JSON.stringify(["commented"]),
+      }),
+    ).toEqual({
+      externals: ["listed-external", "next", "react", "react-dom"],
+    });
+  }, 120_000);
+});
+
+const LOAD_WITH_LIMIT = `
+const { loadServerEntries } = await import(process.env.GATE);
+const started = Date.now();
+const outcome = await loadServerEntries({
+  node: process.env.NODE_BINARY,
+  root: process.env.FIXTURE,
+  entries: JSON.parse(process.env.ENTRIES),
+  externals: new Set(),
+  limit: Number(process.env.LIMIT),
+});
+process.stdout.write(JSON.stringify({ ...outcome, seconds: (Date.now() - started) / 1000 }));
+`;
+
+describe("AL-2671 issue 2874 item 32 addendum A6: the loader has a time limit", () => {
+  it("fails an entry that does not finish loading within the limit, by its name, instead of waiting for it", () => {
+    const root = fixture({
+      "quick.ts": "export const quick = true;\n",
+      "slow.ts":
+        "await new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n",
+    });
+    const answer = inBun(LOAD_WITH_LIMIT, {
+      FIXTURE: root,
+      ENTRIES: JSON.stringify([
+        { name: "quick", file: path.join(root, "quick.ts"), problem: null },
+        { name: "slow", file: path.join(root, "slow.ts"), problem: null },
+      ]),
+      LIMIT: "5000",
+    });
+    const outcome = outcomeOf(answer);
+    expect(outcome.loaded).toEqual(["quick"]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({
+        name: "slow",
+        code: "LOAD_TIMEOUT",
+        message: expect.stringContaining("slow"),
+      }),
+    ]);
+    expect(
+      typeof answer === "object" &&
+        answer !== null &&
+        "seconds" in answer &&
+        typeof answer.seconds === "number" &&
+        answer.seconds < 25,
+    ).toBe(true);
+  }, 120_000);
+});
+
 describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production", () => {
   it("fails an entry that throws at load only under production, and gives an entry a placeholder made for the run where it needs one only to load", () => {
     const root = fixture({
