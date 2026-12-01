@@ -8,6 +8,8 @@ import { requestOrigin } from "@asym/auth/request-headers";
 import { clearedWebStudioCookie } from "@asym/auth/web-studio";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import {
+  SESSION_CACHE_HEADERS,
+  sessionCookieClears,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
@@ -70,17 +72,26 @@ function createAuthClient(request: Request) {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
-    return { supabase: null, pendingCookies, pendingHeaders };
+    return { supabase: null, settle: null, pendingCookies, pendingHeaders };
   }
 
   const policy = sessionCookiePolicyForRequest(request);
   if (!policy) {
-    return { supabase: null, pendingCookies, pendingHeaders };
+    return { supabase: null, settle: null, pendingCookies, pendingHeaders };
   }
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
+  const currentCookies = () => {
+    const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
+    for (const cookie of pendingCookies) {
+      if (!cookie.value || cookie.options?.maxAge === 0)
+        jar.delete(cookie.name);
+      else jar.set(cookie.name, cookie.value);
+    }
+    return [...jar].map(([name, value]) => ({ name, value }));
+  };
 
   const session = sessionCookieClient(policy, {
-    getAll: () => requestCookies,
+    getAll: currentCookies,
     setAll(cookiesToSet, cacheHeaders) {
       Object.entries(cacheHeaders).forEach(([name, value]) => {
         pendingHeaders.set(name, value);
@@ -96,7 +107,7 @@ function createAuthClient(request: Request) {
   });
   const supabase = createServerClient(url, key, session.options);
 
-  return { supabase, pendingCookies, pendingHeaders };
+  return { supabase, settle: session.settle, pendingCookies, pendingHeaders };
 }
 
 function parseOrigin(value: string | null) {
@@ -164,8 +175,17 @@ function clearSharedWebStudioCookieWhenUnderPaths(response: NextResponse) {
 
 function noStoreJson(body: unknown, init?: ResponseInit) {
   const response = NextResponse.json(body, init);
-  response.headers.set("Cache-Control", "no-store");
+  for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS))
+    response.headers.set(name, value);
   return response;
+}
+
+function clearSessionCookies(request: Request, response: NextResponse) {
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) return;
+  const present = parseCookieHeader(request.headers.get("cookie"));
+  for (const { name, value, options } of sessionCookieClears(policy, present))
+    response.cookies.set(name, value, options);
 }
 
 /**
@@ -194,13 +214,14 @@ export async function POST(request: Request) {
         sameSite: "lax",
       });
     }
+    clearSessionCookies(request, response);
     clearSharedWebStudioCookieWhenUnderPaths(response);
     return markSharedOriginSessionChange(response);
   }
 
-  const { supabase, pendingCookies, pendingHeaders } =
+  const { supabase, settle, pendingCookies, pendingHeaders } =
     createAuthClient(request);
-  if (!supabase) {
+  if (!supabase || !settle) {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
@@ -215,6 +236,7 @@ export async function POST(request: Request) {
     );
   }
 
+  await settle();
   const response = noStoreJson({ ok: true }, { headers: pendingHeaders });
   pendingCookies.forEach((cookie) => {
     response.cookies.set(

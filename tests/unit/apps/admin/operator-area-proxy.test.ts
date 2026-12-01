@@ -97,6 +97,7 @@ const OPS = "ops.example:3130";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const PROTECTED_CACHE = "private, no-store, no-transform, max-age=0";
+const SESSION_CACHE = "private, no-cache, no-store, must-revalidate, max-age=0";
 const AREA_ONLY = [
   "cdn-cache-control",
   "vercel-cdn-cache-control",
@@ -310,25 +311,25 @@ describe.each(MODES)(
       );
     });
 
-    it("sends an anonymous visitor on a listed host to sign-in, on the request's own origin, private and uncached", async () => {
+    it("sends an anonymous visitor on a listed host to sign-in, on the request's own origin, private and uncached (D-18, fix round 1, R6: the cookie module's one cache header)", async () => {
       const response = await proxy(request(mode, "/operator/anything"));
       expect(response.status).toBe(307);
       expect(response.headers.get("location")).toBe(
         `http://${OPS}${mode.base}/login?next=%2Foperator`,
       );
-      expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(response.headers.get("cache-control")).toBe(SESSION_CACHE);
       expectNoAreaHeaders(response);
       expect(state.rpcCalls).not.toContain("caller_is_platform_operator");
     });
 
-    it("keeps the cookies a refresh wrote on the sign-in redirect", async () => {
+    it("keeps the cookies a refresh wrote on the sign-in redirect (D-18, fix round 1, R6: the cookie module's one cache header)", async () => {
       state.refresh = true;
       const response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(307);
       expect(response.headers.get("set-cookie")).toContain(
         "sb-test-auth-token=rotated-session",
       );
-      expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(response.headers.get("cache-control")).toBe(SESSION_CACHE);
     });
 
     it.each(["/operator", "/operator/zzz", "/%6Fperator"])(
@@ -521,11 +522,11 @@ describe.each(MODES)(
       },
     );
 
-    it("answers a signed-out request 401, uncached, and never a redirect to sign-in", async () => {
+    it("answers a signed-out request 401, uncached, and never a redirect to sign-in (D-18, fix round 1, R6: the cookie module's one cache header)", async () => {
       const response = await proxy(request(mode, "/api/operator/mfa"));
       expect(response.status).toBe(401);
       expect(response.headers.get("location")).toBeNull();
-      expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(response.headers.get("cache-control")).toBe(SESSION_CACHE);
     });
 
     it("refuses an unlisted host before any session read", async () => {

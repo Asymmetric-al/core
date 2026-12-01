@@ -1,5 +1,6 @@
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import {
+  SESSION_CACHE_CONTROL,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
@@ -165,7 +166,7 @@ function signInRedirect(request: NextRequest, refresh: Refresh): NextResponse {
   );
   target.searchParams.set("next", OPERATOR_AREA_ROOT);
   const response = withRefresh(NextResponse.redirect(target, 307), refresh);
-  response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
+  response.headers.set("Cache-Control", SESSION_CACHE_CONTROL);
   return response;
 }
 
@@ -185,6 +186,10 @@ function emptyRefresh(): Refresh {
 }
 
 function sessionClient(request: NextRequest, refresh: Refresh) {
+  return sessionFor(request, refresh)?.supabase ?? null;
+}
+
+function sessionFor(request: NextRequest, refresh: Refresh) {
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) {
     logOnce(
@@ -195,31 +200,31 @@ function sessionClient(request: NextRequest, refresh: Refresh) {
   }
   const policy = sessionCookiePolicyForRequest(request, { url });
   if (!policy) return null;
-  return createServerClient(
-    url,
-    key,
-    sessionCookieClient(policy, {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet, cacheHeaders) {
-        for (const cookie of cookiesToSet) {
-          request.cookies.set(cookie.name, cookie.value);
-          refresh.cookies.push(cookie);
-        }
-        for (const [name, value] of Object.entries(cacheHeaders)) {
-          refresh.headers.set(name, value);
-        }
-      },
-    }).options,
-  );
+  const session = sessionCookieClient(policy, {
+    getAll() {
+      return request.cookies.getAll();
+    },
+    setAll(cookiesToSet, cacheHeaders) {
+      for (const cookie of cookiesToSet) {
+        request.cookies.set(cookie.name, cookie.value);
+        refresh.cookies.push(cookie);
+      }
+      for (const [name, value] of Object.entries(cacheHeaders)) {
+        refresh.headers.set(name, value);
+      }
+    },
+  });
+  return {
+    supabase: createServerClient(url, key, session.options),
+    settle: session.settle,
+  };
 }
 
 function apiUnauthorized(refresh: Refresh): NextResponse {
   return withRefresh(
     NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: { "Cache-Control": AREA_CACHE_CONTROL } },
+      { status: 401, headers: { "Cache-Control": SESSION_CACHE_CONTROL } },
     ),
     refresh,
   );
@@ -276,12 +281,14 @@ export async function admitOperatorArea(
 
   const refresh = emptyRefresh();
   try {
-    const supabase = sessionClient(request, refresh);
-    if (!supabase) return unavailable();
+    const session = sessionFor(request, refresh);
+    if (!session) return unavailable();
+    const { supabase } = session;
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
+      await session.settle();
       return api ? apiUnauthorized(refresh) : signInRedirect(request, refresh);
     }
     const { data, error } = await supabase.rpc("caller_is_platform_operator");

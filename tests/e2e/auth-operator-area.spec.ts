@@ -33,7 +33,6 @@ const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const UNLISTED_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`;
-const PROTECTED_CACHE = "private, no-store, no-transform, max-age=0";
 const AREA_ONLY = [
   "cdn-cache-control",
   "vercel-cdn-cache-control",
@@ -367,7 +366,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     for (const person of people) await deleteUser(stack, person.userId);
   });
 
-  test("J3: a fresh visitor on the operations address is sent to sign-in, privately", async ({
+  test("J3: a fresh visitor on the operations address is sent to sign-in, privately (D-18, AL-2671 N6 PR 1 fix round 1, R6: with the cookie module's one cache header)", async ({
     browser,
   }) => {
     const response = await fetch(`${ADMIN_ORIGIN}/operator`, {
@@ -379,7 +378,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(`${location.pathname}${location.search}`).toBe(
       "/login?next=%2Foperator",
     );
-    expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
