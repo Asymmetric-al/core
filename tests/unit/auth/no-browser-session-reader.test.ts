@@ -62,7 +62,7 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     expect(allowlist?.[1]?.trim()).toBe("");
   });
 
-  it("fix round 1, R7(d): no module a client module reaches by relative import, static or dynamic, calls the provider for a session or sends a bearer, and a directive after leading comments counts, untracked files included", () => {
+  it("fix round 1, R7(d): no module a client module reaches by relative or @/ import, static or dynamic, calls the provider for a session or sends a bearer, and a directive after leading comments counts, untracked files included (addendum 1, A8(d): the apps' @/ aliases are followed)", () => {
     const all = execFileSync(
       "git",
       [
@@ -85,9 +85,19 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const known = new Set(all);
     const directive =
       /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
-    const relative = /(?:from\s+|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
+    const relative =
+      /(?:from\s+|import\s*\(\s*)["']((?:\.{1,2}|@)\/[^"']+)["']/g;
+    const aliasRoot = (from: string) => {
+      const app = /^apps\/([^/]+)\//.exec(from)?.[1];
+      if (!app) return null;
+      return app === "factory-console" ? `apps/${app}/src` : `apps/${app}`;
+    };
     const resolve = (from: string, specifier: string) => {
-      const base = path.posix.join(path.posix.dirname(from), specifier);
+      const root = specifier.startsWith("@/") ? aliasRoot(from) : null;
+      if (specifier.startsWith("@/") && !root) return undefined;
+      const base = root
+        ? path.posix.join(root, specifier.slice(2))
+        : path.posix.join(path.posix.dirname(from), specifier);
       return [
         base,
         `${base}.ts`,
