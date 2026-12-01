@@ -61,6 +61,10 @@ vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
   releaseSignInAttempt: h.release,
 }));
+vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
+  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
+  releaseLinkIssuanceLease: async () => undefined,
+}));
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: (visitor: string | null) => ({ visitor }),
 }));

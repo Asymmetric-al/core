@@ -1,10 +1,12 @@
 import {
+  OPERATOR_MFA_MESSAGES,
   operatorMfaFailure,
   readFactorState,
   removeFactor,
   startEnrolment,
   verifyCode,
   type OperatorMfaClient,
+  type OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
 import { createClient } from "@asym/database/supabase/server";
 
@@ -15,6 +17,10 @@ import {
   signInClientAddress,
   visitorAddress,
 } from "../auth/sign-in-answers";
+import {
+  releaseLinkIssuanceLease,
+  takeLinkIssuanceLease,
+} from "../identity/protected-links";
 import {
   releaseSignInAttempt,
   takeSignInAttempt,
@@ -80,6 +86,85 @@ async function giveBack(
   }
 }
 
+interface FactorList {
+  factors: { id: string; verified: boolean }[];
+  level: string | null;
+}
+
+async function readFactors(
+  client: OperatorMfaClient,
+): Promise<FactorList | null> {
+  try {
+    const listed = await client.auth.mfa.listFactors();
+    if (listed.error || !listed.data) return null;
+    const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (level.error || !level.data) return null;
+    return {
+      factors: listed.data.all
+        .filter((factor) => factor.factor_type === "totp")
+        .map((factor) => ({
+          id: factor.id,
+          verified: factor.status === "verified",
+        })),
+      level: level.data.currentLevel,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const verifiedCount = (list: FactorList) =>
+  list.factors.filter((factor) => factor.verified).length;
+
+const needsHigherLevel = (list: FactorList) =>
+  verifiedCount(list) > 0 && list.level !== "aal2";
+
+function refusal(status: number, message: string): Response {
+  const body: OperatorMfaFailure = {
+    ok: false,
+    message,
+    reread: true,
+    mismatch: false,
+  };
+  return noStoreJson(body, status);
+}
+
+const higherLevelRequired = () =>
+  noStoreJson(operatorMfaFailure({ code: "insufficient_aal" }), 403);
+const unknownFactor = () => refusal(404, OPERATOR_MFA_MESSAGES.generic);
+const keepOneFactor = () => refusal(409, OPERATOR_MFA_MESSAGES.lastFactor);
+const anotherChangeRunning = () => refusal(409, OPERATOR_MFA_MESSAGES.generic);
+const factorsUnavailable = () => noStoreJson(operatorMfaFailure(null), 503);
+
+async function removeVerifiedFactor(
+  operator: OperatorSession,
+  factorId: string,
+): Promise<Response> {
+  const account = operator.user.email;
+  if (!account) return factorsUnavailable();
+  let lease: string | null;
+  try {
+    lease = await takeLinkIssuanceLease(account);
+  } catch {
+    console.error("[operator] mfa_lease_unavailable");
+    return factorsUnavailable();
+  }
+  if (!lease) return anotherChangeRunning();
+  try {
+    const current = await readFactors(operator.client);
+    if (!current) return factorsUnavailable();
+    if (!current.factors.some((one) => one.id === factorId && one.verified))
+      return unknownFactor();
+    if (needsHigherLevel(current)) return higherLevelRequired();
+    if (verifiedCount(current) < 2) return keepOneFactor();
+    return noStoreJson(await removeFactor(factorId, operator.client));
+  } finally {
+    await releaseLinkIssuanceLease(account, lease).catch(() => {
+      console.error("[operator] mfa_lease_release_failed");
+    });
+  }
+}
+
 export async function GET(request: Request) {
   const operator = await operatorSession(request);
   if (operator instanceof Response) return operator;
@@ -89,6 +174,9 @@ export async function GET(request: Request) {
 export async function enrolPOST(request: Request) {
   const operator = await operatorSession(request);
   if (operator instanceof Response) return operator;
+  const current = await readFactors(operator.client);
+  if (!current) return factorsUnavailable();
+  if (needsHigherLevel(current)) return higherLevelRequired();
   return noStoreJson(await startEnrolment(operator.client));
 }
 
@@ -133,5 +221,11 @@ export async function removePOST(request: Request) {
   if (!body) return noStoreJson(operatorMfaFailure(null), 400);
   const operator = await operatorSession(request);
   if (operator instanceof Response) return operator;
+  const current = await readFactors(operator.client);
+  if (!current) return factorsUnavailable();
+  const target = current.factors.find((one) => one.id === body.factorId);
+  if (!target) return unknownFactor();
+  if (needsHigherLevel(current)) return higherLevelRequired();
+  if (target.verified) return removeVerifiedFactor(operator, body.factorId);
   return noStoreJson(await removeFactor(body.factorId, operator.client));
 }

@@ -128,10 +128,15 @@ path of the tenant flow, and no application code called
    `private, no-store, no-transform, max-age=0` instead of the redirect; and
    any method but `GET`, `HEAD` and `POST` answers `404`. Each handler
    (`packages/api/src/operator/mfa.ts`, `history.ts`) reads the session and
-   `caller_is_platform_operator()` again and re-reads the factor list and the
-   level from the provider on every call, on the request's own session
+   `caller_is_platform_operator()` again, on the request's own session
    client, which writes the `aal2` session and every refresh back through the
-   one session-cookie module. The challenge and the verification are one
+   one session-cookie module. The state, enrolment and removal handlers also
+   re-read the factor list and the session's level on every call. With a
+   verified factor on the account, enrolment and removal need `aal2` and are
+   refused `403` before any call that changes the provider; the first
+   enrolment (no verified factor yet) and its cancel are allowed at `aal1`,
+   to a caller `caller_is_platform_operator()` admits. A factor id that is
+   not among the caller's own answers `404`, as an unknown one does. The challenge and the verification are one
    provider call (`challengeAndVerify`), so both come from one address. The
    provider now sees the server, so its per-address MFA limit no longer tells
    visitors apart: `/verify` first takes an attempt in Core's own sign-in
@@ -181,7 +186,15 @@ max-age=0`; no handler logs, caches, stores or reports a body, a secret,
     other read resolves in between, so a second removal can never be
     confirmed from a stale list; a removal that did not happen says so. The
     product never removes the last verified factor; the release owner does,
-    by the runbook.
+    by the runbook. Core's `/remove` holds that floor itself (amended by N6
+    pull request 1, fix round 1): it removes a verified factor only while it
+    holds the operator account's lease (`take_link_issuance_lease`: one per
+    login address, two minutes, let go at once after) and only after a read
+    made under the lease still finds two or more verified factors. A second
+    removal at the same moment finds the lease held, or re-reads one factor;
+    both answer `409` and change nothing. A protected link asked for that
+    address while the lease is held is not sent, as when two link requests
+    overlap.
 
 12. **Who may enrol (ruling Q7).** The product offers enrolment and the
     challenge only inside `/operator`, which only listed people reach.
