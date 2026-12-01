@@ -24,7 +24,10 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
 });
 
 import { POST as signOut } from "../../../packages/api/src/auth/signout";
-import { admitOperatorArea } from "../../../packages/auth/operator-area";
+import {
+  admitOperationsSignIn,
+  admitOperatorArea,
+} from "../../../packages/auth/operator-area";
 
 const REF = "example";
 const LEGACY = `sb-${REF}-auth-token`;
@@ -77,6 +80,20 @@ describe("AL-2671 N6 PR 1 fix round 1, R6: a path that ends or refuses a session
     expect(clears.get(LEGACY)).toContain("secure");
     expect(clears.get(LEGACY)).toContain("path=/");
     expect(response.headers.get("cache-control")).toBe(SESSION_CACHE_CONTROL);
+  });
+
+  it("addendum 1, A8(a): the operations sign-in page, with the switch on, clears a pre-release session cookie and an orphaned signal", async () => {
+    state.mockClient = true;
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    const response = await admitOperationsSignIn(
+      new NextRequest("https://ops.example.test/login", {
+        headers: { host: "ops.example.test", cookie: RELEASE_DAY },
+      }),
+      { OPERATIONS_NAMES: "ops.example.test" },
+    );
+    const clears = cleared(response!);
+    expect([...clears.keys()].sort()).toEqual([SIGNAL, LEGACY].sort());
+    expect(clears.get(LEGACY)).toContain("secure");
   });
 
   it.each([

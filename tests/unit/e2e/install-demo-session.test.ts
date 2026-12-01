@@ -114,7 +114,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     expect(fixture.route).not.toHaveBeenCalled();
   });
 
-  it("serves only the expected user on Core's session read, with that user's exact donor profile when the page asks for it, and aborts any other method (D-18, AL-2671 N6 PR 1: the profile comes with Core's session answer)", async () => {
+  it("serves only the expected user on Core's session read, with that user's exact donor profile when the page asks for it, and aborts any other method (D-18, AL-2671 N6 PR 1: the profile comes with Core's session answer); addendum 1, A8(c): exactly the route's user and profile fields, no organization or role", async () => {
     vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -129,7 +129,10 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
         fulfill,
         abort,
       });
-    const user = expect.objectContaining({ id: "e2e-donor-user" });
+    const user = {
+      id: "e2e-donor-user",
+      email: "hermetic-donor@example.test",
+    };
 
     await ask("GET", "http://127.0.0.1:3005/api/auth/session");
     expect(fulfill).toHaveBeenLastCalledWith({
@@ -142,9 +145,12 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
         user,
         profile: {
           id: "11111111-1111-1111-1111-111111111111",
-          tenant_id: "00000000-0000-0000-0000-000000000001",
           user_id: "e2e-donor-user",
-          role: "donor",
+          email: "hermetic-donor@example.test",
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          avatar_url: null,
         },
       },
       headers: { "cache-control": "private, no-store" },
