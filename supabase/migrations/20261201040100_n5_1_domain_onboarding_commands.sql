@@ -18,8 +18,27 @@
 --   tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators ->
 --   donor_portal_hosts -> (host advisory lock) site_domains -> sites -> site_domain_verification_attempts.
 --
--- Locks, all held to COMMIT: ACCESS EXCLUSIVE object locks on new/replaced functions only;
--- no existing table is altered or scanned. SET LOCAL lock_timeout = '5s'.
+-- Locks (complete list, all held to COMMIT, never waiting while holding any):
+--   - private.reserved_domain_hosts (ACCESS SHARE: LANGUAGE sql body of
+--     private.is_reserved_domain_host validated at CREATE FUNCTION time)
+--   - private.domain_onboarding_enabled_tenants (ACCESS SHARE: onboarding gate
+--     referenced by commands)
+--   - public.site_domain_verification_attempts (ACCESS SHARE: composite rowtype
+--     resolved at CREATE FUNCTION time)
+--   - public.site_domain_proof_evidence (ACCESS SHARE: referenced by commands)
+--   - public.donor_portal_hosts (ACCESS SHARE: composite rowtype resolved when
+--     replacing tenant_guard.designate_home and creating operator home commands)
+--   - public.sites (ACCESS SHARE: composite rowtype resolved at CREATE FUNCTION time)
+--   - public.site_domains (ACCESS SHARE: composite rowtype resolved at CREATE
+--     FUNCTION time; never conflicts with live reads or writes)
+-- No existing table is altered or scanned. All table locks are taken together
+-- NOWAIT inside one subtransaction; if concurrent DDL holds ACCESS EXCLUSIVE on
+-- any of them, all locks are released immediately, the migration sleeps 0.10 to
+-- 0.25 seconds, and retries up to 40 times before stopping with 55P03
+-- n5_1_domain_onboarding_commands_busy, holding nothing and changing nothing. The
+-- release job prints that error under its Supabase migrations step and stops
+-- before Payload migrations, gates, heads, or deployment; a fresh dispatch runs
+-- the file again. SET LOCAL lock_timeout = '5s' bounds function-catalog locks.
 --
 -- Recovery: a second run stops on the first CREATE FUNCTION (42723) and rolls back.
 -- Committed when to_regprocedure('public.activate_domain(uuid,text)') IS NOT NULL
@@ -27,128 +46,42 @@
 -- AND to_regprocedure('public.designate_first_home(uuid,text,text)') IS NOT NULL
 -- AND to_regprocedure('private.is_domain_onboarding_enabled(uuid)') IS NOT NULL.
 --
--- Down (operator last resort; refuses with 55000 while onboarding rows exist), in one transaction:
---   BEGIN;
---   SET LOCAL lock_timeout = '5s';
---   LOCK TABLE public.site_domains, public.site_domain_verification_attempts, public.site_domain_proof_evidence IN SHARE ROW EXCLUSIVE MODE;
---   DO $$ BEGIN
---     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
---        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
---        OR EXISTS (SELECT 1 FROM public.site_domains WHERE claim_attempt_id IS NOT NULL) THEN
---       RAISE EXCEPTION 'Down of 20261201040100 refused: domain onboarding rows would be orphaned; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
---     END IF;
---   END $$;
---   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
---   SET LOCAL ROLE tenant_guard;
---   CREATE OR REPLACE FUNCTION tenant_guard.designate_home(p_tenant_id uuid, p_host text)
---   RETURNS jsonb
---   LANGUAGE plpgsql
---   VOLATILE
---   SECURITY DEFINER
---   SET search_path = ''
---   AS $restore_designate_home$
---   DECLARE
---     v_ctx tenant_guard.command_context;
---     v_request_tenant_id uuid;
---     v_tenant_status text;
---     v_assignment record;
---     v_assignment_found boolean;
---     v_home public.donor_portal_hosts;
---     v_home_found boolean;
---     v_domain record;
---     v_domain_found boolean;
---   BEGIN
---     v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
---     BEGIN
---       v_request_tenant_id := authz.request_tenant_id();
---     EXCEPTION WHEN invalid_text_representation THEN
---       v_request_tenant_id := NULL;
---     END;
---     IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
---       RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant' USING ERRCODE = '42501';
---     END IF;
---     v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
---     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
---       INTO v_assignment
---       FROM authz.memberships AS m
---      WHERE m.tenant_id = v_ctx.tenant_id AND m.id = v_ctx.assignment_id
---        FOR SHARE;
---     v_assignment_found := FOUND;
---     SELECT * INTO v_home FROM public.donor_portal_hosts WHERE tenant_id = v_ctx.tenant_id FOR UPDATE;
---     v_home_found := FOUND;
---     SELECT * INTO v_domain FROM private.share_lock_site_domain(v_ctx.tenant_id, p_host);
---     v_domain_found := FOUND;
---     IF v_tenant_status IS DISTINCT FROM 'active'
---        OR v_assignment_found IS NOT TRUE
---        OR v_assignment.user_id IS DISTINCT FROM v_ctx.actor_id
---        OR v_assignment.tenant_id IS DISTINCT FROM v_ctx.tenant_id
---        OR v_assignment.is_active IS NOT TRUE
---        OR v_assignment.revoked_at IS NOT NULL
---        OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
---       RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment' USING ERRCODE = '42501';
---     END IF;
---     IF p_host IS NULL THEN
---       RAISE EXCEPTION 'designate_home: a host is required' USING ERRCODE = '22004';
---     END IF;
---     IF v_home_found IS NOT TRUE THEN
---       RAISE EXCEPTION 'designate_home: this organization has no home record' USING ERRCODE = 'P0002';
---     END IF;
---     IF v_domain_found IS NOT TRUE THEN
---       RAISE EXCEPTION 'designate_home: this organization has no claimed name %', p_host USING ERRCODE = 'P0002';
---     END IF;
---     IF v_domain.state NOT IN ('ready', 'active')
---        OR NOT (v_domain.surfaces @> ARRAY['donor_account', 'staff', 'missionary']::text[]) THEN
---       RAISE EXCEPTION 'designate_home: the home name must be ready and serve the donor account, staff and missionary surfaces' USING ERRCODE = '23514';
---     END IF;
---     IF v_home.primary_domain IS NOT NULL THEN
---       RAISE EXCEPTION 'designate_home: home is already designated' USING ERRCODE = '55000';
---     END IF;
---     UPDATE public.donor_portal_hosts SET primary_domain = v_domain.host WHERE id = v_home.id RETURNING * INTO STRICT v_home;
---     INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
---     VALUES (v_ctx.tenant_id, v_ctx.actor_id, 'home_designated', 'donor_portal_host', v_home.id::text,
---       pg_catalog.jsonb_build_object('assignment_id', v_ctx.assignment_id,
---         'from', pg_catalog.jsonb_build_object('primary_domain', NULL),
---         'to', pg_catalog.jsonb_build_object('primary_domain', v_home.primary_domain)));
---     RETURN to_jsonb(v_home);
---   END;
---   $restore_designate_home$;
---   RESET ROLE;
---   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
---   DROP FUNCTION
---     public.start_domain_verification(uuid, text, uuid, text[], text),
---     public.cancel_domain_verification(uuid, uuid),
---     public.touch_domain_verification_check(uuid, uuid),
---     public.read_tenant_domain_onboarding(uuid),
---     public.activate_domain(uuid, text),
---     public.start_first_domain_verification(uuid, text, uuid, text[], text, text),
---     public.touch_operator_domain_verification_check(uuid, uuid),
---     public.record_domain_attachment(uuid, text, text),
---     public.designate_first_home(uuid, text, text),
---     public.read_operator_domain_onboarding(uuid),
---     public.claim_verified_domain(uuid, timestamptz, jsonb),
---     public.record_domain_check(bigint, timestamptz, text, uuid, uuid, jsonb),
---     tenant_guard.start_domain_verification(uuid, text, uuid, text[], text),
---     tenant_guard.cancel_domain_verification(uuid, uuid),
---     tenant_guard.touch_domain_verification_check(uuid, uuid),
---     tenant_guard.read_tenant_domain_onboarding(uuid),
---     tenant_guard.activate_domain(uuid, text),
---     tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb),
---     tenant_guard.record_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb),
---     platform.start_first_domain_verification(uuid, text, uuid, text[], text, text),
---     platform.touch_operator_domain_verification_check(uuid, uuid),
---     platform.record_domain_attachment(uuid, text, text),
---     platform.designate_first_home(uuid, text, text),
---     platform.read_operator_domain_onboarding(uuid),
---     private.activate_site_domain(uuid, text, uuid, uuid),
---     private.record_site_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb),
---     private.claim_site_domain(uuid, uuid, timestamptz, jsonb),
---     private.is_domain_onboarding_enabled(uuid),
---     private.is_reserved_domain_host(text),
---     private.validate_domain_host(text);
---   NOTIFY pgrst, 'reload schema';
---   COMMIT;
+-- Down (operator last resort, covering both 20261201040000 and 20261201040100 in
+-- one transaction, only after the prior app build is restored, only while
+-- 20261201040100 is the newest applied migration, and only when no release and no
+-- preview rebuild is running; run by command line, never pasted):
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE private.reserved_domain_hosts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE private.domain_onboarding_enabled_tenants IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_domain_verification_attempts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_domain_proof_evidence IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.donor_portal_hosts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'n5_1_domain_onboarding_commands_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A concurrent DDL transaction held a table this migration validates on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Start the release again: the migration runs again from the start.';
+      END IF;
+      RAISE NOTICE 'n5_1_domain_onboarding_commands_lock_retry %', v_try;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 CREATE FUNCTION private.validate_domain_host(p_raw text)
 RETURNS text

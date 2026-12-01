@@ -1252,10 +1252,99 @@ describe.skipIf(!ADMIN_URL)(
       expect(commandsLockBlock).toContain("NOWAIT");
       expect(rollbackLockBlock).toContain("NOWAIT");
 
+      const waitForRetryObservation = async (
+        label: string,
+        expectedNoticePrefix: string,
+        settled: () => boolean,
+        pending: Promise<unknown>,
+      ) => {
+        const observedNotices: string[] = [];
+        const onNotice = (msg: { message?: string }) => {
+          if (msg.message?.startsWith(expectedNoticePrefix)) {
+            observedNotices.push(msg.message);
+          }
+        };
+        s2.on("notice", onNotice);
+        try {
+          const deadline = Date.now() + 10_000;
+          while (!settled() && Date.now() < deadline) {
+            if (observedNotices.length > 0) {
+              const locks = await observer.query<{
+                relation: string;
+                mode: string;
+                granted: boolean;
+              }>(
+                `select c.relname as relation, l.mode, l.granted
+                   from pg_catalog.pg_locks as l
+                   join pg_catalog.pg_class as c on c.oid = l.relation
+                  where l.pid = $1
+                    and c.oid = 'public.site_domains'::regclass`,
+                [pid2],
+              );
+              expect(
+                locks.rows,
+                `${label} must hold and queue zero locks on site_domains while retrying`,
+              ).toEqual([]);
+              return;
+            }
+            const activity = await observer.query<{
+              wait_event: string | null;
+              state: string | null;
+            }>(
+              "select wait_event, state from pg_catalog.pg_stat_activity where pid = $1",
+              [pid2],
+            );
+            if (activity.rows[0]?.wait_event === "PgSleep") {
+              const locks = await observer.query<{
+                relation: string;
+                mode: string;
+                granted: boolean;
+              }>(
+                `select c.relname as relation, l.mode, l.granted
+                   from pg_catalog.pg_locks as l
+                   join pg_catalog.pg_class as c on c.oid = l.relation
+                  where l.pid = $1
+                    and c.oid = 'public.site_domains'::regclass`,
+                [pid2],
+              );
+              expect(
+                locks.rows,
+                `${label} must hold and queue zero locks on site_domains while sleeping between NOWAIT retries`,
+              ).toEqual([]);
+              return;
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              await Promise.race([
+                pending,
+                new Promise<void>((resolve) => {
+                  timer = setTimeout(resolve, 25);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          throw new Error(
+            `${label} never observed NOWAIT retry notice (${expectedNoticePrefix}) or PgSleep contention on pid ${pid2}`,
+          );
+        } finally {
+          s2.off("notice", onNotice);
+        }
+      };
+
       try {
-        for (const [label, lockBlock] of [
-          ["tables Up", tablesLockBlock],
-          ["way-back Down", rollbackLockBlock],
+        for (const [label, lockBlock, noticePrefix] of [
+          [
+            "tables Up",
+            tablesLockBlock,
+            "n5_1_domain_onboarding_tables_lock_retry",
+          ],
+          [
+            "way-back Down",
+            rollbackLockBlock,
+            "n5_1_domain_onboarding_down_lock_retry",
+          ],
         ] as const) {
           await s1.query("begin");
           await s1.query(
@@ -1275,7 +1364,12 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
 
-          await new Promise((resolve) => setTimeout(resolve, 350));
+          await waitForRetryObservation(
+            label,
+            noticePrefix,
+            () => s2Done,
+            s2Pending,
+          );
           expect(
             s2Done,
             `${label} must retry while s1 holds site_domains`,
@@ -1315,7 +1409,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await waitForRetryObservation(
+          "tables Up blocked on field_policies",
+          "n5_1_domain_onboarding_tables_lock_retry",
+          () => waitDone,
+          waitPending,
+        );
         expect(waitDone).toBe(false);
 
         const siteDomainsReadWhileWaiting = await observer.query(
@@ -1328,11 +1427,17 @@ describe.skipIf(!ADMIN_URL)(
         if (waitErr) throw waitErr;
         await s2.query("rollback");
       } finally {
-        await Promise.allSettled([
+        const cleanupResults = await Promise.allSettled([
           s1.query("rollback"),
           s2.query("rollback"),
           observer.query("rollback"),
         ]);
+        const rejected = cleanupResults
+          .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+          .map((r) => String(r.reason));
+        if (rejected.length > 0) {
+          throw new Error(`G2 race cleanup failed: ${rejected.join("; ")}`);
+        }
       }
     });
   },

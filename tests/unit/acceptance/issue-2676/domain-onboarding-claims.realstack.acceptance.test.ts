@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -55,27 +55,93 @@ function makeChallenge() {
   return { token, digestLiteral: `'\\x${digest}'::bytea` };
 }
 
-function extractDocumentedDownSql(migrationRelativePath: string): string {
-  const filePath = path.resolve(process.cwd(), migrationRelativePath);
+const ROLLBACK_FILE_REL =
+  "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql";
+
+function readRollbackBodySql(): string {
+  const filePath = path.resolve(process.cwd(), ROLLBACK_FILE_REL);
   const raw = readFileSync(filePath, "utf8");
-  const lines = raw.split(/\r?\n/);
-  const startIdx = lines.findIndex((line) => /^--\s*Down\b/.test(line));
-  if (startIdx < 0) {
-    throw new Error(`No documented Down header in ${migrationRelativePath}`);
+  const beginIdx = raw.indexOf("\nBEGIN;\n");
+  const commitIdx = raw.lastIndexOf("\nCOMMIT;");
+  if (beginIdx < 0 || commitIdx < 0) {
+    throw new Error(`Missing BEGIN/COMMIT transaction in ${ROLLBACK_FILE_REL}`);
   }
-  const sqlLines: string[] = [];
-  for (let i = startIdx + 1; i < lines.length; i += 1) {
-    const line = lines[i]!;
-    if (!line.startsWith("--")) break;
-    const stripped = line.replace(/^-- ?/, "");
-    if (/^\s*(BEGIN|COMMIT);\s*$/i.test(stripped)) continue;
-    sqlLines.push(stripped);
-  }
-  const sql = sqlLines.join("\n").trim();
-  if (!sql) {
-    throw new Error(`Empty documented Down block in ${migrationRelativePath}`);
-  }
-  return sql;
+  return raw.slice(beginIdx + "\nBEGIN;\n".length, commitIdx);
+}
+
+async function runPsqlFileWithDeadline(options: {
+  databaseUrl: string;
+  filePath: string;
+  label: string;
+  withOnErrorStopFlag?: boolean;
+  timeoutMs?: number;
+}): Promise<{ status: number; stdout: string; stderr: string }> {
+  const { connection, env } = psqlConnection(options.databaseUrl);
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const args = [
+    connection,
+    "-X",
+    ...(options.withOnErrorStopFlag === false ? [] : ["-v", "ON_ERROR_STOP=1"]),
+    "-f",
+    options.filePath,
+  ];
+  return await new Promise((resolve, reject) => {
+    const child = spawn("psql", args, {
+      cwd: process.cwd(),
+      env,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (child.pid !== undefined) {
+        try {
+          process.kill(child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      } else {
+        child.kill("SIGKILL");
+      }
+      reject(
+        new Error(
+          `psql timed out after ${timeoutMs}ms while waiting for ${options.label} (${path.basename(options.filePath)}): stderr=${stderr.trim()}`,
+        ),
+      );
+    }, timeoutMs);
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(
+        new Error(
+          `psql failed to start for ${options.label}: ${error.message}`,
+        ),
+      );
+    });
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        status: code ?? (signal ? 1 : 0),
+        stdout,
+        stderr,
+      });
+    });
+  });
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -1085,33 +1151,34 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
-        const commandsDown = extractDocumentedDownSql(
-          "supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql",
-        );
-        const tablesDown = extractDocumentedDownSql(
-          "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
-        );
+        const downSql = readRollbackBodySql();
 
-        for (const [label, downSql] of [
-          ["20261201040100", commandsDown],
-          ["20261201040000", tablesDown],
-        ] as const) {
-          await db.query("savepoint r1_down_check");
-          let downErr: { code?: string; message?: string } | null = null;
-          try {
-            await db.query(downSql);
-          } catch (error) {
-            downErr = error as { code?: string; message?: string };
-          } finally {
-            await db.query("rollback to savepoint r1_down_check");
-          }
-          expect(downErr?.code, `${label} Down must refuse with 55000`).toBe(
-            "55000",
-          );
-          expect(downErr?.message ?? "", `${label} Down names tables`).toMatch(
-            /site_domain_proof_evidence|site_domain_verification_attempts|site_domains/,
-          );
+        await db.query("savepoint r1_down_check");
+        let downErr: {
+          code?: string;
+          message?: string;
+          detail?: string;
+        } | null = null;
+        try {
+          await db.query(downSql);
+        } catch (error) {
+          downErr = error as {
+            code?: string;
+            message?: string;
+            detail?: string;
+          };
+        } finally {
+          await db.query("rollback to savepoint r1_down_check");
         }
+        expect(downErr?.code, "way-back Down must refuse with 55000").toBe(
+          "55000",
+        );
+        expect(
+          `${downErr?.message ?? ""} ${downErr?.detail ?? ""}`,
+          "way-back Down names tables",
+        ).toMatch(
+          /site_domain_proof_evidence|site_domain_verification_attempts|site_domains/,
+        );
 
         const stillPresent = await db.query(
           `select d.claim_attempt_id,
@@ -2215,23 +2282,18 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("active");
       }));
 
-    it("A11: commands Down locks attempts and evidence tables before checking, and tables Down refuses 55000 when owner-added reserved hosts exist", () =>
+    it("A11: single-transaction way-back locks onboarding and reserved-host tables NOWAIT and refuses 55000 when owner-added reserved hosts or only an unclaimed attempt exist", () =>
       fixture(async () => {
-        const commandsDown = extractDocumentedDownSql(
-          "supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql",
-        );
-        const tablesDown = extractDocumentedDownSql(
-          "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
-        );
+        const downSql = readRollbackBodySql();
 
-        expect(commandsDown).toMatch(
-          /LOCK TABLE[\s\S]*public\.site_domain_verification_attempts[\s\S]*IN SHARE ROW EXCLUSIVE MODE/i,
+        expect(downSql).toMatch(
+          /LOCK TABLE public\.site_domain_verification_attempts IN ACCESS EXCLUSIVE MODE NOWAIT/i,
         );
-        expect(commandsDown).toMatch(
-          /LOCK TABLE[\s\S]*public\.site_domain_proof_evidence[\s\S]*IN SHARE ROW EXCLUSIVE MODE/i,
+        expect(downSql).toMatch(
+          /LOCK TABLE public\.site_domain_proof_evidence IN ACCESS EXCLUSIVE MODE NOWAIT/i,
         );
-        expect(tablesDown).toMatch(
-          /LOCK TABLE[\s\S]*private\.reserved_domain_hosts[\s\S]*IN ACCESS EXCLUSIVE MODE/i,
+        expect(downSql).toMatch(
+          /LOCK TABLE private\.reserved_domain_hosts IN ACCESS EXCLUSIVE MODE NOWAIT/i,
         );
 
         const customReserved = `a11-ops-${id.TA!.slice(0, 8)}.hope-missions.org`;
@@ -2241,18 +2303,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("savepoint a11_down_check");
-        let downErr: { code?: string; message?: string } | null = null;
+        let downErr: {
+          code?: string;
+          message?: string;
+          detail?: string;
+        } | null = null;
         try {
-          await db.query(tablesDown);
+          await db.query(downSql);
         } catch (error) {
-          downErr = error as { code?: string; message?: string };
+          downErr = error as {
+            code?: string;
+            message?: string;
+            detail?: string;
+          };
         } finally {
           await db.query("rollback to savepoint a11_down_check");
         }
-        expect(downErr?.code, "20261201040000 Down must refuse 55000").toBe(
-          "55000",
+        expect(downErr?.code, "way-back Down must refuse 55000").toBe("55000");
+        expect(`${downErr?.message ?? ""} ${downErr?.detail ?? ""}`).toMatch(
+          /reserved_domain_hosts/,
         );
-        expect(downErr?.message ?? "").toMatch(/reserved_domain_hosts/);
 
         const preserved = await db.query(
           "select host from private.reserved_domain_hosts where host = $1",
@@ -2281,27 +2351,23 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
 
-        for (const [label, downSql] of [
-          ["20261201040100", commandsDown],
-          ["20261201040000", tablesDown],
-        ] as const) {
-          await db.query("savepoint b9_unclaimed_down");
-          let err: { code?: string; message?: string } | null = null;
-          try {
-            await db.query(downSql);
-          } catch (error) {
-            err = error as { code?: string; message?: string };
-          } finally {
-            await db.query("rollback to savepoint b9_unclaimed_down");
-          }
-          expect(
-            err?.code,
-            `${label} Down must refuse 55000 when only an unclaimed attempt exists`,
-          ).toBe("55000");
-          expect(err?.message ?? "").toMatch(
-            /site_domain_verification_attempts/,
-          );
+        await db.query("savepoint b9_unclaimed_down");
+        let err: { code?: string; message?: string; detail?: string } | null =
+          null;
+        try {
+          await db.query(downSql);
+        } catch (error) {
+          err = error as { code?: string; message?: string; detail?: string };
+        } finally {
+          await db.query("rollback to savepoint b9_unclaimed_down");
         }
+        expect(
+          err?.code,
+          "way-back Down must refuse 55000 when only an unclaimed attempt exists",
+        ).toBe("55000");
+        expect(`${err?.message ?? ""} ${err?.detail ?? ""}`).toMatch(
+          /site_domain_verification_attempts/,
+        );
       }));
 
     it("B6(T15): SQL onboarding commands refuse hosts over 240 characters so _asym-verify.<host> always fits 253", () =>
@@ -2351,24 +2417,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(rollbackSource).toMatch(/no release.*preview rebuild/i);
       expect(rollbackSource).toMatch(/never pasted/i);
 
-      const { connection, env } = psqlConnection(ADMIN_URL);
-      const runPsqlFile = (filePath: string, withFlag = true) =>
-        spawnSync(
-          "psql",
-          [
-            connection,
-            "-X",
-            ...(withFlag ? ["-v", "ON_ERROR_STOP=1"] : []),
-            "-f",
-            filePath,
-          ],
-          {
-            cwd: process.cwd(),
-            env,
-            encoding: "utf8",
-            shell: false,
-          },
-        );
+      const runPsqlFile = (
+        filePath: string,
+        label: string,
+        withOnErrorStopFlag = true,
+      ) =>
+        runPsqlFileWithDeadline({
+          databaseUrl: ADMIN_URL,
+          filePath,
+          label,
+          withOnErrorStopFlag,
+          timeoutMs: 25_000,
+        });
 
       const n5Functions = [
         "public.start_domain_verification(uuid,text,uuid,text[],text)",
@@ -2474,39 +2534,26 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => r.version);
 
-        const existingLater = originalLedgerRows.find(
-          (v) => v > "20261201040100",
-        );
-        if (existingLater) {
-          const refusedLater = runPsqlFile(rollbackFile, false);
-          expect(refusedLater.status).not.toBe(0);
-          expect(refusedLater.stderr).toMatch(
-            /n5_1_domain_onboarding_down_refused/,
-          );
-          return;
-        }
-
         const sourceVersions = listSourceMigrations({
           root: process.cwd(),
         }).supabase;
         const appliedUpToN5 = sourceVersions.filter(
           (v) => v <= "20261201040100",
         );
-        if (originalLedgerRows.length === 0) {
-          await db.query(
-            "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
-            [appliedUpToN5],
-          );
-        } else {
-          await db.query(
-            "insert into supabase_migrations.schema_migrations (version) values ('20261201040000'), ('20261201040100') on conflict do nothing",
-          );
-        }
+        await db.query("delete from supabase_migrations.schema_migrations");
+        await db.query(
+          "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
+          [appliedUpToN5],
+        );
 
         await db.query(
           "insert into supabase_migrations.schema_migrations (version) values ('20991231000000') on conflict do nothing",
         );
-        const laterRefusal = runPsqlFile(rollbackFile, false);
+        const laterRefusal = await runPsqlFile(
+          rollbackFile,
+          "later-version refusal",
+          false,
+        );
         expect(laterRefusal.status).not.toBe(0);
         expect(laterRefusal.stderr).toMatch(
           /n5_1_domain_onboarding_down_refused/,
@@ -2519,7 +2566,11 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.reserved_domain_hosts (host, reason) values ($1, 'G2 owner reservation')",
           [customReserved],
         );
-        const reservedRefusal = runPsqlFile(rollbackFile, false);
+        const reservedRefusal = await runPsqlFile(
+          rollbackFile,
+          "owner-added reserved-host refusal",
+          false,
+        );
         expect(reservedRefusal.status).not.toBe(0);
         expect(reservedRefusal.stderr).toMatch(
           /n5_1_domain_onboarding_down_refused/,
@@ -2559,7 +2610,11 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, 'production', $2, $3, array['website']::text[], '_asym-verify.' || $2, $4, pg_catalog.sha256(pg_catalog.convert_to($4, 'UTF8')), 'operator', $5, now() + interval '7 days')`,
           [tempTenant, tempHost, tempSite, token, tempUser],
         );
-        const attemptRefusal = runPsqlFile(rollbackFile, false);
+        const attemptRefusal = await runPsqlFile(
+          rollbackFile,
+          "unclaimed-attempt refusal",
+          false,
+        );
         expect(attemptRefusal.status).not.toBe(0);
         expect(attemptRefusal.stderr).toMatch(
           /n5_1_domain_onboarding_down_refused/,
@@ -2586,7 +2641,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const beforePolicies = await readFieldPolicySet();
 
-        const fullDown = runPsqlFile(rollbackFile, true);
+        const fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
         expect(fullDown.status, fullDown.stderr).toBe(0);
         tornDown = true;
 
@@ -2644,9 +2699,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(order.pending).toContain("20261201040000");
         expect(order.pending).toContain("20261201040100");
 
-        const reappliedT = runPsqlFile(tablesUpFile, true);
+        const reappliedT = await runPsqlFile(
+          tablesUpFile,
+          "re-apply tables Up",
+          true,
+        );
         expect(reappliedT.status, reappliedT.stderr).toBe(0);
-        const reappliedC = runPsqlFile(commandsUpFile, true);
+        const reappliedC = await runPsqlFile(
+          commandsUpFile,
+          "re-apply commands Up",
+          true,
+        );
         expect(reappliedC.status, reappliedC.stderr).toBe(0);
         tornDown = false;
 
@@ -2660,46 +2723,93 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(await readFieldPolicySet()).toEqual(beforePolicies);
       } finally {
+        const cleanupErrors: string[] = [];
+        const recordCleanup = async (
+          step: string,
+          fn: () => Promise<unknown>,
+        ) => {
+          try {
+            await fn();
+          } catch (error) {
+            cleanupErrors.push(
+              `${step}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        };
         if (tornDown) {
-          runPsqlFile(tablesUpFile, true);
-          runPsqlFile(commandsUpFile, true);
+          await recordCleanup("reapply 20261201040000", async () => {
+            const r = await runPsqlFile(
+              tablesUpFile,
+              "cleanup reapply tables Up",
+              true,
+            );
+            if (r.status !== 0) throw new Error(r.stderr);
+          });
+          await recordCleanup("reapply 20261201040100", async () => {
+            const r = await runPsqlFile(
+              commandsUpFile,
+              "cleanup reapply commands Up",
+              true,
+            );
+            if (r.status !== 0) throw new Error(r.stderr);
+          });
         }
-        await db
-          .query("delete from private.reserved_domain_hosts where host = $1", [
-            customReserved,
-          ])
-          .catch(() => {});
-        await db
-          .query(
-            "delete from public.site_domain_verification_attempts where tenant_id = $1",
-            [tempTenant],
-          )
-          .catch(() => {});
-        await db
-          .query("delete from public.sites where id = $1", [tempSite])
-          .catch(() => {});
-        await db
-          .query("delete from public.tenants where id = $1", [tempTenant])
-          .catch(() => {});
-        await db
-          .query("delete from auth.users where id = $1", [tempUser])
-          .catch(() => {});
+        await recordCleanup("delete custom reserved host", async () => {
+          const exists = (
+            await db.query<{ present: boolean }>(
+              "select pg_catalog.to_regclass('private.reserved_domain_hosts') is not null as present",
+            )
+          ).rows[0]?.present;
+          if (exists) {
+            await db.query(
+              "delete from private.reserved_domain_hosts where host = $1",
+              [customReserved],
+            );
+          }
+        });
+        await recordCleanup("delete temp attempt", async () => {
+          const exists = (
+            await db.query<{ present: boolean }>(
+              "select pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as present",
+            )
+          ).rows[0]?.present;
+          if (exists) {
+            await db.query(
+              "delete from public.site_domain_verification_attempts where tenant_id = $1",
+              [tempTenant],
+            );
+          }
+        });
+        await recordCleanup("delete temp site", () =>
+          db.query("delete from public.sites where id = $1", [tempSite]),
+        );
+        await recordCleanup("delete temp tenant", () =>
+          db.query("delete from public.tenants where id = $1", [tempTenant]),
+        );
+        await recordCleanup("delete temp user", () =>
+          db.query("delete from auth.users where id = $1", [tempUser]),
+        );
         if (createdLedger) {
-          await db
-            .query("drop table if exists supabase_migrations.schema_migrations")
-            .catch(() => {});
+          await recordCleanup("drop temp ledger", () =>
+            db.query(
+              "drop table if exists supabase_migrations.schema_migrations",
+            ),
+          );
         } else {
-          await db
-            .query("delete from supabase_migrations.schema_migrations")
-            .catch(() => {});
-          if (originalLedgerRows.length > 0) {
-            await db
-              .query(
+          await recordCleanup("restore ledger", async () => {
+            await db.query("delete from supabase_migrations.schema_migrations");
+            if (originalLedgerRows.length > 0) {
+              await db.query(
                 "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
                 [originalLedgerRows],
-              )
-              .catch(() => {});
-          }
+              );
+            }
+          });
+        }
+        if (cleanupErrors.length > 0) {
+          throw new Error(
+            `G2 way-back cleanup failed: ${cleanupErrors.join("; ")}`,
+          );
         }
       }
     });

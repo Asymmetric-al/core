@@ -14,14 +14,25 @@
 -- Only postgres owns and writes site_domains and its identity sequence; existing
 -- SELECT grants stay unchanged and no write grant is added to any API or guard role.
 --
--- Locks, all held to COMMIT:
---   - ALTER TABLE public.site_domains takes ACCESS EXCLUSIVE briefly to add the
---     nullable claim_attempt_id column, UNIQUE (tenant_id, host, generation), and
---     the FK to site_domain_verification_attempts; site_domains holds few rows.
---   - Creating the new FKs takes SHARE ROW EXCLUSIVE on public.tenants,
---     public.sites, and auth.users until COMMIT; the new tables hold no rows.
---   - Field-policy inserts take ROW EXCLUSIVE on public.field_policies.
--- SET LOCAL lock_timeout = '5s' stops the migration rather than queue callers.
+-- Locks (complete list, all held to COMMIT, never waiting while holding any):
+--   - public.tenants (SHARE ROW EXCLUSIVE: FKs from site_domain_verification_attempts,
+--     site_domain_proof_evidence, and private.domain_onboarding_enabled_tenants)
+--   - auth.users (SHARE ROW EXCLUSIVE: FKs from site_domain_verification_attempts
+--     and site_domain_proof_evidence)
+--   - public.sites (SHARE ROW EXCLUSIVE: FK from site_domain_verification_attempts)
+--   - public.field_policies (EXCLUSIVE: blocks concurrent writers/row locks while
+--     inserting baseline field-policy rows; allows live ACCESS SHARE reads)
+--   - public.site_domains (ACCESS EXCLUSIVE: adds nullable claim_attempt_id,
+--     UNIQUE (tenant_id, host, generation), FK to attempts, and partial unique
+--     index; acquired last in the NOWAIT step so host reads never queue behind a
+--     migration waiting on another lock)
+-- All locks are taken together NOWAIT inside one subtransaction. When any lock is
+-- held elsewhere, all locks are released immediately, the migration sleeps 0.10 to
+-- 0.25 seconds, and retries up to 40 times before stopping with 55P03
+-- n5_1_domain_onboarding_tables_busy, holding nothing and changing nothing. The
+-- release job prints that error under its Supabase migrations step and stops
+-- before Payload migrations, gates, heads, or deployment; a fresh dispatch runs
+-- the file again. SET LOCAL lock_timeout = '5s' bounds anything else.
 --
 -- Recovery: nothing here is written to run twice; a second run stops on the
 -- first CREATE TABLE (42P07) and rolls back cleanly. This file has committed
@@ -36,34 +47,40 @@
 --           AND column_name = 'claim_attempt_id'
 --      );
 --
--- Down (operator last resort after Down of 20261201040100; refuses with 55000 while onboarding or owner-added reserved-host rows exist), in one transaction:
---   BEGIN;
---   SET LOCAL lock_timeout = '5s';
---   LOCK TABLE public.site_domains, public.site_domain_verification_attempts, public.site_domain_proof_evidence, private.domain_onboarding_enabled_tenants, private.reserved_domain_hosts IN ACCESS EXCLUSIVE MODE;
---   DO $$ BEGIN
---     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
---        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
---        OR (to_regclass('private.domain_onboarding_enabled_tenants') IS NOT NULL AND EXISTS (SELECT 1 FROM private.domain_onboarding_enabled_tenants))
---        OR (to_regclass('private.reserved_domain_hosts') IS NOT NULL AND EXISTS (SELECT 1 FROM private.reserved_domain_hosts WHERE seeded IS FALSE))
---        OR EXISTS (SELECT 1 FROM public.site_domains WHERE claim_attempt_id IS NOT NULL) THEN
---       RAISE EXCEPTION 'Down of 20261201040000 refused: domain onboarding or owner-added reserved-host rows exist; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, private.domain_onboarding_enabled_tenants, private.reserved_domain_hosts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
---     END IF;
---   END $$;
---   DROP TABLE public.site_domain_proof_evidence;
---   ALTER TABLE public.site_domains DROP CONSTRAINT site_domains_claim_attempt_fk;
---   DROP INDEX public.site_domains_claim_attempt_unique;
---   ALTER TABLE public.site_domains DROP COLUMN claim_attempt_id;
---   ALTER TABLE public.site_domains DROP CONSTRAINT site_domains_tenant_host_generation_key;
---   DROP TABLE public.site_domain_verification_attempts;
---   DROP TABLE private.domain_onboarding_enabled_tenants;
---   DROP TABLE private.reserved_domain_hosts;
---   DELETE FROM public.field_policies
---    WHERE record_type IN ('site_domain_verification_attempts', 'site_domain_proof_evidence')
---       OR (record_type = 'site_domains' AND field_key = 'claim_attempt_id');
---   NOTIFY pgrst, 'reload schema';
---   COMMIT;
+-- Down (operator last resort, covering both 20261201040000 and 20261201040100 in
+-- one transaction, only after the prior app build is restored, only while
+-- 20261201040100 or 20261201040000 is the newest applied migration, and only when
+-- no release and no preview rebuild is running; run by command line, never pasted):
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE auth.users IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.sites IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.field_policies IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.site_domains IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'n5_1_domain_onboarding_tables_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this migration needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Start the release again: the migration runs again from the start.';
+      END IF;
+      RAISE NOTICE 'n5_1_domain_onboarding_tables_lock_retry %', v_try;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 CREATE TABLE public.site_domain_verification_attempts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
