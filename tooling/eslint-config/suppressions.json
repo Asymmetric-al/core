@@ -94,9 +94,6 @@
   "apps/donor/app/(public)/(hero)/workers/workers-client.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 5
-    },
-    "shadcn/no-restyle": {
-      "count": 12
     }
   },
   "apps/donor/app/(public)/(solid)/help/about/page.tsx": {

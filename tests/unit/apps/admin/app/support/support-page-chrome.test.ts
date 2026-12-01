@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import { expect, it } from "vitest";
 const source = (path: string) =>
   readFileSync(resolve("apps/admin/app/(app)/support", path), "utf8");
@@ -55,9 +56,9 @@ it("keeps the agent setup notice above the summary so it cannot split filters fr
     resolve("apps/admin/features/support-hub/components/SupportInbox.tsx"),
     "utf8",
   );
-  expect(inbox.indexOf("<SupportAgentSetupNotice />")).toBeLessThan(
-    inbox.indexOf("<StatsStrip />"),
-  );
+  const notice = inbox.indexOf("<SupportAgentSetupNotice ");
+  expect(notice).toBeGreaterThanOrEqual(0);
+  expect(notice).toBeLessThan(inbox.indexOf("<StatsStrip />"));
 });
 
 it("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {

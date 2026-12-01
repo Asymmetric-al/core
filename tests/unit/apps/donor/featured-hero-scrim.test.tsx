@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -9,11 +9,13 @@ vi.mock("next/image", () => ({
     src,
     alt,
     fill: _fill,
+    unoptimized: _unoptimized,
     ...props
   }: {
     src: string;
     alt: string;
     fill?: boolean;
+    unoptimized?: boolean;
   }) => <img src={src} alt={alt} {...props} />,
 }));
 
@@ -50,6 +52,23 @@ const post: DonorFeedPost = {
 function classes(element: Element | null) {
   return element ? [...element.classList] : [];
 }
+
+it("keeps the same story and focused action when a decorative image fails", () => {
+  const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
+  const article = screen.getByRole("article");
+  const action = screen.getByRole("link", { name: "Read the full update" });
+  const image = view.container.querySelector("img")!;
+  action.focus();
+
+  fireEvent.error(image);
+
+  expect(screen.getByRole("article")).toBe(article);
+  expect(screen.getByRole("link", { name: "Read the full update" })).toBe(
+    action,
+  );
+  expect(document.activeElement).toBe(action);
+  expect(view.container.querySelector("img")).toBeNull();
+});
 
 it("lays every line of overlaid text on its own scrim, whatever the photo", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);

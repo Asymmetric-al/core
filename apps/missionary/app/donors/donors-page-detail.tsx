@@ -785,6 +785,11 @@ function DonorDetailEmpty({
 }) {
   const [addOpen, setAddOpen] = React.useState(false);
   const paused = useDonorsPageViewFields().status.notSetUp;
+  const addPartnerTrigger = (
+    <Button disabled={!profile?.id}>
+      <Plus data-icon="inline-start" /> Add partner
+    </Button>
+  );
   return (
     <motion.div
       key="empty"
@@ -806,21 +811,21 @@ function DonorDetailEmpty({
                 recurring gifts and giving history.
               </EmptyDescription>
             </EmptyHeader>
-            {profile?.id ? (
-              <EmptyContent>
+            <EmptyContent>
+              {profile?.id ? (
                 <AddPartnerDialog
                   onSuccess={refreshDonors}
                   onNotSetUp={onNotSetUp}
                   open={addOpen && !paused}
                   onOpenChange={setAddOpen}
-                  trigger={
-                    <Button>
-                      <Plus data-icon="inline-start" /> Add partner
-                    </Button>
-                  }
+                  trigger={addPartnerTrigger}
                 />
-              </EmptyContent>
-            ) : null}
+              ) : (
+                <span className="invisible inline-flex">
+                  {addPartnerTrigger}
+                </span>
+              )}
+            </EmptyContent>
           </Empty>
         </CardContent>
       </Card>

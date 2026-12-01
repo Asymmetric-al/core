@@ -44,9 +44,12 @@ import {
   noNextGiftNote,
   overviewAlerts,
   statementPromptYear,
+  statementSeasonYear,
   supportedMissionaries,
 } from "./overview/overview-model";
 import { UpdateRailThumbnail } from "./update-rail-thumbnail";
+
+import type { OverviewAlert } from "./overview/overview-model";
 
 const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -87,12 +90,14 @@ function StatCard({
   detail,
   href,
   linkLabel,
+  loading,
 }: {
   title: string;
   value: React.ReactNode;
   detail: React.ReactNode;
   href: string;
   linkLabel: string;
+  loading: boolean;
 }) {
   const titleId = React.useId();
   return (
@@ -101,33 +106,49 @@ function StatCard({
         <CardTitle>
           <h2
             id={titleId}
-            className="text-sm font-normal text-muted-foreground"
+            className={cn(
+              "text-sm font-normal text-muted-foreground",
+              loading && "sr-only",
+            )}
           >
             {title}
           </h2>
+          {loading ? <Skeleton className="h-5 w-20" /> : null}
         </CardTitle>
         {/* Half-width on phones leaves no room beside the title, and the
             phone tab bar already offers Giving and Recurring one tap away. */}
         <CardAction className="-mt-1.5 hidden sm:flex">
-          <Link
-            href={href}
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            {linkLabel}
-          </Link>
+          {loading ? (
+            <Skeleton className="h-8 w-24 pointer-coarse:h-11" />
+          ) : (
+            <Link
+              href={href}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              {linkLabel}
+            </Link>
+          )}
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-1">
-        <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground sm:text-2xl">
-          {value}
-        </p>
-        <p className="text-sm text-muted-foreground">{detail}</p>
+        <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground sm:min-h-8 sm:text-2xl">
+          {loading ? <Skeleton className="h-lh w-16" /> : value}
+        </div>
+        <div className="min-h-15 text-sm text-muted-foreground sm:min-h-10">
+          {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
-function SupportedCard({ snapshot }: { snapshot: DonorPortalSnapshot }) {
+function SupportedCard({
+  snapshot,
+  loading,
+}: {
+  snapshot: DonorPortalSnapshot | undefined;
+  loading: boolean;
+}) {
   const titleId = React.useId();
   const people = supportedMissionaries(snapshot);
   return (
@@ -140,46 +161,65 @@ function SupportedCard({ snapshot }: { snapshot: DonorPortalSnapshot }) {
         <CardTitle>
           <h2
             id={titleId}
-            className="text-sm font-normal text-muted-foreground"
+            className={cn(
+              "text-sm font-normal text-muted-foreground",
+              loading && "sr-only",
+            )}
           >
             Who you support
           </h2>
+          {loading ? <Skeleton className="h-5 w-24" /> : null}
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {people.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Missionaries you give to will appear here.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {people.slice(0, 3).map((person) => (
-              <li key={person.id} className="flex items-center gap-3">
-                <Avatar size="sm">
-                  {person.avatarUrl ? (
-                    <AvatarImage src={person.avatarUrl} alt="" />
-                  ) : null}
-                  <AvatarFallback>{initials(person.name)}</AvatarFallback>
-                </Avatar>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                  {person.name}
-                </span>
-                <Link
-                  href={giveHref(person.id)}
-                  aria-label={`Give to ${person.name}`}
-                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+        <div className="min-h-38 pointer-coarse:min-h-47">
+          {loading ? (
+            <div className="flex flex-col gap-3">
+              {[0, 1, 2].map((row) => (
+                <div
+                  key={row}
+                  className="flex h-8 items-center gap-3 pointer-coarse:h-11"
                 >
-                  Give
-                </Link>
-              </li>
-            ))}
-            {people.length > 3 ? (
-              <li className="text-sm text-muted-foreground">
-                and {people.length - 3} more
-              </li>
-            ) : null}
-          </ul>
-        )}
+                  <Skeleton className="size-6 rounded-full" />
+                  <Skeleton className="h-4 w-24" />
+                </div>
+              ))}
+              <Skeleton className="h-5 w-12" />
+            </div>
+          ) : people.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Missionaries you give to will appear here.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {people.slice(0, 3).map((person) => (
+                <li key={person.id} className="flex items-center gap-3">
+                  <Avatar size="sm">
+                    {person.avatarUrl ? (
+                      <AvatarImage src={person.avatarUrl} alt="" />
+                    ) : null}
+                    <AvatarFallback>{initials(person.name)}</AvatarFallback>
+                  </Avatar>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                    {person.name}
+                  </span>
+                  <Link
+                    href={giveHref(person.id)}
+                    aria-label={`Give to ${person.name}`}
+                    className={buttonVariants({ variant: "ghost", size: "sm" })}
+                  >
+                    Give
+                  </Link>
+                </li>
+              ))}
+              {people.length > 3 ? (
+                <li className="text-sm tabular-nums text-muted-foreground">
+                  and {people.length - 3} more
+                </li>
+              ) : null}
+            </ul>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -188,11 +228,13 @@ function SupportedCard({ snapshot }: { snapshot: DonorPortalSnapshot }) {
 function RecentUpdatesCard({
   feedQuery,
   loading,
+  showAllLink,
   retry,
   errorView,
 }: {
   feedQuery: ReturnType<typeof useDonorFeedPosts>;
   loading: boolean;
+  showAllLink: boolean;
   retry: Omit<ReturnType<typeof useLoadRetry>, "failureView">;
   errorView: React.Ref<HTMLDivElement>;
 }) {
@@ -205,15 +247,22 @@ function RecentUpdatesCard({
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
         <CardTitle>
-          <h2 id={titleId}>More updates</h2>
+          <h2 id={titleId} className={!showAllLink ? "sr-only" : undefined}>
+            More updates
+          </h2>
+          {!showAllLink ? <Skeleton className="h-5 w-24" /> : null}
         </CardTitle>
         <CardAction className="-mt-1.5">
-          <Link
-            href="/donor-dashboard/feed"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            All updates
-          </Link>
+          {showAllLink ? (
+            <Link
+              href="/donor-dashboard/feed"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              All updates
+            </Link>
+          ) : (
+            <Skeleton className="h-8 w-24 pointer-coarse:h-11" />
+          )}
         </CardAction>
       </CardHeader>
       <CardContent>
@@ -280,6 +329,38 @@ function RecentUpdatesCard({
   );
 }
 
+function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
+  const titleId = React.useId();
+  if (alerts.length === 0) return null;
+
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h2 id={titleId} className="text-sm font-semibold text-foreground">
+        Needs attention
+      </h2>
+      {alerts.map((alert) => (
+        <Alert key={alert.id} variant="warning">
+          <CircleAlert aria-hidden />
+          <AlertTitle>{alert.title}</AlertTitle>
+          <AlertDescription>
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <span>{alert.detail}</span>
+              {alert.href && alert.action ? (
+                <Link
+                  href={alert.href}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  {alert.action}
+                </Link>
+              ) : null}
+            </div>
+          </AlertDescription>
+        </Alert>
+      ))}
+    </section>
+  );
+}
+
 export function DonorDashboardMainBody() {
   const portalQuery = useDonorPortalSnapshot();
   const walletQuery = useDonorWallet();
@@ -290,13 +371,17 @@ export function DonorDashboardMainBody() {
   const alerts = overviewAlerts({ snapshot: portal, wallet: walletQuery.data });
   const year = givenThisYear(portal);
   const next = nextScheduledGift(portal);
-  const statementYear = statementPromptYear(portal);
+  const now = new Date();
+  const statementYear = statementPromptYear(portal, now);
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
   const giveAgain = lastSupported(portal);
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not failed or empty.
-  const portalLoading =
-    portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+  const portalLoading = portalQuery.isPending;
+  const attentionPending =
+    (portalLoading && !portalQuery.isFetched) ||
+    (walletQuery.isPending && !walletQuery.isFetched);
+  const summaryLoading = portalLoading || attentionPending;
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
   // Both retries, and any recovery, land on the same page heading: however a
@@ -330,63 +415,52 @@ export function DonorDashboardMainBody() {
       <PageHeader
         title={firstName ? `Welcome back, ${firstName}` : "Welcome back"}
         description="Your giving, what’s coming up, and news from the field."
+        className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
-        {statementYear ? (
-          // An own-API download with the document's scope (WP2b, AL-2675).
-          <Button
-            variant="outline"
-            {...statementButtonProps}
-            onClick={() =>
-              void download(`/api/donor/statements/${statementYear}`)
-            }
-          >
-            <Download data-icon="inline-start" aria-hidden />
-            {`${statementYear} giving statement`}
-          </Button>
-        ) : null}
-        <Link
-          href={giveAgain ? giveHref(giveAgain.id) : "/workers"}
-          className={buttonVariants()}
-        >
-          {giveAgain ? `Give to ${giveAgain.name} again` : "Find a missionary"}
-        </Link>
-      </PageHeader>
-
-      {alerts.map((alert) => (
-        <Alert key={alert.id} variant="warning">
-          <CircleAlert aria-hidden />
-          <AlertTitle>{alert.title}</AlertTitle>
-          <AlertDescription>
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <span>{alert.detail}</span>
-              {alert.href && alert.action ? (
-                <Link
-                  href={alert.href}
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
+        <div className="flex max-w-full flex-wrap items-center gap-2">
+          {statementSeasonYear(now) !== null ? (
+            <div className="grid min-h-9 w-52 max-w-full pointer-coarse:min-h-11">
+              {portalLoading ? (
+                <Skeleton className="h-9 w-full pointer-coarse:h-11" />
+              ) : statementYear ? (
+                <Button
+                  variant="outline"
+                  {...statementButtonProps}
+                  onClick={() =>
+                    void download(`/api/donor/statements/${statementYear}`)
+                  }
                 >
-                  {alert.action}
-                </Link>
+                  <Download data-icon="inline-start" aria-hidden />
+                  {`${statementYear} giving statement`}
+                </Button>
               ) : null}
             </div>
-          </AlertDescription>
-        </Alert>
-      ))}
+          ) : null}
+          <div className="grid w-52 max-w-full">
+            {portalLoading ? (
+              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
+            ) : (
+              <Link
+                href={giveAgain ? giveHref(giveAgain.id) : "/workers"}
+                className={buttonVariants()}
+              >
+                <span className="truncate" title={giveAgain?.name}>
+                  {giveAgain
+                    ? `Give to ${giveAgain.name} again`
+                    : "Find a missionary"}
+                </span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </PageHeader>
+
+      {!attentionPending ? <NeedsAttention alerts={alerts} /> : null}
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {portalLoading && !summaryRetry.retrying ? (
-        <div
-          className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
-          aria-busy="true"
-        >
-          {[0, 1, 2].map((key) => (
-            <Skeleton
-              key={key}
-              className="h-36 rounded-xl last:col-span-2 md:last:col-span-1"
-            />
-          ))}
-        </div>
-      ) : portalQuery.error || !portal ? (
+      {summaryRetry.retrying ||
+      (!portalLoading && (portalQuery.error || !portal)) ? (
         <Card ref={summaryView}>
           <CardContent className="flex flex-col items-start gap-3">
             <p
@@ -410,7 +484,11 @@ export function DonorDashboardMainBody() {
       ) : (
         // Phones set the two money summaries side by side and give the
         // names a full row, so the latest update isn't pushed off screen.
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+        <div
+          key={attentionPending ? "summary-placeholder" : "summary"}
+          className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3"
+          aria-busy={summaryLoading || undefined}
+        >
           <StatCard
             title={`Given in ${new Date().getFullYear()}`}
             value={
@@ -432,6 +510,7 @@ export function DonorDashboardMainBody() {
             }
             href="/donor-dashboard/history"
             linkLabel="Giving history"
+            loading={summaryLoading}
           />
           <StatCard
             title="Next gift"
@@ -443,17 +522,21 @@ export function DonorDashboardMainBody() {
             }
             href="/donor-dashboard/pledges"
             linkLabel="Recurring gifts"
+            loading={summaryLoading}
           />
-          <SupportedCard snapshot={portal} />
+          <SupportedCard snapshot={portal} loading={summaryLoading} />
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
+      <div
+        key={attentionPending ? "updates-placeholder" : "updates"}
+        className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12"
+      >
         <section aria-label="Latest update" className="min-w-0 lg:col-span-8">
           <FeaturedUpdateHero
             key={feedQuery.data[0]?.id ?? "none"}
             post={feedQuery.data[0] ?? null}
-            isLoading={feedLoading}
+            isLoading={feedLoading || attentionPending}
             error={feedQuery.error}
             retry={feedRetry}
             retryRef={feedView}
@@ -462,7 +545,8 @@ export function DonorDashboardMainBody() {
         <div className="min-w-0 lg:col-span-4">
           <RecentUpdatesCard
             feedQuery={feedQuery}
-            loading={feedLoading}
+            loading={feedLoading || attentionPending}
+            showAllLink={!attentionPending}
             retry={feedRetry}
             errorView={feedView}
           />

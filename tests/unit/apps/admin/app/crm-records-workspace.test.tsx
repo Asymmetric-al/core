@@ -308,6 +308,30 @@ describe("CRM records workspace", () => {
     expect(state.onFiltersChange).toHaveBeenCalledWith([]);
   });
 
+  it("keeps the desktop Tags slot while search is active and tags are pending", async () => {
+    const columnFilters = [{ id: "displayName", value: "Record" }];
+    grid.hook.mockReturnValue(
+      gridState({ rows: [], isLoading: true, columnFilters }),
+    );
+    const view = renderWorkspace();
+    const reset = await screen.findByRole("button", { name: "Reset" });
+    const filters = within(reset.parentElement!);
+    const tags = filters.getByText("Tags");
+    expect(filters.queryByRole("button", { name: "Tags" })).toBeNull();
+
+    grid.hook.mockReturnValue(
+      gridState({ rows: [makeRow(0, { tags: ["Volunteer"] })], columnFilters }),
+    );
+    view.rerender(
+      <QueryProvider>
+        <CrmWorkspace />
+      </QueryProvider>,
+    );
+
+    expect(filters.getByRole("button", { name: "Tags" })).toBe(tags);
+    expect(filters.getByRole("button", { name: "Reset" })).toBe(reset);
+  });
+
   it("loads the next page when the end of the loaded records is reached", async () => {
     const state = gridState({ hasMore: true });
     grid.hook.mockReturnValue(state);
@@ -621,6 +645,36 @@ describe("CRM records workspace", () => {
           { id: "displayName", desc: false },
         ]),
       );
+    });
+
+    it("keeps the phone sort and count together as tags and Reset become available", async () => {
+      grid.hook.mockReturnValue(gridState({ rows: [], isLoading: true }));
+      const view = renderWorkspace();
+      const sort = await screen.findByRole("combobox", {
+        name: "Sort records",
+      });
+      expect(screen.queryByRole("button", { name: "Tags" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+
+      grid.hook.mockReturnValue(
+        gridState({
+          rows: [makeRow(0, { tags: ["Volunteer"] })],
+          columnFilters: [{ id: "displayName", value: "Volunteer" }],
+        }),
+      );
+      view.rerender(
+        <QueryProvider>
+          <CrmWorkspace />
+        </QueryProvider>,
+      );
+
+      const count = await screen.findByText("1 record");
+      const tags = screen.getByRole("button", { name: "Tags" });
+      const reset = screen.getByRole("button", { name: "Reset" });
+      expect(screen.getByRole("combobox", { name: "Sort records" })).toBe(sort);
+      expect(sort.parentElement?.contains(count)).toBe(true);
+      expect(sort.parentElement?.contains(tags)).toBe(false);
+      expect(sort.parentElement?.contains(reset)).toBe(false);
     });
 
     it("shows the active sort's date and the owner on each card", async () => {

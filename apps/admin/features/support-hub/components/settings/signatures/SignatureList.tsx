@@ -25,11 +25,7 @@ import { useSupportSignatures } from "../../../hooks/use-support-signatures";
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -122,7 +118,7 @@ export function SignatureList() {
       <SettingsPanel
         title="Signatures"
         description="Signatures for replies. An agent’s own default takes priority over the workspace default."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState
           noun="signatures"
@@ -134,7 +130,6 @@ export function SignatureList() {
               icon={<PenLine className="size-4" />}
               title="No signatures yet"
               description="Create a workspace signature first, then override per agent."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

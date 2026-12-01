@@ -151,10 +151,20 @@ type CrmRecordsTable = DataGridTableOf<CrmGridRow>;
 function CrmRecordFilters({
   table,
   tagOptions,
+  reserveTagFilterSpace = false,
 }: {
   table: CrmRecordsTable;
   tagOptions: Array<{ label: string; value: string }>;
+  reserveTagFilterSpace?: boolean;
 }) {
+  const hasTags = tagOptions.length > 0;
+  const tagFilter = (
+    <DataGridColumnFilter
+      column={table.getColumn("tags")}
+      title="Tags"
+      options={tagOptions}
+    />
+  );
   return (
     <>
       <DataGridColumnFilter
@@ -172,12 +182,16 @@ function CrmRecordFilters({
         title="Portal"
         options={CRM_PORTAL_OPTIONS}
       />
-      {tagOptions.length > 0 ? (
-        <DataGridColumnFilter
-          column={table.getColumn("tags")}
-          title="Tags"
-          options={tagOptions}
-        />
+      {reserveTagFilterSpace ? (
+        <div
+          aria-hidden={!hasTags}
+          className="flex aria-hidden:invisible"
+          inert={!hasTags}
+        >
+          {tagFilter}
+        </div>
+      ) : hasTags ? (
+        tagFilter
       ) : null}
     </>
   );
@@ -639,9 +653,29 @@ export function CrmRecordsGrid({
               searchBox
             )}
             <DataGridToolbarGroup>
-              <CrmRecordFilters table={table} tagOptions={tagOptions} />
-              {/* Phones get cards without headers, so sorting moves here. */}
+              <CrmRecordFilters
+                table={table}
+                tagOptions={tagOptions}
+                reserveTagFilterSpace
+              />
+              {/* Keep the phone filters the same size before Reset appears. */}
               {isMobile ? (
+                <div
+                  aria-hidden={!filtered}
+                  className="flex aria-hidden:invisible"
+                  inert={!filtered}
+                >
+                  <DataGridResetFilters visible onReset={resetFilters} />
+                </div>
+              ) : (
+                <DataGridResetFilters
+                  visible={filtered}
+                  onReset={resetFilters}
+                />
+              )}
+            </DataGridToolbarGroup>
+            {isMobile ? (
+              <div className="flex w-full min-w-0 items-center justify-between gap-2">
                 <DataGridSortSelect
                   label="Sort records"
                   options={CRM_SORT_LABELS}
@@ -650,17 +684,12 @@ export function CrmRecordsGrid({
                   sorting={sorting}
                   onSortingChange={onSortingChange}
                 />
-              ) : null}
-              {/* Named in text: the search box has its own clear ×. */}
-              <DataGridResetFilters visible={filtered} onReset={resetFilters} />
-            </DataGridToolbarGroup>
-            {isMobile ? (
-              // Phones have no table footer, so the count closes the toolbar.
-              countLabel ? (
-                <span className="ms-auto text-xs text-muted-foreground tabular-nums">
-                  {countLabel}
-                </span>
-              ) : null
+                {countLabel ? (
+                  <span className="text-end text-xs text-muted-foreground tabular-nums">
+                    {countLabel}
+                  </span>
+                ) : null}
+              </div>
             ) : (
               // ms-auto pushes the actions right; a grow spacer before them
               // would only add a gap and wrap a filtered row at 1440px.

@@ -37,7 +37,7 @@ export const AuthButton = React.forwardRef<
     {
       className,
       variant,
-      loading = false,
+      loading,
       disabled,
       children,
       type = "button",
@@ -66,8 +66,11 @@ export const AuthButton = React.forwardRef<
         aria-labelledby={ariaLabelledBy ?? (ariaLabel ? undefined : labelId)}
         {...props}
       >
-        {loading ? (
-          <Loader2 aria-hidden="true" className="animate-spin" />
+        {loading !== undefined ? (
+          <Loader2
+            aria-hidden="true"
+            className={loading ? "animate-spin" : "invisible"}
+          />
         ) : null}
         <span id={labelId}>{children}</span>
       </Button>

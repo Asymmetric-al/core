@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "packageManager": "bun@1.4.3",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -63,7 +62,7 @@
     "test:e2e": "node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test --grep-invert \"@perf|@manual|@cms\"",
     "test:e2e:base-ui": "node node_modules/@typescript/native/lib/tsc.js -p tests/fixtures/base-ui-compliance/tsconfig.json && node node_modules/@playwright/test/cli.js test --config tests/fixtures/base-ui-compliance/playwright.config.ts",
     "test:e2e:strict": "node node_modules/@playwright/test/cli.js test --grep-invert \"@perf|@manual|@cms\"",
-    "test:e2e:production-gate": "node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/usability-smoke.spec.ts tests/e2e/donate.spec.ts tests/e2e/support-hub.smoke.spec.ts tests/e2e/dialog-dismissal.spec.ts tests/e2e/shared-primitive-contrast.spec.ts tests/e2e/giving-breakdown-skeleton.spec.ts tests/e2e/missionary-summary-layout.spec.ts tests/e2e/data-table-accessibility.spec.ts tests/e2e/popover-positioning.spec.ts tests/e2e/public-about-layout.spec.ts tests/e2e/missionary-dashboard-charts.spec.ts tests/e2e/donor-wallet-layout.spec.ts tests/e2e/ui-sdk-rating.spec.ts tests/e2e/ui-sdk-pattern-conformance.spec.ts tests/e2e/ui-sdk-sortable-list.spec.ts tests/e2e/ui-sdk-shortcut-help.spec.ts tests/e2e/ui-sdk-web-studio-column-order.spec.ts --project=chromium --workers=1",
+    "test:e2e:production-gate": "node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/usability-smoke.spec.ts tests/e2e/donate.spec.ts tests/e2e/support-hub.smoke.spec.ts tests/e2e/dialog-dismissal.spec.ts tests/e2e/shared-primitive-contrast.spec.ts tests/e2e/giving-breakdown-skeleton.spec.ts tests/e2e/missionary-summary-layout.spec.ts tests/e2e/data-table-accessibility.spec.ts tests/e2e/popover-positioning.spec.ts tests/e2e/public-about-layout.spec.ts tests/e2e/missionary-dashboard-charts.spec.ts tests/e2e/donor-wallet-layout.spec.ts tests/e2e/donor-giving-history-layout.spec.ts tests/e2e/donor-home-layout.spec.ts tests/e2e/ui-sdk-rating.spec.ts tests/e2e/ui-sdk-pattern-conformance.spec.ts tests/e2e/ui-sdk-sortable-list.spec.ts tests/e2e/ui-sdk-shortcut-help.spec.ts tests/e2e/ui-sdk-web-studio-column-order.spec.ts --project=chromium --workers=1",
     "test:e2e:ui-sdk-real-apps": "UI_SDK_REAL_APPS_REQUIRED=1 node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/ui-sdk-real-apps.spec.ts tests/e2e/ui-sdk-real-apps-portals.spec.ts tests/e2e/ui-sdk-real-apps-mission-control.spec.ts --project=chromium --workers=1",
     "test:e2e:cms": "node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test --grep \"@cms\" --grep-invert \"@manual|@cms-local|cms-web-studio-tenant\\.spec\"",
     "test:e2e:web-studio-tenant": "node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/cms-web-studio-tenant.spec.ts --project=chromium --grep \"@cms\" --grep-invert \"@manual|@cms-local\" --retries=0 --output=test-results/web-studio-tenant",
@@ -215,11 +214,11 @@
     "@asym/env": "workspace:*",
     "@asym/graphql": "workspace:*",
     "@asym/lib": "workspace:*",
-    "@asym/ui": "workspace:*",
     "@asym/pdf-editor": "file:vendor/react-pdf-packages/asym-pdf-editor-0.1.0.tgz",
     "@asym/pdf-renderer": "file:vendor/react-pdf-packages/asym-pdf-renderer-0.1.0.tgz",
     "@asym/pdf-studio-adapter": "file:vendor/react-pdf-packages/asym-pdf-studio-adapter-0.1.0.tgz",
     "@asym/pdf-template-schema": "file:vendor/react-pdf-packages/asym-pdf-template-schema-0.1.0.tgz",
+    "@asym/ui": "workspace:*",
     "@next/env": "16.4.5",
     "@supabase/supabase-js": "2.118.0",
     "@tailwindcss/typography": "0.5.20",
@@ -298,13 +297,14 @@
       "prettier --ignore-unknown --write"
     ]
   },
+  "engines": {
+    "node": ">=24.22.3 <25"
+  },
+  "packageManager": "bun@1.4.3",
   "patchedDependencies": {
     "@supabase-labs/tanstack-db@0.1.0": "packages/database/patches/@supabase-labs%2Ftanstack-db@0.1.0.patch",
     "@shadcn/lint@0.2.3": "tooling/eslint-config/patches/@shadcn%2Flint@0.2.3.patch",
     "ultracite@8.3.0": "tooling/quality/patches/ultracite@8.3.0.patch",
     "@payloadcms/drizzle@4.0.0-beta.9": "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch"
-  },
-  "engines": {
-    "node": ">=24.22.3 <25"
   }
 }

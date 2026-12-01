@@ -206,22 +206,24 @@ export function DonorPortalHeader() {
                 <TooltipContent side="bottom">Settings</TooltipContent>
               </Tooltip>
             </span>
-            <AccountMenu
-              name={name}
-              detail={email || undefined}
-              avatarUrl={avatarUrl}
-              onSignOut={signOut}
-              signingOut={signingOut}
-              links={[
-                {
-                  label: `Visit ${siteConfig.name}`,
-                  href: "/",
-                  icon: ExternalLink,
-                },
-              ]}
-            >
-              <ShortcutHelpMenuItem />
-            </AccountMenu>
+            <div className="grid lg:w-44 lg:shrink-0">
+              <AccountMenu
+                name={name}
+                detail={email || undefined}
+                avatarUrl={avatarUrl}
+                onSignOut={signOut}
+                signingOut={signingOut}
+                links={[
+                  {
+                    label: `Visit ${siteConfig.name}`,
+                    href: "/",
+                    icon: ExternalLink,
+                  },
+                ]}
+              >
+                <ShortcutHelpMenuItem />
+              </AccountMenu>
+            </div>
           </div>
         </div>
         <span role="status" className="sr-only">

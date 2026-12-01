@@ -50,6 +50,7 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -202,6 +203,7 @@ function CrmRelationshipsMetrics({
     : excludedCare > 0
       ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
       : "From Member Care";
+  const detailPlaceholder = <span aria-hidden="true" className="block h-lh" />;
   return (
     <MetricGrid
       label="Relationship summary"
@@ -214,7 +216,7 @@ function CrmRelationshipsMetrics({
         label="Relationships"
         state={state}
         value={report?.totalRows}
-        detail={relationshipsDetail}
+        detail={relationshipsDetail ?? detailPlaceholder}
       />
       <MetricCard
         compactOnPhone
@@ -222,7 +224,7 @@ function CrmRelationshipsMetrics({
         label="Monthly commitments"
         state={commitmentsState}
         value={monthly}
-        detail={pledges}
+        detail={pledges ?? detailPlaceholder}
       />
       <MetricCard
         compactOnPhone
@@ -230,7 +232,7 @@ function CrmRelationshipsMetrics({
         label="Households"
         state={state}
         value={report?.householdCount}
-        detail={report ? "Donors with a spouse on record" : null}
+        detail="Donors with a spouse on record"
       />
       <MetricCard
         compactOnPhone
@@ -238,7 +240,7 @@ function CrmRelationshipsMetrics({
         label="Activity"
         state={state}
         value={report?.recentActivityCount}
-        detail={activityDetail}
+        detail={activityDetail ?? detailPlaceholder}
       />
     </MetricGrid>
   );
@@ -691,7 +693,10 @@ export default function CrmRelationshipsPageClient() {
             // Long lists scroll inside the panel and load the next page near
             // the end; phones get a "Load more" button.
             virtual={crmVirtualOptions({
-              rowCount: relationships.length,
+              rowCount:
+                isLoading && relationships.length === 0
+                  ? null
+                  : relationships.length,
               rowHeight: RELATIONSHIP_ROW_HEIGHT,
               hasMore,
               isFetchingMore,
@@ -767,6 +772,8 @@ export default function CrmRelationshipsPageClient() {
                             : "relationships"
                         }`}
                   </p>
+                ) : isLoading ? (
+                  <Skeleton aria-hidden="true" className="h-4 w-24" />
                 ) : null}
                 <CrmRelationshipsSourceBadges
                   configured={configured}

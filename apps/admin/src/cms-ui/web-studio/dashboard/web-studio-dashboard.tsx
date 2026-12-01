@@ -41,6 +41,7 @@ import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 import { ViewerDate } from "../shell/viewer-date";
 
+import type { DashboardDocumentPages } from "./dashboard-documents";
 import type {
   WebStudioDashboardData,
   WebStudioDashboardRecent,
@@ -338,7 +339,13 @@ function RecentDocuments({
  * stock admin lists this user may read), the user's pinned and recently
  * viewed documents, and the team's latest saved changes.
  */
-export function WebStudioDashboard({ data }: { data: WebStudioDashboardData }) {
+export function WebStudioDashboard({
+  data,
+  initialPages,
+}: {
+  data: WebStudioDashboardData;
+  initialPages?: DashboardDocumentPages;
+}) {
   const pages = data.groups
     .flatMap((group) => group.collections)
     .find((collection) => collection.slug === "pages");
@@ -375,7 +382,7 @@ export function WebStudioDashboard({ data }: { data: WebStudioDashboardData }) {
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-5 xl:items-start">
             <div className="flex flex-col gap-6 xl:col-span-2">
-              <YourDocuments />
+              <YourDocuments initialPages={initialPages} />
               <DashboardSection
                 title="Recently updated"
                 description="The latest saved changes, across your team."

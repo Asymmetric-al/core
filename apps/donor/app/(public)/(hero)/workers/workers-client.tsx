@@ -196,7 +196,7 @@ export function WorkersPageClient() {
   };
 
   const hasActiveFilters =
-    categoryFilter !== "All" || regionFilter !== "All" || searchTerm;
+    categoryFilter !== "All" || regionFilter !== "All" || searchTerm !== "";
 
   return (
     <div className="min-h-dvh bg-card">
@@ -284,7 +284,7 @@ function WorkerDirectoryFilters({
   regionFilter: string;
   regions: string[];
   setRegionFilter: Dispatch<SetStateAction<string>>;
-  hasActiveFilters: string | true;
+  hasActiveFilters: boolean;
   clearFilters: () => void;
 }) {
   return (
@@ -313,12 +313,12 @@ function WorkerDirectoryFilters({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="outline" className="flex-1 justify-between">
+                  <Button variant="outline" className="grow basis-0">
                     <Filter
                       className="size-4 text-muted-foreground shrink-0"
                       aria-hidden="true"
                     />
-                    <span className="truncate">
+                    <span className="min-w-0 grow truncate">
                       {categoryFilter === "All" ? "Focus" : categoryFilter}
                     </span>
                     <ChevronDown
@@ -338,7 +338,6 @@ function WorkerDirectoryFilters({
                       key={cat}
                       checked={categoryFilter === cat}
                       onCheckedChange={() => setCategoryFilter(cat)}
-                      className="rounded-lg h-9 font-medium text-sm"
                     >
                       {cat}
                     </DropdownMenuCheckboxItem>
@@ -350,12 +349,12 @@ function WorkerDirectoryFilters({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="outline" className="flex-1 justify-between">
+                  <Button variant="outline" className="grow basis-0">
                     <MapPin
                       className="size-4 text-muted-foreground shrink-0"
                       aria-hidden="true"
                     />
-                    <span className="truncate">
+                    <span className="min-w-0 grow truncate">
                       {regionFilter === "All" ? "Region" : regionFilter}
                     </span>
                     <ChevronDown
@@ -375,7 +374,6 @@ function WorkerDirectoryFilters({
                       key={reg}
                       checked={regionFilter === reg}
                       onCheckedChange={() => setRegionFilter(reg)}
-                      className="rounded-lg h-9 font-medium text-sm"
                     >
                       {reg}
                     </DropdownMenuCheckboxItem>
@@ -384,16 +382,21 @@ function WorkerDirectoryFilters({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {hasActiveFilters && (
+            <span
+              className={cn(
+                "inline-flex shrink-0",
+                !hasActiveFilters && "invisible",
+              )}
+            >
               <Button
                 variant="ghost"
                 onClick={clearFilters}
-                className="shrink-0"
+                disabled={!hasActiveFilters}
                 aria-label="Clear all filters"
               >
                 <X className="size-5" aria-hidden="true" />
               </Button>
-            )}
+            </span>
           </div>
         </div>
       </div>

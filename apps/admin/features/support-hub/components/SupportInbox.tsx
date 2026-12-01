@@ -16,9 +16,12 @@ import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
 import { SupportFailureBanner } from "./SupportFailureBanner";
 import { SupportInboxEmptyState } from "./SupportInboxEmptyState";
+import { SupportInboxSkeleton } from "./SupportInboxSkeleton";
 import { useResolveSupportConversation } from "../hooks/use-resolve-support-conversation";
+import { useSupportAgents } from "../hooks/use-support-agents";
 import { useSupportConversations } from "../hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../hooks/use-support-failure-recovery";
+import { useSupportSavedViews } from "../hooks/use-support-saved-views";
 import { useCurrentSupportAgentId } from "../lib/current-agent";
 import { inboxContentState } from "../lib/inbox-content-state";
 import { SupportNowProvider, useSupportNow } from "../lib/now";
@@ -70,24 +73,48 @@ export function SupportInbox() {
 
 function SupportInboxSelection() {
   const { state } = useSupportInboxState();
+  const currentAgentId = useCurrentSupportAgentId();
+  const agents = useSupportAgents();
+  const savedViews = useSupportSavedViews();
+  const conversations = useSupportConversations();
+
+  const canResolveSetup =
+    !currentAgentId && !agents.isError && !savedViews.isError;
+  if (canResolveSetup && (agents.isLoading || savedViews.isLoading)) {
+    return <SupportInboxSkeleton />;
+  }
+
   return (
     <SupportSnoozeMenuRequestProvider
       selectedConversationId={state.selectedConversationId}
     >
-      <SupportInboxBody />
+      <SupportInboxBody
+        currentAgentId={currentAgentId}
+        conversations={conversations}
+        agentSetup={{
+          visible: canResolveSetup && agents.isReady && savedViews.isReady,
+          canManageAll: savedViews.access.canManageAll,
+        }}
+      />
     </SupportSnoozeMenuRequestProvider>
   );
 }
 
-function SupportInboxBody() {
+function SupportInboxBody({
+  currentAgentId,
+  conversations,
+  agentSetup,
+}: {
+  currentAgentId: string | null;
+  conversations: ReturnType<typeof useSupportConversations>;
+  agentSetup: React.ComponentProps<typeof SupportAgentSetupNotice>;
+}) {
   const { state, setState, resetState } = useSupportInboxState();
   // From lg the conversation opens in the side pane, below lg in the phone
   // sheet; each renders only at its size. The sheet portals out of its
   // wrapper, so CSS cannot hide it, and a CSS-hidden pane would still open
   // its own snooze menu on s, a second one over the sheet.
   const isDesktop = useIsDesktop();
-  const currentAgentId = useCurrentSupportAgentId();
-  const conversations = useSupportConversations();
   const nowIso = useSupportNow();
   const palette = useSupportCommandPalette();
   const resolveConversation = useResolveSupportConversation();
@@ -388,7 +415,7 @@ function SupportInboxBody() {
     >
       <SupportCommandPalette searchRef={paletteSearchRef} />
       <SupportFailureBanner returnFocus={focusViewSwitcher} />
-      <SupportAgentSetupNotice />
+      <SupportAgentSetupNotice {...agentSetup} />
       <StatsStrip />
 
       <div className="flex min-h-0 flex-col gap-4 lg:grid lg:grid-cols-12">
