@@ -301,11 +301,32 @@ test("the live work map shows lanes from real node states and an equivalent list
 });
 
 test("issues table, issue detail and an issue control", async ({ page }) => {
-  await ready(page);
-  await open(page, "Phases & issues");
-  await expect(
-    page.getByRole("heading", { name: "Authorized scope" }),
-  ).toBeVisible();
+  const snapshot = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/console/snapshot?**",
+    async (route) => {
+      await snapshot.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.goto("/#issues");
+    const scope = page.getByRole("heading", { name: "Authorized scope" });
+    const issues = page.getByRole("heading", { name: "Issues", exact: true });
+    const assignment = page.getByRole("heading", { name: "Assign scope" });
+    await expect(scope).toBeVisible();
+    expect(await issues.count()).toBe(0);
+    expect(await assignment.count()).toBe(0);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await scope.boundingBox();
+    snapshot.resolve();
+    await expect(issues).toBeVisible();
+    await expect(assignment).toBeVisible();
+    expect(await scope.boundingBox()).toEqual(before);
+  } finally {
+    snapshot.resolve();
+  }
   await noSeriousAxe(page);
   const trigger = page
     .getByRole("button", { name: "#103", exact: true })
@@ -598,6 +619,21 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
   await expect(
     dialog.getByRole("button", { name: "Cancel this run", exact: true }),
   ).toBeDisabled();
+  const nodeStates = dialog.getByRole("table", { name: "Engine node states" });
+  await nodeStates.focus();
+  await expect(nodeStates).toBeFocused();
+  const scrolls = await nodeStates.evaluate((table) => {
+    const container = table.parentElement;
+    return container && container.scrollWidth > container.clientWidth;
+  });
+  if (scrolls) {
+    await nodeStates.press("ArrowRight");
+    await expect
+      .poll(() =>
+        nodeStates.evaluate((table) => table.parentElement?.scrollLeft ?? 0),
+      )
+      .toBeGreaterThan(0);
+  }
   await noHorizontalOverflow(page);
   await noSeriousAxe(page);
 });
