@@ -1,0 +1,113 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  fetch: vi.fn(),
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: h.fetch,
+}));
+
+import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
+
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+describe("N5 PR 1 operator domain onboarding panel", () => {
+  beforeEach(() => {
+    h.fetch.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("loads an organization on demand and invokes /api/operator/domains endpoints without unsolicited mount fetches", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [
+            {
+              id: SITE_A,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
+          attempts: [],
+          domains: [
+            {
+              host: "first.hope-missions.org",
+              generation: 51,
+              site_id: SITE_A,
+              surfaces: ["website", "donor_account", "staff", "missionary"],
+              expected_project: "donor",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: null,
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_A,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+          ],
+        });
+      }
+      if (init?.method === "POST" && url === "/api/operator/domains/attach") {
+        return jsonResponse({
+          domain: {
+            host: "first.hope-missions.org",
+            attached_at: "2026-12-01T00:01:00Z",
+          },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    expect(h.fetch).not.toHaveBeenCalled();
+
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText("first.hope-missions.org");
+    expect(view.getByText(/awaiting manual attachment/i)).toBeTruthy();
+
+    fireEvent.change(view.getByLabelText(/attachment reason/i), {
+      target: { value: "Attached manually in Vercel donor project" },
+    });
+    fireEvent.click(
+      view.getByRole("button", { name: /record manual attachment/i }),
+    );
+
+    await waitFor(() => {
+      expect(h.fetch).toHaveBeenCalledWith(
+        "/api/operator/domains/attach",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+  });
+});

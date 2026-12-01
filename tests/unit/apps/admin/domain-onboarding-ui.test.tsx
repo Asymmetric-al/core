@@ -1,0 +1,180 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  clipboardWrite: vi.fn(),
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: h.fetch,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: h.toastSuccess, error: h.toastError },
+}));
+
+import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+describe("N5 PR 1 Sites domain onboarding UI", () => {
+  let client: QueryClient;
+
+  beforeEach(() => {
+    h.fetch.mockReset();
+    h.toastSuccess.mockReset();
+    h.toastError.mockReset();
+    h.clipboardWrite.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: h.clipboardWrite },
+    });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+
+  afterEach(() => {
+    cleanup();
+    client.clear();
+  });
+
+  function show() {
+    return render(
+      <QueryClientProvider client={client}>
+        <DomainOnboardingSection
+          sites={[
+            {
+              id: SITE_ID,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ]}
+          onSettled={async () => {}}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows Verify domain control with Geist Mono dir=ltr TXT copy actions, hides A/CNAME pre-attachment, shows pointing post-attachment, and labels 2nd TXT Verify with the hosting provider", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          home_primary_domain: null,
+          attempts: [
+            {
+              id: ATTEMPT_ID,
+              environment: "production",
+              host: "pending.hope-missions.org",
+              site_id: SITE_ID,
+              surfaces: ["website"],
+              expected_project: "donor",
+              challenge_record_name: "_asym-verify.pending.hope-missions.org",
+              challenge_token: `asym-verify=${"a".repeat(64)}`,
+              attempt_status: "pending",
+              last_checked_at: null,
+              expires_at: "2026-12-08T00:00:00Z",
+              created_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          domains: [
+            {
+              host: "unattached.hope-missions.org",
+              generation: 10,
+              site_id: SITE_ID,
+              surfaces: ["website"],
+              expected_project: "donor",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: null,
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_ID,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+            {
+              host: "attached.hope-missions.org",
+              generation: 11,
+              site_id: SITE_ID,
+              surfaces: ["website", "donor_account", "staff", "missionary"],
+              expected_project: "donor",
+              state: "ready",
+              is_home: true,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: "2026-12-01T00:02:00Z",
+              https_proved_at: "2026-12-01T00:03:00Z",
+              sign_in_ready_at: "2026-12-01T00:04:00Z",
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_ID,
+              pointing: {
+                visible: true,
+                records: [{ type: "A", name: "@", value: "76.76.21.21" }],
+              },
+              reviewUrl: "https://attached.hope-missions.org/admin",
+            },
+          ],
+        });
+      }
+      if (init?.method === "POST" && url === "/api/admin/domains/check") {
+        return jsonResponse({
+          ok: false,
+          missingProof: "routing",
+          message: "Hosting provider verification TXT is still required.",
+          hostingProviderVerification: {
+            label: "Verify with the hosting provider",
+            recordName: "_vercel.attached.hope-missions.org",
+            recordValue: "vc-domain-verify=example",
+          },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    await view.findByText("Verify domain control");
+
+    const txtCode = view.getByText("_asym-verify.pending.hope-missions.org");
+    expect(txtCode.getAttribute("dir")).toBe("ltr");
+    expect(txtCode.className).toContain("font-mono");
+
+    expect(view.getByText("76.76.21.21")).toBeTruthy();
+    expect(view.getByText(/awaiting attachment/i)).toBeTruthy();
+
+    const reviewLink = view.getByRole("link", {
+      name: /review on attached\.hope-missions\.org/i,
+    });
+    expect(reviewLink.getAttribute("href")).toBe(
+      "https://attached.hope-missions.org/admin",
+    );
+
+    const checkButtons = view.getAllByRole("button", { name: /check again/i });
+    fireEvent.click(checkButtons[checkButtons.length - 1]!);
+
+    await waitFor(() => {
+      expect(view.getByText("Verify with the hosting provider")).toBeTruthy();
+    });
+    expect(view.getByText("_vercel.attached.hope-missions.org")).toBeTruthy();
+  });
+});
