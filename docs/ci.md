@@ -9,7 +9,7 @@ on every push to `develop` and `production`, and on the GitHub merge queue's
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                        | Target time                        |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `develop`, `production`; `merge_group` | `format`, `integrity`, `lint`, `typecheck`, `build`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~7 min (slowest `test-unit` shard) |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke` beside `test-e2e-smoke`, then `test-e2e`; `instant-nav`                                   | ~5–25 min                          |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                               | ~5–25 min                          |
 
 Current workflow semantics:
 
@@ -432,7 +432,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 - _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. Run `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e` when a change affects those contracts.
 - _Regression guards (unit):_ `tests/unit/scripts/ci-integration-workflow.contract.test.ts` locks `integration-gate` / `e2e-smoke-gate` / `e2e-gate` wiring; `tests/unit/e2e/e2e-flake-guards.test.ts` forbids `waitForTimeout` in `tests/e2e/**/*.spec.ts`; `tests/unit/scripts/ci-preflight.contract.test.ts` locks `ci:preflight` stage order; `tests/unit/scripts/local-gates.contract.test.ts` locks `bun run check`; `tests/unit/apps/donor-missionary-unit-smoke.contract.test.ts` keeps donor/missionary unit smoke coverage and API email mock posture.
 
-### `test-e2e` (needs: `smoke`, `test-e2e-smoke`)
+### `test-e2e` (needs: `test-e2e-smoke`)
 
 - _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites:
   1. `bun run test:e2e:production-gate` (donor usability, donation, About/Wallet layout and local interactions, admin Support Hub smoke and Teams controls, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, and missionary summary/dashboard/chart/loading geometry)
@@ -458,6 +458,14 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   screenshots and traces, with a separate raw-artifact directory per named
   stage. Status counts describe attempts, including retries. The report stage's
   basename must be unique when preserving multiple invocations in one checkout.
+- _Why it waits only for the browser smoke:_ It applies its own migrations and
+  seed and starts its own servers, so it uses neither `migrate`'s database nor
+  `smoke`'s server. It starts when `test-e2e-smoke` has passed (about five
+  minutes into a run) instead of after `migrate` and `smoke` (about fourteen),
+  which shortens a full round by about nine minutes. When `migrate` fails, this
+  job still runs; `migrate` and `smoke` are required checks in their own right
+  on `develop` and on `production`, so a failed migration still blocks the
+  merge and the release.
 - _Branch behavior:_ On `develop`, this job is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
@@ -465,6 +473,20 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   require admin, missionary, CMS, Support Hub, or boneyard servers. Dedicated
   admin, missionary, CMS, and boneyard scripts keep their own configs and should
   be run separately when those surfaces are in scope.
+- _Every failure in one run (AL-2671):_ every browser step of this job runs
+  after an earlier one failed, each only when the servers it drives answered
+  their health checks (`donor-ready`, `admin-ready`, `missionary-ready`), so
+  a red production gate no longer hides the steps after it and a step never
+  waits for a server that did not start. A step runs after an earlier TEST
+  failed, never after the setup it needs failed: when the seed, the CMS
+  fixtures or the browser install (`id: chromium`, the last common setup
+  step) failed, no server starts and no browser step runs, and the missionary
+  health wait runs only when the missionary app started
+  (`steps.missionary-start.outcome == 'success'`). No step sets
+  `continue-on-error`, so the job is red when any step failed. Every step
+  after the browser install is listed by name with its condition in
+  `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
+  however it is spelled, fails that pin until it is listed.
 - _Debug locally:_ Run `bun run test:e2e:auth-preflight` first, then `bun run test:e2e:production-gate` for the required production gate, `bun run test:e2e` for the broader local suite, `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
@@ -631,6 +653,28 @@ contracts.
   the seed, then Auth, PostgREST and Mailpit), then runs
   `bun run test:e2e:auth-mail` with Playwright's dev servers. A chain or seed
   the real image refuses fails the "Start the local Supabase stack" step.
+- _Every failure in one run (AL-2671):_ after the replay's comparison, every
+  test step (each PostgREST and local-stack suite, the browser install, the
+  browser journeys and the second-factor proofs) carries
+  `if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`,
+  and a browser journey also requires `steps.chromium.outcome == 'success'`.
+  A failed suite therefore no longer hides the suites after it: one run
+  reports every failure. The job is still red when any step failed, because
+  no step and not the job sets `continue-on-error`. A step runs after an
+  earlier TEST failed, never after the setup it needs failed: when the stack
+  did not start, a step before it failed, or the PostgreSQL client that
+  follows it did not install (`id: psql`; the operator proofs call `psql`),
+  every test step is skipped and the job fails at once, so nothing waits out
+  a time limit against a stack that is not there; a stack that stops mid-run
+  fails each later step in seconds, where it reads the stack's status. Every
+  step after the stack start carries that condition, whatever command it
+  runs, unless `tests/unit/helpers/local-supabase-steps.ts` lists it by name:
+  the client install, the replay and its comparison (no condition), the two
+  failure-only steps (`failure()`) and the two browser journeys. A new step
+  therefore fails
+  `tests/unit/workflows/local-supabase-every-failure.test.ts` until it has
+  the condition or is listed; that test also runs the job's steps through
+  these cases.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
 
 ## Mirror CI images workflow (`mirror-ci-images.yml`)
