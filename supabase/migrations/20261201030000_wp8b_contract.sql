@@ -11,7 +11,8 @@
 --    processing that were created or updated within the last 30 days
 --    (older ones stay as they are); staged gifts whose donor belongs to
 --    another organization; outbox rows whose donor belongs to another
---    organization or to none.
+--    organization or to none; outbox rows, in any state, whose gift belongs
+--    to another organization.
 -- 2. The catch-up of account links (#2835 gate 3), the SQL between the
 --    catch-up markers of 20261126200000, run verbatim once more: a login whose donor or worker rows name exactly
 --    one Party in an organization, and that is not deleted, is linked to it;
@@ -33,7 +34,9 @@
 --    must name its donor (donation_saga_outbox_legacy_check), so SET NULL
 --    would refuse with 23514, and a send request is money's record. A donor
 --    who has outbox rows cannot be deleted until those rows are retired
---    (the coordinator's ruling of 1 December 2026).
+--    (the coordinator's ruling of 1 December 2026). An outbox row names a
+--    gift of its own organization (donation_saga_outbox_donation_same_tenant_fk,
+--    on the new unique index donations_tenant_id_id_key), whatever its kind.
 -- 6. authenticated reads public.donations only by the columns the field
 --    manifest lists (docs/security/field-policies/manifest.json; at this
 --    file all forty), so a column added later is not readable until the
@@ -129,6 +132,7 @@ DECLARE
   v_legacy BIGINT;
   v_staged BIGINT;
   v_outbox_donor BIGINT;
+  v_outbox_donation BIGINT;
 BEGIN
   SELECT pg_catalog.count(*)
     INTO v_outbox
@@ -163,14 +167,21 @@ BEGIN
    WHERE d.tenant_id IS NULL
       OR d.tenant_id IS DISTINCT FROM o.tenant_id;
 
-  IF v_outbox + v_raw + v_legacy + v_staged + v_outbox_donor > 0 THEN
+  SELECT pg_catalog.count(*)
+    INTO v_outbox_donation
+    FROM public.donation_saga_outbox AS o
+    JOIN public.donations AS d
+      ON d.id = o.donation_id
+   WHERE d.tenant_id IS DISTINCT FROM o.tenant_id;
+
+  IF v_outbox + v_raw + v_legacy + v_staged + v_outbox_donor + v_outbox_donation > 0 THEN
     RAISE EXCEPTION 'wp8b_contract_not_drained'
       USING ERRCODE = '55000',
             DETAIL = pg_catalog.format(
               'legacy saga outbox rows not completed: %s; raw events received, processing or failed: %s; '
               'legacy intakes pending or processing within 30 days: %s; staged gifts with another organization''s donor: %s; '
-              'outbox rows with another or no organization''s donor: %s.',
-              v_outbox, v_raw, v_legacy, v_staged, v_outbox_donor
+              'outbox rows with another or no organization''s donor: %s; outbox rows naming another organization''s gift: %s.',
+              v_outbox, v_raw, v_legacy, v_staged, v_outbox_donor, v_outbox_donation
             ),
             HINT = 'Drain or repair these rows first; this migration changes nothing while any count is above zero.';
   END IF;
@@ -441,7 +452,7 @@ BEGIN
 END;
 $$;
 
--- 5. The two donor keys name the organization.
+-- 5. The two donor keys, and the outbox's gift, name the organization.
 ALTER TABLE public.staged_gifts
   DROP CONSTRAINT staged_gifts_donor_id_fkey,
   ADD CONSTRAINT staged_gifts_donor_id_fkey
@@ -455,6 +466,14 @@ ALTER TABLE public.donation_saga_outbox
     FOREIGN KEY (tenant_id, donor_id) REFERENCES public.donors (tenant_id, id)
     ON DELETE RESTRICT NOT VALID;
 ALTER TABLE public.donation_saga_outbox VALIDATE CONSTRAINT donation_saga_outbox_donor_id_fkey;
+
+CREATE UNIQUE INDEX donations_tenant_id_id_key ON public.donations (tenant_id, id);
+
+ALTER TABLE public.donation_saga_outbox
+  ADD CONSTRAINT donation_saga_outbox_donation_same_tenant_fk
+    FOREIGN KEY (tenant_id, donation_id) REFERENCES public.donations (tenant_id, id)
+    NOT VALID;
+ALTER TABLE public.donation_saga_outbox VALIDATE CONSTRAINT donation_saga_outbox_donation_same_tenant_fk;
 
 -- 6. authenticated reads donations by the manifest's columns.
 REVOKE SELECT ON public.donations FROM authenticated;
