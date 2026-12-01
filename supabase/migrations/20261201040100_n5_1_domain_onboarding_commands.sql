@@ -1237,7 +1237,7 @@ BEGIN
     RAISE EXCEPTION 'start_domain_verification: host is reserved and cannot be verified'
       USING ERRCODE = '22023';
   END IF;
-  IF p_environment NOT IN ('production', 'preview', 'development', 'local') THEN
+  IF p_environment NOT IN ('production', 'preview') THEN
     RAISE EXCEPTION 'start_domain_verification: invalid environment' USING ERRCODE = '22023';
   END IF;
   IF p_surfaces IS NULL
@@ -2026,7 +2026,7 @@ BEGIN
   IF private.is_reserved_domain_host(v_host) THEN
     RAISE EXCEPTION 'platform: host is reserved and cannot be verified' USING ERRCODE = '22023';
   END IF;
-  IF p_environment NOT IN ('production', 'preview', 'development', 'local') THEN
+  IF p_environment NOT IN ('production', 'preview') THEN
     RAISE EXCEPTION 'platform: invalid environment' USING ERRCODE = '22023';
   END IF;
   IF p_surfaces IS NULL

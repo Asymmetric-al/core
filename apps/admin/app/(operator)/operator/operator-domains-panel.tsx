@@ -58,6 +58,10 @@ interface OperatorDomainState {
   sites: OperatorSiteItem[];
   domains: OperatorDomainItem[];
   attempts: OperatorAttemptItem[];
+  omitted_rows?: {
+    domains: number;
+    attempts: number;
+  };
 }
 
 export function OperatorDomainsPanel() {
@@ -213,6 +217,20 @@ export function OperatorDomainsPanel() {
                   Home: {state.home_primary_domain ?? "Not designated"}
                 </Badge>
               </div>
+
+              {(state.omitted_rows?.domains ?? 0) +
+                (state.omitted_rows?.attempts ?? 0) >
+              0 ? (
+                <Alert role="status">
+                  <AlertTitle>
+                    Some stored domain records could not be displayed.
+                  </AlertTitle>
+                  <AlertDescription>
+                    Unrecognized stored domain or attempt records were omitted
+                    from this list.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
               {state.home_primary_domain === null &&
               state.domains.length === 0 ? (

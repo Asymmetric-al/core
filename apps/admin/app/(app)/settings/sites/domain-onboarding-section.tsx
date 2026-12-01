@@ -445,6 +445,18 @@ export function DomainOnboardingSection({
         </p>
       </div>
 
+      {data.omitted_rows.domains + data.omitted_rows.attempts > 0 ? (
+        <Alert role="status">
+          <AlertTitle>
+            Some stored domain records could not be displayed.
+          </AlertTitle>
+          <AlertDescription>
+            Unrecognized stored domain or attempt records were omitted from this
+            list.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {feedback ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{feedback}</AlertDescription>

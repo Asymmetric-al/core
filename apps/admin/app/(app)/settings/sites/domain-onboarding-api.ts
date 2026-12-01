@@ -73,6 +73,13 @@ const domainOnboardingListSchema = z.object({
   home_primary_domain: z.string().nullable(),
   domains: z.array(domainViewSchema),
   attempts: z.array(attemptViewSchema),
+  omitted_rows: z
+    .object({
+      domains: z.number().int().nonnegative(),
+      attempts: z.number().int().nonnegative(),
+    })
+    .optional()
+    .default({ domains: 0, attempts: 0 }),
 });
 
 const hostingProviderVerificationSchema = z.object({

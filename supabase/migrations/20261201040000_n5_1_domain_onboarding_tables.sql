@@ -68,7 +68,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE public.site_domain_verification_attempts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
-  environment text NOT NULL CHECK (environment IN ('production', 'preview', 'development', 'local')),
+  environment text NOT NULL CHECK (environment IN ('production', 'preview')),
   host text COLLATE "C" NOT NULL CHECK (
     octet_length(host) <= 253 AND
     host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'

@@ -8,7 +8,7 @@ import {
   adminDesignateHomeBodySchema,
   decorateDomainView,
   parseJsonBody,
-  tenantDomainOnboardingRpcSchema,
+  parseTenantOnboardingPayload,
   withDomainNoStore,
   type DomainRpcClient,
 } from "./contract";
@@ -119,8 +119,8 @@ async function readTenantOnboarding(
   if (error) {
     return { ok: false as const, response: mapCommandError(error, requestId) };
   }
-  const parsed = tenantDomainOnboardingRpcSchema.safeParse(data);
-  if (!parsed.success) {
+  const parsed = parseTenantOnboardingPayload(data);
+  if (!parsed.ok) {
     return {
       ok: false as const,
       response: NextResponse.json(
@@ -266,6 +266,7 @@ export function createAdminDomainRouteHandlers(options?: {
             home_primary_domain: read.data.home_primary_domain,
             domains: read.data.domains.map(decorateDomainView),
             attempts: read.data.attempts,
+            omitted_rows: read.data.omitted_rows,
           },
           { status: 200 },
         );

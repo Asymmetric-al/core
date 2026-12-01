@@ -12,9 +12,17 @@ export const DOMAIN_SURFACES = [
 
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
+export const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
 export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
-export const domainEnvironmentSchema = z.enum(["production", "preview"]);
+export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
 export const uuidSchema = z.guid();
+
+export const omittedRowsSchema = z.object({
+  domains: z.number().int().nonnegative(),
+  attempts: z.number().int().nonnegative(),
+});
+
+export type OmittedRowsCount = z.infer<typeof omittedRowsSchema>;
 
 export const domainRecordSchema = z.object({
   host: z.string(),
@@ -89,6 +97,113 @@ export const operatorDomainOnboardingRpcSchema = z.object({
   domains: z.array(domainRecordSchema),
   attempts: z.array(domainAttemptRecordSchema),
 });
+
+const tenantOnboardingEnvelopeSchema = z.object({
+  onboarding_enabled: z.boolean().optional().default(false),
+  home_primary_domain: z.string().nullable(),
+  domains: z.array(z.unknown()),
+  attempts: z.array(z.unknown()),
+});
+
+const operatorOnboardingEnvelopeSchema = z.object({
+  onboarding_enabled: z.boolean().optional().default(false),
+  tenant_status: z.string(),
+  home_primary_domain: z.string().nullable(),
+  sites: z.array(operatorSiteSummarySchema),
+  domains: z.array(z.unknown()),
+  attempts: z.array(z.unknown()),
+});
+
+function parseArrayItemsResiliently<T>(
+  rawItems: readonly unknown[],
+  schema: z.ZodType<T>,
+): { items: T[]; omitted: number } {
+  const items: T[] = [];
+  let omitted = 0;
+  for (const item of rawItems) {
+    const parsed = schema.safeParse(item);
+    if (parsed.success) {
+      items.push(parsed.data);
+    } else {
+      omitted += 1;
+    }
+  }
+  return { items, omitted };
+}
+
+export type ParsedTenantOnboarding = z.infer<
+  typeof tenantDomainOnboardingRpcSchema
+> & {
+  omitted_rows: OmittedRowsCount;
+};
+
+export type ParsedOperatorOnboarding = z.infer<
+  typeof operatorDomainOnboardingRpcSchema
+> & {
+  omitted_rows: OmittedRowsCount;
+};
+
+export function parseTenantOnboardingPayload(
+  raw: unknown,
+): { ok: true; data: ParsedTenantOnboarding } | { ok: false } {
+  const envelope = tenantOnboardingEnvelopeSchema.safeParse(raw);
+  if (!envelope.success) {
+    return { ok: false };
+  }
+  const domains = parseArrayItemsResiliently(
+    envelope.data.domains,
+    domainRecordSchema,
+  );
+  const attempts = parseArrayItemsResiliently(
+    envelope.data.attempts,
+    domainAttemptRecordSchema,
+  );
+  return {
+    ok: true,
+    data: {
+      onboarding_enabled: envelope.data.onboarding_enabled,
+      home_primary_domain: envelope.data.home_primary_domain,
+      domains: domains.items,
+      attempts: attempts.items,
+      omitted_rows: {
+        domains: domains.omitted,
+        attempts: attempts.omitted,
+      },
+    },
+  };
+}
+
+export function parseOperatorOnboardingPayload(
+  raw: unknown,
+): { ok: true; data: ParsedOperatorOnboarding } | { ok: false } {
+  const envelope = operatorOnboardingEnvelopeSchema.safeParse(raw);
+  if (!envelope.success) {
+    return { ok: false };
+  }
+  const domains = parseArrayItemsResiliently(
+    envelope.data.domains,
+    domainRecordSchema,
+  );
+  const attempts = parseArrayItemsResiliently(
+    envelope.data.attempts,
+    domainAttemptRecordSchema,
+  );
+  return {
+    ok: true,
+    data: {
+      onboarding_enabled: envelope.data.onboarding_enabled,
+      tenant_status: envelope.data.tenant_status,
+      home_primary_domain: envelope.data.home_primary_domain,
+      sites: envelope.data.sites,
+      domains: domains.items,
+      attempts: attempts.items,
+      omitted_rows: {
+        domains: domains.omitted,
+        attempts: attempts.omitted,
+      },
+    },
+  };
+}
 
 export const adminAddDomainBodySchema = z.object({
   host: z.string().min(1).max(300),

@@ -4,10 +4,10 @@ import {
   decorateDomainView,
   operatorAttachBodySchema,
   operatorCheckBodySchema,
-  operatorDomainOnboardingRpcSchema,
   operatorFirstHomeBodySchema,
   operatorStartFirstBodySchema,
   parseJsonBody,
+  parseOperatorOnboardingPayload,
   uuidSchema,
   type DomainRpcClient,
 } from "./contract";
@@ -113,8 +113,8 @@ async function readOperatorOnboarding(
       response: mapOperatorCommandError(error, requestId),
     };
   }
-  const parsed = operatorDomainOnboardingRpcSchema.safeParse(data);
-  if (!parsed.success) {
+  const parsed = parseOperatorOnboardingPayload(data);
+  if (!parsed.ok) {
     return {
       ok: false as const,
       response: NextResponse.json(
@@ -166,6 +166,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           sites: read.data.sites,
           domains: read.data.domains.map(decorateDomainView),
           attempts: read.data.attempts,
+          omitted_rows: read.data.omitted_rows,
         },
         { status: 200 },
       );
