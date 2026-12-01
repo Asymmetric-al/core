@@ -27,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
@@ -49,6 +50,9 @@ const EmailEditor = dynamic(() => import("react-email-editor"), {
   ssr: false,
   loading: () => null,
 });
+
+const EMBED_SCRIPT_URL = "https://editor.unlayer.com/embed.js?2";
+const EDITOR_READY_TIMEOUT_MS = 15_000;
 
 const DEFAULT_BLANK_DESIGN: UnlayerDesignJSON = {
   counters: { u_column: 1, u_row: 1, u_content_text: 1 },
@@ -168,6 +172,7 @@ export const LegacyUnlayerEmailEditor = forwardRef<
     emailEditorRef,
     setLoadingState,
     designLoadedRef,
+    pendingDesignRef,
     setReadyEditor,
     readyEditor,
     isMounted,
@@ -191,6 +196,34 @@ export const LegacyUnlayerEmailEditor = forwardRef<
     ref,
   });
 
+  const [attempt, setAttempt] = useState(0);
+  const editorRegionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isMounted || loadingState === "ready" || loadingState === "unavailable") return;
+    const unavailable = () => setLoadingState(current => current === "ready" ? current : "unavailable");
+    const onResourceError = (event: Event) => {
+      const target = event.target;
+      if (target instanceof HTMLScriptElement && target.src === EMBED_SCRIPT_URL) unavailable();
+    };
+    const timer = window.setTimeout(unavailable, EDITOR_READY_TIMEOUT_MS);
+    window.addEventListener("error", onResourceError, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("error", onResourceError, true);
+    };
+  }, [isMounted, loadingState, setLoadingState, attempt]);
+
+  function retryEditor() {
+    // react-email-editor reuses a script tag even when its request failed.
+    // A working SDK can be reused to create a fresh editor instance.
+    if (typeof unlayer === "undefined") {
+      document.querySelector<HTMLScriptElement>(`script[src="${EMBED_SCRIPT_URL}"]`)?.remove();
+    }
+    editorRegionRef.current?.focus();
+    setLoadingState("mounting");
+    setAttempt(current => current + 1);
+  }
+
   const handleEditorLoad: EmailEditorProps["onLoad"] = useCallback(() => {
     setLoadingState("loading");
     onLoad?.();
@@ -198,10 +231,12 @@ export const LegacyUnlayerEmailEditor = forwardRef<
 
   const handleEditorReady: EmailEditorProps["onReady"] = useCallback(
     (unlayer: UnlayerEditorInstance) => {
+      if (emailEditorRef.current?.editor !== unlayer) return;
       if (!designLoadedRef.current) {
-        const designToLoad = initialDesign || DEFAULT_BLANK_DESIGN;
+        const designToLoad = pendingDesignRef.current ?? initialDesign ?? DEFAULT_BLANK_DESIGN;
         unlayer.loadDesign(designToLoad as never);
         designLoadedRef.current = true;
+        pendingDesignRef.current = null;
       }
 
       setReadyEditor(unlayer);
@@ -210,7 +245,9 @@ export const LegacyUnlayerEmailEditor = forwardRef<
     },
     [
       designLoadedRef,
+      emailEditorRef,
       initialDesign,
+      pendingDesignRef,
       onReady,
       setLoadingState,
       setReadyEditor,
@@ -352,8 +389,13 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   }
 
   return (
-    <div className={cn("unlayer-editor-wrapper", className)}>
-      {loadingState !== "ready" && (
+    <div ref={editorRegionRef} role="group" aria-label={`${loadingLabel} editor`} tabIndex={-1} className={cn("unlayer-editor-wrapper", className)}>
+      {loadingState === "unavailable" ? (
+        <section className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-background p-6 text-center">
+          <p role="alert">The {loadingLabel} editor hasn’t finished loading.</p>
+          <Button type="button" variant="outline" onClick={retryEditor}>Retry editor</Button>
+        </section>
+      ) : loadingState !== "ready" && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/95 backdrop-blur-sm transition-opacity duration-300">
           <div className="flex flex-col items-center gap-6 max-w-xs text-center">
             <div className="relative">
@@ -389,7 +431,10 @@ export const LegacyUnlayerEmailEditor = forwardRef<
         </div>
       )}
 
+      <div inert={loadingState !== "ready"}>
       <EmailEditor
+        key={attempt}
+        scriptUrl={EMBED_SCRIPT_URL}
         ref={emailEditorRef}
         editorId={stableEditorId}
         onLoad={handleEditorLoad}
@@ -401,6 +446,7 @@ export const LegacyUnlayerEmailEditor = forwardRef<
           transition: "opacity 0.3s ease-in-out",
         }}
       />
+      </div>
     </div>
   );
 });
@@ -429,9 +475,10 @@ function useLegacyUnlayerController({
 }) {
   const emailEditorRef = useRef<EditorRef>(null);
   const [loadingState, setLoadingState] = useState<
-    "mounting" | "loading" | "ready"
+    "mounting" | "loading" | "ready" | "unavailable"
   >("mounting");
   const designLoadedRef = useRef(false);
+  const pendingDesignRef = useRef<UnlayerDesignJSON | null>(null);
   const [readyEditor, setReadyEditor] = useState<UnlayerEditorInstance | null>(
     null,
   );
@@ -562,8 +609,10 @@ function useLegacyUnlayerController({
 
   const loadDesign = useCallback((design: UnlayerDesignJSON) => {
     const unlayer = emailEditorRef.current?.editor;
-    if (unlayer) {
+    if (unlayer && designLoadedRef.current) {
       unlayer.loadDesign(design as never);
+    } else {
+      pendingDesignRef.current = design;
     }
   }, []);
 
@@ -650,6 +699,7 @@ function useLegacyUnlayerController({
     emailEditorRef,
     setLoadingState,
     designLoadedRef,
+    pendingDesignRef,
     setReadyEditor,
     readyEditor,
     isMounted,

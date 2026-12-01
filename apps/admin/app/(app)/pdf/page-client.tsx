@@ -1980,7 +1980,7 @@ export default function PDFStudio() {
             tabIndex={0}
             className="absolute inset-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <div className="relative h-full min-w-5xl lg:min-w-0">
+            <div className={cn("relative h-full", effectiveEditorReady && "min-w-5xl lg:min-w-0")}>
               <LegacyUnlayerDocumentEditor
                 editorId="pdf-studio-editor"
                 onReady={handleEditorReady}

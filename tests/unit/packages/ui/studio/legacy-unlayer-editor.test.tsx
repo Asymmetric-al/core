@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -156,5 +156,49 @@ describe("legacy Unlayer adapter", () => {
     await expect(ref.current?.exportDesign()).rejects.toThrow(
       "Editor not ready",
     );
+  });
+
+  it("recovers a stalled editor in place and opens the design chosen while waiting", () => {
+    vi.useFakeTimers();
+    try {
+      state.deferReady = true;
+      const ref = createRef<LegacyUnlayerEditorHandle>();
+      const onReady = vi.fn();
+      render(<LegacyUnlayerEmailEditor ref={ref} mode="document" onReady={onReady} />);
+      act(() => ref.current?.loadDesign(state.design));
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByRole("alert").textContent).toMatch(/document editor/i);
+      expect(state.loadDesign).not.toHaveBeenCalled();
+      state.deferReady = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(state.loadDesign).toHaveBeenCalledWith(state.design);
+      expect(screen.queryByRole("alert")).toBeNull();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(screen.queryByRole("button", { name: "Retry editor" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers recovery immediately when the embed script fails, ignoring other page resources", () => {
+    state.deferReady = true;
+    render(<LegacyUnlayerEmailEditor />);
+    const script = document.createElement("script");
+    document.head.append(script);
+    try {
+      script.src = "/unrelated.js";
+      fireEvent.error(script);
+      expect(screen.queryByRole("alert")).toBeNull();
+      script.src = "https://editor.unlayer.com/embed.js?2";
+      fireEvent.error(script);
+      expect(screen.getByRole("alert").textContent).toMatch(/email editor/i);
+      state.deferReady = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
+      expect(script.isConnected).toBe(false);
+      expect(state.loadDesign).toHaveBeenCalledTimes(1);
+    } finally {
+      script.remove();
+    }
   });
 });
