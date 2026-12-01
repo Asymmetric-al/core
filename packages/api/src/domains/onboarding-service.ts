@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import {
   ADMIN_DOMAIN_PROBE_PATH,
@@ -16,11 +16,6 @@ import {
 
 import type { DomainAttemptRecord, DomainRecord } from "./contract";
 import type { DomainOnboardingPorts } from "./ports";
-
-export interface GeneratedDomainChallenge {
-  token: string;
-  sha256ByteaHex: string;
-}
 
 export interface HostingProviderVerificationPrompt {
   label: "Verify with the hosting provider";
@@ -45,15 +40,6 @@ export type DomainCheckOutcome =
       staffLoginChecked: boolean;
       hostingProviderVerification?: HostingProviderVerificationPrompt;
     };
-
-export function generateDomainChallenge(): GeneratedDomainChallenge {
-  const token = `asym-verify=${randomBytes(32).toString("hex")}`;
-  const digest = createHash("sha256").update(token, "utf8").digest("hex");
-  return {
-    token,
-    sha256ByteaHex: `\\x${digest}`,
-  };
-}
 
 function sha256Buffer(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();

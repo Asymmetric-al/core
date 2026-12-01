@@ -191,13 +191,11 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.TB],
         );
         const sharedHost = `shared-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const cA = makeChallenge();
-        const cB = makeChallenge();
 
         const startA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${cA.token}',${cA.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
           true,
         );
         expect(startA.code, startA.message).toBeNull();
@@ -219,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
         const startB = await runAs(
           "authenticated",
           BADM,
-          `select public.start_domain_verification('${id.TB}','${sharedHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','${cB.token}',${cB.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TB}','${sharedHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
           true,
         );
         expect(startB.code, startB.message).toBeNull();
@@ -263,11 +261,10 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(crossCancel.code).toBe("P0002");
 
-        const cA2 = makeChallenge();
         const resumeA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['missionary','staff','donor_account','website']::text[],'production','${cA2.token}',${cA2.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['missionary','staff','donor_account','website']::text[],'production') as result`,
           true,
         );
         expect(resumeA.code, resumeA.message).toBeNull();
@@ -277,13 +274,14 @@ describe.skipIf(!ADMIN_URL)(
         };
         expect(resumedA.resumed).toBe(true);
         expect(resumedA.attempt.id).toBe(resA.attempt.id);
-        expect(resumedA.attempt.challenge_token).toBe(cA.token);
+        expect(resumedA.attempt.challenge_token).toBe(
+          resA.attempt.challenge_token,
+        );
 
-        const cA3 = makeChallenge();
         const supersedeA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}',null,array['donor_account','staff','missionary']::text[],'production','${cA3.token}',${cA3.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}',null,array['donor_account','staff','missionary']::text[],'production') as result`,
           true,
         );
         expect(supersedeA.code, supersedeA.message).toBeNull();
@@ -364,11 +362,10 @@ describe.skipIf(!ADMIN_URL)(
           "sub.ops-custom.hope-missions.org",
         ];
         for (const badHost of refusedHosts) {
-          const ch = makeChallenge();
           const human = await runAs(
             "authenticated",
             ADM,
-            `select public.start_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+            `select public.start_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website']::text[],'production') as result`,
           );
           expect(human.code, `human ${badHost}: ${human.message}`).toBe(
             "22023",
@@ -377,7 +374,7 @@ describe.skipIf(!ADMIN_URL)(
           const op = await runAs(
             "authenticated",
             OP2,
-            `select public.start_first_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral},'initial setup') as result`,
+            `select public.start_first_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','initial setup') as result`,
           );
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
@@ -512,18 +509,17 @@ describe.skipIf(!ADMIN_URL)(
         const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
         expect(await resolveAsAnon(db, primaryHost)).toEqual([]);
 
-        const ch1 = makeChallenge();
         const blankReason = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','${ch1.token}',${ch1.digestLiteral},'   \u200B  ') as result`,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','   \u200B  ') as result`,
         );
         expect(blankReason.code).toBe("22023");
 
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','${ch1.token}',${ch1.digestLiteral},'First home domain setup') as result`,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','First home domain setup') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
@@ -958,11 +954,10 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const ch2 = makeChallenge();
         const start2 = await runAs(
           "authenticated",
           FRESH_ADM,
-          `select public.start_domain_verification('${freshTenant}','${secondaryHost}','${freshSite}',array['website']::text[],'production','${ch2.token}',${ch2.digestLiteral}) as result`,
+          `select public.start_domain_verification('${freshTenant}','${secondaryHost}','${freshSite}',array['website']::text[],'production') as result`,
           true,
         );
         expect(start2.code, start2.message).toBeNull();
@@ -1047,11 +1042,10 @@ describe.skipIf(!ADMIN_URL)(
     it("R1: documented Downs of 20261201040000 and 20261201040100 refuse with 55000 while a claimed name, attempt, or proof row exists", () =>
       fixture(async () => {
         const host = `down-guard-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const ch = makeChallenge();
         const started = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral},'R1 down guard test') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','R1 down guard test') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1118,8 +1112,6 @@ describe.skipIf(!ADMIN_URL)(
         const hostA = `r2-a-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const hostA2 = `r2-a2-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const hostB = `r2-b-${id.TB!.slice(0, 8)}.hope-missions.org`;
-        const chA = makeChallenge();
-        const chB = makeChallenge();
 
         const readClosed = await runAs(
           "authenticated",
@@ -1135,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
         const closedStart = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production','${chA.token}',${chA.digestLiteral})`,
+          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production')`,
         );
         expect(closedStart.code).toBe("42501");
 
@@ -1184,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
         const startOpenA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production','${chA.token}',${chA.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(startOpenA.code, startOpenA.message).toBeNull();
@@ -1214,7 +1206,7 @@ describe.skipIf(!ADMIN_URL)(
         const startClosedB = await runAs(
           "authenticated",
           BADM,
-          `select public.start_domain_verification('${id.TB}','${hostB}','${id.siteB}',array['website']::text[],'production','${chB.token}',${chB.digestLiteral})`,
+          `select public.start_domain_verification('${id.TB}','${hostB}','${id.siteB}',array['website']::text[],'production')`,
         );
         expect(startClosedB.code).toBe("42501");
 
@@ -1240,16 +1232,15 @@ describe.skipIf(!ADMIN_URL)(
         const startAfterClose = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${hostA2}','${id.siteA}',array['website']::text[],'production','${chB.token}',${chB.digestLiteral})`,
+          `select public.start_domain_verification('${id.TA}','${hostA2}','${id.siteA}',array['website']::text[],'production')`,
         );
         expect(startAfterClose.code).toBe("42501");
 
-        const opCh = makeChallenge();
         const opHost = `r2-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','${opCh.token}',${opCh.digestLiteral},'Operator works while self-service closed') as result`,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','Operator works while self-service closed') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
@@ -1275,11 +1266,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
         const host = `r3-fresh-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const ch = makeChallenge();
         const started = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1449,7 +1439,6 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        const ch = makeChallenge();
         for (const host of hostsToCheck) {
           const appCheck = validateDomainHostForOnboarding(host, process.env);
           expect(appCheck.ok, `app validator must refuse ${host}`).toBe(false);
@@ -1460,7 +1449,7 @@ describe.skipIf(!ADMIN_URL)(
           const sqlCheck = await runAs(
             "authenticated",
             ADM,
-            `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral})`,
+            `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production')`,
           );
           expect(sqlCheck.code, `SQL must refuse ${host} with 22023`).toBe(
             "22023",
@@ -1476,13 +1465,11 @@ describe.skipIf(!ADMIN_URL)(
         );
         const humanHost = `r7-human-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const opHost = `r7-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const humanCh = makeChallenge();
-        const opCh = makeChallenge();
 
         const humanStart = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${humanHost}','${id.siteA}',array['website']::text[],'production','${humanCh.token}',${humanCh.digestLiteral}) as result`,
+          `select public.start_domain_verification('${id.TA}','${humanHost}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(humanStart.code, humanStart.message).toBeNull();
@@ -1493,13 +1480,16 @@ describe.skipIf(!ADMIN_URL)(
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${opCh.token}',${opCh.digestLiteral},'R7 first home') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','R7 first home') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
-        const opAttemptId = (
-          opStart.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const opAttemptObj = (
+          opStart.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+        const opAttemptId = opAttemptObj.id;
 
         const opReadLive = await runAs(
           "authenticated",
@@ -1519,7 +1509,7 @@ describe.skipIf(!ADMIN_URL)(
         const humanInOp = opAttemptsLive.find((a) => a.id === humanAttemptId);
         const opInOp = opAttemptsLive.find((a) => a.id === opAttemptId);
         expect(humanInOp?.challenge_token).toBeNull();
-        expect(opInOp?.challenge_token).toBe(opCh.token);
+        expect(opInOp?.challenge_token).toBe(opAttemptObj.challenge_token);
 
         await db.query(
           `update public.site_domain_verification_attempts

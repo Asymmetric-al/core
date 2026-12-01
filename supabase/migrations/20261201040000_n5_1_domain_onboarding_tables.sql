@@ -112,6 +112,7 @@ CREATE TABLE public.site_domain_verification_attempts (
     OR (last_checked_by_kind = 'operator' AND last_checked_assignment_id IS NULL)
   ),
   UNIQUE (tenant_id, id),
+  UNIQUE (challenge_sha256),
   FOREIGN KEY (tenant_id, site_id) REFERENCES public.sites(tenant_id, id) ON DELETE RESTRICT
 );
 

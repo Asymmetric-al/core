@@ -115,26 +115,26 @@
 --   RESET ROLE;
 --   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   DROP FUNCTION
---     public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea),
+--     public.start_domain_verification(uuid, text, uuid, text[], text),
 --     public.cancel_domain_verification(uuid, uuid),
 --     public.touch_domain_verification_check(uuid, uuid),
 --     public.read_tenant_domain_onboarding(uuid),
 --     public.activate_domain(uuid, text),
---     public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text),
+--     public.start_first_domain_verification(uuid, text, uuid, text[], text, text),
 --     public.touch_operator_domain_verification_check(uuid, uuid),
 --     public.record_domain_attachment(uuid, text, text),
 --     public.designate_first_home(uuid, text, text),
 --     public.read_operator_domain_onboarding(uuid),
 --     public.claim_verified_domain(uuid, timestamptz, jsonb),
 --     public.record_domain_proof(bigint, text, timestamptz, text, uuid, uuid, jsonb),
---     tenant_guard.start_domain_verification(uuid, text, uuid, text[], text, text, bytea),
+--     tenant_guard.start_domain_verification(uuid, text, uuid, text[], text),
 --     tenant_guard.cancel_domain_verification(uuid, uuid),
 --     tenant_guard.touch_domain_verification_check(uuid, uuid),
 --     tenant_guard.read_tenant_domain_onboarding(uuid),
 --     tenant_guard.activate_domain(uuid, text),
 --     tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb),
 --     tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb),
---     platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text),
+--     platform.start_first_domain_verification(uuid, text, uuid, text[], text, text),
 --     platform.touch_operator_domain_verification_check(uuid, uuid),
 --     platform.record_domain_attachment(uuid, text, text),
 --     platform.designate_first_home(uuid, text, text),
@@ -1074,9 +1074,7 @@ CREATE FUNCTION tenant_guard.start_domain_verification(
   p_host text,
   p_site_id uuid,
   p_surfaces text[],
-  p_environment text,
-  p_challenge_token text,
-  p_challenge_sha256 bytea
+  p_environment text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1096,6 +1094,8 @@ DECLARE
   v_existing public.site_domain_verification_attempts;
   v_existing_found boolean;
   v_attempt public.site_domain_verification_attempts;
+  v_challenge_token text;
+  v_challenge_sha256 bytea;
   v_now timestamptz;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
@@ -1117,12 +1117,6 @@ BEGIN
   END IF;
   IF p_environment NOT IN ('production', 'preview', 'development', 'local') THEN
     RAISE EXCEPTION 'start_domain_verification: invalid environment' USING ERRCODE = '22023';
-  END IF;
-  IF p_challenge_token IS NULL OR p_challenge_token !~ '^asym-verify=[0-9a-f]{64}$' THEN
-    RAISE EXCEPTION 'start_domain_verification: invalid challenge token' USING ERRCODE = '22023';
-  END IF;
-  IF p_challenge_sha256 IS NULL OR pg_catalog.octet_length(p_challenge_sha256) <> 32 THEN
-    RAISE EXCEPTION 'start_domain_verification: invalid challenge digest' USING ERRCODE = '22023';
   END IF;
   IF p_surfaces IS NULL
      OR pg_catalog.array_ndims(p_surfaces) <> 1
@@ -1209,6 +1203,23 @@ BEGIN
      WHERE id = v_existing.id;
   END IF;
 
+  v_challenge_token := 'asym-verify=' || pg_catalog.encode(
+    pg_catalog.sha256(
+      pg_catalog.convert_to(
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        v_ctx.tenant_id::text || ':' ||
+        v_host,
+        'UTF8'
+      )
+    ),
+    'hex'
+  );
+  v_challenge_sha256 := pg_catalog.sha256(
+    pg_catalog.convert_to(v_challenge_token, 'UTF8')
+  );
+
   INSERT INTO public.site_domain_verification_attempts (
     tenant_id, environment, host, site_id, surfaces, expected_project,
     challenge_record_name, challenge_token, challenge_sha256,
@@ -1223,8 +1234,8 @@ BEGIN
     p_surfaces,
     'donor',
     '_asym-verify.' || v_host,
-    p_challenge_token,
-    p_challenge_sha256,
+    v_challenge_token,
+    v_challenge_sha256,
     'human',
     v_ctx.actor_id,
     v_ctx.assignment_id,
@@ -1709,7 +1720,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -1717,7 +1728,7 @@ REVOKE ALL ON FUNCTION tenant_guard.activate_domain(uuid, text) FROM PUBLIC, ano
 REVOKE ALL ON FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) TO authenticated;
@@ -1726,7 +1737,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timesta
 GRANT EXECUTE ON FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) TO service_role;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-ALTER FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], text) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) OWNER TO tenant_guard;
@@ -1852,8 +1863,6 @@ CREATE FUNCTION platform.start_first_domain_verification(
   p_site_id uuid,
   p_surfaces text[],
   p_environment text,
-  p_challenge_token text,
-  p_challenge_sha256 bytea,
   p_reason text
 )
 RETURNS jsonb
@@ -1873,6 +1882,8 @@ DECLARE
   v_existing public.site_domain_verification_attempts;
   v_existing_found boolean;
   v_attempt public.site_domain_verification_attempts;
+  v_challenge_token text;
+  v_challenge_sha256 bytea;
   v_now timestamptz;
 BEGIN
   IF p_tenant_id IS NULL THEN
@@ -1888,12 +1899,6 @@ BEGIN
   END IF;
   IF p_environment NOT IN ('production', 'preview', 'development', 'local') THEN
     RAISE EXCEPTION 'platform: invalid environment' USING ERRCODE = '22023';
-  END IF;
-  IF p_challenge_token IS NULL OR p_challenge_token !~ '^asym-verify=[0-9a-f]{64}$' THEN
-    RAISE EXCEPTION 'platform: invalid challenge token' USING ERRCODE = '22023';
-  END IF;
-  IF p_challenge_sha256 IS NULL OR pg_catalog.octet_length(p_challenge_sha256) <> 32 THEN
-    RAISE EXCEPTION 'platform: invalid challenge digest' USING ERRCODE = '22023';
   END IF;
   IF p_surfaces IS NULL
      OR pg_catalog.array_ndims(p_surfaces) <> 1
@@ -1983,6 +1988,23 @@ BEGIN
      WHERE id = v_existing.id;
   END IF;
 
+  v_challenge_token := 'asym-verify=' || pg_catalog.encode(
+    pg_catalog.sha256(
+      pg_catalog.convert_to(
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        pg_catalog.gen_random_uuid()::text || ':' ||
+        p_tenant_id::text || ':' ||
+        v_host,
+        'UTF8'
+      )
+    ),
+    'hex'
+  );
+  v_challenge_sha256 := pg_catalog.sha256(
+    pg_catalog.convert_to(v_challenge_token, 'UTF8')
+  );
+
   INSERT INTO public.site_domain_verification_attempts (
     tenant_id, environment, host, site_id, surfaces, expected_project,
     challenge_record_name, challenge_token, challenge_sha256,
@@ -1997,8 +2019,8 @@ BEGIN
     p_surfaces,
     'donor',
     '_asym-verify.' || v_host,
-    p_challenge_token,
-    p_challenge_sha256,
+    v_challenge_token,
+    v_challenge_sha256,
     'operator',
     v_operator,
     NULL,
@@ -2452,19 +2474,19 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) OWNER TO postgres;
+ALTER FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text) OWNER TO postgres;
 ALTER FUNCTION platform.touch_operator_domain_verification_check(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION platform.record_domain_attachment(uuid, text, text) OWNER TO postgres;
 ALTER FUNCTION platform.designate_first_home(uuid, text, text) OWNER TO postgres;
 ALTER FUNCTION platform.read_operator_domain_onboarding(uuid) OWNER TO postgres;
 
-REVOKE ALL ON FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION platform.touch_operator_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION platform.record_domain_attachment(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION platform.designate_first_home(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION platform.read_operator_domain_onboarding(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION platform.start_first_domain_verification(uuid, text, uuid, text[], text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION platform.touch_operator_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION platform.record_domain_attachment(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION platform.designate_first_home(uuid, text, text) TO authenticated;
@@ -2479,12 +2501,10 @@ CREATE FUNCTION public.start_domain_verification(
   p_host text,
   p_site_id uuid,
   p_surfaces text[],
-  p_environment text,
-  p_challenge_token text,
-  p_challenge_sha256 bytea
+  p_environment text
 )
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
-AS $$ SELECT tenant_guard.start_domain_verification(p_tenant_id, p_host, p_site_id, p_surfaces, p_environment, p_challenge_token, p_challenge_sha256); $$;
+AS $$ SELECT tenant_guard.start_domain_verification(p_tenant_id, p_host, p_site_id, p_surfaces, p_environment); $$;
 
 CREATE FUNCTION public.cancel_domain_verification(p_tenant_id uuid, p_attempt_id uuid)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
@@ -2511,12 +2531,10 @@ CREATE FUNCTION public.start_first_domain_verification(
   p_site_id uuid,
   p_surfaces text[],
   p_environment text,
-  p_challenge_token text,
-  p_challenge_sha256 bytea,
   p_reason text
 )
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
-AS $$ SELECT platform.start_first_domain_verification(p_tenant_id, p_host, p_site_id, p_surfaces, p_environment, p_challenge_token, p_challenge_sha256, p_reason); $$;
+AS $$ SELECT platform.start_first_domain_verification(p_tenant_id, p_host, p_site_id, p_surfaces, p_environment, p_reason); $$;
 
 CREATE FUNCTION public.touch_operator_domain_verification_check(p_tenant_id uuid, p_attempt_id uuid)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
@@ -2585,12 +2603,12 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) OWNER TO postgres;
+ALTER FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text) OWNER TO postgres;
 ALTER FUNCTION public.cancel_domain_verification(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.touch_domain_verification_check(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.read_tenant_domain_onboarding(uuid) OWNER TO postgres;
 ALTER FUNCTION public.activate_domain(uuid, text) OWNER TO postgres;
-ALTER FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) OWNER TO postgres;
+ALTER FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text) OWNER TO postgres;
 ALTER FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.record_domain_attachment(uuid, text, text) OWNER TO postgres;
 ALTER FUNCTION public.designate_first_home(uuid, text, text) OWNER TO postgres;
@@ -2598,12 +2616,12 @@ ALTER FUNCTION public.read_operator_domain_onboarding(uuid) OWNER TO postgres;
 ALTER FUNCTION public.claim_verified_domain(uuid, timestamptz, jsonb) OWNER TO postgres;
 ALTER FUNCTION public.record_domain_proof(bigint, text, timestamptz, text, uuid, uuid, jsonb) OWNER TO postgres;
 
-REVOKE ALL ON FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.cancel_domain_verification(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.touch_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.read_tenant_domain_onboarding(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.activate_domain(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.record_domain_attachment(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.designate_first_home(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
@@ -2611,12 +2629,12 @@ REVOKE ALL ON FUNCTION public.read_operator_domain_onboarding(uuid) FROM PUBLIC,
 REVOKE ALL ON FUNCTION public.claim_verified_domain(uuid, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.record_domain_proof(bigint, text, timestamptz, text, uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cancel_domain_verification(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.touch_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.read_tenant_domain_onboarding(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.activate_domain(uuid, text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_domain_attachment(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.designate_first_home(uuid, text, text) TO authenticated;

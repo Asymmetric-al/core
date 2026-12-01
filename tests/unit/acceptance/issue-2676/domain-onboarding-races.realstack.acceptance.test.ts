@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,13 +8,6 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-function makeChallenge() {
-  const hex = randomBytes(32).toString("hex");
-  const token = `asym-verify=${hex}`;
-  const digest = createHash("sha256").update(token, "utf8").digest("hex");
-  return { token, digestLiteral: `'\\x${digest}'::bytea` };
-}
 
 async function waitForBlocker(
   observer: pg.Client,
@@ -277,14 +270,12 @@ describe.skipIf(!ADMIN_URL)(
       const raceHost = `race-${orgA.tenantId.slice(0, 8)}.hope-missions.org`;
 
       try {
-        const chA = makeChallenge();
-        const chB = makeChallenge();
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
         const attemptA = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chA.token}',${chA.digestLiteral},'op1 race') as result`,
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op1 race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -295,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptB = (
           (
             await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chB.token}',${chB.digestLiteral},'op2 race') as result`,
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op2 race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -394,7 +385,6 @@ describe.skipIf(!ADMIN_URL)(
         await observer.query("commit");
 
         const makeHumanAttempt = async (org: OrgSeed, label: string) => {
-          const ch = makeChallenge();
           const host = `${label}-${org.tenantId.slice(0, 8)}.hope-missions.org`;
           await s1.query("begin");
           await setCallerSession(s1, "authenticated", {
@@ -407,7 +397,7 @@ describe.skipIf(!ADMIN_URL)(
           const attemptId = (
             (
               await s1.query(
-                `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+                `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production') as result`,
               )
             ).rows[0]!.result as { attempt: { id: string } }
           ).attempt.id;
@@ -503,14 +493,13 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         ).toEqual({ attempt_status: "pending", consumed_at: null });
 
-        const chOp = makeChallenge();
         const opHost = `oprm-${orgOp.tenantId.slice(0, 8)}.hope-missions.org`;
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op, aal: "aal2" });
         const opAttemptId = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chOp.token}',${chOp.digestLiteral},'op removal race') as result`,
+              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op removal race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -711,7 +700,6 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.primary_domain,
         ).toBeNull();
 
-        const chH3 = makeChallenge();
         await s2.query("begin");
         await s2.query(
           "update authz.memberships set is_tenant_admin = false where id = $1",
@@ -729,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
         let errStart: { code?: string } | undefined;
         const pStart = s1
           .query(
-            `select public.start_domain_verification('${orgH3.tenantId}','new-${orgH3.tenantId.slice(0, 8)}.hope-missions.org','${orgH3.siteId}',array['website']::text[],'production','${chH3.token}',${chH3.digestLiteral})`,
+            `select public.start_domain_verification('${orgH3.tenantId}','new-${orgH3.tenantId.slice(0, 8)}.hope-missions.org','${orgH3.siteId}',array['website']::text[],'production')`,
           )
           .then(
             () => {
@@ -842,15 +830,13 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const raceHost = `r8-rev-${orgB.tenantId.slice(0, 8)}.hope-missions.org`;
-        const chA = makeChallenge();
-        const chB = makeChallenge();
 
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
         const attemptA = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chA.token}',${chA.digestLiteral},'r8 op1') as result`,
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','r8 op1') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -861,7 +847,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptB = (
           (
             await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chB.token}',${chB.digestLiteral},'r8 op2') as result`,
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','r8 op2') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -918,7 +904,6 @@ describe.skipIf(!ADMIN_URL)(
         );
         await observer.query("commit");
 
-        const chRev = makeChallenge();
         const revHost = `r8-dem-${orgRev.tenantId.slice(0, 8)}.hope-missions.org`;
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", {
@@ -931,7 +916,7 @@ describe.skipIf(!ADMIN_URL)(
         const revAttemptId = (
           (
             await s1.query(
-              `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production','${chRev.token}',${chRev.digestLiteral}) as result`,
+              `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -975,7 +960,6 @@ describe.skipIf(!ADMIN_URL)(
         if (demoteErr) throw demoteErr;
         await s2.query("commit");
 
-        const chSus = makeChallenge();
         const susHost = `r8-sus-${orgSus.tenantId.slice(0, 8)}.hope-missions.org`;
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", {
@@ -988,7 +972,7 @@ describe.skipIf(!ADMIN_URL)(
         const susAttemptId = (
           (
             await s1.query(
-              `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production','${chSus.token}',${chSus.digestLiteral}) as result`,
+              `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;

@@ -17,7 +17,6 @@ import {
   validateDomainHostForOnboarding,
 } from "./host-validator";
 import {
-  generateDomainChallenge,
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
@@ -191,7 +190,6 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
-      const challenge = generateDomainChallenge();
       const client = sessionClient as unknown as DomainRpcClient;
       const { data, error } = await client.rpc(
         "start_first_domain_verification",
@@ -201,8 +199,6 @@ export function createOperatorDomainRouteHandlers(options?: {
           p_site_id: body.data.siteId ?? null,
           p_surfaces: body.data.surfaces,
           p_environment: body.data.environment,
-          p_challenge_token: challenge.token,
-          p_challenge_sha256: challenge.sha256ByteaHex,
           p_reason: body.data.reason,
         },
       );
