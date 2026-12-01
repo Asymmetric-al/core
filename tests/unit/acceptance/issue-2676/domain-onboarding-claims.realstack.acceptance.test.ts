@@ -1211,5 +1211,108 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
       }));
+
+    it("R7: expired attempts report expired with null challenge_token, and operator reads expose challenge_token only for active operator-started first-home attempts", () =>
+      fixture(async () => {
+        await db.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R7 test open')`,
+          [id.TA],
+        );
+        const humanHost = `r7-human-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `r7-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const humanCh = makeChallenge();
+        const opCh = makeChallenge();
+
+        const humanStart = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${humanHost}','${id.siteA}',array['website']::text[],'production','${humanCh.token}',${humanCh.digestLiteral}) as result`,
+          true,
+        );
+        expect(humanStart.code, humanStart.message).toBeNull();
+        const humanAttemptId = (
+          humanStart.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const opStart = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${opCh.token}',${opCh.digestLiteral},'R7 first home') as result`,
+          true,
+        );
+        expect(opStart.code, opStart.message).toBeNull();
+        const opAttemptId = (
+          opStart.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const opReadLive = await runAs(
+          "authenticated",
+          OP2,
+          `select public.read_operator_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(opReadLive.code, opReadLive.message).toBeNull();
+        const opAttemptsLive = (
+          opReadLive.rows[0]!.result as {
+            attempts: Array<{
+              id: string;
+              attempt_status: string;
+              challenge_token: string | null;
+            }>;
+          }
+        ).attempts;
+        const humanInOp = opAttemptsLive.find((a) => a.id === humanAttemptId);
+        const opInOp = opAttemptsLive.find((a) => a.id === opAttemptId);
+        expect(humanInOp?.challenge_token).toBeNull();
+        expect(opInOp?.challenge_token).toBe(opCh.token);
+
+        await db.query(
+          `update public.site_domain_verification_attempts
+              set expires_at = now() - interval '1 minute'
+            where id in ($1, $2)`,
+          [humanAttemptId, opAttemptId],
+        );
+
+        const tenantReadExpired = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_tenant_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(tenantReadExpired.code, tenantReadExpired.message).toBeNull();
+        const tenantExpired = (
+          tenantReadExpired.rows[0]!.result as {
+            attempts: Array<{
+              id: string;
+              attempt_status: string;
+              challenge_token: string | null;
+            }>;
+          }
+        ).attempts.find((a) => a.id === humanAttemptId);
+        expect(tenantExpired).toMatchObject({
+          id: humanAttemptId,
+          attempt_status: "expired",
+          challenge_token: null,
+        });
+
+        const opReadExpired = await runAs(
+          "authenticated",
+          OP2,
+          `select public.read_operator_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(opReadExpired.code, opReadExpired.message).toBeNull();
+        const opExpired = (
+          opReadExpired.rows[0]!.result as {
+            attempts: Array<{
+              id: string;
+              attempt_status: string;
+              challenge_token: string | null;
+            }>;
+          }
+        ).attempts.find((a) => a.id === opAttemptId);
+        expect(opExpired).toMatchObject({
+          id: opAttemptId,
+          attempt_status: "expired",
+          challenge_token: null,
+        });
+      }));
   },
 );

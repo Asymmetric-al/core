@@ -196,4 +196,63 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.queryByRole("button")).toBeNull();
     expect(view.queryByRole("textbox")).toBeNull();
   });
+
+  it("R7(a): renders an expired attempt as Expired with no challenge value or Check again button and one Start again button", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          onboarding_enabled: true,
+          home_primary_domain: null,
+          attempts: [
+            {
+              id: ATTEMPT_ID,
+              environment: "production",
+              host: "expired.hope-missions.org",
+              site_id: SITE_ID,
+              surfaces: ["website"],
+              expected_project: "donor",
+              challenge_record_name: "_asym-verify.expired.hope-missions.org",
+              challenge_token: null,
+              attempt_status: "expired",
+              last_checked_at: null,
+              expires_at: "2026-11-01T00:00:00Z",
+              created_at: "2026-10-25T00:00:00Z",
+            },
+          ],
+          domains: [],
+        });
+      }
+      if (init?.method === "POST" && url === "/api/admin/domains") {
+        return jsonResponse(
+          { resumed: false, attempt: { id: ATTEMPT_ID } },
+          201,
+        );
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    await view.findByText("expired.hope-missions.org");
+    expect(view.getByText("Expired")).toBeTruthy();
+    expect(view.queryByText("Pending TXT")).toBeNull();
+    expect(view.queryByRole("button", { name: /check again/i })).toBeNull();
+    expect(view.queryByText(/TXT record value/i)).toBeNull();
+
+    const restartButton = view.getByRole("button", { name: /start again/i });
+    fireEvent.click(restartButton);
+    await waitFor(() => {
+      expect(h.fetch).toHaveBeenCalledWith(
+        "/api/admin/domains",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            host: "expired.hope-missions.org",
+            siteId: SITE_ID,
+            surfaces: ["website"],
+            environment: "production",
+          }),
+        }),
+      );
+    });
+  });
 });
