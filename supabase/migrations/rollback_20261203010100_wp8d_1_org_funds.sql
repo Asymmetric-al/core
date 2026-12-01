@@ -1,3 +1,4 @@
+\set ON_ERROR_STOP on
 -- AL-2681 (WP8d PR 1): the single-transaction Down of
 -- 20261203010100_wp8d_1_org_funds_commands_and_checkout.sql and
 -- 20261203010000_wp8d_1_org_funds_schema.sql.
@@ -7,12 +8,26 @@
 -- rolling back the application code, only while 20261203010100 (or 20261203010000
 -- if M2 did not apply) is the newest migration in the ledger, and only while no
 -- organization-level fund has been created, edited, hidden, pinned, closed, or
--- referenced by money or audit rows. Once used, the way back is a forward fix.
+-- referenced by money or audit rows (including tenant_provisioned starter_fund_id).
+-- Once used, the way back is a forward fix.
 --
 -- Run as written, in one psql session, as postgres:
 --   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
+-- The file also sets \set ON_ERROR_STOP on itself, so a refusal or any error
+-- exits psql non-zero immediately with nothing after it executed.
 --
--- Web Studio draft residue (A5):
+-- Release hold required (B3): run this rollback only while no release job and
+-- no preview rebuild is running and none can start (the coordinator holds
+-- releases for the length of a rollback). Locking
+-- supabase_migrations.schema_migrations stops new ledger writes, but cannot
+-- see a release that has already committed a later migration's SQL and has
+-- not yet written its ledger row.
+--
+-- Known residue: an in-flight guest gift already inside M2's begin_line_gift
+-- function at the instant this rollback commits fails once; run rollback only
+-- after rolling back application code.
+--
+-- Web Studio draft residue (A5/D3):
 --   An editor can save a Web Studio project-page draft naming an untouched
 --   starter organization-level fund (apps/admin/src/cms/create-from-template-endpoint.ts
 --   writes the fund ID as text into cms.pages.fund_id and cms._pages_v.version_fund_id).
@@ -20,12 +35,12 @@
 --   untouched starter fund would leave that draft pointing at a nonexistent
 --   fund_id. Run this read-only query FIRST before running rollback:
 --
---     SELECT 'cms.pages' AS source, p.id::TEXT AS page_id, p.tenant_id, p.slug, p._status::TEXT AS status, p.fund_id
+--     SELECT 'cms.pages' AS source, p.id::TEXT AS page_id, p.tenant, p.slug, p._status::TEXT AS status, p.fund_id
 --       FROM cms.pages AS p
 --       JOIN public.funds AS f ON f.id::TEXT = p.fund_id
 --      WHERE f.fund_kind = 'organization'
 --     UNION ALL
---     SELECT 'cms._pages_v' AS source, v.parent_id::TEXT AS page_id, v.version_tenant_id AS tenant_id, v.version_slug AS slug, v.version__status::TEXT AS status, v.version_fund_id AS fund_id
+--     SELECT 'cms._pages_v' AS source, v.parent_id::TEXT AS page_id, v.version_tenant AS tenant, v.version_slug AS slug, v.version__status::TEXT AS status, v.version_fund_id AS fund_id
 --       FROM cms._pages_v AS v
 --       JOIN public.funds AS f ON f.id::TEXT = v.version_fund_id
 --      WHERE f.fund_kind = 'organization';
@@ -33,39 +48,76 @@
 --   If any row returns, delete or re-target that Web Studio draft in Mission
 --   Control before executing this script.
 --
--- Locks, taken first in writer order and held to COMMIT so no money row,
--- audit row, or fund change can arrive between the precondition checks and
--- the rollback DDL:
---   SHARE ROW EXCLUSIVE on public.tenants, public.legal_entities,
+-- Locks (D1 + D2). Rule: this file never waits for a lock while it holds one,
+-- so no live guest checkout, review, or staff transaction is ever the victim
+-- of a deadlock with it. It acquires every lock it needs in one step, each
+-- NOWAIT, and holds them to COMMIT:
+--   EXCLUSIVE on public.tenants, public.legal_entities,
 --   public.donation_saga_outbox, public.donations, public.donation_intake_lines,
 --   public.staged_gifts, public.staged_gift_allocations, public.posted_gift_lines,
---   public.donor_pledges, public.giving_target_entity_locks, public.audit_logs,
---   public.field_policies;
---   ACCESS EXCLUSIVE on public.funds.
+--   public.donor_pledges, public.giving_target_entity_locks,
+--   public.external_identifiers, public.audit_logs, public.field_policies,
+--   and supabase_migrations.schema_migrations (when present);
+--   ACCESS EXCLUSIVE on public.funds, and private.wp8d_1_org_funds_down (when present).
+-- When any lock is held elsewhere, the inner block releases all acquired locks,
+-- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
+-- After 40 tries it stops with 55P03 wp8d_1_down_busy, holding no lock and
+-- having changed nothing. While it runs, live callers meet only a short wait
+-- until COMMIT. In the same transaction, both 20261203010000 and 20261203010100
+-- are removed from supabase_migrations.schema_migrations so the next release
+-- computes both as pending and applies them again.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = public, pg_catalog;
 
-LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.legal_entities IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.donation_saga_outbox IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.donation_intake_lines IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.staged_gifts IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.staged_gift_allocations IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.posted_gift_lines IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.donor_pledges IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.giving_target_entity_locks IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.audit_logs IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.field_policies IN SHARE ROW EXCLUSIVE MODE;
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.legal_entities IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donation_saga_outbox IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donations IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donation_intake_lines IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.staged_gifts IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.staged_gift_allocations IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.posted_gift_lines IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donor_pledges IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.giving_target_entity_locks IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.external_identifiers IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.audit_logs IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.field_policies IN EXCLUSIVE MODE NOWAIT;
+      IF pg_catalog.to_regclass('private.wp8d_1_org_funds_down') IS NOT NULL THEN
+        EXECUTE 'LOCK TABLE private.wp8d_1_org_funds_down IN ACCESS EXCLUSIVE MODE NOWAIT';
+      END IF;
+      IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+        EXECUTE 'LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE NOWAIT';
+      END IF;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp8d_1_down_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this Down needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Run the file again.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 DO $refuse$
 DECLARE
   v_later TEXT;
   v_money_refs BIGINT;
   v_audit_refs BIGINT;
+  v_provisioned_starter_refs BIGINT;
   v_hidden_non_starter BIGINT;
   v_non_starter_org BIGINT;
   v_replaced_count INTEGER;
@@ -122,6 +174,19 @@ BEGIN
    );
   IF v_audit_refs > 0 THEN
     RAISE EXCEPTION 'Down refused: % organization-fund audit row(s) exist; use a forward fix instead.', v_audit_refs
+      USING ERRCODE = '55000';
+  END IF;
+
+  SELECT pg_catalog.count(*) INTO v_provisioned_starter_refs
+    FROM public.audit_logs AS al
+    JOIN public.funds AS f
+      ON f.fund_kind = 'organization'
+     AND f.id::TEXT = al.details ->> 'starter_fund_id'
+   WHERE al.action = 'tenant_provisioned'
+     AND al.details ? 'starter_fund_id'
+     AND NULLIF(al.details ->> 'starter_fund_id', '') IS NOT NULL;
+  IF v_provisioned_starter_refs > 0 THEN
+    RAISE EXCEPTION 'Down refused: % tenant_provisioned audit row(s) reference a starter organization-level fund; use a forward fix instead.', v_provisioned_starter_refs
       USING ERRCODE = '55000';
   END IF;
 
@@ -351,6 +416,14 @@ END;
 $restore_acls$;
 
 DROP TABLE private.wp8d_1_org_funds_down;
+
+DO $ledger$
+BEGIN
+  IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version IN (''20261203010000'', ''20261203010100'')';
+  END IF;
+END
+$ledger$;
 
 COMMIT;
 

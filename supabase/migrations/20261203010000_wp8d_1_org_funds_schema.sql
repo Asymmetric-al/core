@@ -10,10 +10,19 @@
 -- intake, repeat-gift, and review visibility checks so no committed state
 -- ever holds a starter fund without visibility checks (A2).
 --
--- Locks, taken first in writer order and held to COMMIT:
---   SHARE ROW EXCLUSIVE on public.tenants, public.legal_entities;
---   ACCESS EXCLUSIVE on public.funds.
--- lock_timeout = '5s' stops the run rather than queue behind live traffic.
+-- Locks. Rule: this file never waits for a lock while it holds one, so no live
+-- transaction is ever the victim of a deadlock with it. It acquires every lock
+-- it needs in one step, each NOWAIT:
+--   EXCLUSIVE on public.tenants, public.legal_entities;
+--   ACCESS EXCLUSIVE on public.funds;
+--   SHARE ROW EXCLUSIVE on public.field_policies.
+-- When any lock is held elsewhere, the inner block releases all acquired locks,
+-- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
+-- After 40 tries it stops with 55P03 wp8d_1_schema_busy, holding no lock and
+-- having changed nothing; the release job shows that error under its Supabase
+-- migrations step, deploys nothing, and a fresh run can apply the file again.
+-- While it runs, donors and staff meet only a short wait until COMMIT.
+-- lock_timeout = '5s' bounds any remaining catalog lock.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
 -- CREATE TABLE private.wp8d_1_org_funds_down (42P07, relation already exists).
@@ -34,28 +43,49 @@
 -- forward fix. For an UNUSED release (whether both 20261203010000 and
 -- 20261203010100 applied, or only 20261203010000 applied), run the
 -- standalone single-transaction script:
---   supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
+--   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
 -- as postgres in one psql session after rolling back application code.
 --
--- Web Studio draft residue (A5): before running rollback, an editor could
+-- Web Studio draft residue (A5/D3): before running rollback, an editor could
 -- have saved a Web Studio project-page draft naming an untouched starter fund
 -- (cms.pages.fund_id / cms._pages_v.version_fund_id). Run this read-only
 -- query first and delete or re-target any returned draft in Mission Control
 -- so deleting the untouched starter fund leaves no dangling fund_id:
---   SELECT 'cms.pages' AS source, p.id::TEXT AS page_id, p.tenant_id, p.slug, p._status::TEXT AS status, p.fund_id
+--   SELECT 'cms.pages' AS source, p.id::TEXT AS page_id, p.tenant, p.slug, p._status::TEXT AS status, p.fund_id
 --     FROM cms.pages AS p JOIN public.funds AS f ON f.id::TEXT = p.fund_id
 --    WHERE f.fund_kind = 'organization'
 --   UNION ALL
---   SELECT 'cms._pages_v' AS source, v.parent_id::TEXT AS page_id, v.version_tenant_id AS tenant_id, v.version_slug AS slug, v.version__status::TEXT AS status, v.version_fund_id AS fund_id
+--   SELECT 'cms._pages_v' AS source, v.parent_id::TEXT AS page_id, v.version_tenant AS tenant, v.version_slug AS slug, v.version__status::TEXT AS status, v.version_fund_id AS fund_id
 --     FROM cms._pages_v AS v JOIN public.funds AS f ON f.id::TEXT = v.version_fund_id
 --    WHERE f.fund_kind = 'organization';
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.legal_entities IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE;
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.legal_entities IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.field_policies IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp8d_1_schema_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table 20261203010000 needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Run the migration again.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 CREATE TABLE private.wp8d_1_org_funds_down (
   kind TEXT NOT NULL,

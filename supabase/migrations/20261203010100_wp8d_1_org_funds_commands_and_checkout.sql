@@ -13,9 +13,22 @@
 -- Entity (installed atomically with visibility checks so no committed state
 -- ever exposes a starter fund without visibility enforcement, A2).
 --
--- Locks, taken first in writer order and held to COMMIT:
---   SHARE ROW EXCLUSIVE on public.tenants, public.legal_entities, public.funds.
--- lock_timeout = '5s' stops the run rather than queue behind live traffic.
+-- Locks. Rule: this file never waits for a lock while it holds one, so no live
+-- transaction (including a staff tax-ID edit holding a Legal Entity row FOR
+-- UPDATE) is ever the victim of a deadlock with it. It acquires every lock it
+-- needs in one step, each NOWAIT, using EXCLUSIVE on every table whose rows
+-- the starter backfill's foreign keys or writes lock (EXCLUSIVE excludes ROW
+-- SHARE as well as writers, leaving no row lock to wait on):
+--   EXCLUSIVE on public.tenants, public.legal_entities, public.funds,
+--   private.wp8d_1_org_funds_down.
+-- When any lock is held elsewhere, the inner block releases all acquired locks,
+-- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
+-- After 40 tries it stops with 55P03 wp8d_1_commands_busy, holding no lock and
+-- having changed nothing; the release job shows that error under its Supabase
+-- migrations step, deploys nothing, and a fresh run can apply the file again.
+-- While it runs, donors and staff meet only a short wait until COMMIT (plain
+-- reads of public.funds stay unblocked by EXCLUSIVE).
+-- lock_timeout = '5s' bounds any remaining catalog lock.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
 -- INSERT INTO private.wp8d_1_org_funds_down (23505, duplicate key) or
@@ -31,16 +44,38 @@
 -- pinned, closed, or referenced by money or audit rows, the way back is a
 -- forward fix. For an UNUSED release, run the standalone single-transaction
 -- rollback script (which reverts both 20261203010100 and 20261203010000 in
--- one transaction and documents the Web Studio draft check):
---   supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
+-- one transaction, removes both versions from schema_migrations, and documents
+-- the Web Studio draft check):
+--   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
 -- as postgres in one psql session after rolling back application code.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.legal_entities IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE;
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.legal_entities IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE private.wp8d_1_org_funds_down IN EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp8d_1_commands_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table 20261203010100 needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Run the migration again.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 INSERT INTO private.wp8d_1_org_funds_down (kind, name, definition, owner, acl)
 SELECT 'replaced',
