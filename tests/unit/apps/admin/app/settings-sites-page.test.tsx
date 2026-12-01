@@ -133,6 +133,12 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET") {
+        if (url === "/api/admin/domains") {
+          return respond({
+            status: 200,
+            body: { home_primary_domain: null, domains: [], attempts: [] },
+          });
+        }
         const next = server.reads.shift();
         if (next) {
           const reply = await next;
@@ -303,8 +309,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(
       within(old).getByRole("button", { name: "Reactivate Old site" }),
     ).toBeTruthy();
-    expect(view.queryByText(/designate|home/i)).toBeNull();
-    expect(view.queryByRole("button", { name: /domain/i })).toBeNull();
+    expect(view.getByRole("region", { name: "Domains" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Add domain" })).toBeTruthy();
   });
 
   it("creates a Site once for two clicks, sends the stripped name, and shows what the refetched read holds", async () => {

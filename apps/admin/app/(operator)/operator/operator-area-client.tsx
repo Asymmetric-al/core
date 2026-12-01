@@ -52,6 +52,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { OperatorDomainsPanel } from "./operator-domains-panel";
 import { PlatformHistoryPanel } from "./platform-history";
 
 import type { FormEvent } from "react";
@@ -533,6 +534,7 @@ function AreaPanel({
         />
       )}
       <PlatformHistoryPanel />
+      <OperatorDomainsPanel />
       <AlertDialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

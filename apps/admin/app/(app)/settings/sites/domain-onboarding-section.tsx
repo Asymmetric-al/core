@@ -1,0 +1,648 @@
+"use client";
+
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@asym/ui/components/shadcn/card";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { toast } from "sonner";
+
+import {
+  DOMAIN_ONBOARDING_QUERY_KEY,
+  DOMAIN_SURFACES,
+  DomainOnboardingError,
+  activateDomain,
+  addDomainVerification,
+  cancelDomainVerification,
+  checkDomainVerification,
+  designateHomeDomain,
+  loadDomainOnboarding,
+  type AttemptView,
+  type DomainSurface,
+  type DomainView,
+  type HostingProviderVerification,
+} from "./domain-onboarding-api";
+
+import type { SiteSummary } from "./site-settings-api";
+
+const HOME_SURFACES: readonly DomainSurface[] = [
+  "donor_account",
+  "staff",
+  "missionary",
+];
+
+function surfaceLabel(surface: DomainSurface): string {
+  switch (surface) {
+    case "website":
+      return "Website";
+    case "donor_account":
+      return "Donor account";
+    case "staff":
+      return "Mission Control";
+    case "missionary":
+      return "Missionary workspace";
+  }
+}
+
+function canBeHome(domain: DomainView): boolean {
+  return (
+    !domain.is_home &&
+    (domain.state === "ready" || domain.state === "active") &&
+    HOME_SURFACES.every((surface) => domain.surfaces.includes(surface))
+  );
+}
+
+function CopyableCode({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error(`Could not copy ${label.toLowerCase()}.`);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs font-medium text-muted-foreground">
+          {label}
+        </span>
+        <code dir="ltr" className="break-all font-mono text-xs text-foreground">
+          {value}
+        </code>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => void handleCopy()}
+      >
+        {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
+      </Button>
+    </div>
+  );
+}
+
+function ProofChecklist({ domain }: { domain: DomainView }) {
+  const items = [
+    { label: "Control", done: Boolean(domain.control_proved_at) },
+    { label: "Attached", done: Boolean(domain.attached_at) },
+    { label: "Routing", done: Boolean(domain.routing_proved_at) },
+    { label: "HTTPS", done: Boolean(domain.https_proved_at) },
+    { label: "Sign-in ready", done: Boolean(domain.sign_in_ready_at) },
+    { label: "Active", done: Boolean(domain.activation_proved_at) },
+  ];
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((item) => (
+        <Badge key={item.label} variant={item.done ? "secondary" : "outline"}>
+          {item.label}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+export function DomainOnboardingSection({
+  sites,
+  onSettled,
+}: {
+  sites: SiteSummary[];
+  onSettled: () => Promise<void>;
+}) {
+  const headingId = useId();
+  const hostInputId = useId();
+  const siteSelectId = useId();
+  const queryClient = useQueryClient();
+
+  const defaultSiteId =
+    sites.find((site) => site.is_default)?.id ?? sites[0]?.id ?? "";
+
+  const [host, setHost] = useState("");
+  const [siteId, setSiteId] = useState(defaultSiteId);
+  const [surfaces, setSurfaces] = useState<DomainSurface[]>([
+    "website",
+    "donor_account",
+    "staff",
+    "missionary",
+  ]);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [hostingPrompt, setHostingPrompt] =
+    useState<HostingProviderVerification | null>(null);
+
+  const query = useQuery({
+    queryKey: DOMAIN_ONBOARDING_QUERY_KEY,
+    queryFn: ({ signal }) => loadDomainOnboarding(signal),
+    retry: false,
+  });
+
+  async function refreshAll() {
+    await queryClient.invalidateQueries({
+      queryKey: DOMAIN_ONBOARDING_QUERY_KEY,
+    });
+    await onSettled();
+  }
+
+  function toggleSurface(surface: DomainSurface) {
+    setSurfaces((current) =>
+      current.includes(surface)
+        ? current.filter((item) => item !== surface)
+        : [...current, surface],
+    );
+  }
+
+  async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busyKey) return;
+    setBusyKey("add");
+    setFeedback(null);
+    setHostingPrompt(null);
+    try {
+      await addDomainVerification({
+        host: host.trim(),
+        siteId: surfaces.includes("website")
+          ? siteId || defaultSiteId || null
+          : null,
+        surfaces,
+      });
+      setHost("");
+      toast.success("Domain verification challenge created.");
+      await refreshAll();
+    } catch (error) {
+      setFeedback(
+        error instanceof DomainOnboardingError
+          ? error.message
+          : "Could not start domain verification.",
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleCheckAttempt(attempt: AttemptView) {
+    if (busyKey) return;
+    setBusyKey(`attempt:${attempt.id}`);
+    setFeedback(null);
+    setHostingPrompt(null);
+    try {
+      const answer = await checkDomainVerification({
+        attemptId: attempt.id,
+        host: attempt.host,
+      });
+      if (answer.ok) {
+        toast.success(`Verified control of ${attempt.host}.`);
+      } else {
+        setFeedback(
+          answer.message ?? "Domain control TXT record was not found yet.",
+        );
+        if (answer.hostingProviderVerification) {
+          setHostingPrompt(answer.hostingProviderVerification);
+        }
+      }
+      await refreshAll();
+    } catch (error) {
+      setFeedback(
+        error instanceof DomainOnboardingError
+          ? error.message
+          : "Could not check domain verification.",
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleCancelAttempt(attempt: AttemptView) {
+    if (busyKey) return;
+    setBusyKey(`cancel:${attempt.id}`);
+    setFeedback(null);
+    try {
+      await cancelDomainVerification(attempt.id);
+      toast.success(`Cancelled verification for ${attempt.host}.`);
+      await refreshAll();
+    } catch (error) {
+      setFeedback(
+        error instanceof DomainOnboardingError
+          ? error.message
+          : "Could not cancel verification.",
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleCheckDomain(domain: DomainView) {
+    if (busyKey) return;
+    setBusyKey(`check:${domain.host}`);
+    setFeedback(null);
+    setHostingPrompt(null);
+    try {
+      const answer = await checkDomainVerification({
+        host: domain.host,
+        generation: domain.generation,
+      });
+      if (answer.ok) {
+        toast.success(`${domain.host} passed all readiness checks.`);
+      } else {
+        setFeedback(answer.message ?? "Some domain proofs are still pending.");
+        if (answer.hostingProviderVerification) {
+          setHostingPrompt(answer.hostingProviderVerification);
+        }
+      }
+      await refreshAll();
+    } catch (error) {
+      if (error instanceof DomainOnboardingError) {
+        setFeedback(error.message);
+        if (error.hostingProviderVerification) {
+          setHostingPrompt(error.hostingProviderVerification);
+        }
+      } else {
+        setFeedback("Could not check domain readiness.");
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleDesignateHome(domain: DomainView) {
+    if (busyKey) return;
+    setBusyKey(`home:${domain.host}`);
+    setFeedback(null);
+    try {
+      await designateHomeDomain(domain.host);
+      toast.success(`${domain.host} designated as home domain.`);
+      await refreshAll();
+    } catch (error) {
+      setFeedback(
+        error instanceof DomainOnboardingError
+          ? error.message
+          : "Could not designate home domain.",
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleActivate(domain: DomainView) {
+    if (busyKey) return;
+    setBusyKey(`activate:${domain.host}`);
+    setFeedback(null);
+    setHostingPrompt(null);
+    try {
+      await activateDomain(domain.host);
+      toast.success(`${domain.host} is now active.`);
+      await refreshAll();
+    } catch (error) {
+      if (error instanceof DomainOnboardingError) {
+        setFeedback(error.message);
+        if (error.hostingProviderVerification) {
+          setHostingPrompt(error.hostingProviderVerification);
+        }
+      } else {
+        setFeedback("Could not activate this domain.");
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  const data = query.data;
+  const pendingAttempts =
+    data?.attempts.filter((item) => item.attempt_status === "pending") ?? [];
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-base font-semibold">
+          Domains
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Add a domain, prove control with a DNS TXT record, verify routing and
+          HTTPS after attachment, and activate it when ready.
+        </p>
+      </div>
+
+      {feedback ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{feedback}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {hostingPrompt ? (
+        <Alert role="status">
+          <AlertTitle>{hostingPrompt.label}</AlertTitle>
+          <AlertDescription>
+            <div className="mt-2 flex flex-col gap-2">
+              <p className="text-sm">
+                Add this hosting-provider TXT record at your DNS provider, then
+                check again.
+              </p>
+              <CopyableCode
+                label="Record name"
+                value={hostingPrompt.recordName}
+              />
+              <CopyableCode
+                label="Record value"
+                value={hostingPrompt.recordValue}
+              />
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm font-semibold">Add domain</CardTitle>
+          <CardDescription>
+            Start DNS ownership verification for a bare domain or subdomain.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            onSubmit={(event) => void handleAdd(event)}
+            className="flex flex-col gap-4"
+          >
+            <Field>
+              <FieldLabel htmlFor={hostInputId}>Domain name</FieldLabel>
+              <Input
+                id={hostInputId}
+                dir="ltr"
+                value={host}
+                placeholder="give.example.org"
+                autoComplete="off"
+                onChange={(event) => setHost(event.target.value)}
+              />
+              <FieldDescription>
+                Use a bare ASCII domain name without https:// or a path.
+              </FieldDescription>
+            </Field>
+
+            {surfaces.includes("website") && sites.length > 0 ? (
+              <Field>
+                <FieldLabel htmlFor={siteSelectId}>Site</FieldLabel>
+                <select
+                  id={siteSelectId}
+                  value={siteId || defaultSiteId}
+                  onChange={(event) => setSiteId(event.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                >
+                  {sites.map((site) => (
+                    <option key={site.id} value={site.id}>
+                      {site.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+
+            <div className="flex flex-wrap gap-3">
+              {DOMAIN_SURFACES.map((surface) => (
+                <label
+                  key={surface}
+                  className="flex items-center gap-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    checked={surfaces.includes(surface)}
+                    onChange={() => toggleSurface(surface)}
+                  />
+                  <span>{surfaceLabel(surface)}</span>
+                </label>
+              ))}
+            </div>
+
+            <div>
+              <Button
+                type="submit"
+                disabled={
+                  busyKey !== null ||
+                  host.trim().length === 0 ||
+                  surfaces.length === 0
+                }
+              >
+                Add domain
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {query.isPending ? (
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : query.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Domains could not be loaded right now.</AlertTitle>
+          <AlertDescription>
+            <div className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {pendingAttempts.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">
+                  Verify domain control
+                </CardTitle>
+                <CardDescription>
+                  Publish this TXT record at your DNS provider, then select
+                  Check again.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {pendingAttempts.map((attempt) => (
+                  <div
+                    key={attempt.id}
+                    className="flex flex-col gap-3 rounded-lg border p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code
+                        dir="ltr"
+                        className="font-mono text-sm font-semibold"
+                      >
+                        {attempt.host}
+                      </code>
+                      <Badge variant="outline">Pending TXT</Badge>
+                    </div>
+                    <CopyableCode
+                      label="TXT record name"
+                      value={attempt.challenge_record_name}
+                    />
+                    {attempt.challenge_token ? (
+                      <CopyableCode
+                        label="TXT record value"
+                        value={attempt.challenge_token}
+                      />
+                    ) : null}
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busyKey !== null}
+                        onClick={() => void handleCheckAttempt(attempt)}
+                      >
+                        Check again
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyKey !== null}
+                        onClick={() => void handleCancelAttempt(attempt)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {data && data.domains.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {data.domains.map((domain) => (
+                <Card key={domain.host}>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="text-sm font-semibold">
+                        <code dir="ltr" className="font-mono">
+                          {domain.host}
+                        </code>
+                      </CardTitle>
+                      <div className="flex flex-wrap gap-1.5">
+                        {domain.is_home ? <Badge>Home</Badge> : null}
+                        <Badge variant="secondary">{domain.state}</Badge>
+                      </div>
+                    </div>
+                    <CardDescription>
+                      Surfaces: {domain.surfaces.map(surfaceLabel).join(", ")}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    <ProofChecklist domain={domain} />
+
+                    {domain.pointing.visible &&
+                    domain.pointing.records.length > 0 ? (
+                      <div className="flex flex-col gap-2">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          DNS pointing records
+                        </p>
+                        {domain.pointing.records.map((record) => (
+                          <div
+                            key={`${record.type}-${record.name}-${record.value}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <Badge variant="outline">{record.type}</Badge>
+                              <code dir="ltr" className="font-mono">
+                                {record.name}
+                              </code>
+                              <code dir="ltr" className="font-mono">
+                                {record.value}
+                              </code>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Awaiting attachment to the hosting project. DNS pointing
+                        records appear once attached.
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {domain.state !== "active" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleCheckDomain(domain)}
+                        >
+                          Check again
+                        </Button>
+                      ) : null}
+
+                      {domain.reviewUrl ? (
+                        <a
+                          href={domain.reviewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm font-medium underline underline-offset-4"
+                        >
+                          Review on {domain.host}
+                        </a>
+                      ) : null}
+
+                      {data.home_primary_domain === null &&
+                      canBeHome(domain) ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleDesignateHome(domain)}
+                        >
+                          Designate as home
+                        </Button>
+                      ) : null}
+
+                      {domain.state === "ready" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleActivate(domain)}
+                        >
+                          Activate
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
