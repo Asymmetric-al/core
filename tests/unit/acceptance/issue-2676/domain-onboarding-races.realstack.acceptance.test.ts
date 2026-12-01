@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1222,6 +1224,115 @@ describe.skipIf(!ADMIN_URL)(
         expect(actErr?.message ?? "").toMatch(/10 minutes|fresh/i);
       } finally {
         await cleanup([org], [op]);
+      }
+    });
+
+    it("G2: Up tables migration and way-back file acquire all locks NOWAIT so a live reader of site_domains completes without blocking", async () => {
+      const extractLockBlock = (relPath: string): string => {
+        const sql = readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+        const match = /DO \$locks\$[\s\S]*?\$locks\$;/.exec(sql);
+        expect(
+          match,
+          `missing DO $locks$ NOWAIT block in ${relPath}`,
+        ).not.toBeNull();
+        return match![0];
+      };
+
+      const tablesLockBlock = extractLockBlock(
+        "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
+      );
+      const commandsLockBlock = extractLockBlock(
+        "supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql",
+      );
+      const rollbackLockBlock = extractLockBlock(
+        "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
+      );
+
+      expect(tablesLockBlock).toContain("NOWAIT");
+      expect(commandsLockBlock).toContain("NOWAIT");
+      expect(rollbackLockBlock).toContain("NOWAIT");
+
+      try {
+        for (const [label, lockBlock] of [
+          ["tables Up", tablesLockBlock],
+          ["way-back Down", rollbackLockBlock],
+        ] as const) {
+          await s1.query("begin");
+          await s1.query(
+            "select * from public.resolve_verified_host('g2-reader-check.hope-missions.org')",
+          );
+
+          await s2.query("begin");
+          let s2Done = false;
+          let s2Err: unknown;
+          const s2Pending = s2.query(lockBlock).then(
+            () => {
+              s2Done = true;
+            },
+            (e: unknown) => {
+              s2Done = true;
+              s2Err = e;
+            },
+          );
+
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          expect(
+            s2Done,
+            `${label} must retry while s1 holds site_domains`,
+          ).toBe(false);
+
+          const concurrentRead = await observer.query(
+            "select * from public.resolve_verified_host('g2-observer-check.hope-missions.org')",
+          );
+          expect(concurrentRead.rows).toEqual([]);
+
+          const readerSecondQuery = await s1.query(
+            "select * from public.resolve_verified_host('g2-reader-second.hope-missions.org')",
+          );
+          expect(readerSecondQuery.rows).toEqual([]);
+          await s1.query("commit");
+
+          await s2Pending;
+          if (s2Err) throw s2Err;
+          await s2.query("rollback");
+        }
+
+        await s1.query("begin");
+        await s1.query(
+          "lock table public.field_policies in access exclusive mode",
+        );
+
+        await s2.query("begin");
+        let waitDone = false;
+        let waitErr: unknown;
+        const waitPending = s2.query(tablesLockBlock).then(
+          () => {
+            waitDone = true;
+          },
+          (e: unknown) => {
+            waitDone = true;
+            waitErr = e;
+          },
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        expect(waitDone).toBe(false);
+
+        const siteDomainsReadWhileWaiting = await observer.query(
+          "select * from public.resolve_verified_host('g2-no-hold-while-wait.hope-missions.org')",
+        );
+        expect(siteDomainsReadWhileWaiting.rows).toEqual([]);
+
+        await s1.query("commit");
+        await waitPending;
+        if (waitErr) throw waitErr;
+        await s2.query("rollback");
+      } finally {
+        await Promise.allSettled([
+          s1.query("rollback"),
+          s2.query("rollback"),
+          observer.query("rollback"),
+        ]);
       }
     });
   },
