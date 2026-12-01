@@ -117,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
       return giftId;
     }
 
-    it("A3: service_role staging a line-based intake, or the guard staging a legacy one, is 42501; a staged gift one cent off or in the other entity is 23503; an allocation whose gift is invisible, or whose supplied format differs, is 42501", () =>
+    it("A3: service_role staging a line-based intake, or the guard staging a legacy one, is 42501 (D-18, AL-2681 WP8b: the legacy intake and gift these cases stage on are written as their owner, since service_role's legacy inserts are refused, 23514); a staged gift one cent off or in the other entity is 23503; an allocation whose gift is invisible, or whose supplied format differs, is 42501", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, [
@@ -125,7 +125,7 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
         const intake = await lineIntake(db, fx.A);
-        await role(db, "service_role");
+        await role(db, null);
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
@@ -445,7 +445,7 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
         const legacyGift = async (tenant: string, fund: string) => {
-          await role(db, "service_role");
+          await role(db, null);
           const donation = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
@@ -538,7 +538,7 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
         const legacyIntake = async (tenant: string) => {
-          await role(db, "service_role");
+          await role(db, null);
           const id = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
@@ -551,7 +551,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = await legacyIntake(fx.A.tenant);
         const second = await legacyIntake(fx.A.tenant);
         const theirs = await legacyIntake(fx.B.tenant);
-        await role(db, "service_role");
+        await role(db, null);
         const gift = (
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
@@ -684,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
         const legacyGift = async (tenant: string, fund: string) => {
-          await role(db, "service_role");
+          await role(db, null);
           const donation = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
@@ -712,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(
         const lineGift = await stage(fx, intake);
         const service = (sql: string, params: unknown[]) =>
           as("service_role", fx, sql, params);
-        await role(db, "service_role");
+        await role(db, null);
         const unstaged = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",

@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ status: "completed", donor_id: donor }]);
       }));
 
-    it("A6: a provider row whose amount or currency is not its intake's is 23503 donation_saga_outbox_intake_amount_fk; (guard) a legacy outbox row is untouched by the key", () =>
+    it("A6: a provider row whose amount or currency is not its intake's is 23503 donation_saga_outbox_intake_amount_fk; (guard) a legacy outbox row is untouched by the key (D-18, AL-2681 WP8b: written as its owner; service_role's legacy row is refused, 23514 donation_saga_outbox_legacy_retired)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await lineIntake(db, fx.A);
@@ -489,7 +489,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await enqueue(db, fx.A, intake.donationId)).code).toBe("23505");
 
         await grant(db, HOSTED_SERVICE_GRANTS);
-        await role(db, "service_role");
+        await role(db, null);
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
@@ -502,16 +502,29 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, `${randomUUID()}@example.org`],
           )
         ).rows[0].id as string;
+        const legacyOutbox = `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key)
+               VALUES ($1, $2, $3, 999, 'eur', $4)`;
         expect(
           refusal(
-            await attempt(
-              db,
-              `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key)
-               VALUES ($1, $2, $3, 999, 'eur', $4)`,
-              [fx.A.tenant, legacy, donor, `legacy-${randomUUID()}`],
-            ),
+            await attempt(db, legacyOutbox, [
+              fx.A.tenant,
+              legacy,
+              donor,
+              `legacy-${randomUUID()}`,
+            ]),
           ),
         ).toBe("undefined undefined");
+        await role(db, "service_role");
+        expect(
+          refusal(
+            await attempt(db, legacyOutbox, [
+              fx.A.tenant,
+              legacy,
+              donor,
+              `legacy-${randomUUID()}`,
+            ]),
+          ),
+        ).toBe("23514 donation_saga_outbox_legacy_retired");
         await role(db, null);
       }));
   },
