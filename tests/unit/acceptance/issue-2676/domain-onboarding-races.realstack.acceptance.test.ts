@@ -1097,5 +1097,120 @@ describe.skipIf(!ADMIN_URL)(
         await cleanup([orgA, orgB, orgRev, orgSus, orgOp], [op1, op2, opRev]);
       }
     });
+
+    it("B4: activate_domain reads clock_timestamp() after acquiring locks so proofs expiring during lock wait are refused", async () => {
+      const org = await createOrg("b4-clock");
+      const op = await createOperator();
+      const host = `b4-clock-${org.tenantId.slice(0, 8)}.hope-missions.org`;
+
+      try {
+        await observer.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'B4 clock test')",
+          [org.tenantId],
+        );
+        await observer.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [org.tenantId],
+        );
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: org.userId,
+          tenantId: org.tenantId,
+        });
+        const started = await s1.query(
+          `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+        );
+        await s1.query("commit");
+        const attemptId = (
+          started.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        const claimed = await s1.query(
+          `select public.claim_verified_domain('${attemptId}', null, '{"b4":true}'::jsonb) as result`,
+        );
+        await s1.query("commit");
+        const gen = (
+          claimed.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: op,
+          aal: "aal2",
+        });
+        await s1.query(
+          `select public.record_domain_attachment('${org.tenantId}','${host}','B4 attach')`,
+        );
+        await s1.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        await s1.query(
+          `select public.record_domain_check(${gen}, null, 'human', '${org.userId}', '${org.membershipId}',
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb)`,
+        );
+        await s1.query("commit");
+
+        await observer.query(
+          `update public.site_domains
+              set control_proved_at = clock_timestamp() - interval '9 minutes 59 seconds',
+                  attached_at = clock_timestamp() - interval '9 minutes 58 seconds',
+                  routing_proved_at = clock_timestamp() - interval '9 minutes 58 seconds',
+                  https_proved_at = clock_timestamp() - interval '9 minutes 58 seconds',
+                  sign_in_ready_at = clock_timestamp() - interval '9 minutes 58 seconds'
+            where tenant_id = $1 and host = $2`,
+          [org.tenantId, host],
+        );
+        await observer.query(
+          `update public.site_domain_proof_evidence
+              set observed_at = case
+                when proof_step = 'control' then clock_timestamp() - interval '9 minutes 59 seconds'
+                else clock_timestamp() - interval '9 minutes 58 seconds'
+              end
+            where tenant_id = $1 and host = $2 and generation = $3`,
+          [org.tenantId, host, gen],
+        );
+
+        await s2.query("begin");
+        await s2.query(
+          "select 1 from public.site_domains where tenant_id = $1 and host = $2 for update",
+          [org.tenantId, host],
+        );
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: org.userId,
+          tenantId: org.tenantId,
+        });
+        let actDone = false;
+        let actErr: { code?: string; message?: string } | null = null;
+        const actPending = s1
+          .query(`select public.activate_domain('${org.tenantId}','${host}')`)
+          .then(
+            () => {
+              actDone = true;
+            },
+            (e: unknown) => {
+              actDone = true;
+              actErr = e as { code?: string; message?: string };
+            },
+          );
+
+        await waitForBlocker(observer, pid1, pid2, () => actDone, actPending);
+        await s2.query("select pg_sleep(2.5)");
+        await s2.query("commit");
+        await actPending;
+        await s1.query("rollback").catch(() => {});
+
+        expect(actErr?.code).toBe("23514");
+        expect(actErr?.message ?? "").toMatch(/10 minutes|fresh/i);
+      } finally {
+        await cleanup([org], [op]);
+      }
+    });
   },
 );
