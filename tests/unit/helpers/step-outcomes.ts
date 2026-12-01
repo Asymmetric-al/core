@@ -10,6 +10,7 @@ export type StepOutcome = "success" | "failure" | "skipped";
 
 export type JobRun = {
   outcomes: Map<WorkflowStep, StepOutcome>;
+  conclusions: Map<WorkflowStep, StepOutcome>;
   result: "success" | "failure" | "cancelled";
 };
 
@@ -30,6 +31,7 @@ export function runJobSteps(
   }: { failing?: readonly WorkflowStep[]; cancelled?: boolean } = {},
 ): JobRun {
   const outcomes = new Map<WorkflowStep, StepOutcome>();
+  const conclusions = new Map<WorkflowStep, StepOutcome>();
   const byId: Record<string, ExprValue> = {};
   let failed = false;
   for (const step of steps) {
@@ -42,22 +44,25 @@ export function runJobSteps(
       },
     };
     let outcome: StepOutcome = "skipped";
+    let conclusion: StepOutcome = "skipped";
     if (evaluateIfCondition(step.if, context)) {
       outcome = failing.includes(step) ? "failure" : "success";
-      if (
+      conclusion =
         outcome === "failure" &&
-        !evaluateFlag(step["continue-on-error"], context)
-      ) {
-        failed = true;
-      }
+        evaluateFlag(step["continue-on-error"], context)
+          ? "success"
+          : outcome;
+      if (conclusion === "failure") failed = true;
     }
     outcomes.set(step, outcome);
+    conclusions.set(step, conclusion);
     if (typeof step.id === "string") {
-      byId[step.id] = { outcome, conclusion: outcome };
+      byId[step.id] = { outcome, conclusion };
     }
   }
   return {
     outcomes,
+    conclusions,
     result: cancelled ? "cancelled" : failed ? "failure" : "success",
   };
 }
