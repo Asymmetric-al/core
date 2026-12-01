@@ -1,11 +1,12 @@
--- Migration: 20261130051400_wp8b_2b_effective_view_and_readers.sql
+-- Migration: 20261201000300_wp8b_2b_effective_view_and_readers.sql
 -- Issue: AL-2681 (WP8b PR 2b — effective-amount view, reviewed readers, item 17, never line 6)
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
 --   public.posted_gift_effective_lines_for_staff and _for_tenant; CREATE OR
 --   REPLACE FUNCTION public.line_based_gift_lines,
 --   public.donor_portal_login_lifetime, and public.admin_contributions_summary.
 --   Metadata-only DDL; no table rewrites; SET LOCAL lock_timeout = '5s'.
--- Recovery check:
+-- Recovery check (ledger version 20261201000300; replay stops at CREATE VIEW
+--   42P07 relation "posted_gift_effective_lines" already exists):
 --   SELECT column_name FROM information_schema.columns
 --    WHERE table_schema = 'public' AND table_name = 'posted_gift_effective_lines'
 --    ORDER BY ordinal_position;
@@ -18,6 +19,8 @@
 --        'donor_portal_login_lifetime',
 --        'admin_contributions_summary'
 --      );
+--   Then follow docs/ops/release-job.md ("If the migration committed but its
+--   ledger row is missing") with version 20261201000300.
 -- Guarded Down (manual rollback only; restores 20261127030400/20261128080000):
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';

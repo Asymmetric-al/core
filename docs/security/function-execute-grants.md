@@ -1018,7 +1018,7 @@ owner, security and grantees unchanged.
 | `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                              | DEFINER  | `postgres` (owner), `service_role`  |
 | `public.admin_contributions_summary(uuid)`                                          | INVOKER  | `postgres` (owner), `service_role`  |
 
-Migration `20261130051400_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
+Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting. Direct `SELECT`
 on `public.posted_gift_effective_lines` is revoked from every API role; staff
 sessions read through `public.posted_gift_effective_lines_for_staff` gated by
