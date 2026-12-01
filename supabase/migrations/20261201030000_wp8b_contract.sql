@@ -12,7 +12,36 @@
 --    days (older ones stay as they are); staged gifts whose donor belongs to
 --    another organization; outbox rows whose donor belongs to another
 --    organization or to none (a donor id with no donor row); outbox rows, in
---    any state, whose gift belongs to another organization.
+--    any state, whose gift belongs to another organization. What makes each
+--    zero: the coordinator decides, before the release, on that database, as
+--    postgres, after the check at Stripe (test mode) each line names:
+--    a. legacy outbox row not completed (a retired send never finished): read
+--       its PaymentIntent (stripe_payment_intent_id, else the idempotency
+--       key); when it succeeded its gift shows it, else it is cancelled; then
+--       UPDATE public.donation_saga_outbox SET status = 'completed',
+--       updated_at = now() WHERE id = <id> AND kind = 'legacy_saga'.
+--    b. raw event received, processing, failed or dead-lettered (its replay is
+--       retired, 410): check that the event's PaymentIntent is shown on its
+--       gift or needs nothing; then UPDATE public.stripe_raw_events SET
+--       processing_status = 'ignored', updated_at = now() WHERE id = <id>; the
+--       gate does not count 'ignored' or 'processed'.
+--    c. legacy intake pending or processing within 30 days: wait until 30
+--       days pass from its last change, or, when its PaymentIntent did not
+--       succeed, UPDATE public.donations SET status = 'failed', failed_at =
+--       now(), updated_at = now() WHERE id = <id> AND intake_format =
+--       'legacy_header' AND status IN ('pending', 'processing'); one that
+--       succeeded holds the release.
+--    d. staged gift with another organization's donor: UPDATE
+--       public.staged_gifts SET donor_id = NULL WHERE id = <id>; staff then
+--       choose its donor through the review's relink.
+--    e. outbox row with another or no organization's donor: UPDATE
+--       public.donation_saga_outbox AS o SET donor_id = d.donor_id FROM
+--       public.donations AS d WHERE o.id = <id> AND d.id = o.donation_id AND
+--       d.tenant_id = o.tenant_id; if that leaves the count above zero, the
+--       release waits and the row is filed.
+--    f. outbox row naming another organization's gift: no statement; the
+--       release waits, the coordinator reads the PaymentIntent (its metadata
+--       names the intake, its account the organization) and files the row.
 -- 2. The catch-up of account links (#2835 gate 3), the SQL of
 --    20261126200000 with the coordinator's rules of 2 December: a confirmed
 --    login that is not deleted, whose donor or worker rows name exactly one
