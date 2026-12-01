@@ -132,7 +132,7 @@ export function OperatorDomainsPanel() {
     payload: Record<string, unknown>,
     successText: string,
   ) {
-    if (!loadedTenantId) return;
+    if (!loadedTenantId || tenantId.trim() !== loadedTenantId) return;
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -194,7 +194,21 @@ export function OperatorDomainsPanel() {
                 dir="ltr"
                 value={tenantId}
                 placeholder="00000000-0000-0000-0000-000000000000"
-                onChange={(event) => setTenantId(event.target.value)}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setTenantId(nextValue);
+                  if (
+                    loadedTenantId !== null &&
+                    nextValue.trim() !== loadedTenantId
+                  ) {
+                    setLoadedTenantId(null);
+                    setState(null);
+                    setFirstHost("");
+                    setStartReason("");
+                    setAttachReason("");
+                    setHomeReason("");
+                  }
+                }}
               />
             </Field>
           </div>
@@ -219,7 +233,7 @@ export function OperatorDomainsPanel() {
           </Alert>
         ) : null}
 
-        {state && loadedTenantId ? (
+        {state && loadedTenantId && tenantId.trim() === loadedTenantId ? (
           state.onboarding_enabled !== true ? (
             <p className="text-sm text-muted-foreground">
               Domain onboarding is not enabled for this organization yet.
