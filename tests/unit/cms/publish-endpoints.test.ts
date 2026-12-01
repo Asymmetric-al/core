@@ -1,0 +1,405 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  openCoreSession: vi.fn(),
+  readPublishDocuments: vi.fn(),
+  fulfilSitePublish: vi.fn(),
+  actorFind: vi.fn(),
+  rpc: vi.fn(),
+  from: vi.fn(),
+}));
+
+vi.mock("../../../apps/admin/src/cms/tenancy/core-session", () => ({
+  openCoreSession: mocks.openCoreSession,
+}));
+
+vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
+  readPublishDocuments: mocks.readPublishDocuments,
+}));
+
+vi.mock("../../../apps/admin/src/cms/ports/actor-port", async (orig) => {
+  const actual =
+    await orig<typeof import("../../../apps/admin/src/cms/ports/actor-port")>();
+  return {
+    ...actual,
+    actorFind: mocks.actorFind,
+  };
+});
+
+vi.mock("@asym/api/cms/publish/fulfil", () => ({
+  fulfilSitePublish: mocks.fulfilSitePublish,
+}));
+
+import {
+  webStudioHeadsEndpoint,
+  webStudioPublishEndpoint,
+  webStudioWithdrawEndpoint,
+} from "../../../apps/admin/src/cms/publish-endpoints";
+
+const TENANT = randomUUID();
+const SITE = randomUUID();
+const USER = randomUUID();
+const ASSIGNMENT = randomUUID();
+const PAGE_DOC = randomUUID();
+const PAGE_VER = randomUUID();
+const NAV_DOC = randomUUID();
+const INTENT = randomUUID();
+const PAGE_REL = randomUUID();
+const NAV_REL = randomUUID();
+
+function makeUser(staffRole: string | null = "development") {
+  return {
+    id: USER,
+    collection: "principal-links",
+    tenantId: TENANT,
+    assignmentId: ASSIGNMENT,
+    staffRole,
+    isTenantAdmin: false,
+  };
+}
+
+function makeReq(
+  url: string,
+  method: "GET" | "POST",
+  body?: unknown,
+  user: Record<string, unknown> | null = makeUser(),
+) {
+  const init: RequestInit = {
+    method,
+    headers: {
+      cookie: "sb-token=1",
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  };
+  return Object.assign(new Request(url, init), {
+    user,
+    payload: {},
+    context: {},
+    t: (key: string) => key,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.openCoreSession.mockResolvedValue({
+    tenantId: TENANT,
+    client: {
+      rpc: mocks.rpc,
+      from: mocks.from,
+    },
+  });
+  mocks.actorFind.mockResolvedValue([]);
+});
+
+describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
+  it("refuses publish and withdraw when caller lacks web_studio.publish or session", async () => {
+    const finance = makeUser("finance");
+    await expect(
+      webStudioPublishEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+          finance,
+        ) as never,
+      ),
+    ).rejects.toMatchObject({ name: "Forbidden" });
+
+    await expect(
+      webStudioWithdrawEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/withdraw",
+          "POST",
+          {
+            siteId: SITE,
+            docKind: "page",
+            docId: PAGE_DOC,
+            reason: "Retract",
+          },
+          finance,
+        ) as never,
+      ),
+    ).rejects.toMatchObject({ name: "Forbidden" });
+
+    mocks.openCoreSession.mockResolvedValueOnce(null);
+    await expect(
+      webStudioPublishEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+        ) as never,
+      ),
+    ).rejects.toMatchObject({ name: "Forbidden" });
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+  });
+
+  it("refuses empty publish set or moved version before calling fulfilSitePublish", async () => {
+    const empty = await webStudioPublishEndpoint.handler(
+      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
+        siteId: SITE,
+      }) as never,
+    );
+    expect(empty.status).toBe(400);
+
+    const sampleRead = {
+      ok: true as const,
+      pageVersion: {
+        id: PAGE_VER,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: [],
+        },
+      },
+      navigationDoc: null,
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      mediaAltById: new Map<string, string>(),
+    };
+    mocks.readPublishDocuments
+      .mockResolvedValueOnce(sampleRead)
+      .mockResolvedValueOnce({ ok: false, reason: "page_version_moved" });
+    mocks.rpc.mockResolvedValueOnce({
+      data: { intent_id: INTENT, reach: "listed" },
+      error: null,
+    });
+
+    const moved = await webStudioPublishEndpoint.handler(
+      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
+        siteId: SITE,
+        page: { docId: PAGE_DOC, versionId: PAGE_VER },
+        reach: "listed",
+      }) as never,
+    );
+    expect(moved.status).toBe(409);
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+  });
+
+  it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
+    const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+    const readyRead = {
+      ok: true as const,
+      pageVersion: {
+        id: PAGE_VER,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "Home",
+          slug: "home",
+          layout: [],
+        },
+      },
+      navigationDoc: {
+        id: NAV_DOC,
+        tenant: TENANT,
+        site: SITE,
+        label: "Primary",
+        updatedAt: navUpdatedAt,
+        items: [{ label: "Home", page: PAGE_DOC, openInNewTab: false }],
+      },
+      sitePagePaths: new Map([[PAGE_DOC, "/"]]),
+      mediaAltById: new Map<string, string>(),
+    };
+    mocks.readPublishDocuments.mockResolvedValue(readyRead);
+    mocks.rpc.mockResolvedValueOnce({
+      data: { intent_id: INTENT, reach: "listed" },
+      error: null,
+    });
+    mocks.fulfilSitePublish.mockResolvedValueOnce({
+      tenantId: TENANT,
+      intentId: INTENT,
+      siteId: SITE,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: NAV_REL,
+      pageHeadRevision: 1,
+      navigationHeadRevision: 1,
+      reach: "listed",
+      path: "/",
+      alreadyFulfilled: false,
+    });
+
+    const res = await webStudioPublishEndpoint.handler(
+      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
+        siteId: SITE,
+        page: { docId: PAGE_DOC, versionId: PAGE_VER },
+        navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+        reach: "listed",
+      }) as never,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "request_site_publish",
+      expect.objectContaining({
+        p_tenant_id: TENANT,
+        p_site_id: SITE,
+        p_page_doc_id: PAGE_DOC,
+        p_page_version_id: PAGE_VER,
+        p_page_slug: "home",
+        p_navigation_doc_id: NAV_DOC,
+        p_navigation_updated_at: navUpdatedAt,
+        p_reach: "listed",
+      }),
+    );
+    expect(mocks.fulfilSitePublish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        intentId: INTENT,
+        pageDocId: PAGE_DOC,
+        pageVersionId: PAGE_VER,
+        navigationDocId: NAV_DOC,
+        navigationUpdatedAt: navUpdatedAt,
+      }),
+    );
+    expect(await res.json()).toMatchObject({
+      intentId: INTENT,
+      pageReleaseId: PAGE_REL,
+      navigationReleaseId: NAV_REL,
+      path: "/",
+      reach: "listed",
+    });
+  });
+
+  it("withdraw rejects invisible reason and calls withdraw_site_release on caller session", async () => {
+    const bad = await webStudioWithdrawEndpoint.handler(
+      makeReq("https://admin.test/web-studio/api/web-studio/withdraw", "POST", {
+        siteId: SITE,
+        docKind: "page",
+        docId: PAGE_DOC,
+        reason: "   \u200B  ",
+      }) as never,
+    );
+    expect(bad.status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        head_id: randomUUID(),
+        withdrawn_release_id: PAGE_REL,
+        head_revision: 2,
+        status: "withdrawn",
+      },
+      error: null,
+    });
+    const ok = await webStudioWithdrawEndpoint.handler(
+      makeReq("https://admin.test/web-studio/api/web-studio/withdraw", "POST", {
+        siteId: SITE,
+        docKind: "page",
+        docId: PAGE_DOC,
+        reason: "Event ended",
+      }) as never,
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.rpc).toHaveBeenCalledWith("withdraw_site_release", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_doc_kind: "page",
+      p_doc_id: PAGE_DOC,
+      p_locale: "en",
+      p_reason: "Event ended",
+    });
+  });
+
+  it("heads endpoint returns live head, org default reach, canPublish flag and same-site navigations", async () => {
+    const headId = randomUUID();
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => {
+          if (table === "site_release_heads") {
+            return {
+              data: {
+                id: headId,
+                status: "live",
+                path: "/about",
+                release_id: PAGE_REL,
+                head_revision: 3,
+                updated_at: "2026-12-01T07:40:00.000Z",
+              },
+              error: null,
+            };
+          }
+          if (table === "site_releases") {
+            return {
+              data: {
+                id: PAGE_REL,
+                reach: "link_only",
+                source_version_id: PAGE_VER,
+                published_at: "2026-12-01T07:40:00.000Z",
+              },
+              error: null,
+            };
+          }
+          if (table === "publication_reach_defaults") {
+            return {
+              data: { default_reach: "link_only" },
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        },
+      };
+      return chain;
+    });
+    mocks.actorFind.mockResolvedValueOnce([
+      {
+        id: NAV_DOC,
+        label: "Main Menu",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+    ]);
+
+    const res = await webStudioHeadsEndpoint.handler(
+      makeReq(
+        `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
+        "GET",
+        undefined,
+        makeUser("finance"),
+      ) as never,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({
+      canPublish: false,
+      orgDefaultReach: "link_only",
+      head: {
+        id: headId,
+        status: "live",
+        path: "/about",
+        releaseId: PAGE_REL,
+        headRevision: 3,
+        reach: "link_only",
+        sourceVersionId: PAGE_VER,
+        publishedAt: "2026-12-01T07:40:00.000Z",
+        updatedAt: "2026-12-01T07:40:00.000Z",
+      },
+      siteNavigations: [
+        {
+          id: NAV_DOC,
+          label: "Main Menu",
+          updatedAt: "2026-12-01T07:00:00.000Z",
+        },
+      ],
+    });
+  });
+});
