@@ -302,8 +302,8 @@ export default async function WorkerProfilePage({ params }: PageProps) {
               href="/workers"
               className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
             >
-              <ArrowLeft className="size-4 mr-2" aria-hidden="true" /> Back to
-              Partners
+              <ArrowLeft className="size-4 mr-2" aria-hidden="true" />{" "}
+              Missionary directory
             </Link>
           </div>
         </div>
@@ -317,9 +317,8 @@ export default async function WorkerProfilePage({ params }: PageProps) {
                 <AlertTitle>Sample profile</AlertTitle>
                 <AlertDescription>
                   <p>
-                    Everything on this profile is demo content, including the
-                    Verified badge, funding progress and field updates. None of
-                    it is live information.
+                    The story, photos, funding progress and updates on this
+                    profile are examples.
                   </p>
                 </AlertDescription>
               </Alert>

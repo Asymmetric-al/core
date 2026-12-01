@@ -82,7 +82,7 @@ describe("donor FAQ accessibility", () => {
     expect(second.getAttribute("aria-expanded")).toBe("true");
     await waitFor(() => expect(screen.getAllByRole("region")).toHaveLength(1));
     expect(screen.getByRole("region").textContent).toContain(
-      "annual independent audits",
+      "current financial reports",
     );
     fireEvent.click(second);
     expect(second.getAttribute("aria-expanded")).toBe("false");
@@ -108,7 +108,7 @@ describe("donor FAQ accessibility", () => {
       }),
     ).toBeTruthy();
 
-    fireEvent.change(search, { target: { value: "January 31st" } });
+    fireEvent.change(search, { target: { value: "yearly activity download" } });
     expect(
       screen.getByRole("button", {
         name: "Where can I find my year-end tax statement?",
