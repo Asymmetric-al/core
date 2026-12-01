@@ -614,4 +614,184 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(applied.status).toBe("applied");
     expect(legacyAdmin.adjustmentInserts).toHaveLength(1);
   });
+
+  it("A1: refuses amount and fund corrections on unposted line-based gifts in availability, detail, inline, POST, and direct apply with plain words pointing to allocation review", async () => {
+    const unpostedDetail = buildTestDetail({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+    });
+    const projected = projectContributionDetailForViewer(
+      unpostedDetail,
+      ALL_CAPABILITIES,
+    );
+    for (const actionType of [
+      "amount_correction",
+      "fund_correction",
+    ] as const) {
+      const entry = projected.actionAvailability.find(
+        (candidate) => candidate.actionType === actionType,
+      );
+      expect(entry?.available, actionType).toBe(false);
+      expect(entry?.blockedReason, actionType).toMatch(/allocation review/i);
+      expect(entry?.nextStep, actionType).toMatch(/allocation review/i);
+    }
+
+    const inline = buildInlineContributionActions({
+      availability: unpostedDetail.actionAvailability,
+      providerPaymentIntentId: "pi_r1_test",
+      viewerCapabilities: ALL_CAPABILITIES,
+      isLineBasedGift: true,
+      isPostedLineBasedGift: false,
+    } as Parameters<typeof buildInlineContributionActions>[0]);
+    for (const actionType of [
+      "amount_correction",
+      "fund_correction",
+    ] as const) {
+      const entry = inline.entries.find(
+        (candidate) => candidate.actionType === actionType,
+      );
+      expect(entry?.available, `inline ${actionType}`).toBe(false);
+      expect(entry?.blockedReason, `inline ${actionType}`).toMatch(
+        /allocation review/i,
+      );
+    }
+
+    const unpostedAdmin = makeAdminStub({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+      hasPostedGiftRow: false,
+      approvalMode: "separation_of_duties",
+    });
+    mocks.getAdminClient.mockReturnValue({
+      client: unpostedAdmin.client,
+      error: null,
+    });
+
+    const postResp = await POST(
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "amount_correction",
+            contributionId: DONATION_ID,
+            sourceSurface: "contribution_hub",
+            reason: "Try to adjust unposted line-based gift",
+            confirmationToken: "confirm-a1-unposted",
+            payload: { amount: 8000 },
+          }),
+        },
+      ),
+    );
+    const postBody = (await postResp.json()) as { error?: string };
+    expect(postResp.status, JSON.stringify(postBody)).toBe(409);
+    expect(postBody.error).toMatch(/allocation review/i);
+    expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
+    expect(unpostedAdmin.requestInserts).toHaveLength(0);
+
+    await expect(
+      applyContributionCorrection({
+        supabaseAdmin: unpostedAdmin.client,
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        actionType: "amount_correction",
+        payload: { amount: 8000 },
+        reason: "Direct unposted line-based adjustment",
+        actorProfileId: PROFILE_ID,
+        sourceSurface: "contribution_hub",
+      }),
+    ).rejects.toThrow(/allocation review/i);
+    expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
+  });
+
+  it("A1: marks approve_staged_gift unavailable on an unposted line-based gift when a refund attempt is reserved, pending, or done", () => {
+    for (const refundBlockState of [
+      "reserved_or_pending",
+      "refunded",
+    ] as const) {
+      const availability = buildContributionActionAvailability({
+        stagedGift: {
+          id: STAGED_GIFT_ID,
+          status: "needs_review",
+          receiptStatus: "pending",
+          crmPostStatus: null,
+        },
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: false,
+        lineBasedRefundApprovalBlock: refundBlockState,
+        refund: {
+          amountCents: 10_000,
+          refundedAmountCents: 0,
+          hasProviderCharge: true,
+        },
+      } as Parameters<typeof buildContributionActionAvailability>[0]);
+      const approve = availability.find(
+        (entry) => entry.actionType === "approve_staged_gift",
+      );
+      expect(approve?.available, refundBlockState).toBe(false);
+      expect(approve?.blockedReason, refundBlockState).toMatch(
+        /received and not counted/i,
+      );
+    }
+  });
+
+  it("A2: reserves the refund attempt in the database before calling any Stripe endpoint and never calls Stripe if concurrent posting won the lock", async () => {
+    const unpostedAdmin = makeAdminStub({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+      hasPostedGiftRow: false,
+    });
+    const callOrder: string[] = [];
+    (unpostedAdmin.client as unknown as Record<string, unknown>).rpc = vi.fn(
+      async (fn: string) => {
+        callOrder.push(`rpc:${fn}`);
+        if (fn === "claim_contribution_refund_attempt_locked") {
+          return {
+            data: null,
+            error: {
+              code: "23514",
+              message: "posted_gift_mutation_refused",
+            },
+          };
+        }
+        return { data: null, error: null };
+      },
+    );
+    const stripeMock = {
+      charges: {
+        retrieve: vi.fn(async () => {
+          callOrder.push("stripe:charges.retrieve");
+          return { id: "ch_r1_test", amount: 10_000, amount_refunded: 0 };
+        }),
+      },
+      paymentIntents: { retrieve: vi.fn() },
+      refunds: {
+        create: vi.fn(async () => {
+          callOrder.push("stripe:refunds.create");
+          return { id: "re_never", status: "succeeded" };
+        }),
+      },
+    };
+
+    await expect(
+      refundContributionThroughStripe({
+        supabaseAdmin: unpostedAdmin.client,
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        amount: 4000,
+        reason: "Race against posting",
+        confirmationToken: "confirm-a2-race",
+        idempotencyKey: "refund-a2-race-key",
+        createStripe: () => stripeMock as never,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/posted gift/i),
+    });
+    expect(callOrder).toEqual(["rpc:claim_contribution_refund_attempt_locked"]);
+    expect(stripeMock.charges.retrieve).not.toHaveBeenCalled();
+    expect(stripeMock.refunds.create).not.toHaveBeenCalled();
+  });
 });

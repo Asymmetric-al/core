@@ -655,4 +655,104 @@ describe("decideContributionCorrectionRequest", () => {
       }),
     );
   });
+
+  it("A3: reject records the decision before creating any follow-up task and creates nothing when a concurrent reviewer already decided", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    const order: string[] = [];
+    const base = createStub(state);
+    let updateCalls = 0;
+    const racingClient = {
+      from(table: string) {
+        const builder = base.from(table) as unknown as Record<string, unknown>;
+        if (table === "contribution_correction_requests") {
+          const origUpdate = builder.update as (...args: unknown[]) => unknown;
+          builder.update = (...args: unknown[]) => {
+            updateCalls += 1;
+            order.push(`update:${updateCalls}`);
+            if (updateCalls === 1) {
+              state.request.status = "approved";
+            }
+            return origUpdate.apply(builder, args);
+          };
+        }
+        return builder;
+      },
+    } as unknown as AdminSupabaseClient;
+    const createFollowUpTask = vi.fn(async () => {
+      order.push("followUpTask");
+      return "task-should-not-exist";
+    });
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: racingClient,
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "reject",
+        reason: "Concurrent reject loser",
+        deciderProfileId: "approver-2",
+        deciderCapabilities: ["contributions.approve_corrections"],
+        dependencies: approverDependencies(state),
+        createFollowUpTask,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(createFollowUpTask).not.toHaveBeenCalled();
+    expect(order).toEqual(["update:1"]);
+    expect(state.auditInserts).toHaveLength(0);
+  });
+
+  it("A3: approve forwards correctionRequestApproval to applyCorrection so the request decision and adjustment commit in one transaction", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    const dependencies = approverDependencies(state);
+    dependencies.applyCorrection.mockResolvedValueOnce({
+      before: { amount: 25_000 },
+      after: { amount: 20_000 },
+      status: "applied" as const,
+      adjustmentId: "adj-atomic-1",
+      idempotentReplay: false,
+      decisionRecorded: true,
+    } as Awaited<ReturnType<typeof dependencies.applyCorrection>>);
+
+    let separateDecisionUpdates = 0;
+    const base = createStub(state);
+    const trackingClient = {
+      from(table: string) {
+        const builder = base.from(table) as unknown as Record<string, unknown>;
+        if (table === "contribution_correction_requests") {
+          const origUpdate = builder.update as (...args: unknown[]) => unknown;
+          builder.update = (...args: unknown[]) => {
+            separateDecisionUpdates += 1;
+            return origUpdate.apply(builder, args);
+          };
+        }
+        return builder;
+      },
+    } as unknown as AdminSupabaseClient;
+
+    await decideContributionCorrectionRequest({
+      supabaseAdmin: trackingClient,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      reason: "Verified against bank deposit",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        correctionRequestApproval: {
+          requestId: REQUEST_ID,
+          deciderProfileId: "approver-1",
+          decisionReason: "Verified against bank deposit",
+        },
+      }),
+    );
+    expect(separateDecisionUpdates).toBe(0);
+  });
 });

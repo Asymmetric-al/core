@@ -1821,3 +1821,676 @@ describe.skipIf(!ADMIN_URL)(
     }
   },
 );
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b PR 2b Addendum 1 (A1, A2, A3): line-based pre-posting guards, shared lock serialization, and atomic correction-request decisions (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    async function withTwoSessionsLineGift<T>(
+      fn: (ctx: {
+        s1: pg.Client;
+        s2: pg.Client;
+        fx: Fixture;
+        finance: Staff;
+        donationId: string;
+        stagedGiftId: string;
+        stagedUpdatedAt: string;
+      }) => Promise<T>,
+    ): Promise<T> {
+      await db.query("BEGIN");
+      let fx: Fixture;
+      let finance: Staff;
+      let donationId: string;
+      let stagedGiftId: string;
+      let updatedAt: string;
+      try {
+        fx = await seedTwoTenants(db);
+        finance = await staff(db, fx.A, "finance");
+        const admin = await staff(db, fx.A, "admin");
+        const email = uniqueEmail("a123-donor");
+        await existingDonor(db, fx.A, { name: "A123 Donor", email });
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.set_legal_entity_tax_id($1, $2, $3, $4)",
+          [fx.A.tenant, fx.A.entity, "12-3456789", "A123 EIN"],
+        );
+        const intake = await giftIntake(db, fx.A, {
+          contact: { email, first: "A123", last: "Donor" },
+          lines: [{ fund: fx.A.fund, amount: 10000 }],
+        });
+        await pay(db, intake);
+        const sg = await giftOf(db, intake.donationId);
+        await role(db, null);
+        donationId = intake.donationId;
+        stagedGiftId = sg!.id;
+        updatedAt = (
+          await db.query(
+            "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [stagedGiftId],
+          )
+        ).rows[0]!.updated_at as string;
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      }
+
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([s1.connect(), s2.connect()]);
+      try {
+        return await fn({
+          s1,
+          s2,
+          fx,
+          finance,
+          donationId,
+          stagedGiftId,
+          stagedUpdatedAt: updatedAt,
+        });
+      } finally {
+        await Promise.allSettled([
+          s1.query("ROLLBACK").catch(() => undefined),
+          s2.query("ROLLBACK").catch(() => undefined),
+        ]);
+        await Promise.allSettled([s1.end(), s2.end()]);
+        await role(db, null);
+        await db.query(
+          "DELETE FROM public.contribution_refund_attempts WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await db.query(
+          "DELETE FROM public.contribution_correction_requests WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await db.query(
+          "DELETE FROM public.contribution_adjustments WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await removeTwoTenants(db, fx);
+      }
+    }
+
+    async function beginStaffTx(client: pg.Client, caller: Staff) {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT pg_catalog.set_config('request.jwt.claims', $1, true),
+                pg_catalog.set_config('request.jwt.claim.sub', '', true),
+                pg_catalog.set_config('request.headers', $2, true),
+                pg_catalog.set_config('app.current_tenant_id', '', true)`,
+        [
+          JSON.stringify({ sub: caller.user, role: "authenticated" }),
+          JSON.stringify({
+            "x-asym-tenant": caller.tenant,
+            "x-asym-assignment": caller.assignment,
+          }),
+        ],
+      );
+      await client.query("SET LOCAL ROLE authenticated");
+    }
+
+    async function beginServiceTx(client: pg.Client) {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE service_role");
+    }
+
+    async function runQueryCatching(
+      client: pg.Client,
+      sql: string,
+      params: unknown[],
+    ): Promise<
+      | { ok: true; rows: Record<string, unknown>[] }
+      | { ok: false; code?: string; message?: string }
+    > {
+      try {
+        const res = await client.query(sql, params);
+        return { ok: true, rows: res.rows as Record<string, unknown>[] };
+      } catch (error) {
+        const err = error as { code?: string; message?: string };
+        return { ok: false, code: err.code, message: err.message };
+      }
+    }
+
+    it("A1.1: database RPC refuses adjustment corrections on both unposted and posted line-based gifts and allows legacy gifts", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const finance = await staff(db, fx.A, "finance");
+        const admin = await staff(db, fx.A, "admin");
+        const email = uniqueEmail("a11-donor");
+        const donorId = await existingDonor(db, fx.A, {
+          name: "A11 Donor",
+          email,
+        });
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.set_legal_entity_tax_id($1, $2, $3, $4)",
+          [fx.A.tenant, fx.A.entity, "12-3456789", "A11 EIN"],
+        );
+
+        const intake = await giftIntake(db, fx.A, {
+          contact: { email, first: "A11", last: "Donor" },
+          lines: [{ fund: fx.A.fund, amount: 10000 }],
+        });
+        await pay(db, intake);
+        const sg = await giftOf(db, intake.donationId);
+
+        await role(db, "service_role");
+        await db.query("SAVEPOINT a11_unposted");
+        const unpostedRes = await runQueryCatching(
+          db,
+          `SELECT * FROM public.apply_contribution_adjustment_locked(
+             $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":8000}'::jsonb,
+             'Lower before posting', NULL, 'contribution_hub', 'rev-1', 'key-a11-unposted'
+           )`,
+          [fx.A.tenant, intake.donationId],
+        );
+        await db.query("ROLLBACK TO SAVEPOINT a11_unposted");
+        expect(unpostedRes).toEqual({
+          ok: false,
+          code: "23514",
+          message: "line_based_unposted_correction_refused",
+        });
+
+        await role(db, null);
+        const updatedAt = (
+          await db.query(
+            "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [sg!.id],
+          )
+        ).rows[0]!.updated_at as string;
+        const approved = await asCaller(
+          db,
+          finance,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+          [fx.A.tenant, sg!.id, updatedAt, randomUUID(), "Approve A1.1 gift"],
+        );
+        expect(approved.ok).toBe(true);
+
+        await role(db, "service_role");
+        await db.query("SAVEPOINT a11_posted");
+        const postedRes = await runQueryCatching(
+          db,
+          `SELECT * FROM public.apply_contribution_adjustment_locked(
+             $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":8000}'::jsonb,
+             'Lower after posting', NULL, 'contribution_hub', 'rev-2', 'key-a11-posted'
+           )`,
+          [fx.A.tenant, intake.donationId],
+        );
+        await db.query("ROLLBACK TO SAVEPOINT a11_posted");
+        expect(postedRes).toEqual({
+          ok: false,
+          code: "23514",
+          message: "posted_gift_mutation_refused",
+        });
+
+        await role(db, null);
+        const legacyDonationId = randomUUID();
+        await db.query(
+          `INSERT INTO public.donations
+             (id, tenant_id, donor_id, fund_id, amount, currency, status, gift_date, intake_format)
+           VALUES ($1, $2, $3, $4, 10000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
+          [legacyDonationId, fx.A.tenant, donorId, fx.A.fund],
+        );
+        await role(db, "service_role");
+        const legacyRes = await runQueryCatching(
+          db,
+          `SELECT adjustment_id, reused FROM public.apply_contribution_adjustment_locked(
+             $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":8000}'::jsonb,
+             'Legacy adjustment', NULL, 'contribution_hub', 'rev-legacy', 'key-a11-legacy'
+           )`,
+          [fx.A.tenant, legacyDonationId],
+        );
+        expect(legacyRes.ok).toBe(true);
+      }));
+
+    it("A1.2: approve_and_post_staged_gift refuses while any refund attempt is reserved, pending, local_update_failed, or succeeded, and allows posting after a failed attempt", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const finance = await staff(db, fx.A, "finance");
+        const admin = await staff(db, fx.A, "admin");
+        const email = uniqueEmail("a12-donor");
+        await existingDonor(db, fx.A, { name: "A12 Donor", email });
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.set_legal_entity_tax_id($1, $2, $3, $4)",
+          [fx.A.tenant, fx.A.entity, "12-3456789", "A12 EIN"],
+        );
+
+        const intake = await giftIntake(db, fx.A, {
+          contact: { email, first: "A12", last: "Donor" },
+          lines: [{ fund: fx.A.fund, amount: 10000 }],
+        });
+        await pay(db, intake);
+        const sg = await giftOf(db, intake.donationId);
+        await role(db, null);
+        const updatedAt = (
+          await db.query(
+            "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [sg!.id],
+          )
+        ).rows[0]!.updated_at as string;
+
+        await role(db, "service_role");
+        const claimed = await runQueryCatching(
+          db,
+          `SELECT id, state FROM public.claim_contribution_refund_attempt_locked($1::uuid, $2::uuid, 4000, 'key-a12-1')`,
+          [fx.A.tenant, intake.donationId],
+        );
+        expect(claimed.ok).toBe(true);
+        const attemptId = claimed.ok ? String(claimed.rows[0]!.id) : "";
+
+        const tryApprove = () =>
+          asCaller(
+            db,
+            finance,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [fx.A.tenant, sg!.id, updatedAt, randomUUID(), "Try approve A1.2"],
+          );
+
+        const whileClaimed = await tryApprove();
+        expect(whileClaimed.ok).toBe(false);
+        if (!whileClaimed.ok) {
+          expect(whileClaimed.message).toBe("staged_gift_refund_reserved");
+        }
+
+        await role(db, null);
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET state = 'finalized',
+                  provider_outcome = '{"provider":"stripe","status":"pending","referenceId":"re_a12_1"}'::jsonb,
+                  finalized_at = now()
+            WHERE id = $1`,
+          [attemptId],
+        );
+        const whilePending = await tryApprove();
+        expect(whilePending.ok).toBe(false);
+        if (!whilePending.ok) {
+          expect(whilePending.message).toBe("staged_gift_refund_reserved");
+        }
+
+        await role(db, null);
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET provider_outcome = '{"provider":"stripe","status":"local_update_failed","referenceId":"re_a12_1","errorCode":"local_update_failed"}'::jsonb
+            WHERE id = $1`,
+          [attemptId],
+        );
+        const whileLocalUpdateFailed = await tryApprove();
+        expect(whileLocalUpdateFailed.ok).toBe(false);
+        if (!whileLocalUpdateFailed.ok) {
+          expect(whileLocalUpdateFailed.message).toBe(
+            "staged_gift_refunded_or_closed",
+          );
+        }
+
+        await role(db, null);
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET provider_outcome = '{"provider":"stripe","status":"succeeded","referenceId":"re_a12_1"}'::jsonb
+            WHERE id = $1`,
+          [attemptId],
+        );
+        const whileSucceeded = await tryApprove();
+        expect(whileSucceeded.ok).toBe(false);
+        if (!whileSucceeded.ok) {
+          expect(whileSucceeded.message).toBe("staged_gift_refunded_or_closed");
+        }
+
+        await role(db, null);
+        const postedCountBefore = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.posted_gifts WHERE donation_id = $1",
+            [intake.donationId],
+          )
+        ).rows[0]!.n;
+        expect(postedCountBefore).toBe(0);
+
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET provider_outcome = '{"provider":"stripe","status":"failed","errorCode":"card_declined"}'::jsonb
+            WHERE id = $1`,
+          [attemptId],
+        );
+        const afterFailed = await tryApprove();
+        expect(afterFailed.ok).toBe(true);
+      }));
+
+    it("A2 (approve first): refund reservation blocks on approve's lock and fails posted_gift_mutation_refused after approve commits", () =>
+      withTwoSessionsLineGift(
+        async ({
+          s1,
+          s2,
+          fx,
+          finance,
+          donationId,
+          stagedGiftId,
+          stagedUpdatedAt,
+        }) => {
+          const s2Pid = await pidOf(s2);
+          await beginStaffTx(s1, finance);
+          const approveRes = await runQueryCatching(
+            s1,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              stagedGiftId,
+              stagedUpdatedAt,
+              randomUUID(),
+              "A2 approve first",
+            ],
+          );
+          expect(approveRes.ok).toBe(true);
+
+          await beginServiceTx(s2);
+          const claimPromise = runQueryCatching(
+            s2,
+            "SELECT * FROM public.claim_contribution_refund_attempt_locked($1::uuid, $2::uuid, 4000, 'key-a2-approve-first')",
+            [fx.A.tenant, donationId],
+          );
+
+          const waited = await blockedBy(db, s2Pid);
+          await s1.query("COMMIT");
+          const claimRes = await claimPromise;
+          await s2.query("ROLLBACK");
+
+          expect(waited).toBe(true);
+          expect(claimRes).toEqual({
+            ok: false,
+            code: "23514",
+            message: "posted_gift_mutation_refused",
+          });
+          await role(db, null);
+          const attempts = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.contribution_refund_attempts WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows[0]!.n;
+          expect(attempts).toBe(0);
+        },
+      ));
+
+    it("A2 (refund reservation first): approve blocks on reservation's lock and fails staged_gift_refund_reserved after reservation commits", () =>
+      withTwoSessionsLineGift(
+        async ({
+          s1,
+          s2,
+          fx,
+          finance,
+          donationId,
+          stagedGiftId,
+          stagedUpdatedAt,
+        }) => {
+          const s2Pid = await pidOf(s2);
+          await beginServiceTx(s1);
+          const claimRes = await runQueryCatching(
+            s1,
+            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1::uuid, $2::uuid, 4000, 'key-a2-refund-first')",
+            [fx.A.tenant, donationId],
+          );
+          expect(claimRes.ok).toBe(true);
+
+          await beginStaffTx(s2, finance);
+          const approvePromise = runQueryCatching(
+            s2,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              stagedGiftId,
+              stagedUpdatedAt,
+              randomUUID(),
+              "A2 approve second",
+            ],
+          );
+
+          const waited = await blockedBy(db, s2Pid);
+          await s1.query("COMMIT");
+          const approveRes = await approvePromise;
+          await s2.query("ROLLBACK");
+
+          expect(waited).toBe(true);
+          expect(approveRes).toEqual({
+            ok: false,
+            code: "23514",
+            message: "staged_gift_refund_reserved",
+          });
+          await role(db, null);
+          const postedCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows[0]!.n;
+          expect(postedCount).toBe(0);
+        },
+      ));
+
+    it("A2 (approve vs adjustment, both orders): adjustment blocks on approve's lock and fails posted_gift_mutation_refused, and adjustment's lock blocks refund reservation", () =>
+      withTwoSessionsLineGift(
+        async ({
+          s1,
+          s2,
+          fx,
+          finance,
+          donationId,
+          stagedGiftId,
+          stagedUpdatedAt,
+        }) => {
+          const s2Pid = await pidOf(s2);
+          await beginStaffTx(s1, finance);
+          const approveRes = await runQueryCatching(
+            s1,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              stagedGiftId,
+              stagedUpdatedAt,
+              randomUUID(),
+              "A2 approve vs adj",
+            ],
+          );
+          expect(approveRes.ok).toBe(true);
+
+          await beginServiceTx(s2);
+          const adjPromise = runQueryCatching(
+            s2,
+            `SELECT * FROM public.apply_contribution_adjustment_locked(
+               $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":8000}'::jsonb,
+               'A2 concurrent adjustment', NULL, 'contribution_hub', 'rev-a2', 'key-a2-adj'
+             )`,
+            [fx.A.tenant, donationId],
+          );
+
+          const waitedApproveFirst = await blockedBy(db, s2Pid);
+          await s1.query("COMMIT");
+          const adjRes = await adjPromise;
+          await s2.query("ROLLBACK");
+
+          expect(waitedApproveFirst).toBe(true);
+          expect(adjRes).toEqual({
+            ok: false,
+            code: "23514",
+            message: "posted_gift_mutation_refused",
+          });
+
+          await role(db, null);
+          const legacyDonationId = randomUUID();
+          await db.query(
+            `INSERT INTO public.donations
+               (id, tenant_id, fund_id, amount, currency, status, gift_date, intake_format)
+             VALUES ($1, $2, $3, 10000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
+            [legacyDonationId, fx.A.tenant, fx.A.fund],
+          );
+
+          await beginServiceTx(s1);
+          const legacyAdjRes = await runQueryCatching(
+            s1,
+            `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+               $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":8000}'::jsonb,
+               'A2 adj first', NULL, 'contribution_hub', 'rev-leg', 'key-a2-leg-adj'
+             )`,
+            [fx.A.tenant, legacyDonationId],
+          );
+          expect(legacyAdjRes.ok).toBe(true);
+
+          await beginServiceTx(s2);
+          const refundAfterAdjPromise = runQueryCatching(
+            s2,
+            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1::uuid, $2::uuid, 4000, 'key-a2-leg-ref')",
+            [fx.A.tenant, legacyDonationId],
+          );
+          const waitedAdjFirst = await blockedBy(db, s2Pid);
+          await s1.query("COMMIT");
+          const refundAfterAdjRes = await refundAfterAdjPromise;
+          await s2.query("COMMIT");
+
+          expect(waitedAdjFirst).toBe(true);
+          expect(refundAfterAdjRes.ok).toBe(true);
+        },
+      ));
+
+    for (const winner of ["approve_first", "reject_first"] as const) {
+      it(`A3 (${winner}): approve and reject serialize on contribution_correction_requests FOR UPDATE and the loser writes nothing`, () =>
+        withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
+          await role(db, null);
+          const legacyDonationId = randomUUID();
+          const requestId = randomUUID();
+          await db.query(
+            `INSERT INTO public.donations
+               (id, tenant_id, fund_id, amount, currency, status, gift_date, intake_format)
+             VALUES ($1, $2, $3, 25000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
+            [legacyDonationId, fx.A.tenant, fx.A.fund],
+          );
+          await db.query(
+            `INSERT INTO public.contribution_correction_requests
+               (id, tenant_id, donation_id, action_type, payload, reason, source_surface, status)
+             VALUES ($1, $2, $3, 'amount_correction', '{"amount":20000}'::jsonb, 'A3 race test', 'contribution_hub', 'pending')`,
+            [requestId, fx.A.tenant, legacyDonationId],
+          );
+
+          const s2Pid = await pidOf(s2);
+          if (winner === "approve_first") {
+            await beginServiceTx(s1);
+            const approveRes = await runQueryCatching(
+              s1,
+              `SELECT adjustment_id, decision_recorded FROM public.apply_contribution_adjustment_locked(
+                 $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
+                 'A3 race test', NULL, 'contribution_hub', 'rev-a3', 'key-a3-approve-1',
+                 $3::uuid, NULL, 'Approved first'
+               )`,
+              [fx.A.tenant, legacyDonationId, requestId],
+            );
+            expect(approveRes.ok).toBe(true);
+
+            await beginServiceTx(s2);
+            const rejectPromise = runQueryCatching(
+              s2,
+              `UPDATE public.contribution_correction_requests
+                  SET status = 'rejected', decision_reason = 'Rejected second', decided_at = now(), updated_at = now()
+                WHERE tenant_id = $1 AND id = $2 AND status = 'pending'
+                RETURNING id`,
+              [fx.A.tenant, requestId],
+            );
+
+            const waited = await blockedBy(db, s2Pid);
+            await s1.query("COMMIT");
+            const rejectRes = await rejectPromise;
+            await s2.query("COMMIT");
+
+            expect(waited).toBe(true);
+            expect(rejectRes.ok).toBe(true);
+            if (rejectRes.ok) {
+              expect(rejectRes.rows).toHaveLength(0);
+            }
+            await role(db, null);
+            const reqRow = (
+              await db.query(
+                "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
+                [requestId],
+              )
+            ).rows[0] as {
+              status: string;
+              applied_adjustment_id: string | null;
+            };
+            const adjCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.contribution_adjustments WHERE donation_id = $1",
+                [legacyDonationId],
+              )
+            ).rows[0]!.n;
+            expect(reqRow.status).toBe("approved");
+            expect(reqRow.applied_adjustment_id).toBeTruthy();
+            expect(adjCount).toBe(1);
+          } else {
+            await beginServiceTx(s1);
+            const rejectRes = await runQueryCatching(
+              s1,
+              `UPDATE public.contribution_correction_requests
+                  SET status = 'rejected', decision_reason = 'Rejected first', decided_at = now(), updated_at = now()
+                WHERE tenant_id = $1 AND id = $2 AND status = 'pending'
+                RETURNING id`,
+              [fx.A.tenant, requestId],
+            );
+            expect(rejectRes.ok).toBe(true);
+            if (rejectRes.ok) {
+              expect(rejectRes.rows).toHaveLength(1);
+            }
+
+            await beginServiceTx(s2);
+            const approvePromise = runQueryCatching(
+              s2,
+              `SELECT adjustment_id, decision_recorded FROM public.apply_contribution_adjustment_locked(
+                 $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
+                 'A3 race test', NULL, 'contribution_hub', 'rev-a3', 'key-a3-approve-2',
+                 $3::uuid, NULL, 'Approved second'
+               )`,
+              [fx.A.tenant, legacyDonationId, requestId],
+            );
+
+            const waited = await blockedBy(db, s2Pid);
+            await s1.query("COMMIT");
+            const approveRes = await approvePromise;
+            await s2.query("ROLLBACK");
+
+            expect(waited).toBe(true);
+            expect(approveRes).toEqual({
+              ok: false,
+              code: "40001",
+              message: "correction_request_already_decided",
+            });
+            await role(db, null);
+            const reqRow = (
+              await db.query(
+                "SELECT status, applied_adjustment_id FROM public.contribution_correction_requests WHERE id = $1",
+                [requestId],
+              )
+            ).rows[0] as {
+              status: string;
+              applied_adjustment_id: string | null;
+            };
+            const adjCount = (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.contribution_adjustments WHERE donation_id = $1",
+                [legacyDonationId],
+              )
+            ).rows[0]!.n;
+            expect(reqRow.status).toBe("rejected");
+            expect(reqRow.applied_adjustment_id).toBeNull();
+            expect(adjCount).toBe(0);
+          }
+        }));
+    }
+  },
+);
