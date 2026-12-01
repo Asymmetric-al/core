@@ -38,39 +38,55 @@ target that is not one TypeScript file (a conditional object, a JSON file) as
 ## What it keeps external, and how it loads it
 
 A package the hosting build keeps external is loaded at run time, not bundled,
-so the gate keeps it external too. The list is Next's own
-(`next/dist/lib/server-external-packages.jsonc`), `next`, `react` and
-`react-dom`, what each app lists itself in `serverExternalPackages` (as string
-literals; any other form stops the gate), and what the wrappers each app's
-`next.config.ts` imports add: `withSentryConfig` (all three apps) and
-`withPayload` (admin). The gate asks the wrappers themselves, as for a
-production build whatever `NODE_ENV` it runs under, so an upgrade that changes
-their lists changes the gate's. It builds all entries at once with the three
-apps' lists together: an entry of donor or missionary is then held to Payload's
-list as well, which is stricter, never weaker.
+so the gate keeps it external too. The list is:
 
-The bundle writes no path of an external. Each import of one becomes a call
-that the loader answers:
+- Next's own (`next/dist/lib/server-external-packages.jsonc`), with `next`,
+  `react` and `react-dom`;
+- what each app lists itself in `serverExternalPackages`. Comments are ignored;
+  a value the gate cannot read as a plain list of string literals (a spread, a
+  name, a call) fails the gate, naming the app;
+- what the wrappers each app's `next.config.ts` imports add: `withSentryConfig`
+  (all three apps) and `withPayload` (admin). The gate asks the wrappers
+  themselves, as for a production build whatever `NODE_ENV` it runs under, so an
+  upgrade that changes their lists changes the gate's.
+
+It builds all entries at once with the three apps' lists together: an entry of
+donor or missionary is then held to Payload's list as well, which is stricter,
+never weaker.
+
+The bundle writes no path of an external. Each use of one becomes a call that
+the loader answers:
 
 - **Resolving and loading:** the loader's own Node resolves the package from the
   importing file's directory as `require()` resolves it (`require`, `node` and
   `default`; neither `module-sync` nor `bun`), and loads it with `require()`, as
-  hosting loads an external that has a CommonJS entry.
-- **ES modules:** a package whose resolved entry is an ES module, or that has no
-  `require` entry, is imported instead, before the entries load, as hosting
-  imports it.
-- **Interop:** what an entry imports is taken from the loaded value as
-  Turbopack's interop takes it. A named import reads that property of the
-  value. A default import is the value itself, or its `default` when the value
-  sets `__esModule`.
+  hosting loads an external that has a CommonJS entry. A JSON file is
+  required. A `require()` in bundled code is always a `require()`, so it fails
+  on an ES-module-only package as hosting fails.
+- **ES modules:** only an `import` of a package whose resolved entry is an ES
+  module, or that has no `require` entry, is imported instead, before the
+  entries load, as hosting imports it.
+- **Interop:** an entry receives the external's own value, untouched. A default
+  import is the `require()` value itself, its `default` when the value sets
+  `__esModule`, or an ES module's own default. A named import reads the value's
+  own property. A namespace import has the value's own property names and
+  `default`.
+- **Failures:** an external that fails to load fails every entry that reaches
+  it, whether or not another entry caught the throw.
+- **`require.resolve`:** a `require.resolve` of an external is answered when the
+  bundle is built, by the loader's own Node, from the importing directory.
 
 Where this differs from hosting:
 
 - Turbopack decides at build time whether an external is required or imported;
   the gate decides at load time, from the same resolution.
-- A `default` that is neither an object nor a function, on a value that sets
-  `__esModule`, is given as the whole value.
-- Bun, not Turbopack, bundles everything that is not external.
+- A named import of a property the value inherits rather than owns is
+  `undefined` here; Turbopack reads it.
+- Bun, not Turbopack, bundles everything that is not external. The build
+  defines `process.env.NODE_ENV` as a production build does, but not the other
+  values a Next production build defines: `process.env.NEXT_RUNTIME`,
+  `process.env.TURBOPACK` and `process.turbopack`, `process.browser`, and the
+  configuration's own `env`.
 
 The gate runs under Bun, whose built-in list includes `undici` and `ws`. It
 takes Node's own built-in list from the Node binary that loads the entries, and
@@ -83,15 +99,23 @@ The loader starts with only these:
 - the system variables a process needs, and no value of the gate's own
   environment;
 - `NODE_ENV=production` and `SKIP_ENV_VALIDATION=1`;
+- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, set to example
+  values;
 - a placeholder made for the run wherever an entry needs a value only to load:
   random, never a real value, never printed.
 
 Today there is one placeholder: `PAYLOAD_SECRET`, which
 `apps/admin/app/(payload)/web-studio/api/[...slug]/route.ts` needs to load
-under production. Without it, that route alone fails.
+under production. Without it, that route alone fails. The placeholder is there
+for every entry in the run, so an entry of another app that came to need
+`PAYLOAD_SECRET` at load would pass here: a limit.
 
 The loader writes its result to a file, so an entry that prints while it loads
 cannot break the report; `wrote` names each such entry.
+
+The loader has 180 seconds (`LOAD_LIMIT_MS`); a normal run takes a few seconds.
+When the time runs out the loader is ended, and the entry it was loading fails
+as `LOAD_TIMEOUT`.
 
 ## What it does not cover
 
