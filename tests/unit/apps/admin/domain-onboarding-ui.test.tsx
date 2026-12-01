@@ -256,4 +256,22 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
       );
     });
   });
+
+  it("A8: shows an omission notice when the server omits unparseable stored domain rows", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          onboarding_enabled: true,
+          home_primary_domain: null,
+          attempts: [],
+          domains: [],
+          omitted_rows: { domains: 0, attempts: 1 },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+  });
 });

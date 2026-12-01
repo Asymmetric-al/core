@@ -977,4 +977,81 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
   });
+
+  it("A8: admin listGET omits an unparseable stored row and reports omission instead of failing 500", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        onboarding_enabled: true,
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "good.hope-missions.org",
+            generation: 10,
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: null,
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+          {
+            host: "corrupt-domain.hope-missions.org",
+            generation: "not-a-number",
+            state: "unknown_state",
+          },
+        ],
+        attempts: [
+          {
+            id: ATTEMPT_A,
+            environment: "production",
+            host: "valid-attempt.hope-missions.org",
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            challenge_record_name:
+              "_asym-verify.valid-attempt.hope-missions.org",
+            challenge_token: `asym-verify=${"a".repeat(64)}`,
+            attempt_status: "pending",
+            last_checked_at: null,
+            expires_at: "2026-12-08T00:00:00Z",
+            created_at: "2026-12-01T00:00:00Z",
+          },
+          {
+            id: ATTEMPT_B,
+            environment: "development",
+            host: "legacy-env.hope-missions.org",
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            challenge_record_name: "_asym-verify.legacy-env.hope-missions.org",
+            challenge_token: `asym-verify=${"b".repeat(64)}`,
+            attempt_status: "pending",
+            last_checked_at: null,
+            expires_at: "2026-12-08T00:00:00Z",
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.listGET(get("/api/admin/domains"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      domains: Array<{ host: string }>;
+      attempts: Array<{ id: string }>;
+      omitted_rows?: { domains: number; attempts: number };
+    };
+    expect(body.domains.map((d) => d.host)).toEqual(["good.hope-missions.org"]);
+    expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
+    expect(body.omitted_rows).toEqual({ domains: 1, attempts: 1 });
+  });
 });

@@ -618,4 +618,73 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(startRes.status).toBe(403);
     expect((await startRes.json()).code).toBe("ONBOARDING_CLOSED");
   });
+
+  it("A8: operator readGET omits an unparseable stored attempt row and reports omission instead of failing 500", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [],
+            domains: [],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: "good-op.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.good-op.hope-missions.org",
+                challenge_token: `asym-verify=${"a".repeat(64)}`,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              {
+                id: "00000000-0000-4000-8000-00000000d0d9",
+                environment: "local",
+                host: "bad-env.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.bad-env.hope-missions.org",
+                challenge_token: null,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      attempts: Array<{ id: string }>;
+      omitted_rows?: { domains: number; attempts: number };
+    };
+    expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
+    expect(body.omitted_rows).toEqual({ domains: 0, attempts: 1 });
+  });
 });

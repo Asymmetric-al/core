@@ -2041,5 +2041,38 @@ describe.skipIf(!ADMIN_URL)(
           ).toBeNull();
         }
       }));
+
+    it("A8: SQL rejects environments outside production and preview so DB and readers share one list", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A8 open')",
+          [id.TA],
+        );
+
+        for (const badEnv of ["development", "local", "staging"]) {
+          const host = `a8-${badEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const res = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'${badEnv}')`,
+          );
+          expect(res.code, `SQL must refuse env ${badEnv} with 22023`).toBe(
+            "22023",
+          );
+        }
+
+        for (const goodEnv of ["production", "preview"]) {
+          const host = `a8-${goodEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const res = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'${goodEnv}') as result`,
+          );
+          expect(
+            res.code,
+            `SQL must accept env ${goodEnv}: ${res.message}`,
+          ).toBeNull();
+        }
+      }));
   },
 );

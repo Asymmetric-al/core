@@ -160,4 +160,32 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
       view.queryByRole("button", { name: /designate first home/i }),
     ).toBeNull();
   });
+
+  it("A8: shows an omission notice when operator read omits unparseable stored rows", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          onboarding_enabled: true,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [],
+          attempts: [],
+          domains: [],
+          omitted_rows: { domains: 1, attempts: 0 },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+  });
 });
