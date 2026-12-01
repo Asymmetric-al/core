@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -2929,5 +2931,171 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
     }
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b PR 2b Addendum 1 (A9): Guarded Down SQL runs verbatim and restores prior functions and privileges (real stack, rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    it("A9: Guarded Down SQL executes verbatim against the migrated schema and restores all seven replaced functions with exact owners and privileges", () =>
+      inTx(db, async () => {
+        const migrationPath = resolve(
+          process.cwd(),
+          "supabase/migrations/20261201000300_wp8b_2b_effective_view_and_readers.sql",
+        );
+        const src = readFileSync(migrationPath, "utf8");
+        const startMarker = "-- Guarded Down (";
+        const endMarker =
+          "\nBEGIN;\nSET LOCAL lock_timeout = '5s';\n\nCREATE VIEW public.posted_gift_effective_lines";
+        const startIdx = src.indexOf(startMarker);
+        const endIdx = src.indexOf(endMarker);
+        expect(startIdx).toBeGreaterThan(-1);
+        expect(endIdx).toBeGreaterThan(startIdx);
+
+        const rawLines = src.slice(startIdx, endIdx).split(/\r?\n/).slice(1);
+        const downSql = rawLines
+          .map((line) =>
+            line.startsWith("-- ")
+              ? line.slice(3)
+              : line === "--"
+                ? ""
+                : line.replace(/^--/, ""),
+          )
+          .join("\n")
+          .trim();
+
+        expect(downSql).not.toMatch(/supabase\/migrations\//);
+        expect(downSql).not.toMatch(/\bFOREACH\b/i);
+        expect(downSql.startsWith("BEGIN;")).toBe(true);
+        expect(downSql.endsWith("COMMIT;")).toBe(true);
+
+        const innerSql = downSql
+          .replace(/^BEGIN;\s*/, "")
+          .replace(/\s*COMMIT;$/, "");
+
+        await role(db, null);
+        await db.query(innerSql);
+
+        const droppedView = (
+          await db.query(
+            "SELECT to_regclass('public.posted_gift_effective_lines') AS r",
+          )
+        ).rows[0]!.r;
+        expect(droppedView).toBeNull();
+
+        const droppedFns = [
+          "public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)",
+          "public.posted_gift_anonymity_for_staff(uuid[])",
+          "public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)",
+          "public.crm_donor_posted_summaries(uuid,uuid[])",
+          "public.crm_donors_list(uuid)",
+          "public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)",
+          "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
+          "public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)",
+          "public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)",
+        ];
+        for (const sig of droppedFns) {
+          const found = (
+            await db.query("SELECT to_regprocedure($1) AS r", [sig])
+          ).rows[0]!.r;
+          expect(found, `${sig} should be dropped`).toBeNull();
+        }
+
+        const restored: Array<{
+          sig: string;
+          owner: string;
+          authenticated: boolean;
+          serviceRole: boolean;
+        }> = [
+          {
+            sig: "public.search_crm_donors(uuid,text)",
+            owner: "postgres",
+            authenticated: true,
+            serviceRole: false,
+          },
+          {
+            sig: "public.crm_donor_text_page(uuid,text,boolean,integer)",
+            owner: "postgres",
+            authenticated: true,
+            serviceRole: false,
+          },
+          {
+            sig: "public.missionary_workspace_follower_requests(uuid,uuid)",
+            owner: "postgres",
+            authenticated: false,
+            serviceRole: true,
+          },
+          {
+            sig: "public.line_based_gift_lines(uuid,uuid[])",
+            owner: "postgres",
+            authenticated: false,
+            serviceRole: true,
+          },
+          {
+            sig: "public.admin_contributions_summary(uuid)",
+            owner: "postgres",
+            authenticated: false,
+            serviceRole: true,
+          },
+          {
+            sig: "public.donor_portal_login_lifetime(uuid,uuid,uuid)",
+            owner: "postgres",
+            authenticated: false,
+            serviceRole: true,
+          },
+          {
+            sig: "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)",
+            owner: "tenant_guard",
+            authenticated: true,
+            serviceRole: false,
+          },
+        ];
+
+        for (const item of restored) {
+          const row = (
+            await db.query(
+              `SELECT pg_get_userbyid(p.proowner) AS owner,
+                      pg_get_functiondef(p.oid) AS def,
+                      has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
+                      has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+                      has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
+                      has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc
+                 FROM pg_proc p
+                WHERE p.oid = to_regprocedure($1)`,
+              [item.sig],
+            )
+          ).rows[0] as
+            | {
+                owner: string;
+                def: string;
+                pub: boolean;
+                anon: boolean;
+                auth: boolean;
+                svc: boolean;
+              }
+            | undefined;
+          expect(row, `${item.sig} must exist after Down`).toBeDefined();
+          expect(row!.owner, `${item.sig} owner`).toBe(item.owner);
+          expect(row!.pub, `${item.sig} PUBLIC`).toBe(false);
+          expect(row!.anon, `${item.sig} anon`).toBe(false);
+          expect(row!.auth, `${item.sig} authenticated`).toBe(
+            item.authenticated,
+          );
+          expect(row!.svc, `${item.sig} service_role`).toBe(item.serviceRole);
+          expect(row!.def).not.toContain("posted_gift_effective_lines");
+          expect(row!.def).not.toContain("crm_donors_list");
+          expect(row!.def).not.toContain("crm_donor_posted_summaries");
+        }
+      }));
   },
 );
