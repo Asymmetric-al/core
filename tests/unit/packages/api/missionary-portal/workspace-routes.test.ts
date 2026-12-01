@@ -145,6 +145,10 @@ function query(
       fake.filters.push([table, "eq", column, value]);
       return chain;
     },
+    neq: (column: string, value: unknown) => {
+      fake.filters.push([table, "neq", column, value]);
+      return chain;
+    },
     in: () => chain,
     or: (value: string) => {
       fake.filters.push([table, "or", value, null]);
@@ -549,7 +553,15 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       "missionary_id",
       OTHER,
     ]);
-    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.rpc.mock.calls).toEqual([
+      [
+        "posted_gift_effective_lines_for_tenant",
+        expect.objectContaining({
+          p_tenant_id: TENANT,
+          p_missionary_id: OTHER,
+        }),
+      ],
+    ]);
   });
 
   it("staff asking by a profile id read that person's worker only where no worker of the organization has that id (C9; red: one .or read)", async () => {

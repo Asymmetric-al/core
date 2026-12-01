@@ -59,6 +59,7 @@ function giftPath(offset = 0, limit = 1000): string {
     new URLSearchParams({
       select: GIFT_SELECT,
       tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+      intake_format: "neq.line_based",
       or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
       order: "id.asc",
       offset: String(offset),
@@ -182,7 +183,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       stats: { crmRecordCount: 48, revenueThisMonthCents: 25000 },
     });
     expect(probe.stats.givingTrend.months).toHaveLength(13);
-    expect(fixture.requests).toHaveLength(7);
+    expect(fixture.requests).toHaveLength(8);
     expect(fixture.requests.every((entry) => entry.status === 200)).toBe(true);
     expect(
       fixture.requests.every((entry) => entry.path?.startsWith("/rest/v1/")),
@@ -570,7 +571,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       false,
       true,
     ]);
-    expect(fixture.requests).toHaveLength(6);
+    expect(fixture.requests).toHaveLength(7);
     expect(
       fixture.requests.filter((request) => request.method === "HEAD"),
     ).toHaveLength(3);
