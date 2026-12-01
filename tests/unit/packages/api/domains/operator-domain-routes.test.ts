@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
+
+function futureIso(daysFromNow: number): string {
+  return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
+}
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 
 const h = vi.hoisted(() => ({
@@ -206,7 +210,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
               challenge_record_name: "_asym-verify.first.hope-missions.org",
               challenge_token: `asym-verify=${"a".repeat(64)}`,
               attempt_status: "pending",
-              expires_at: "2026-12-08T00:00:00Z",
+              expires_at: futureIso(7),
               created_at: "2026-12-01T00:00:00Z",
             },
           },
@@ -388,7 +392,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 challenge_token: `asym-verify=${"a".repeat(64)}`,
                 attempt_status: "pending",
                 last_checked_at: null,
-                expires_at: "2026-12-08T00:00:00Z",
+                expires_at: futureIso(7),
                 created_at: "2026-12-01T00:00:00Z",
               },
             ],
@@ -432,7 +436,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
             challenge_record_name: "_asym-verify.a1-op.hope-missions.org",
             challenge_token: `asym-verify=${"2".repeat(64)}`,
             attempt_status: "pending",
-            expires_at: "2026-12-08T00:00:00Z",
+            expires_at: futureIso(7),
             created_at: "2026-12-01T00:00:00Z",
           },
         },
@@ -495,7 +499,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 challenge_token: null,
                 attempt_status: "pending",
                 last_checked_at: null,
-                expires_at: "2026-12-08T00:00:00Z",
+                expires_at: futureIso(7),
                 created_at: "2026-12-01T00:00:00Z",
               },
             ],
@@ -559,7 +563,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 challenge_token: `asym-verify=${"a".repeat(64)}`,
                 attempt_status: "pending",
                 last_checked_at: null,
-                expires_at: "2026-12-08T00:00:00Z",
+                expires_at: futureIso(7),
                 created_at: "2026-12-01T00:00:00Z",
               },
             ],
@@ -644,7 +648,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 challenge_token: `asym-verify=${"a".repeat(64)}`,
                 attempt_status: "pending",
                 last_checked_at: null,
-                expires_at: "2026-12-08T00:00:00Z",
+                expires_at: futureIso(7),
                 created_at: "2026-12-01T00:00:00Z",
               },
               {
@@ -658,7 +662,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 challenge_token: null,
                 attempt_status: "pending",
                 last_checked_at: null,
-                expires_at: "2026-12-08T00:00:00Z",
+                expires_at: futureIso(7),
                 created_at: "2026-12-01T00:00:00Z",
               },
             ],

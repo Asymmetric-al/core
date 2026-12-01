@@ -26,6 +26,10 @@ import {
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
 
+function futureIso(daysFromNow: number): string {
+  return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
@@ -91,7 +95,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
               challenge_token: `asym-verify=${"a".repeat(64)}`,
               attempt_status: "pending",
               last_checked_at: null,
-              expires_at: "2026-12-08T00:00:00Z",
+              expires_at: futureIso(7),
               created_at: "2026-12-01T00:00:00Z",
             },
           ],
