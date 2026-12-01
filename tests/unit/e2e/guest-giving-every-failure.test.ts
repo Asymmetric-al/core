@@ -34,8 +34,19 @@ describe("AL-2671: one run of the guest-giving journeys reports every failure", 
     expect(config.retries).toBe(0);
   });
 
-  it("stops a Level 1 run after ten failures, so a server that stopped answering cannot use up the step's time limit", async () => {
-    expect((await journeyConfig(1)).maxFailures).toBe(10);
+  it("caps a Level 1 run no lower than the number of Level 1 journeys, so a red run always names every failing journey", async () => {
+    const spec = readFileSync(SPEC, "utf8");
+    const start = spec.indexOf(
+      'test.describe("Guest giving with the switch on (Level 1',
+    );
+    const end = spec.indexOf('test.describe("Level 2:');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const journeys = spec.slice(start, end).match(/^ {2}test\(/gm) ?? [];
+    expect(journeys.length).toBeGreaterThan(0);
+    expect((await journeyConfig(1)).maxFailures).toBeGreaterThanOrEqual(
+      journeys.length,
+    );
   });
 
   it("sets no failure limit on the Level 2 proof, whose serial mode already stops at the first failure", async () => {
