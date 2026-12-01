@@ -10,56 +10,97 @@ It runs in `bun run test:unit` (`tests/unit/scripts/server-entries-load.test.ts`
 so in `ci:preflight` and `release:production` as well. By hand:
 
 ```bash
-NODE_BINARY="$(command -v node)" bun scripts/verify/server-entries-load.mjs
+bun scripts/verify/server-entries-load.mjs
 ```
 
-It prints one line of JSON (`built`, `loaded`, `failures`) and exits `1` on any
-failure.
+It loads with the `node` on the `PATH`; set `NODE_BINARY` to use another Node
+binary. It prints one line of JSON (`built`, `loaded`, `failures`, `wrote`) and
+exits `1` on any failure.
 
 ## What it loads
 
-`scripts/verify/server-entries-load.mjs` bundles these entries as the hosting
-build bundles them, then loads each once with `node
---no-experimental-require-module`:
+`scripts/verify/server-entries-load.mjs` bundles these entries with
+`process.env.NODE_ENV` defined as `production`, as the production build defines
+it, then loads each once with `node --no-experimental-require-module`:
 
-- every export of `packages/api` whose target is a TypeScript file, and each
-  module a wildcard export reaches (the Support Hub reads and mutations);
+- every export of `packages/api`, and each module a wildcard export reaches
+  (the Support Hub reads and mutations);
 - the three `@asym/lib` server entries: the post link policy, the HTML
   sanitizer and `SafeHtml`;
 - every route file under `apps/admin/app`, `apps/donor/app` and
   `apps/missionary/app`, the GraphQL and Payload routes among them.
 
-An export whose file is missing fails as `MISSING_FILE`; it is never dropped.
+An export it cannot load fails by its name; none is dropped. A missing file
+fails as `MISSING_FILE`, a wildcard that matches no file as `NO_MATCH`, and a
+target that is not one TypeScript file (a conditional object, a JSON file) as
+`UNSUPPORTED_EXPORT`.
 
 ## What it keeps external, and how it loads it
 
 A package the hosting build keeps external is loaded at run time, not bundled,
 so the gate keeps it external too. The list is Next's own
 (`next/dist/lib/server-external-packages.jsonc`), `next`, `react` and
-`react-dom`, and what the wrappers each app's `next.config.ts` imports add:
-`withSentryConfig` (all three apps) and `withPayload` (admin). The gate asks the
-wrappers themselves, so an upgrade that changes their lists changes the gate's.
-It builds all entries at once with the three apps' lists together: an entry of
-donor or missionary is then held to Payload's list as well, which is stricter,
-never weaker.
+`react-dom`, what each app lists itself in `serverExternalPackages` (as string
+literals; any other form stops the gate), and what the wrappers each app's
+`next.config.ts` imports add: `withSentryConfig` (all three apps) and
+`withPayload` (admin). The gate asks the wrappers themselves, as for a
+production build whatever `NODE_ENV` it runs under, so an upgrade that changes
+their lists changes the gate's. It builds all entries at once with the three
+apps' lists together: an entry of donor or missionary is then held to Payload's
+list as well, which is stricter, never weaker.
 
-Hosting loads an external through `require()` when the package has a CommonJS
-entry, so the gate resolves it as `require()` does: the CommonJS branch of a
-dual package (`pg/lib/index.js`, not `pg/esm/index.mjs`). A package with only an
-ES module entry is imported, as hosting imports it.
+The bundle writes no path of an external. Each import of one becomes a call
+that the loader answers:
+
+- **Resolving and loading:** the loader's own Node resolves the package from the
+  importing file's directory as `require()` resolves it (`require`, `node` and
+  `default`; neither `module-sync` nor `bun`), and loads it with `require()`, as
+  hosting loads an external that has a CommonJS entry.
+- **ES modules:** a package whose resolved entry is an ES module, or that has no
+  `require` entry, is imported instead, before the entries load, as hosting
+  imports it.
+- **Interop:** what an entry imports is taken from the loaded value as
+  Turbopack's interop takes it. A named import reads that property of the
+  value. A default import is the value itself, or its `default` when the value
+  sets `__esModule`.
+
+Where this differs from hosting:
+
+- Turbopack decides at build time whether an external is required or imported;
+  the gate decides at load time, from the same resolution.
+- A `default` that is neither an object nor a function, on a value that sets
+  `__esModule`, is given as the whole value.
+- Bun, not Turbopack, bundles everything that is not external.
 
 The gate runs under Bun, whose built-in list includes `undici` and `ws`. It
 takes Node's own built-in list from the Node binary that loads the entries, and
 bundles a package that only Bun has built in from its installed copy.
 
-The loader starts with only the system variables a process needs, no secret,
-`NODE_ENV=test` (so Payload's fixed local secret stands in) and
-`SKIP_ENV_VALIDATION=1`.
+## The loader's environment
+
+The loader starts with only these:
+
+- the system variables a process needs, and no value of the gate's own
+  environment;
+- `NODE_ENV=production` and `SKIP_ENV_VALIDATION=1`;
+- a placeholder made for the run wherever an entry needs a value only to load:
+  random, never a real value, never printed.
+
+Today there is one placeholder: `PAYLOAD_SECRET`, which
+`apps/admin/app/(payload)/web-studio/api/[...slug]/route.ts` needs to load
+under production. Without it, that route alone fails.
+
+The loader writes its result to a file, so an entry that prints while it loads
+cannot break the report; `wrote` names each such entry.
 
 ## What it does not cover
 
+A change in one of these can still pass the gate and fail on hosting:
+
 - Server components (pages and layouts), the server render of client
   components, and Server Actions.
+- Each app's `instrumentation.ts`, and what it loads at a cold start
+  (`sentry.server.config.ts`).
 - Jobs: an Inngest function's body. The route that serves them is loaded.
 - A `require()` or `import()` made only when a handler runs: the gate loads
   each module, it does not call it.
@@ -78,8 +119,8 @@ The loader starts with only the system variables a process needs, no secret,
 - `file-type@22`: ES modules only, kept external by `withPayload`. Payload
   imports it from ES module code, and an import of an ES module is allowed.
 
-A package that moves onto an external list, or starts to be required from
-CommonJS, fails the gate.
+A package that moves onto an external list is loaded by `require()` from then
+on, and fails the gate if its CommonJS graph requires an ES module.
 
 ## The `jsdom` pin
 
