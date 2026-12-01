@@ -108,4 +108,16 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     );
     expect(exceptionBlock).toBeDefined();
   });
+
+  it("R4: apps/admin/src/cms delegates publish head, release, and default-reach reads to packages/api/src/cms/publish/reads.ts", () => {
+    for (const rel of [
+      "apps/admin/src/cms/publish-endpoints.ts",
+      "apps/admin/src/cms/tenancy/core-session.ts",
+    ]) {
+      const text = readFileSync(path.join(repoRoot, rel), "utf8");
+      expect(text, rel).not.toMatch(
+        /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
+      );
+    }
+  });
 });

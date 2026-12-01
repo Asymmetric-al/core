@@ -2,7 +2,6 @@
  * #2708: a known-defects entry explains one specific failing select and
  * nothing else. Pure: no stack.
  */
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -212,15 +211,5 @@ describe("verifySessionSelects", () => {
       (entry) => entry.file === "packages/api/src/cms/publish/reads.ts",
     );
     expect(registered).toHaveLength(4);
-
-    for (const rel of [
-      "apps/admin/src/cms/publish-endpoints.ts",
-      "apps/admin/src/cms/tenancy/core-session.ts",
-    ]) {
-      const text = readFileSync(path.join(repoRoot, rel), "utf8");
-      expect(text, rel).not.toMatch(
-        /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
-      );
-    }
   });
 });
