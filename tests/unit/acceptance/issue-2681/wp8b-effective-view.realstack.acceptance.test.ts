@@ -2931,6 +2931,43 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
     }
+
+    it("K8: withTwoSessionsLineGift leaves no broad tenant_guard INSERT grants behind on success or failure", async () => {
+      const readLeak = async () => {
+        await role(db, null);
+        return (
+          await db.query(
+            `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations_tbl,
+                    has_table_privilege('tenant_guard', 'public.donation_intake_lines', 'INSERT') AS lines_tbl,
+                    has_table_privilege('tenant_guard', 'public.donation_intake_contacts', 'INSERT') AS contacts_tbl,
+                    has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'max_attempts', 'INSERT') AS outbox_col`,
+          )
+        ).rows[0] as {
+          donations_tbl: boolean;
+          lines_tbl: boolean;
+          contacts_tbl: boolean;
+          outbox_col: boolean;
+        };
+      };
+
+      const clean = {
+        donations_tbl: false,
+        lines_tbl: false,
+        contacts_tbl: false,
+        outbox_col: false,
+      };
+      expect(await readLeak()).toEqual(clean);
+
+      await withTwoSessionsLineGift(async () => undefined);
+      expect(await readLeak()).toEqual(clean);
+
+      await expect(
+        withTwoSessionsLineGift(async () => {
+          throw new Error("k8-simulated-failure");
+        }),
+      ).rejects.toThrow("k8-simulated-failure");
+      expect(await readLeak()).toEqual(clean);
+    });
   },
 );
 
