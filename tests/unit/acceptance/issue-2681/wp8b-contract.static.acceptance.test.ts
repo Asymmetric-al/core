@@ -80,13 +80,15 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "public.donation_saga_outbox ACCESS EXCLUSIVE",
       "public.donations SHARE ROW EXCLUSIVE",
       "public.staged_gifts ACCESS EXCLUSIVE",
-      "public.donors SHARE ROW EXCLUSIVE",
+      "public.donors ACCESS EXCLUSIVE",
       "public.account_links ROW EXCLUSIVE",
       "public.audit_logs ROW EXCLUSIVE",
       "public.stripe_raw_events SHARE ROW EXCLUSIVE",
+      "public.tenants ROW SHARE",
+      "public.parties ROW SHARE",
       "public.missionaries ACCESS SHARE",
       "public.profiles ACCESS SHARE",
-      "auth.users ACCESS SHARE",
+      "auth.users ROW SHARE",
     ]);
     expect(b.lastIndexOf("\nLOCK TABLE ")).toBeLessThan(
       b.indexOf("DO $gates$"),

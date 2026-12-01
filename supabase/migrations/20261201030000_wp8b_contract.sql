@@ -43,14 +43,21 @@
 --    tenant_guard by name, and an origin-mode trigger refuses every write
 --    (23514). Its two readers select only.
 --
--- Locks, all held to COMMIT, taken first in this order: SHARE on
--- public.donations and public.stripe_raw_events (their gates, the narrowing,
--- the seal), ACCESS EXCLUSIVE on public.donation_saga_outbox and
--- public.staged_gifts (their gates and keys), SHARE ROW EXCLUSIVE on
--- public.donors (the two keys), ROW EXCLUSIVE on public.account_links (the
--- catch-up). lock_timeout stops a run rather than queue it behind live
--- traffic. Sizes: the gates and the catch-up read whole tables; the keys are
--- added NOT VALID and validated.
+-- Locks, all held to COMMIT, every table locked first, once, in the live
+-- writers' order (the outbox before donations, docs/security/tenant-guard.md)
+-- and in the strongest mode this file needs for it, so nothing is upgraded
+-- later: public.donation_saga_outbox (ACCESS EXCLUSIVE), public.donations (SHARE ROW EXCLUSIVE),
+-- public.staged_gifts (ACCESS EXCLUSIVE), public.donors (ACCESS EXCLUSIVE, as
+-- replacing the two donor keys drops their triggers on it),
+-- public.account_links (ROW EXCLUSIVE), public.audit_logs (ROW EXCLUSIVE),
+-- public.stripe_raw_events (SHARE ROW EXCLUSIVE), public.tenants (ROW SHARE),
+-- public.parties (ROW SHARE), public.missionaries (ACCESS SHARE),
+-- public.profiles (ACCESS SHARE), auth.users (ROW SHARE). A writer that holds
+-- an outbox row and then writes its intake waits for this file or finishes
+-- before it; neither is ended as a deadlock. lock_timeout stops a run rather
+-- than queue it behind live traffic. Sizes: the gates and the catch-up read
+-- whole tables; the keys are added NOT VALID and validated; the unique index
+-- on donations is built under the held lock.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
 -- next run at its first DROP FUNCTION (42883, function
@@ -101,12 +108,18 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.donations IN SHARE MODE;
-LOCK TABLE public.stripe_raw_events IN SHARE MODE;
 LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.donors IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE public.account_links IN ROW EXCLUSIVE MODE;
+LOCK TABLE public.audit_logs IN ROW EXCLUSIVE MODE;
+LOCK TABLE public.stripe_raw_events IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.tenants IN ROW SHARE MODE;
+LOCK TABLE public.parties IN ROW SHARE MODE;
+LOCK TABLE public.missionaries IN ACCESS SHARE MODE;
+LOCK TABLE public.profiles IN ACCESS SHARE MODE;
+LOCK TABLE auth.users IN ROW SHARE MODE;
 
 -- 1. The count gates.
 DO $gates$
