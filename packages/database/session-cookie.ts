@@ -70,8 +70,12 @@ function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
+function asciiTrim(text: string): string {
+  return text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
+}
+
 function hostnameOf(host: string): string {
-  const lower = asciiLower(host.trim());
+  const lower = asciiLower(asciiTrim(host));
   if (lower.startsWith("[")) {
     const end = lower.indexOf("]");
     return end < 0 ? lower : lower.slice(0, end + 1);
@@ -83,8 +87,7 @@ function hostnameOf(host: string): string {
 export function isLoopbackHost(host: string): boolean {
   const name = hostnameOf(host);
   return (
-    name === "localhost" ||
-    name.endsWith(".localhost") ||
+    /^(?:[a-z0-9-]+\.)*localhost$/.test(name) ||
     name === "127.0.0.1" ||
     name === "[::1]"
   );

@@ -1,4 +1,9 @@
 import {
+  carriesScopeOrFrontHeader,
+  isOperationsAddress,
+  operationsNamesFromEnv,
+} from "@asym/auth/operator-area";
+import {
   OPERATOR_MFA_MESSAGES,
   operatorMfaFailure,
   readFactorState,
@@ -13,7 +18,6 @@ import { createClient } from "@asym/database/supabase/server";
 import { visitorForwardingFetch } from "../auth/auth-links";
 import {
   noStoreJson,
-  signInAccountKey,
   signInClientAddress,
   visitorAddress,
 } from "../auth/sign-in-answers";
@@ -29,6 +33,7 @@ import {
 
 const FACTOR_ID = /^[0-9a-z-]{1,64}$/i;
 const CODE = /^\d{6}$/;
+const TOTP_BUCKET = "operator-totp:";
 
 export interface OperatorSession {
   client: OperatorMfaClient;
@@ -38,6 +43,12 @@ export interface OperatorSession {
 export async function operatorSession(
   request: Request,
 ): Promise<OperatorSession | Response> {
+  if (
+    carriesScopeOrFrontHeader(request.headers) ||
+    !isOperationsAddress(request.headers, operationsNamesFromEnv(process.env))
+  ) {
+    return noStoreJson({ error: "Not found" }, 404);
+  }
   try {
     const supabase = await createClient(null, {
       fetch: visitorForwardingFetch(visitorAddress(request)),
@@ -180,19 +191,19 @@ export async function enrolPOST(request: Request) {
 }
 
 export async function verifyPOST(request: Request) {
+  const operator = await operatorSession(request);
+  if (operator instanceof Response) return operator;
   const body = await readFactorBody(request);
   if (!body || typeof body.code !== "string" || !CODE.test(body.code))
     return noStoreJson(operatorMfaFailure(null), 400);
   const address = signInClientAddress(request);
   if (!address) return noStoreJson(operatorMfaFailure(null), 503);
-  const operator = await operatorSession(request);
-  if (operator instanceof Response) return operator;
 
   let reservation: SignInReservation | null;
   try {
     reservation = await takeSignInAttempt({
-      account: signInAccountKey(operator.user.email ?? operator.user.id),
-      address,
+      account: `${TOTP_BUCKET}${operator.user.id}`,
+      address: `${TOTP_BUCKET}${address}`,
     });
   } catch {
     console.error("[operator] Core's sign-in limits are unavailable.");
@@ -215,10 +226,10 @@ export async function verifyPOST(request: Request) {
 }
 
 export async function removePOST(request: Request) {
-  const body = await readFactorBody(request);
-  if (!body) return noStoreJson(operatorMfaFailure(null), 400);
   const operator = await operatorSession(request);
   if (operator instanceof Response) return operator;
+  const body = await readFactorBody(request);
+  if (!body) return noStoreJson(operatorMfaFailure(null), 400);
   const current = await readFactors(operator.client);
   if (!current) return factorsUnavailable();
   const target = current.factors.find((one) => one.id === body.factorId);

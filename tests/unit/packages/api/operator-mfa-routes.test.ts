@@ -78,11 +78,13 @@ import {
 } from "../../../../packages/api/src/operator/mfa";
 
 const VISITOR = "198.51.100.7";
+const OPS = "ops.example.test";
 
 function post(path: string, body: unknown) {
-  return new Request(`https://ops.example.test${path}`, {
+  return new Request(`https://${OPS}${path}`, {
     method: "POST",
     headers: {
+      host: OPS,
       "content-type": "application/json",
       "x-forwarded-for": VISITOR,
     },
@@ -91,14 +93,15 @@ function post(path: string, body: unknown) {
 }
 
 function get(path: string) {
-  return new Request(`https://ops.example.test${path}`, {
-    headers: { "x-forwarded-for": VISITOR },
+  return new Request(`https://${OPS}${path}`, {
+    headers: { host: OPS, "x-forwarded-for": VISITOR },
   });
 }
 
 let logged: unknown[][] = [];
 
 beforeEach(() => {
+  vi.stubEnv("OPERATIONS_NAMES", OPS);
   h.user = OPERATOR;
   h.operator = true;
   h.level = "aal1";
@@ -133,6 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const neverLogged = (...secrets: string[]) => {
@@ -140,7 +144,7 @@ const neverLogged = (...secrets: string[]) => {
   for (const secret of secrets) expect(text).not.toContain(secret);
 };
 
-describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the server", () => {
+describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the server (moved in fix round 1, R7: every request comes from the operations host, and the code check counts in the operator's own bucket)", () => {
   it("answers the factor state read now from the provider, uncached", async () => {
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
@@ -207,8 +211,8 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(h.take).toHaveBeenCalledWith({
-      account: expect.any(String),
-      address: VISITOR,
+      account: `operator-totp:${OPERATOR.id}`,
+      address: `operator-totp:${VISITOR}`,
     });
     expect(h.challengeAndVerify).toHaveBeenCalledTimes(1);
     expect(h.challengeAndVerify).toHaveBeenCalledWith({
@@ -217,7 +221,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     });
     expect(h.transport).toHaveBeenCalledWith({ fetch: { visitor: VISITOR } });
     expect(h.release).toHaveBeenCalledWith(
-      expect.objectContaining({ address: VISITOR }),
+      expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
       { cleared: true },
     );
     neverLogged(CODE);
@@ -253,9 +257,9 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("an unknown visitor address answers 503 with no provider call", async () => {
     const response = await verifyPOST(
-      new Request("https://ops.example.test/api/operator/mfa/verify", {
+      new Request(`https://${OPS}/api/operator/mfa/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { host: OPS, "content-type": "application/json" },
         body: JSON.stringify({ factorId: "f-1", code: CODE }),
       }),
     );

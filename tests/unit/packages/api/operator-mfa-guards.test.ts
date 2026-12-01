@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -75,6 +75,7 @@ function post(path: string, body: unknown) {
   return new Request(`https://ops.example.test${path}`, {
     method: "POST",
     headers: {
+      host: "ops.example.test",
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.7",
     },
@@ -86,10 +87,15 @@ const remove = (factorId: string) =>
   removePOST(post("/api/operator/mfa/remove", { factorId }));
 const enrol = () => enrolPOST(post("/api/operator/mfa/enrol", {}));
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
 
 beforeEach(() => {
+  vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.level = "aal1";
   h.factors = [];
   h.staleReads = [];

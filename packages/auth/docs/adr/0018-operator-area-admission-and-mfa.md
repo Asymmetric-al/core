@@ -125,30 +125,41 @@ path of the tenant flow, and no application code called
    through `operator-mfa-client.ts`. `admitOperatorArea` admits these paths
    by decision 4's rules, with three differences: `POST` is accepted and
    passes `admitApiMutation` first; a signed-out request answers `401` marked
-   `private, no-store, no-transform, max-age=0` instead of the redirect; and
-   any method but `GET`, `HEAD` and `POST` answers `404`. Each handler
-   (`packages/api/src/operator/mfa.ts`, `history.ts`) reads the session and
-   `caller_is_platform_operator()` again, on the request's own session
-   client, which writes the `aal2` session and every refresh back through the
-   one session-cookie module. The state, enrolment and removal handlers also
-   re-read the factor list and the session's level on every call. With a
-   verified factor on the account, enrolment and removal need `aal2` and are
-   refused `403` before any call that changes the provider; the first
-   enrolment (no verified factor yet) and its cancel are allowed at `aal1`,
-   to a caller `caller_is_platform_operator()` admits. A factor id that is
-   not among the caller's own answers `404`, as an unknown one does. The challenge and the verification are one
-   provider call (`challengeAndVerify`), so both come from one address. The
-   provider now sees the server, so its per-address MFA limit no longer tells
-   visitors apart: `/verify` first takes an attempt in Core's own sign-in
-   windows (`takeSignInAttempt`) on the visitor's address and the operator's
-   account, keeps it spent after a refusal and gives it back after a success
-   or an outage, and the visitor's address is forwarded to the provider
-   (`visitorForwardingFetch`). A code of other than six digits is refused
-   before any of this. The TOTP secret and QR cross Core's server once, in
-   `/enrol`'s answer, marked `private, no-cache, no-store, must-revalidate,
-max-age=0`; no handler logs, caches, stores or reports a body, a secret,
-   a URI or a code. In the browser the secret lives only in the enrolment
-   panel's `useState`, is cleared on success, Cancel (which removes the
+   with the session-cookie module's
+   `private, no-cache, no-store, must-revalidate, max-age=0`, with
+   `CDN-Cache-Control` and `Vercel-CDN-Cache-Control` `no-store` and
+   `Referrer-Policy: no-referrer` as on the admitted answer, instead of the
+   redirect; and any method but `GET`, `HEAD` and `POST` answers `404`. Each
+   handler (`packages/api/src/operator/mfa.ts`, `history.ts`) checks the
+   operations address again and answers `404` to the front's or a page
+   scope's headers, as `operator-area-server.ts` does, then reads the session
+   and `caller_is_platform_operator()` again, before it reads the body, on
+   the request's own session client, which writes the `aal2` session and
+   every refresh back through the one session-cookie module. The state,
+   enrolment and removal handlers also re-read the factor list and the
+   session's level on every call. With a verified factor on the account,
+   enrolment and removal need `aal2` and are refused `403` before any call
+   that changes the provider; the first enrolment (no verified factor yet)
+   and its cancel are allowed at `aal1`, to a caller
+   `caller_is_platform_operator()` admits. A factor id that is not among the
+   caller's own answers `404`, as an unknown one does. The challenge and the
+   verification are one provider call (`challengeAndVerify`), so both come
+   from one address. The provider now sees the server, so its per-address
+   MFA limit no longer tells visitors apart: `/verify` first takes an attempt
+   in Core's own windows (`takeSignInAttempt`) under keys of its own,
+   `operator-totp:` with the operator's id and with the visitor's address,
+   so failed password attempts on the sign-in form never spend them: ten
+   codes per fifteen minutes per operator (forty an hour) and thirty per
+   address. It keeps the attempt spent after any refusal the provider
+   judged and gives it back after a success or when the provider was
+   unreachable or answered `5xx`, and the visitor's address is forwarded to
+   the provider (`visitorForwardingFetch`). A code of other than six digits
+   is refused before any of this. The TOTP secret and QR cross Core's server
+   once, in `/enrol`'s answer, marked
+   `private, no-cache, no-store, must-revalidate, max-age=0`; no handler
+   logs, caches, stores or reports a body, a secret, a URI or a code. In the
+   browser the secret lives only in the enrolment panel's `useState`, is
+   cleared on success, Cancel (which removes the
    unverified factor), sign-out and unmount, and the QR code, the key and
    each code field carry `data-sentry-block`. The QR is drawn from Auth's
    SVG, trimmed and URL-encoded: Auth answers raw SVG text ending with a

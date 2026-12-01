@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -52,6 +52,7 @@ const verify = (factorId = "made-up-factor") =>
     new Request("https://ops.example.test/api/operator/mfa/verify", {
       method: "POST",
       headers: {
+        host: "ops.example.test",
         "content-type": "application/json",
         "x-forwarded-for": "198.51.100.7",
       },
@@ -60,11 +61,16 @@ const verify = (factorId = "made-up-factor") =>
   );
 
 beforeEach(() => {
+  vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.challengeAndVerify.mockReset();
   h.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   h.release.mockReset().mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt always counts", () => {

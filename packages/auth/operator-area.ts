@@ -13,6 +13,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
+  FRONT_HEADER_PREFIX,
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
   FRONT_VISITOR_HEADER,
@@ -131,6 +132,16 @@ export function isOperationsAddress(
   return forwarded === null || normalizeHostText(forwarded) === normalized;
 }
 
+export function carriesScopeOrFrontHeader(
+  headers: Pick<Headers, "has" | "keys">,
+): boolean {
+  if (PAGE_SCOPE_HEADERS.some((name) => headers.has(name))) return true;
+  for (const name of headers.keys()) {
+    if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) return true;
+  }
+  return false;
+}
+
 export function isOperationsSignIn(
   headers: HeaderReader,
   env: Record<string, string | undefined>,
@@ -220,13 +231,22 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
   };
 }
 
+function withoutSharedCaching<T extends NextResponse>(response: T): T {
+  response.headers.set("CDN-Cache-Control", "no-store");
+  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
 function apiUnauthorized(refresh: Refresh): NextResponse {
-  return withRefresh(
-    NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: { "Cache-Control": SESSION_CACHE_CONTROL } },
+  return withoutSharedCaching(
+    withRefresh(
+      NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: { "Cache-Control": SESSION_CACHE_CONTROL } },
+      ),
+      refresh,
     ),
-    refresh,
   );
 }
 
@@ -236,10 +256,7 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
     refresh,
   );
   response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
-  response.headers.set("CDN-Cache-Control", "no-store");
-  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
+  return withoutSharedCaching(response);
 }
 
 export async function admitOperatorArea(
