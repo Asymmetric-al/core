@@ -10,6 +10,7 @@ import {
   forbidNetwork,
   healthy,
   noSleep,
+  oneRoute,
   silent,
 } from "./support/vercel-release-fixtures";
 import {
@@ -178,11 +179,12 @@ describe("runCli hands its request and sleep to every step that calls out", () =
         VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass",
       },
       silent,
-      { request: asFetch(request), sleep },
+      { request: asFetch(request), sleep, routes: oneRoute },
     );
     expect(health.mock.calls.map(([input]) => String(input))).toEqual([
       "https://admin-1.vercel.app/api/health/migrations",
       "https://admin-1.vercel.app/api/health/migrations",
+      "https://admin-1.vercel.app/api/probe-fixture",
       `https://${PRODUCTION_HOSTS.admin}/api/health/migrations`,
     ]);
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(1);
@@ -508,9 +510,11 @@ describe("with the switch off the production steps read today's addresses", () =
         request: asFetch(request),
         sleep: noSleep,
         log: silent,
+        routes: oneRoute,
       });
       expect(urlsOf(request)).toEqual([
         "https://admin-1.vercel.app/api/health/migrations",
+        "https://admin-1.vercel.app/api/probe-fixture",
         "https://admin.asymmetric.al/api/health/migrations",
       ]);
     },
@@ -750,7 +754,11 @@ describe("release state convergence", () => {
           VERCEL_TOKEN: "fixture",
         },
         silent,
-        { request: asFetch(vercelThen(call, health)), sleep: noSleep },
+        {
+          request: asFetch(vercelThen(call, health)),
+          sleep: noSleep,
+          routes: oneRoute,
+        },
       );
       if (reason) {
         const error = await run.then(
@@ -776,7 +784,11 @@ describe("release state convergence", () => {
         expect(productionReads).toEqual([
           `https://${PRODUCTION_HOSTS[first]}/api/health/migrations`,
         ]);
-        expect(urlsOf(health)).toHaveLength(4);
+        expect(
+          urlsOf(health).filter((url) => url.endsWith("/api/probe-fixture")),
+          "one probe ask per staged app, before any promotion",
+        ).toHaveLength(3);
+        expect(urlsOf(health)).toHaveLength(7);
       } else {
         await run;
       }

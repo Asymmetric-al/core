@@ -183,7 +183,7 @@ describe("release job: Vercel steps", () => {
       await expect(
         runCli([step, "--app", "admin"], { VERCEL_TOKEN: "token-fixture" }),
       ).rejects.toThrow(
-        "Usage: vercel-release.mjs plan|preflight|deploy|check|register-jobs",
+        "Usage: vercel-release.mjs plan|preflight|deploy|check|probe|register-jobs",
       );
     },
   );
@@ -636,5 +636,433 @@ describe("release job: Vercel steps", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("AL-2671 release job: every route of a staged deployment is asked before promotion", () => {
+  const routes = (app: string) => [
+    { app, path: "/api/health", file: `apps/${app}/app/api/health/route.ts` },
+    { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
+  ];
+
+  function stagedAnswers(posts: number) {
+    return vi.fn(async (input: URL | string) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/api/health/migrations")) {
+        const deploymentId = url.host.startsWith("admin") ? "dpl_1" : "dpl_2";
+        return {
+          status: 200,
+          json: async () =>
+            healthy({ release: { commit: sha, deploymentId } }).body,
+        } as Response;
+      }
+      if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app"))
+        return new Response(null, { status: posts });
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    });
+  }
+
+  it("stops before any promotion when a route of a staged deployment answers an empty 500, and names the app and the route", async () => {
+    const { call, calls } = fakeVercel();
+    const logs: string[] = [];
+    await expect(
+      deployRelease({
+        apps: ["admin", "missionary"],
+        sha,
+        projectRef: ref,
+        env: {},
+        call,
+        request: stagedAnswers(500),
+        routes,
+        sleep: noSleep,
+        log: (line: string) => logs.push(line),
+      }),
+    ).rejects.toThrow(
+      /admin: the route probe stopped the promotion: \/api\/posts answered HTTP 500 with an empty body; not promoted\./,
+    );
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
+    expect(logs).toContain("admin: migration health check passed.");
+  });
+
+  it("asks each route of each staged deployment once, after its health check, and promotes when every route answers", async () => {
+    const { call, calls } = fakeVercel();
+    const request = stagedAnswers(401);
+    const logs: string[] = [];
+    await deployRelease({
+      apps: ["admin", "missionary"],
+      sha,
+      projectRef: ref,
+      env: { VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass" },
+      call,
+      request: request as unknown as typeof fetch,
+      routes,
+      sleep: noSleep,
+      log: (line: string) => logs.push(line),
+    });
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
+    const asked = request.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter(
+        (url) =>
+          url.host.endsWith(".vercel.app") &&
+          !url.pathname.includes("/health/migrations"),
+      )
+      .map((url) => `${url.host}${url.pathname}`);
+    expect(asked.sort()).toEqual([
+      "admin-1.vercel.app/api/health",
+      "admin-1.vercel.app/api/posts",
+      "missionary-2.vercel.app/api/health",
+      "missionary-2.vercel.app/api/posts",
+    ]);
+    expect(logs.indexOf("admin: migration health check passed.")).toBeLessThan(
+      logs.indexOf("admin: route probe passed (2 routes)."),
+    );
+    expect(
+      logs.indexOf("missionary: route probe passed (2 routes)."),
+    ).toBeLessThan(logs.findIndex((line) => line.includes("promoted")));
+  });
+
+  it("runs the same probe by hand against any deployment, with the project's protection header, and fails naming the routes", async () => {
+    const logs: string[] = [];
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+        { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
+        (line: string) => logs.push(line),
+        {
+          request: stagedAnswers(500) as unknown as typeof fetch,
+          routes,
+          checkoutCommit: () => sha,
+        },
+      ),
+    ).rejects.toThrow(
+      /donor: the route probe found .*\/api\/posts answered HTTP 500 with an empty body/,
+    );
+    await runCli(
+      ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+      {},
+      (line: string) => logs.push(line),
+      {
+        request: stagedAnswers(405) as unknown as typeof fetch,
+        routes,
+        checkoutCommit: () => sha,
+      },
+    );
+    expect(logs).toContain("donor: route probe passed (2 routes).");
+  });
+});
+
+describe("AL-2671 route probe fix round: the release job", () => {
+  const IDS: Record<string, string> = {
+    admin: "dpl_1",
+    donor: "dpl_2",
+    missionary: "dpl_3",
+  };
+  const routes = (app: string) => [
+    { app, path: "/api/health", file: `apps/${app}/app/api/health/route.ts` },
+    { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
+  ];
+
+  function answers({
+    failing = "",
+    status = 500,
+    routeStatus = 401,
+    serveUnderPaths = false,
+    reached = true,
+  }: {
+    failing?: string;
+    status?: number;
+    routeStatus?: number;
+    serveUnderPaths?: boolean;
+    reached?: boolean;
+  }) {
+    return vi.fn(async (input: URL | string, _init?: RequestInit) => {
+      const url = new URL(String(input));
+      const app = url.host.split(/[-.]/)[0]!;
+      if (url.pathname.endsWith("/api/health/migrations")) {
+        if (!reached) return new Response("<html>401</html>", { status: 401 });
+        return {
+          status: 200,
+          json: async () =>
+            healthy({
+              release: {
+                commit: sha,
+                deploymentId: IDS[app] ?? "dpl_dev",
+                serveUnderPaths,
+              },
+            }).body,
+        } as Response;
+      }
+      if (
+        url.pathname.endsWith("/api/posts") &&
+        url.host.endsWith(".vercel.app") &&
+        app === failing
+      )
+        return new Response(null, { status });
+      return new Response(null, { status: routeStatus });
+    });
+  }
+
+  const deploy = (
+    request: ReturnType<typeof answers>,
+    env: Record<string, string>,
+    logs: string[],
+    call: ReturnType<typeof fakeVercel>["call"],
+  ) =>
+    deployRelease({
+      apps: ["admin", "donor", "missionary"],
+      sha,
+      projectRef: ref,
+      env,
+      call,
+      request: request as unknown as typeof fetch,
+      routes,
+      sleep: noSleep,
+      log: (line: string) => logs.push(line),
+    });
+
+  for (const failing of ["donor", "missionary"])
+    it(`stops before any promotion when the ${failing === "donor" ? "second" : "third"} app's probe fails (R6)`, async () => {
+      const { call, calls } = fakeVercel();
+      await expect(deploy(answers({ failing }), {}, [], call)).rejects.toThrow(
+        new RegExp(`${failing}: the route probe stopped the promotion`),
+      );
+      expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
+    });
+
+  it("with the switch on, still asks, never says passed, and says the front answers before most handlers load (R2)", async () => {
+    const { call, calls } = fakeVercel();
+    const logs: string[] = [];
+    await deploy(
+      answers({ routeStatus: 403, serveUnderPaths: true }),
+      { CORE_SERVE_UNDER_PATHS: "1" },
+      logs,
+      call,
+    );
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(3);
+    expect(logs.some((line) => line.includes("route probe passed"))).toBe(
+      false,
+    );
+    expect(logs).toContain(
+      "admin: the route probe asked 2 routes; with CORE_SERVE_UNDER_PATHS on, the front answers before most handlers load, so this is not proof that they load.",
+    );
+  });
+
+  it("with the switch on, a 500 still stops the promotion (R2)", async () => {
+    const { call, calls } = fakeVercel();
+    await expect(
+      deploy(
+        answers({ failing: "admin", routeStatus: 403, serveUnderPaths: true }),
+        { CORE_SERVE_UNDER_PATHS: "1" },
+        [],
+        call,
+      ),
+    ).rejects.toThrow(/admin: the route probe stopped the promotion/);
+    expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
+  });
+
+  it("by hand, sends the protection header to the deployment's own origin, after proving it reached the app (R3, R6)", async () => {
+    const request = answers({ routeStatus: 405 });
+    const logs: string[] = [];
+    await runCli(
+      ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+      { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
+      (line: string) => logs.push(line),
+      {
+        request: request as unknown as typeof fetch,
+        routes,
+        sleep: noSleep,
+        checkoutCommit: () => sha,
+      },
+    );
+    const calls = request.mock.calls.map(([input, init]) => ({
+      url: new URL(String(input)),
+      headers: (init as RequestInit).headers,
+    }));
+    expect(calls[0]!.url.pathname).toBe("/api/health/migrations");
+    const asked = calls.slice(1);
+    expect(asked.map((c) => c.url.href).sort()).toEqual([
+      "https://donor-dev.vercel.app/api/health",
+      "https://donor-dev.vercel.app/api/posts",
+    ]);
+    for (const c of asked)
+      expect(c.headers).toEqual({ "x-vercel-protection-bypass": "bypass" });
+    expect(logs).toContain("donor: route probe passed (2 routes).");
+  });
+
+  it("by hand, stops with a plain sentence and asks no route when it cannot prove it reached the app (R3)", async () => {
+    const request = answers({ reached: false });
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+        {},
+        silent,
+        { request: request as unknown as typeof fetch, routes, sleep: noSleep },
+      ),
+    ).rejects.toThrow(/donor: the probe could not prove it reached the app/);
+    expect(
+      request.mock.calls.filter(
+        ([input]) => !String(input).includes("/api/health/migrations"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("by hand, with the switch on in its environment, says what it could not see instead of passed (R2)", async () => {
+    const logs: string[] = [];
+    await runCli(
+      ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+      { CORE_SERVE_UNDER_PATHS: "1" },
+      (line: string) => logs.push(line),
+      {
+        request: answers({
+          routeStatus: 404,
+          serveUnderPaths: true,
+        }) as unknown as typeof fetch,
+        routes,
+        sleep: noSleep,
+        checkoutCommit: () => sha,
+      },
+    );
+    expect(logs.some((line) => line.includes("passed"))).toBe(false);
+    expect(logs.at(-1)).toMatch(/not proof that they load/);
+  });
+
+  it("by hand and in the health check, refuses to send the protection value over plain http (R1)", async () => {
+    const request = answers({});
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "http://donor-dev.vercel.app"],
+        { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
+        silent,
+        { request: request as unknown as typeof fetch, routes, sleep: noSleep },
+      ),
+    ).rejects.toThrow(/only over https/);
+    await expect(
+      checkDeploymentHealth({
+        url: "http://donor-dev.vercel.app",
+        bypassSecret: "bypass",
+        request: request as unknown as typeof fetch,
+        sleep: noSleep,
+        attempts: 1,
+      }),
+    ).rejects.toThrow(/only over https/);
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2671 route probe bot fixes: a probe that found no route has not passed, and by hand it asks the commit the deployment serves (T1, T3)", () => {
+  const OTHER = "b".repeat(40);
+  const routes = (app: string) => [
+    { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
+  ];
+  const unread = () => {
+    throw new Error("the route probe could not read apps/admin/app (ENOENT)");
+  };
+
+  function serving(commit: string) {
+    return vi.fn(async (input: URL | string, _init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/api/health/migrations"))
+        return {
+          status: 200,
+          json: async () =>
+            healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
+        } as Response;
+      return new Response(null, { status: 401 });
+    });
+  }
+
+  const askedRoutes = (request: ReturnType<typeof serving>) =>
+    request.mock.calls.filter(
+      ([input]) => !String(input).includes("/api/health/migrations"),
+    );
+
+  it.each([
+    [
+      "an empty route list",
+      () => [],
+      /^admin: the route probe found no route handlers to ask, so it proved nothing; not promoted\. See docs\/ops\/release-job\.md, If the route probe stops a promotion\.$/,
+    ],
+    [
+      "a route list it could not read",
+      unread,
+      /^admin: the route probe could not read apps\/admin\/app \(ENOENT\); not promoted\. See docs\/ops\/release-job\.md, If the route probe stops a promotion\.$/,
+    ],
+  ])(
+    "stops the release on %s, before anything is staged or promoted (T1)",
+    async (_label, list, reason) => {
+      const { call, calls } = fakeVercel();
+      const request = serving(sha);
+      await expect(
+        deployRelease({
+          apps: ["admin"],
+          sha,
+          projectRef: ref,
+          env: {},
+          call,
+          request: request as unknown as typeof fetch,
+          routes: list,
+          sleep: noSleep,
+          log: silent,
+        }),
+      ).rejects.toThrow(reason);
+      expect(calls).toEqual([]);
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "an empty route list",
+      () => [],
+      /^donor: the route probe found no route handlers to ask, so it proved nothing\. Nothing was asked\.$/,
+    ],
+    [
+      "a route list it could not read",
+      unread,
+      /^donor: the route probe could not read apps\/admin\/app \(ENOENT\)\. Nothing was asked\.$/,
+    ],
+  ])(
+    "by hand, stops on %s and asks no route (T1)",
+    async (_label, list, reason) => {
+      const request = serving(sha);
+      await expect(
+        runCli(
+          ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+          {},
+          silent,
+          {
+            request: request as unknown as typeof fetch,
+            routes: list,
+            sleep: noSleep,
+            checkoutCommit: () => sha,
+          },
+        ),
+      ).rejects.toThrow(reason);
+      expect(askedRoutes(request)).toEqual([]);
+    },
+  );
+
+  it("by hand, stops naming both commits when the deployment serves another commit than the checkout, and asks no route (T3)", async () => {
+    const request = serving(OTHER);
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+        {},
+        silent,
+        {
+          request: request as unknown as typeof fetch,
+          routes,
+          sleep: noSleep,
+          checkoutCommit: () => sha,
+        },
+      ),
+    ).rejects.toThrow(
+      `donor: the deployment serves ${OTHER}, but this checkout is at ${sha}; run the probe from a checkout at the deployment's commit. Nothing was asked.`,
+    );
+    expect(askedRoutes(request)).toEqual([]);
   });
 });
