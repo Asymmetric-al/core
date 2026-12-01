@@ -1007,7 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(1);
     }, 180_000);
 
-    it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up, the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", () =>
+    it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up (each access list compared as a set of grantee, privilege, grant option and grantor, addendum C7), the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", () =>
       inTx(db, async () => {
         await role(db, null);
         const fnState = async (name: string) =>
@@ -1015,7 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                       pg_catalog.pg_get_userbyid(p.proowner) AS owner,
-                      ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable
+                      ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure($1)`,
               [name],
@@ -1028,7 +1028,7 @@ describe.skipIf(!ADMIN_URL)(
         ) =>
           (
             await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable
+              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE($1::aclitem[], pg_catalog.acldefault($3::"char", $2::regrole))) AS x ORDER BY 1) AS acl`,
               [acl, owner, kind],
             )
@@ -1036,7 +1036,7 @@ describe.skipIf(!ADMIN_URL)(
         const tableAcl = async (table: string) =>
           (
             await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable
+              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_class AS c WHERE c.oid = $1::regclass`,
               [table],
@@ -1045,11 +1045,22 @@ describe.skipIf(!ADMIN_URL)(
         const columnAcls = async () =>
           (
             await db.query(
-              `SELECT a.attname::text AS name, a.attacl::text AS acl FROM pg_catalog.pg_attribute AS a
+              `SELECT a.attname::text AS name,
+                      ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                              FROM pg_catalog.aclexplode(a.attacl) AS x ORDER BY 1) AS acl
+                 FROM pg_catalog.pg_attribute AS a
                 WHERE a.attrelid = 'public.donations'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY 1`,
             )
           ).rows;
+        const columnSet = async (acl: string | null) =>
+          (
+            await db.query(
+              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                              FROM pg_catalog.aclexplode($1::aclitem[]) AS x ORDER BY 1) AS acl`,
+              [acl],
+            )
+          ).rows[0].acl as string[];
         const keyDef = async (table: string, name: string) =>
           (
             await db.query(
@@ -1176,7 +1187,12 @@ describe.skipIf(!ADMIN_URL)(
             await savedAcl(row.acl, row.owner!, "r"),
           );
         expect(await columnAcls()).toEqual(
-          of("column_acl").map((r) => ({ name: r.name, acl: r.acl })),
+          await Promise.all(
+            of("column_acl").map(async (r) => ({
+              name: r.name,
+              acl: await columnSet(r.acl),
+            })),
+          ),
         );
         for (const row of of("constraint")) {
           const [table, name] = row.name.split(" ");
