@@ -1,3 +1,4 @@
+import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
 import { loadContributionDetailFromSupabase } from "./operations";
 import {
   claimContributionRefundAttempt,
@@ -127,6 +128,10 @@ export async function refundContributionThroughStripe(
     tenantId: input.tenantId,
     contributionId: input.contributionId,
   });
+
+  if (detail.isPostedLineBasedGift) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
 
   // Stale-save protection (ADR-CD-022): reject before any provider call.
   if (

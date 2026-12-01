@@ -51,6 +51,7 @@ export interface BuildCrmGiftHistoryRowInput {
    * no_approval_required tenants — always pass the loaded policy.
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
+  isPostedLineBasedGift?: boolean;
 }
 
 /**
@@ -97,6 +98,7 @@ export function buildCrmGiftHistoryRow(
         }
       : null,
     paymentStatus: donation.status,
+    isPostedLineBasedGift: input.isPostedLineBasedGift,
     refund: {
       // Original charged amount, not the effective (adjusted) amount, so the
       // CRM inline refund entry agrees with contribution detail and the
@@ -117,6 +119,7 @@ export function buildCrmGiftHistoryRow(
     providerChargeId: input.provider?.stripeChargeId ?? null,
     approvalPolicy: input.approvalPolicy,
     viewerCapabilities: input.viewerCapabilities ?? [],
+    isPostedLineBasedGift: input.isPostedLineBasedGift,
   });
 
   return {

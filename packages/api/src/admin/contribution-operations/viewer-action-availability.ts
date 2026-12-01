@@ -1,4 +1,9 @@
 import {
+  POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+  type ContributionActionAvailability,
+} from "./action-availability";
+import {
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
   isProviderGranularContributionAction,
@@ -7,7 +12,6 @@ import {
 import { correctionRequiresApproval } from "./approval-policy";
 import { getContributionActionRiskLevel } from "./policy";
 
-import type { ContributionActionAvailability } from "./action-availability";
 import type { ContributionCapability } from "./action-capabilities";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type {
@@ -78,7 +82,17 @@ export function stripeReplayAvailability(): ContributionActionAvailability {
 
 function correctionAvailabilityEntry(
   actionType: CorrectionRequestActionType,
+  isPostedLineBasedGift = false,
 ): CrmGiftInlineActionEntry {
+  if (isPostedLineBasedGift) {
+    return {
+      actionType,
+      available: false,
+      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+      riskLevel: getContributionActionRiskLevel(actionType),
+    };
+  }
   return {
     actionType,
     available: true,
@@ -93,17 +107,24 @@ function correctionAvailabilityEntry(
  * can use each entry depends on whether policy routes it through a request or
  * permits direct application; the state availability itself remains open.
  */
-export function buildCorrectionActionAvailability(): CrmGiftInlineActionEntry[] {
-  return CORRECTION_REQUEST_ACTION_TYPES.map(correctionAvailabilityEntry);
+export function buildCorrectionActionAvailability(options?: {
+  isPostedLineBasedGift?: boolean;
+}): CrmGiftInlineActionEntry[] {
+  const blocked = options?.isPostedLineBasedGift === true;
+  return CORRECTION_REQUEST_ACTION_TYPES.map((actionType) =>
+    correctionAvailabilityEntry(actionType, blocked),
+  );
 }
 
 /** Request-routed correction entries under the supplied tenant policy. */
 export function buildCorrectionRequestAvailability(
   approvalPolicy: CorrectionApprovalPolicy,
+  options?: { isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry[] {
+  const blocked = options?.isPostedLineBasedGift === true;
   return CORRECTION_REQUEST_ACTION_TYPES.filter((actionType) =>
     correctionRequiresApproval({ actionType, policy: approvalPolicy }),
-  ).map(correctionAvailabilityEntry);
+  ).map((actionType) => correctionAvailabilityEntry(actionType, blocked));
 }
 
 export function requiredCapabilitiesForContributionOperation(

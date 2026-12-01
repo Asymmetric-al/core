@@ -3,7 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { ensureCorrectionApprovalWorkflow } from "./approval-notifications";
 import { createContributionCorrectionRequestInSupabase } from "./correction-requests";
 import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
-import { applyContributionCorrection } from "./operations";
+import {
+  applyContributionCorrection,
+  assertNotPostedLineBasedGift,
+  isActionBlockedOnPostedLineBasedGift,
+} from "./operations";
 import { refundContributionThroughStripe } from "./refunds";
 import {
   appendContributionOperationAuditEvent,
@@ -229,6 +233,13 @@ export function createContributionActionDependencies(
       }
     },
     createCorrectionRequest: async (request) => {
+      if (isActionBlockedOnPostedLineBasedGift(request.actionType)) {
+        await assertNotPostedLineBasedGift({
+          supabaseAdmin,
+          tenantId: request.tenantId,
+          contributionId: request.contributionId,
+        });
+      }
       const requestId = await createContributionCorrectionRequestInSupabase({
         supabaseAdmin,
         request,

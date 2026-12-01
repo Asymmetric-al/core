@@ -46,6 +46,7 @@ export interface BuildContributionActionAvailabilityInput {
    * aggregate flag so unsupported designation-only retries stay unavailable.
    */
   crmPostFailedScopes?: CrmPostFailedScope[];
+  isPostedLineBasedGift?: boolean;
   /** Refund context: original amount, refunded so far, provider charge. */
   refund?: {
     amountCents: number;
@@ -62,6 +63,11 @@ const NO_STAGED_GIFT_REASON =
   "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
 const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
+
+export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
+  "Refunds and corrections for posted gifts are not available yet. They arrive with the posted-gift corrections release.";
+export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
+  "Wait for posted-gift corrections before refunding or correcting a posted gift.";
 
 function entry(
   actionType: ContributionActionType,
@@ -194,7 +200,16 @@ function receiptAvailability(
 function refundAvailability(
   paymentStatus: string | null,
   refund: NonNullable<BuildContributionActionAvailabilityInput["refund"]>,
+  isPostedLineBasedGift: boolean,
 ): ContributionActionAvailability {
+  if (isPostedLineBasedGift) {
+    return entry("refund", {
+      available: false,
+      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+    });
+  }
+
   if (!isContributionRouteActionSupported("refund")) {
     return entry("refund", {
       available: false,
@@ -256,6 +271,8 @@ export function buildContributionActionAvailability(
     hasProviderCharge: false,
   };
 
+  const isPostedLineBasedGift = input.isPostedLineBasedGift === true;
+
   if (!stagedGift) {
     return [
       approveAvailability(null),
@@ -266,7 +283,7 @@ export function buildContributionActionAvailability(
         crmPostFailedScopes !== undefined,
       ),
       blockedWithoutStagedGift("resend_receipt"),
-      refundAvailability(paymentStatus, refund),
+      refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ];
   }
 
@@ -279,6 +296,6 @@ export function buildContributionActionAvailability(
       crmPostFailedScopes !== undefined,
     ),
     receiptAvailability(stagedGift, paymentStatus),
-    refundAvailability(paymentStatus, refund),
+    refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
   ];
 }

@@ -62,6 +62,7 @@ export type ContributionDetailDonationInput = {
   refundedAt: string | null;
   refundAmount: number;
   source: string | null;
+  intakeFormat?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -168,6 +169,7 @@ export interface ContributionDetailInput {
     /** Most recent gift date among the donations linked to this agreement. */
     lastLinkedGiftAt: string | null;
   } | null;
+  isPostedLineBasedGift?: boolean;
 }
 
 export interface ContributionDetail {
@@ -262,6 +264,7 @@ export interface ContributionDetail {
   >;
   /** Server-computed action availability (ADR-CD-017 / ADR-CD-018). */
   actionAvailability: ContributionActionAvailability[];
+  isPostedLineBasedGift: boolean;
   /** Original donation truth — never mutated by corrections (ADR-CD-004). */
   original: {
     amountCents: number;
@@ -657,6 +660,9 @@ export function buildContributionDetail(
     (donation.isRecurring || donation.recurringInterval) &&
     !hasInternalRecurringLink,
   );
+  const isPostedLineBasedGift =
+    input.isPostedLineBasedGift ??
+    (donation.intakeFormat === "line_based" && stagedGift?.status === "posted");
 
   return {
     shared,
@@ -759,6 +765,7 @@ export function buildContributionDetail(
       paymentStatus: effective.paymentStatus,
       hasCrmPostFailure: crmPostState.failedScopes.length > 0,
       crmPostFailedScopes: crmPostState.failedScopes,
+      isPostedLineBasedGift,
       refund: {
         // Refundable basis is the ORIGINAL donation amount (what the
         // provider charged), never the adjusted effective amount, so the
@@ -770,6 +777,7 @@ export function buildContributionDetail(
         ),
       },
     }),
+    isPostedLineBasedGift,
     tasks: [],
     batches: [],
     donorVisible: {

@@ -1,4 +1,5 @@
-import { stableSerialize } from "./action-runtime";
+import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
+import { isCorrectionAction, stableSerialize } from "./action-runtime";
 import { correctionEffectiveValues } from "./correction-effective-values";
 import {
   correctionRequestReferenceIds,
@@ -117,9 +118,74 @@ function normalizeDonation(row: JsonRecord) {
     refundedAt: asString(row.refunded_at),
     refundAmount: asNumber(row.refund_amount),
     source: asString(row.source),
+    intakeFormat: asString(row.intake_format),
     createdAt: asString(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: asString(row.updated_at) ?? new Date(0).toISOString(),
   };
+}
+
+export function isActionBlockedOnPostedLineBasedGift(
+  actionType: ContributionActionType,
+): boolean {
+  return (
+    actionType === "refund" ||
+    (isCorrectionAction(actionType) && actionType !== "stripe_replay")
+  );
+}
+
+async function hasPostedGiftRecord(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+}): Promise<boolean> {
+  const { data, error } = await input.supabaseAdmin
+    .from("posted_gifts")
+    .select("id")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId)
+    .maybeSingle();
+
+  assertNoError(error, "Failed to verify posted gift status.");
+  return isRecord(data) && Boolean(asString(data.id));
+}
+
+export async function assertNotPostedLineBasedGift(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+}): Promise<void> {
+  const donationResult = await input.supabaseAdmin
+    .from("donations")
+    .select("intake_format")
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.contributionId)
+    .maybeSingle();
+
+  if (donationResult.error || !isRecord(donationResult.data)) {
+    return;
+  }
+  if (asString(donationResult.data.intake_format) !== "line_based") {
+    return;
+  }
+
+  const stagedResult = await input.supabaseAdmin
+    .from("staged_gifts")
+    .select("status")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId)
+    .maybeSingle();
+
+  assertNoError(stagedResult.error, "Failed to verify staged gift status.");
+  if (
+    isRecord(stagedResult.data) &&
+    asString(stagedResult.data.status) === "posted"
+  ) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+
+  if (await hasPostedGiftRecord(input)) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
 }
 
 async function loadContributionAdjustments(input: {
@@ -546,6 +612,10 @@ async function loadContributionOperationDetail(input: {
       }
     : null;
 
+  const isPostedLineBasedGift =
+    donation.intakeFormat === "line_based" &&
+    (stagedGift?.status === "posted" || (await hasPostedGiftRecord(input)));
+
   const pledgeFundId = pledgeRow ? asString(pledgeRow.fund_id) : null;
   const pledgeMissionaryId = pledgeRow
     ? asString(pledgeRow.missionary_id)
@@ -776,6 +846,7 @@ async function loadContributionOperationDetail(input: {
           lastLinkedGiftAt: pledgeLastLinkedGiftAt,
         }
       : null,
+    isPostedLineBasedGift,
   });
 }
 
@@ -1621,6 +1692,10 @@ export async function applyContributionCorrection(input: {
     refuseKeyOfAnotherGift();
   }
   const before = await loadContributionOperationDetail(detailInput);
+
+  if (before.isPostedLineBasedGift) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
 
   if (
     !keyed &&

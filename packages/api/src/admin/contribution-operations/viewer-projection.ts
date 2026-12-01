@@ -188,13 +188,14 @@ function viewerScopedActionAvailability(input: {
       }),
   );
 
-  const correctionEntries = buildCorrectionActionAvailability().filter(
-    (entry) =>
-      viewerCanUseContributionOperation({
-        actionType: entry.actionType,
-        approvalPolicy,
-        viewerCapabilities,
-      }),
+  const correctionEntries = buildCorrectionActionAvailability({
+    isPostedLineBasedGift: detail.isPostedLineBasedGift,
+  }).filter((entry) =>
+    viewerCanUseContributionOperation({
+      actionType: entry.actionType,
+      approvalPolicy,
+      viewerCapabilities,
+    }),
   );
 
   const canUseReplay = viewerCanUseContributionOperation({

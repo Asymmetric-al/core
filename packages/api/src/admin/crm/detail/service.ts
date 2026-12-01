@@ -511,6 +511,9 @@ export async function getAdminCrmDonorDetail(input: {
       },
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,
+      isPostedLineBasedGift:
+        donation.intake_format === "line_based" &&
+        stagedGift?.status === "posted",
     });
   });
 

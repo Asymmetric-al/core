@@ -85,6 +85,7 @@ export interface BuildInlineContributionActionsInput {
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
   viewerCapabilities: string[];
+  isPostedLineBasedGift?: boolean;
 }
 
 export function buildInlineContributionActions(
@@ -101,7 +102,9 @@ export function buildInlineContributionActions(
         entry.actionType !== "stripe_replay",
     )
     .filter((entry) => !isCorrectionRequestActionType(entry.actionType));
-  const correctionEntries = buildCorrectionActionAvailability();
+  const correctionEntries = buildCorrectionActionAvailability({
+    isPostedLineBasedGift: input.isPostedLineBasedGift,
+  });
 
   const allEntries: CrmGiftInlineActionEntry[] = [
     ...correctionEntries,
