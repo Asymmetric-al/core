@@ -358,6 +358,28 @@ describe("admin/contribution-shared/designation-set", () => {
     ).toBe("missionary");
     expect(
       deriveFundType({
+        id: "other-1",
+        name: "Legacy Zero-Goal Fund",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: null,
+        end_date: null,
+        fund_kind: "other",
+      }),
+    ).toBe("general");
+    expect(
+      deriveFundType({
+        id: "other-2",
+        name: "Explicit Other Fund",
+        missionary_id: null,
+        goal_amount: 50000,
+        start_date: "2026-01-01",
+        end_date: null,
+        fund_kind: "other",
+      }),
+    ).toBe("general");
+    expect(
+      deriveFundType({
         id: "sys-1",
         name: "Fee cover",
         missionary_id: null,
