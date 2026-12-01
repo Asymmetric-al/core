@@ -13,10 +13,13 @@
 --    another organization; outbox rows whose donor belongs to another
 --    organization or to none (a donor id with no donor row); outbox rows, in
 --    any state, whose gift belongs to another organization.
--- 2. The catch-up of account links (#2835 gate 3), the SQL between the
---    catch-up markers of 20261126200000, run verbatim once more: a login whose donor or worker rows name exactly
---    one Party in an organization, and that is not deleted, is linked to it;
---    a login already linked keeps its link.
+-- 2. The catch-up of account links (#2835 gate 3), the SQL of
+--    20261126200000 with the coordinator's rules of 2 December: a confirmed
+--    login that is not deleted, whose donor or worker rows name exactly one
+--    Party in an organization, is linked to it, unless the login already has
+--    a link there, the Party already has a linked login, or another login
+--    would be linked to the same Party in this run; each link writes one
+--    audit row (account_link_catch_up) that names this migration.
 -- 3. The legacy saga's functions, donor_portal_lifetime and the three-
 --    argument replace_staged_gift_allocations are dropped (no caller in
 --    release 10). The four-argument replace_staged_gift_allocations,
@@ -190,29 +193,60 @@ BEGIN
 END
 $gates$;
 
--- 2. The catch-up of account links, verbatim from 20261126200000.
+-- 2. The catch-up of account links: 20261126200000's, with the rules of 2 December.
 -- catch-up: begin
-INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
-SELECT c.tenant_id, c.user_id, (pg_catalog.array_agg(DISTINCT c.party_id))[1], 'profile_backfill'
-  FROM (
-    SELECT d.tenant_id, p.user_id, d.party_id
-      FROM public.donors AS d
-      JOIN public.profiles AS p ON p.id = d.profile_id
-     WHERE d.tenant_id IS NOT NULL
-       AND d.party_id IS NOT NULL
-    UNION ALL
-    SELECT m.tenant_id, p.user_id, m.party_id
-      FROM public.missionaries AS m
-      JOIN public.profiles AS p ON p.id = m.profile_id
-  ) AS c
- WHERE EXISTS (
-         SELECT 1 FROM auth.users AS u
-          WHERE u.id = c.user_id
-            AND (pg_catalog.to_jsonb(u) ->> 'deleted_at') IS NULL
-       )
- GROUP BY c.tenant_id, c.user_id
-HAVING pg_catalog.count(DISTINCT c.party_id) = 1
-ON CONFLICT DO NOTHING;
+WITH candidates AS (
+  SELECT c.tenant_id, c.user_id, (pg_catalog.array_agg(DISTINCT c.party_id))[1] AS party_id
+    FROM (
+      SELECT d.tenant_id, p.user_id, d.party_id
+        FROM public.donors AS d
+        JOIN public.profiles AS p ON p.id = d.profile_id
+       WHERE d.tenant_id IS NOT NULL
+         AND d.party_id IS NOT NULL
+      UNION ALL
+      SELECT m.tenant_id, p.user_id, m.party_id
+        FROM public.missionaries AS m
+        JOIN public.profiles AS p ON p.id = m.profile_id
+    ) AS c
+   WHERE EXISTS (
+           SELECT 1 FROM auth.users AS u
+            WHERE u.id = c.user_id
+              AND (pg_catalog.to_jsonb(u) ->> 'deleted_at') IS NULL
+              AND u.email_confirmed_at IS NOT NULL
+         )
+   GROUP BY c.tenant_id, c.user_id
+  HAVING pg_catalog.count(DISTINCT c.party_id) = 1
+), unlinked AS (
+  SELECT k.tenant_id, k.user_id, k.party_id
+    FROM candidates AS k
+   WHERE NOT EXISTS (
+           SELECT 1 FROM public.account_links AS a
+            WHERE a.tenant_id = k.tenant_id
+              AND a.user_id = k.user_id
+         )
+     AND NOT EXISTS (
+           SELECT 1 FROM public.account_links AS a
+            WHERE a.tenant_id = k.tenant_id
+              AND a.party_id = k.party_id
+         )
+), single AS (
+  SELECT n.tenant_id, n.user_id, n.party_id
+    FROM unlinked AS n
+   WHERE (SELECT pg_catalog.count(*)
+            FROM unlinked AS o
+           WHERE o.tenant_id = n.tenant_id
+             AND o.party_id = n.party_id) = 1
+), linked AS (
+  INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+  SELECT s.tenant_id, s.user_id, s.party_id, 'profile_backfill'
+    FROM single AS s
+  ON CONFLICT DO NOTHING
+  RETURNING tenant_id, user_id, party_id
+)
+INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+SELECT l.tenant_id, l.user_id, 'account_link_catch_up', 'party', l.party_id::TEXT,
+       pg_catalog.jsonb_build_object('migration', '20261201030000', 'linked_via', 'profile_backfill')
+  FROM linked AS l;
 -- catch-up: end
 
 -- 3. The drops.
