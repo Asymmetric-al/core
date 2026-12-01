@@ -278,4 +278,46 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     const view = show();
     expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
   });
+
+  it("B7: each proof badge conveys whether the proof is recorded to screen readers as well as visually", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          onboarding_enabled: true,
+          home_primary_domain: null,
+          attempts: [],
+          domains: [
+            {
+              host: "badges.hope-missions.org",
+              generation: 20,
+              site_id: SITE_ID,
+              surfaces: ["website"],
+              expected_project: "donor",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: null,
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_ID,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    await view.findByText("badges.hope-missions.org");
+    expect(view.getByText(/control:\s*recorded/i)).toBeTruthy();
+    expect(view.getByText(/attached:\s*not recorded/i)).toBeTruthy();
+    expect(view.getByText(/routing:\s*not recorded/i)).toBeTruthy();
+    expect(view.getByText(/https:\s*not recorded/i)).toBeTruthy();
+    expect(view.getByText(/sign-in ready:\s*not recorded/i)).toBeTruthy();
+    expect(view.getByText(/active:\s*not recorded/i)).toBeTruthy();
+  });
 });
