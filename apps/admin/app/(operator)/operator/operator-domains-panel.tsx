@@ -376,10 +376,20 @@ export function OperatorDomainsPanel() {
                     <code dir="ltr" className="font-mono text-sm font-semibold">
                       {domain.host}
                     </code>
-                    <Badge variant="secondary">{domain.state}</Badge>
+                    <div className="flex flex-wrap gap-1.5">
+                      {domain.expected_project !== "donor" ? (
+                        <Badge variant="outline">Read-only</Badge>
+                      ) : null}
+                      <Badge variant="secondary">{domain.state}</Badge>
+                    </div>
                   </div>
 
-                  {domain.attached_at === null ? (
+                  {domain.expected_project !== "donor" ? (
+                    <p className="text-xs text-muted-foreground">
+                      Read-only here; operator onboarding actions apply to
+                      donor-front domains (project: {domain.expected_project}).
+                    </p>
+                  ) : domain.attached_at === null ? (
                     <div className="flex flex-col gap-2">
                       <p className="text-xs text-muted-foreground">
                         Awaiting manual attachment to the hosting project.

@@ -679,6 +679,9 @@ export function DomainOnboardingSection({
                     </CardTitle>
                     <div className="flex flex-wrap gap-1.5">
                       {domain.is_home ? <Badge>Home</Badge> : null}
+                      {domain.expected_project !== "donor" ? (
+                        <Badge variant="outline">Read-only</Badge>
+                      ) : null}
                       <Badge variant="secondary">{domain.state}</Badge>
                     </div>
                   </div>
@@ -689,83 +692,93 @@ export function DomainOnboardingSection({
                 <CardContent className="flex flex-col gap-3">
                   <ProofChecklist domain={domain} />
 
-                  {domain.pointing.visible &&
-                  domain.pointing.records.length > 0 ? (
-                    <div className="flex flex-col gap-2">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        DNS pointing records
-                      </p>
-                      {domain.pointing.records.map((record) => (
-                        <div
-                          key={`${record.type}-${record.name}-${record.value}`}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2"
-                        >
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <Badge variant="outline">{record.type}</Badge>
-                            <code dir="ltr" className="font-mono">
-                              {record.name}
-                            </code>
-                            <code dir="ltr" className="font-mono">
-                              {record.value}
-                            </code>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
+                  {domain.expected_project !== "donor" ? (
                     <p className="text-sm text-muted-foreground">
-                      Awaiting attachment to the hosting project. DNS pointing
-                      records appear once attached.
+                      Read-only here; onboarding actions apply to donor-front
+                      domains (project: {domain.expected_project}).
                     </p>
+                  ) : (
+                    <>
+                      {domain.pointing.visible &&
+                      domain.pointing.records.length > 0 ? (
+                        <div className="flex flex-col gap-2">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            DNS pointing records
+                          </p>
+                          {domain.pointing.records.map((record) => (
+                            <div
+                              key={`${record.type}-${record.name}-${record.value}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2"
+                            >
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <Badge variant="outline">{record.type}</Badge>
+                                <code dir="ltr" className="font-mono">
+                                  {record.name}
+                                </code>
+                                <code dir="ltr" className="font-mono">
+                                  {record.value}
+                                </code>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Awaiting attachment to the hosting project. DNS
+                          pointing records appear once attached.
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {domain.state !== "active" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busyKey !== null}
+                            onClick={() => void handleCheckDomain(domain)}
+                          >
+                            Check again
+                          </Button>
+                        ) : null}
+
+                        {domain.reviewUrl ? (
+                          <a
+                            href={domain.reviewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm font-medium underline underline-offset-4"
+                          >
+                            Review on {domain.host}
+                          </a>
+                        ) : null}
+
+                        {data.home_primary_domain === null &&
+                        canBeHome(domain) ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busyKey !== null}
+                            onClick={() => void handleDesignateHome(domain)}
+                          >
+                            Designate as home
+                          </Button>
+                        ) : null}
+
+                        {domain.state === "ready" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busyKey !== null}
+                            onClick={() => void handleActivate(domain)}
+                          >
+                            Activate
+                          </Button>
+                        ) : null}
+                      </div>
+                    </>
                   )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {domain.state !== "active" ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleCheckDomain(domain)}
-                      >
-                        Check again
-                      </Button>
-                    ) : null}
-
-                    {domain.reviewUrl ? (
-                      <a
-                        href={domain.reviewUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm font-medium underline underline-offset-4"
-                      >
-                        Review on {domain.host}
-                      </a>
-                    ) : null}
-
-                    {data.home_primary_domain === null && canBeHome(domain) ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleDesignateHome(domain)}
-                      >
-                        Designate as home
-                      </Button>
-                    ) : null}
-
-                    {domain.state === "ready" ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleActivate(domain)}
-                      >
-                        Activate
-                      </Button>
-                    ) : null}
-                  </div>
                 </CardContent>
               </Card>
             ))}

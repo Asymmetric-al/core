@@ -13,8 +13,15 @@ export const DOMAIN_SURFACES = [
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
 export const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
+export const DOMAIN_EXPECTED_PROJECTS = [
+  "donor",
+  "admin",
+  "missionary",
+] as const;
+export type DomainExpectedProject = (typeof DOMAIN_EXPECTED_PROJECTS)[number];
 export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
 export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
+export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);
 export const uuidSchema = z.guid();
 
 export const omittedRowsSchema = z.object({
@@ -29,7 +36,7 @@ export const domainRecordSchema = z.object({
   generation: z.coerce.number().int().positive(),
   site_id: uuidSchema.nullable(),
   surfaces: z.array(domainSurfaceSchema),
-  expected_project: z.literal("donor"),
+  expected_project: domainExpectedProjectSchema,
   state: z.enum(["claimed", "ready", "active"]),
   is_home: z.boolean(),
   control_proved_at: z.string(),
@@ -57,7 +64,7 @@ export const domainAttemptRecordSchema = z.object({
   host: z.string(),
   site_id: uuidSchema.nullable().optional().default(null),
   surfaces: z.array(domainSurfaceSchema).optional().default([]),
-  expected_project: z.literal("donor").optional().default("donor"),
+  expected_project: domainExpectedProjectSchema.optional().default("donor"),
   challenge_record_name: z.string(),
   challenge_token: z.string().nullable(),
   attempt_status: z.enum([
@@ -282,13 +289,18 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
     claim_challenge_sha256: _claimChallengeSha256,
     ...publicDomain
   } = domain;
+  const isDonorFront = publicDomain.expected_project === "donor";
   const attached = publicDomain.attached_at !== null;
-  const pointing = attached
-    ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
-    : { visible: false, records: [] };
+  const pointing =
+    isDonorFront && attached
+      ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
+      : { visible: false, records: [] };
 
   let reviewUrl: string | null = null;
-  if (publicDomain.state === "ready" || publicDomain.state === "active") {
+  if (
+    isDonorFront &&
+    (publicDomain.state === "ready" || publicDomain.state === "active")
+  ) {
     if (publicDomain.surfaces.includes("staff")) {
       reviewUrl = `https://${publicDomain.host}/admin`;
     } else if (publicDomain.surfaces.includes("website")) {

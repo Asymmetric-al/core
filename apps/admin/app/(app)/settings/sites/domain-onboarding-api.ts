@@ -26,7 +26,7 @@ const domainViewSchema = z.object({
   generation: z.coerce.number().int().positive(),
   site_id: z.string().nullable(),
   surfaces: z.array(z.enum(DOMAIN_SURFACES)),
-  expected_project: z.literal("donor"),
+  expected_project: z.enum(["donor", "admin", "missionary"]),
   state: z.enum(["claimed", "ready", "active"]),
   is_home: z.boolean(),
   control_proved_at: z.string(),
@@ -53,7 +53,10 @@ const attemptViewSchema = z.object({
   host: z.string(),
   site_id: z.string().nullable().optional().default(null),
   surfaces: z.array(z.enum(DOMAIN_SURFACES)).optional().default([]),
-  expected_project: z.literal("donor").optional().default("donor"),
+  expected_project: z
+    .enum(["donor", "admin", "missionary"])
+    .optional()
+    .default("donor"),
   challenge_record_name: z.string(),
   challenge_token: z.string().nullable(),
   attempt_status: z.enum([
