@@ -3,7 +3,7 @@
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { WebStudioCollectionConfig } from "../../config";
 
@@ -212,22 +212,15 @@ export function useDocumentReleaseHead(
         if (signal.aborted) return null;
         const parsed = parsePayload(raw);
         if (!parsed) throw new Error();
+        if (targetKey) {
+          setConfirmed({ key: targetKey, data: parsed });
+        }
         return parsed;
       } catch {
         throw new Error("The publication state is unavailable.");
       }
     },
   });
-
-  useEffect(() => {
-    if (!targetKey) {
-      setConfirmed(null);
-      return;
-    }
-    if (query.isSuccess && query.data) {
-      setConfirmed({ key: targetKey, data: query.data });
-    }
-  }, [targetKey, query.isSuccess, query.data]);
 
   const activeData =
     targetKey && query.isSuccess && query.data
