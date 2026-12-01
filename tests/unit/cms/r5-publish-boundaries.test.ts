@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { canPublishWebStudio } from "../../../apps/admin/src/cms/access/tenant-context";
 import { canContainMediaAsset } from "../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 
 import { baseConfig } from "../../../tooling/eslint-config/base.mjs";
@@ -41,28 +42,59 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe("AL-2680 R5d and R5e boundaries", () => {
-  it("R5d: MediaNativeEditView gates MediaContainButton from @asym/auth/capabilities rather than hard-coded role names", () => {
-    const source = readFileSync(
+  it("R5d: MediaNativeEditView follows server-resolved web_studio.publish capability rather than hard-coded role names or bypassing @asym/auth/context", () => {
+    const viewSource = readFileSync(
       path.join(
         repoRoot,
         "apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx",
       ),
       "utf8",
     );
-    expect(source).toContain("@asym/auth/capabilities");
-    expect(source).toContain("web_studio.publish");
-    expect(source).not.toMatch(/staffRole\s*===\s*["']development["']/);
+    const strategySource = readFileSync(
+      path.join(repoRoot, "apps/admin/src/cms/auth/supabase-strategy.ts"),
+      "utf8",
+    );
+    const linksSource = readFileSync(
+      path.join(repoRoot, "apps/admin/src/cms/collections/principal-links.ts"),
+      "utf8",
+    );
+    expect(viewSource).not.toMatch(/staffRole\s*===\s*["']development["']/);
+    expect(viewSource).not.toContain("@asym/auth/capabilities");
+    expect(strategySource).toContain("canPublishWebStudio");
+    expect(linksSource).toContain("canPublishWebStudio");
+
+    const actor = (
+      staffRole: "development" | "finance" | "member_care",
+      isTenantAdmin: boolean,
+    ) => ({
+      userId: "00000000-0000-4000-8000-000000000001",
+      tenantId: "00000000-0000-4000-8000-000000000002",
+      assignmentId: "00000000-0000-4000-8000-000000000003",
+      staffRole,
+      isTenantAdmin,
+    });
     expect(
-      canContainMediaAsset({ staffRole: "development", isTenantAdmin: false }),
+      canContainMediaAsset({
+        canPublish: canPublishWebStudio(actor("development", false)),
+      }),
     ).toBe(true);
     expect(
-      canContainMediaAsset({ staffRole: "finance", isTenantAdmin: true }),
+      canContainMediaAsset({
+        canPublish: canPublishWebStudio(actor("finance", true)),
+      }),
     ).toBe(true);
     expect(
-      canContainMediaAsset({ staffRole: "finance", isTenantAdmin: false }),
+      canContainMediaAsset({
+        canPublish: canPublishWebStudio(actor("finance", false)),
+      }),
     ).toBe(false);
     expect(
-      canContainMediaAsset({ staffRole: "member_care", isTenantAdmin: false }),
+      canContainMediaAsset({
+        canPublish: canPublishWebStudio(actor("member_care", false)),
+      }),
+    ).toBe(false);
+    expect(
+      canContainMediaAsset({ staffRole: "development", isTenantAdmin: false }),
     ).toBe(false);
     expect(canContainMediaAsset(null)).toBe(false);
   });

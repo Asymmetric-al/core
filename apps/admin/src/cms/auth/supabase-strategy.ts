@@ -31,7 +31,10 @@ import {
 } from "@asym/auth/web-studio";
 import { createServerClient } from "@supabase/ssr";
 
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import {
+  canPublishWebStudio,
+  PRINCIPAL_LINKS_SLUG,
+} from "../access/tenant-context";
 import {
   ensurePrincipalLink,
   type PrincipalLinkRow,
@@ -58,6 +61,7 @@ type CmsAuthUser = PrincipalLinkRow & {
   assignmentId: string;
   staffRole: StaffSubrole | null;
   isTenantAdmin: boolean;
+  canPublish: boolean;
 };
 
 export type SupabaseStrategyDependencies = {
@@ -126,6 +130,13 @@ async function signInPrincipal({
       assignmentId: assignment.assignmentId,
       staffRole: assignment.staffRole,
       isTenantAdmin: assignment.isTenantAdmin,
+      canPublish: canPublishWebStudio({
+        userId,
+        tenantId: assignment.tenantId,
+        assignmentId: assignment.assignmentId,
+        staffRole: assignment.staffRole,
+        isTenantAdmin: assignment.isTenantAdmin,
+      }),
     },
   };
 }

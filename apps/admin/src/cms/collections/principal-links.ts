@@ -1,4 +1,8 @@
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import {
+  canPublishWebStudio,
+  PRINCIPAL_LINKS_SLUG,
+  readCmsActor,
+} from "../access/tenant-context";
 import { createSupabaseAuthStrategy } from "../auth/supabase-strategy";
 import { clearWebStudioTenantOnLogout } from "../auth/web-studio-logout";
 import { discardSuppliedId } from "../tenancy/tenant-scoped";
@@ -37,6 +41,15 @@ export const PrincipalLinks: CollectionConfig = {
   hooks: {
     beforeOperation: [discardSuppliedId(true)],
     afterLogout: [clearWebStudioTenantOnLogout],
+    afterMe: [
+      ({ req, response }) => {
+        if (response?.user && typeof response.user === "object") {
+          (response.user as Record<string, unknown>).canPublish =
+            canPublishWebStudio(readCmsActor(req));
+        }
+        return response;
+      },
+    ],
   },
   fields: [
     {

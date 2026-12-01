@@ -1,9 +1,5 @@
 "use client";
 
-import {
-  CapabilityResolutionError,
-  resolveAssignmentCapabilities,
-} from "@asym/auth/capabilities";
 import { useAuth, useDocumentInfo } from "@payloadcms/ui";
 
 import { getWebStudioCollectionConfig } from "../../collections/config";
@@ -14,43 +10,14 @@ import {
   MediaDeleteButton,
 } from "../media-library-controls";
 
-import type { StaffSubrole } from "@asym/database/types";
 import type { DocumentViewClientProps } from "payload";
 
-type MediaUserRecord = {
-  tenantId?: unknown;
-  assignmentId?: unknown;
-  staffRole?: unknown;
-  isTenantAdmin?: unknown;
-};
-
 export function canContainMediaAsset(user: unknown): boolean {
-  if (!user || typeof user !== "object") return false;
-  const record = user as MediaUserRecord;
-  const tenantId =
-    typeof record.tenantId === "string" && record.tenantId.length > 0
-      ? record.tenantId
-      : "media-ui-tenant";
-  const assignmentId =
-    typeof record.assignmentId === "string" && record.assignmentId.length > 0
-      ? record.assignmentId
-      : "media-ui-assignment";
-  const staffRole =
-    typeof record.staffRole === "string" && record.staffRole.length > 0
-      ? (record.staffRole as StaffSubrole)
-      : null;
-  try {
-    return resolveAssignmentCapabilities({
-      assignmentId,
-      tenantId,
-      membershipRole: "staff",
-      staffRole,
-      isTenantAdmin: record.isTenantAdmin === true,
-    }).includes("web_studio.publish");
-  } catch (error) {
-    if (error instanceof CapabilityResolutionError) return false;
-    throw error;
-  }
+  return (
+    Boolean(user) &&
+    typeof user === "object" &&
+    (user as { canPublish?: unknown }).canPublish === true
+  );
 }
 
 export function MediaNativeEditView(props: DocumentViewClientProps) {
