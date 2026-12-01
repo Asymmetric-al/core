@@ -74,6 +74,7 @@ function fakeDatabase(
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
     applyOutcome?: string;
+    applyData?: Record<string, unknown>;
   } = {},
 ) {
   const mappings = [
@@ -163,7 +164,9 @@ function fakeDatabase(
         if (options.applyError)
           return { data: null, error: options.applyError };
         return {
-          data: { outcome: options.applyOutcome ?? "staged" },
+          data: options.applyData ?? {
+            outcome: options.applyOutcome ?? "staged",
+          },
           error: null,
         };
       }
@@ -180,10 +183,12 @@ function fakeDatabase(
 function handlerWith(
   db: ReturnType<typeof fakeDatabase>,
   secret: string | null = SECRET,
+  sendCancel: (operationId: string) => Promise<unknown> = async () => null,
 ) {
   return createStripePaymentEventsWebhookHandler({
     getWebhookSecret: () => secret ?? undefined,
     adminClientFactory: () => ({ client: db.client, error: null }) as never,
+    sendCancel,
   });
 }
 
@@ -470,5 +475,67 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
       ),
     );
     expect(mounts).toEqual([]);
+  });
+});
+
+describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decline's cancel is sent after the apply commits, and the schedule is its fallback", () => {
+  const OPERATION = "99999999-9999-4999-8999-999999999999";
+
+  it("an apply that abandoned the gift sends its cancel request once, after the apply, and answers the outcome", async () => {
+    const db = fakeDatabase({
+      applyData: {
+        outcome: "abandoned",
+        reason: "fourth_decline",
+        cancel_operation_id: OPERATION,
+      },
+    });
+    const order: string[] = [];
+    const sendCancel = vi.fn(async (id: string) => {
+      order.push(`send:${id}:after:${db.rpcCalls.map((c) => c.fn).join(",")}`);
+      return null;
+    });
+    const raw = JSON.stringify(
+      snapshotEvent({ type: "payment_intent.payment_failed" }),
+    );
+    const res = await handlerWith(
+      db,
+      SECRET,
+      sendCancel,
+    )(request(raw, signed(raw)));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "abandoned" });
+    expect(sendCancel).toHaveBeenCalledTimes(1);
+    expect(order).toEqual([
+      `send:${OPERATION}:after:claim_provider_event,apply_payment_outcome`,
+    ]);
+  });
+
+  it("a send that fails is left to the schedule: the webhook still answers 200", async () => {
+    const db = fakeDatabase({
+      applyData: { outcome: "abandoned", cancel_operation_id: OPERATION },
+    });
+    const sendCancel = vi.fn(async () => {
+      throw new Error("Stripe unavailable");
+    });
+    const raw = JSON.stringify(
+      snapshotEvent({ type: "payment_intent.payment_failed" }),
+    );
+    const res = await handlerWith(
+      db,
+      SECRET,
+      sendCancel,
+    )(request(raw, signed(raw)));
+    expect(res.status).toBe(200);
+    expect(sendCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("an apply with no cancel request sends nothing", async () => {
+    const db = fakeDatabase({ applyOutcome: "applied" });
+    const sendCancel = vi.fn(async () => null);
+    const raw = JSON.stringify(
+      snapshotEvent({ type: "payment_intent.payment_failed" }),
+    );
+    await handlerWith(db, SECRET, sendCancel)(request(raw, signed(raw)));
+    expect(sendCancel).not.toHaveBeenCalled();
   });
 });

@@ -157,3 +157,57 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     expect(policy.isGuestGivingOpen).toBe(shared.isGuestGivingOpen);
   });
 });
+
+describe("AL-2681 WP8c fix round R1: the published testing keys open giving only where tests may run", () => {
+  const open = {
+    GUEST_GIVING_ENABLED: "true",
+    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51abc",
+  };
+
+  it("locally, in CI and on an ordinary preview the testing keys open it", async () => {
+    const { isGuestGivingOpen } =
+      await import("../../../../../packages/api/src/donate/guest/giving-open");
+    for (const where of [
+      {},
+      { CI: "true" },
+      { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
+    ])
+      expect(isGuestGivingOpen({ ...open, ...where })).toBe(true);
+  });
+
+  it("on production, the hosted development target or staging a testing secret or site key keeps it shut; real keys open it", async () => {
+    const { isGuestGivingOpen } =
+      await import("../../../../../packages/api/src/donate/guest/giving-open");
+    for (const where of [
+      { VERCEL_ENV: "production" },
+      { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },
+      { VERCEL_TARGET_ENV: "staging" },
+    ]) {
+      expect(isGuestGivingOpen({ ...open, ...where })).toBe(false);
+      expect(
+        isGuestGivingOpen({
+          ...open,
+          ...where,
+          TURNSTILE_SECRET_KEY: "0x4AAAAAAArealsecret",
+        }),
+      ).toBe(false);
+      expect(
+        isGuestGivingOpen({
+          ...open,
+          ...where,
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAArealsite",
+        }),
+      ).toBe(false);
+      expect(
+        isGuestGivingOpen({
+          ...open,
+          ...where,
+          TURNSTILE_SECRET_KEY: "0x4AAAAAAArealsecret",
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAArealsite",
+        }),
+      ).toBe(true);
+    }
+  });
+});

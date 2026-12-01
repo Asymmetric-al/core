@@ -448,6 +448,8 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8b-posting-commands.realstack",
     "issue-2681/wp8b-posting-races.realstack",
     "issue-2681/wp8b-posting-schema.realstack",
+    "issue-2681/wp8c1-comparison.realstack",
+    "issue-2681/wp8c1-fourth-decline.realstack",
   ].map((f) => `${A}/${f}.acceptance.test.ts`),
   // #2714: the release job's database suites and Payload's CMS roles.
   "tests/unit/cms/cms-database-roles.realstack.test.ts",

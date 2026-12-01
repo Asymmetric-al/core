@@ -55,7 +55,11 @@ interface ConnectWebhookDatabase {
     insert(row: Record<string, unknown>): {
       select(columns: string): {
         single(): Promise<{
-          data: { id: string; tenant_id: string | null } | null;
+          data: {
+            id: string;
+            tenant_id: string | null;
+            processing_status?: string | null;
+          } | null;
           error: QueryError;
         }>;
       };
@@ -66,7 +70,11 @@ interface ConnectWebhookDatabase {
         value: string,
       ): {
         maybeSingle(): Promise<{
-          data: { id: string; tenant_id: string | null } | null;
+          data: {
+            id: string;
+            tenant_id: string | null;
+            processing_status?: string | null;
+          } | null;
           error: QueryError;
         }>;
       };
@@ -109,6 +117,13 @@ function accountOf(notification: ConnectEventNotification): string | null {
   }
   return related.id;
 }
+
+const FINAL_STATUSES = new Set([
+  "processed",
+  "ignored",
+  "dead_letter",
+  "deferred",
+]);
 
 function retryLater(eventId: string, outcome: string) {
   return NextResponse.json(
@@ -263,11 +278,12 @@ export function createStripeConnectWebhookHandler(
           ? {}
           : { outcome: accountId ? "unknown_account" : "not_an_account_event" },
       })
-      .select("id, tenant_id")
+      .select("id, tenant_id, processing_status")
       .single();
 
     let rawEventId = insertRes.data?.id ?? null;
     let storedTenantId = insertRes.data?.tenant_id ?? null;
+    let storedStatus = insertRes.data?.processing_status ?? null;
 
     if (insertRes.error) {
       if (insertRes.error.code !== "23505") {
@@ -275,7 +291,7 @@ export function createStripeConnectWebhookHandler(
       }
       const existingRes = await db
         .from("stripe_connect_events")
-        .select("id, tenant_id")
+        .select("id, tenant_id, processing_status")
         .eq("stripe_event_id", notification.id)
         .maybeSingle();
       if (existingRes.error || !existingRes.data) {
@@ -283,6 +299,7 @@ export function createStripeConnectWebhookHandler(
       }
       rawEventId = existingRes.data.id;
       storedTenantId = existingRes.data.tenant_id;
+      storedStatus = existingRes.data.processing_status ?? null;
     }
 
     if (!storedTenantId || !rawEventId) {
@@ -291,6 +308,21 @@ export function createStripeConnectWebhookHandler(
         eventId: notification.id,
         outcome: accountId ? "ignored_unknown_account" : "ignored",
       });
+    }
+
+    if (FINAL_STATUSES.has(String(storedStatus ?? "")))
+      return NextResponse.json({
+        received: true,
+        eventId: notification.id,
+        outcome: String(storedStatus),
+      });
+
+    let reader: StripeConnectClient | null = null;
+    try {
+      reader = provider();
+    } catch {
+      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT)
+        return retryLater(notification.id, "stripe_unavailable");
     }
 
     const claimRes = await db.rpc("claim_provider_event", {
@@ -326,7 +358,9 @@ export function createStripeConnectWebhookHandler(
 
     let snapshot: ConnectedAccountSnapshot | null = null;
     try {
-      snapshot = await fetchConnectedAccountSnapshot(provider(), accountId!);
+      snapshot = reader
+        ? await fetchConnectedAccountSnapshot(reader, accountId!)
+        : null;
     } catch {
       if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
         await recordFailure(
