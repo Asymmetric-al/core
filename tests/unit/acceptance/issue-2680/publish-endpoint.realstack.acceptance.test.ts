@@ -123,7 +123,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
       await s.admin.query(
         `insert into public.profiles (id, email, full_name, role, tenant_id)
-         values ($1, $2, 'Publisher A', 'admin', $3)`,
+         values ($1, $2, 'Publisher A', 'admin', $3)
+         on conflict (id) do update
+           set email = excluded.email,
+               full_name = excluded.full_name,
+               role = excluded.role,
+               tenant_id = excluded.tenant_id`,
         [publisherA.id, `r2-pub-${publisherA.id.slice(0, 8)}@example.test`, A],
       );
       await s.admin.query(

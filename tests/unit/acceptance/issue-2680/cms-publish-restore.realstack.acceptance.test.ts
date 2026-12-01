@@ -88,7 +88,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
       await s.admin.query(
         `insert into public.profiles (id, email, full_name, role, tenant_id)
-         values ($1, $2, $3, 'admin', $4)`,
+         values ($1, $2, $3, 'admin', $4)
+         on conflict (id) do update
+           set email = excluded.email,
+               full_name = excluded.full_name,
+               role = excluded.role,
+               tenant_id = excluded.tenant_id`,
         [person.id, email, `Staff ${token}`, tenantId],
       );
       await s.admin.query(

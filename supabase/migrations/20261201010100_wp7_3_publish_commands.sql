@@ -258,7 +258,6 @@ BEGIN
            AND f0.id = ANY (v_clean_funds)
            AND f0.system_purpose IS NULL
          ORDER BY f0.id
-           FOR SHARE
       ) AS f;
     IF v_found_funds <> pg_catalog.cardinality(v_clean_funds) THEN
       SELECT u.f_id
@@ -780,12 +779,6 @@ BEGIN
      WHERE f_id IS NOT NULL;
 
     IF p_navigation_doc_id IS NOT NULL THEN
-      PERFORM f.id
-        FROM public.funds AS f
-       WHERE f.tenant_id = v_ctx.tenant_id
-         AND f.id = ANY (v_clean_page_funds || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[]))
-       ORDER BY f.id
-         FOR SHARE;
       PERFORM p.id
         FROM public.parties AS p
        WHERE p.tenant_id = v_ctx.tenant_id
@@ -1089,17 +1082,27 @@ BEGIN
       FROM pg_catalog.unnest(v_fund_ids) AS u(f_id)
      WHERE f_id IS NOT NULL;
 
-    IF v_intent.navigation_doc_id IS NOT NULL THEN
-      v_nav_worker_ids := COALESCE(v_intent.navigation_referenced_worker_ids, '{}'::UUID[])
-        || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[]);
-      v_nav_fund_ids := COALESCE(v_intent.navigation_referenced_fund_ids, '{}'::UUID[])
-        || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[]);
+    v_nav_worker_ids := CASE
+      WHEN v_intent.navigation_doc_id IS NOT NULL
+        THEN COALESCE(v_intent.navigation_referenced_worker_ids, '{}'::UUID[])
+          || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[])
+      ELSE '{}'::UUID[]
+    END;
+    v_nav_fund_ids := CASE
+      WHEN v_intent.navigation_doc_id IS NOT NULL
+        THEN COALESCE(v_intent.navigation_referenced_fund_ids, '{}'::UUID[])
+          || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
+      ELSE '{}'::UUID[]
+    END;
+    IF pg_catalog.cardinality(v_clean_page_funds || v_nav_fund_ids) > 0 THEN
       PERFORM f.id
         FROM public.funds AS f
        WHERE f.tenant_id = p_tenant_id
          AND f.id = ANY (v_clean_page_funds || v_nav_fund_ids)
        ORDER BY f.id
          FOR SHARE;
+    END IF;
+    IF v_intent.navigation_doc_id IS NOT NULL THEN
       PERFORM p.id
         FROM public.parties AS p
        WHERE p.tenant_id = p_tenant_id
@@ -1179,6 +1182,16 @@ BEGIN
         || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
       ) AS u(f_id)
      WHERE f_id IS NOT NULL;
+
+    IF v_intent.page_doc_id IS NULL AND pg_catalog.cardinality(v_nav_clean_funds) > 0 THEN
+      PERFORM f.id
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.id = ANY (v_nav_clean_funds)
+       ORDER BY f.id
+         FOR SHARE;
+    END IF;
+
     v_nav_checked_workers := private.check_publish_worker_safety(
       p_tenant_id,
       v_nav_worker_ids,

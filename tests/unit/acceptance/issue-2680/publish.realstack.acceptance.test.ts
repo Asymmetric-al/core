@@ -1351,13 +1351,26 @@ describe.skipIf(!ADMIN_URL)(
       expect(navDnpReq.ok).toBe(false);
       expect(navDnpReq.code).toBe("42501");
 
+      const r1PartyUnrev = randomUUID();
+      const r1WorkerUnrev = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'R1 Unreviewed Worker', 'standard', 'unreviewed_default', false)`,
+        [r1PartyUnrev, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $4)`,
+        [r1WorkerUnrev, id.TA, r1PartyUnrev, id.TA],
+      );
+
       const navUnrev = serializeNavigationForPublish(
         {
           label: "Menu Unreviewed",
           items: [
             {
               label: "Support Unreviewed",
-              href: `https://org-a.example/checkout?missionary_id=${workerUnreviewed}`,
+              href: `https://org-a.example/checkout?missionary_id=${r1WorkerUnrev}`,
               openInNewTab: false,
             },
           ],
@@ -1368,7 +1381,7 @@ describe.skipIf(!ADMIN_URL)(
         referencedWorkerIds: string[];
         referencedFundIds: string[];
       };
-      expect(navUnrev.referencedWorkerIds).toEqual([workerUnreviewed]);
+      expect(navUnrev.referencedWorkerIds).toEqual([r1WorkerUnrev]);
       const navUnrevReq = await runAs(
         dev,
         requestPublishSql({
@@ -1537,7 +1550,7 @@ describe.skipIf(!ADMIN_URL)(
         const navUpdatedAt = "2026-12-01T10:15:00Z";
         await db.query(
           `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
-           values ($1, $2, $3, 'standard', 'confirmed', false)`,
+           values ($1, $2, $3, 'standard', 'manual', false)`,
           [pId, id.TA, `R1 Worker ${shape.name}`],
         );
         await db.query(
@@ -1640,7 +1653,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("begin");
         try {
           await db.query(
-            "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+            "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
             [pId],
           );
           const inTxHead = await db.query(
@@ -1665,7 +1678,7 @@ describe.skipIf(!ADMIN_URL)(
         const workerId = randomUUID();
         await db.query(
           `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
-           values ($1, $2, $3, 'standard', 'confirmed', false)`,
+           values ($1, $2, $3, 'standard', 'manual', false)`,
           [partyId, id.TA, label],
         );
         await db.query(
@@ -1787,7 +1800,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await assertRemainsLiveOnNegatives(hrWorker.partyId, hrDoc, "high_risk");
       await db.query(
-        "update public.parties set security_level = 'high_risk', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = $1",
         [hrWorker.partyId],
       );
       expect(
@@ -1801,7 +1814,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const restrictedToHrWorker = await makeWorker("R3 RestrictedToHR Worker");
       await db.query(
-        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [restrictedToHrWorker.partyId],
       );
       const r2hrDoc = await publishPage({
@@ -1811,7 +1824,7 @@ describe.skipIf(!ADMIN_URL)(
         reach: "link_only",
       });
       await db.query(
-        "update public.parties set security_level = 'high_risk', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = $1",
         [restrictedToHrWorker.partyId],
       );
       expect(
@@ -1841,7 +1854,7 @@ describe.skipIf(!ADMIN_URL)(
         "project",
       );
       await db.query(
-        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [projWorker.partyId],
       );
       expect(
@@ -1865,7 +1878,7 @@ describe.skipIf(!ADMIN_URL)(
         "block_worker",
       );
       await db.query(
-        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [blockWorker.partyId],
       );
       expect(
@@ -1913,7 +1926,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(navFul.ok, navFul.message).toBe(true);
       await assertRemainsLiveOnNegatives(navWorker.partyId, navDocId, "nav");
       await db.query(
-        "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [navWorker.partyId],
       );
       expect(
@@ -1965,7 +1978,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
          values ($1, $2, $3, $4)`,
-        [id.TA, r6MinistryContained, id.mM, id.UM],
+        [id.TA, r6MinistryContained, id.MA, id.UM],
       );
 
       for (const target of [r6Contained, r6MinistryContained]) {

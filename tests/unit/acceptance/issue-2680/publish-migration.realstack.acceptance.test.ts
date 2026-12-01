@@ -131,8 +131,8 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(
         `insert into public.media_assets
-           (id, tenant_id, status, mime_type, content_hash, master_key, byte_size, width, height, uploaded_by)
-         values ($1, $2, 'ready', 'image/png', $3, $4, 128, 10, 10, $5)`,
+           (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height, created_by)
+         values ($1, $2, 'ready', 128, 'image/png', 'image/png', $3, $4, 128, 10, 10, $5)`,
         [
           assetId,
           tenantId,
