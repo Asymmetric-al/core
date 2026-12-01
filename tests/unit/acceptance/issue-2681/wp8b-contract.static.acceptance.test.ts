@@ -251,19 +251,36 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     }
     return calls;
   }
-  const namesStatus = (call: string) =>
-    /[{,]\s*p_expected_status\s*[:,}]/.test(
-      call.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, ""),
-    );
+  const namesStatus = (call: string) => {
+    let top = call
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/[^\n]*/g, "")
+      .trim()
+      .slice(1, -1);
+    for (let before = ""; before !== top;) {
+      before = top;
+      top = top.replace(/\{[^{}]*\}|\[[^[\]]*\]|\([^()]*\)/g, "");
+    }
+    return /(^|,)\s*p_expected_status\s*(:|,|$)/.test(top);
+  };
 
-  it("addendum C6 d: the scan reads each call's own argument object: a status named only in a comment or in a neighbouring call does not count, and a call that names it does", () => {
+  it("addendum C6 d: the scan reads each call's own top-level keys: a status named only in a comment, in a neighbouring call or inside a nested argument (addendum 2 F4) does not count, and a call that names it does", () => {
     const name = "replace_staged_gift_allocations";
     const inComment = `rpc("${name}", { p_tenant_id: t, p_staged_gift_id: g, p_allocations: a /* p_expected_status */ })`;
     const lineComment = `rpc("${name}", {\n  p_tenant_id: t,\n  // p_expected_status: s,\n  p_allocations: a,\n})`;
     const neighbour = `rpc("${name}", { p_tenant_id: t, p_allocations: a }); rpc("other_function", { p_expected_status: s });`;
     const variable = `rpc("${name}", args)`;
+    const nested = `rpc("${name}", { p_tenant_id: t, p_staged_gift_id: g, p_allocations: [{ fund: f, p_expected_status: s }] })`;
+    const nestedObject = `rpc("${name}", { p_tenant_id: t, p_allocations: { p_expected_status: s } })`;
     const good = `rpc("${name}", {\n  p_tenant_id: t,\n  p_staged_gift_id: g,\n  p_expected_status: s,\n  p_allocations: a,\n})`;
-    for (const bad of [inComment, lineComment, neighbour, variable]) {
+    for (const bad of [
+      inComment,
+      lineComment,
+      neighbour,
+      variable,
+      nested,
+      nestedObject,
+    ]) {
       const calls = callObjects(bad, name);
       expect(calls, bad).toHaveLength(1);
       expect(namesStatus(calls[0]!), bad).toBe(false);
