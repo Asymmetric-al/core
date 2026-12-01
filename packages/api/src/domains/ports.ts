@@ -420,7 +420,8 @@ export function createDefaultProbeTransportPort(
             const cert = socket?.getPeerCertificate?.();
             const tlsHostMatched =
               tlsValid &&
-              Boolean(cert && Object.keys(cert).length > 0) &&
+              cert !== undefined &&
+              Object.keys(cert).length > 0 &&
               tls.checkServerIdentity(host, cert) === undefined;
 
             if (!tlsValid || !tlsHostMatched) {
