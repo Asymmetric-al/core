@@ -19,6 +19,8 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
     if (
       entry.name === "node_modules" ||
       entry.name === ".next" ||
+      entry.name === ".eve" ||
+      entry.name === ".turbo" ||
       entry.name === "dist" ||
       entry.name === "build"
     ) {
