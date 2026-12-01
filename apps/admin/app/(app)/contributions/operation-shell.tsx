@@ -219,6 +219,7 @@ async function submitOperation(input: {
   reason: string | null;
   confirmationToken: string | null;
   expectedRevision: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   idempotencyKey: string;
   payload: Record<string, unknown>;
 }): Promise<ContributionActionResult> {
@@ -233,6 +234,9 @@ async function submitOperation(input: {
         reason: input.reason,
         confirmationToken: input.confirmationToken,
         expectedRevision: input.expectedRevision,
+        ...(input.expectedStagedGiftUpdatedAt !== undefined
+          ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
+          : {}),
         idempotencyKey: input.idempotencyKey,
         payload: input.payload,
       }),
@@ -1947,6 +1951,9 @@ function useContributionOperationSession({
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
+  const [draftStagedGiftUpdatedAt, setDraftStagedGiftUpdatedAt] = useState<
+    string | null
+  >(null);
   const [amountPrefillKey, setAmountPrefillKey] = useState<string | null>(null);
   // Reason and confirmation errors wait until the staffer has visited the
   // field: a fresh form is not a mistake. The submit stays disabled either
@@ -1967,6 +1974,7 @@ function useContributionOperationSession({
     setDelivery(null);
     setIdempotencyKey(crypto.randomUUID());
     setDraftRevision(null);
+    setDraftStagedGiftUpdatedAt(null);
     // Re-arm the refund amount prefill so a reload after a stale draft
     // repopulates the amount from the refreshed detail.
     setAmountPrefillKey(null);
@@ -1994,6 +2002,9 @@ function useContributionOperationSession({
   } = resolveOperationLoadState(detailQuery, donationId, draftRevision, phase);
   const captureDraftRevision = () => {
     setDraftRevision((current) => current ?? detail?.revision ?? null);
+    setDraftStagedGiftUpdatedAt(
+      (current) => current ?? detail?.stagedGift?.updatedAt ?? null,
+    );
   };
   // Pin the revision the staffer is acting on as soon as detail is ready.
   // Input-free operations (send receipt, retry) never touch a field, so
@@ -2003,6 +2014,7 @@ function useContributionOperationSession({
   // once per draft.
   if (nextOpenKey && latestRevision !== null && draftRevision === null) {
     setDraftRevision(latestRevision);
+    setDraftStagedGiftUpdatedAt(detail?.stagedGift?.updatedAt ?? null);
   }
   const isRefundOperation = operation?.actionType === "refund";
   // The refundable basis is the ORIGINAL charged amount (what the provider
@@ -2141,6 +2153,14 @@ function useContributionOperationSession({
           ? idempotencyKey
           : null,
         expectedRevision: draftRevision ?? detail.revision,
+        ...(draftStagedGiftUpdatedAt || detail.stagedGift?.updatedAt
+          ? {
+              expectedStagedGiftUpdatedAt:
+                draftStagedGiftUpdatedAt ??
+                detail.stagedGift?.updatedAt ??
+                null,
+            }
+          : {}),
         idempotencyKey,
         payload: receiptDeliverySelection
           ? { ...payload, receiptDelivery: receiptDeliverySelection }

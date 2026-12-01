@@ -45,6 +45,7 @@ vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
 }));
 
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
+import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import {
@@ -491,7 +492,9 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         },
         sourceSurface: "contribution_hub",
         contributionId: DONATION_ID,
-        command: { type: "donor_relink", donorId: NEW_DONOR_ID },
+        command: parseContributionCommand("donor_relink", {
+          donorId: NEW_DONOR_ID,
+        }),
         reason: "Merged duplicate donor",
         confirmationToken: "confirm-relink",
         expectedRevision: "stale-revision-from-page",

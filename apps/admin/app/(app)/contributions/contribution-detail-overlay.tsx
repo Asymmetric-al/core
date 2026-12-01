@@ -1,6 +1,9 @@
 "use client";
 
-import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  isStaleContributionErrorMessage,
+  OPERATION_DEFINITIONS,
+} from "@asym/api/admin/contribution-operations/catalog";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -39,6 +42,7 @@ async function postContributionOperation(input: {
    * data.
    */
   expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
 }) {
   const response = await ownApiFetch(
     "/api/admin/contribution-operations/actions",
@@ -47,6 +51,7 @@ async function postContributionOperation(input: {
         actionType: input.actionType,
         contributionId: input.contributionId,
         expectedRevision: input.expectedRevision ?? null,
+        expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt ?? null,
         payload: input.payload ?? {},
         sourceSurface: input.sourceSurface,
         stagedGiftId: input.stagedGiftId,
@@ -208,11 +213,13 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
 function useContributionDetailOverlayActions({
   sourceSurface,
   detailRevision,
+  detailStagedGiftUpdatedAt,
   donationId,
   onActionSuccess,
 }: {
   sourceSurface: ContributionSourceSurface;
   detailRevision: string | null | undefined;
+  detailStagedGiftUpdatedAt: string | null | undefined;
   donationId: string | null;
   onActionSuccess?: () => void;
 }) {
@@ -226,7 +233,7 @@ function useContributionDetailOverlayActions({
   const recoverFromStaleSave = (error: unknown) => {
     if (
       error instanceof Error &&
-      /changed since you loaded/i.test(error.message) &&
+      isStaleContributionErrorMessage(error.message) &&
       donationId
     ) {
       void queryClient.invalidateQueries({
@@ -243,6 +250,7 @@ function useContributionDetailOverlayActions({
         ...input,
         actionType: "approve_staged_gift",
         expectedRevision: detailRevision ?? null,
+        expectedStagedGiftUpdatedAt: detailStagedGiftUpdatedAt ?? null,
         sourceSurface,
       }),
     onError(error) {
@@ -333,6 +341,7 @@ export function ContributionDetailOverlay({
     useContributionDetailOverlayActions({
       sourceSurface,
       detailRevision: detailQuery.data?.revision,
+      detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
       donationId,
       onActionSuccess,
     });
@@ -371,6 +380,8 @@ export function ContributionDetailOverlay({
         crmPostState={detailQuery.data?.crm ?? null}
         recurring={detailQuery.data?.recurring}
         correctionRequests={detailQuery.data?.correctionRequests}
+        detailRevision={detailQuery.data?.revision ?? null}
+        stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}

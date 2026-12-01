@@ -1,4 +1,7 @@
-import { contributionActionTitle } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  contributionActionTitle,
+  isStaleContributionErrorMessage,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   CONTRIBUTION_ACTION_TYPES,
   type ContributionActionType,
@@ -81,6 +84,8 @@ async function postCorrectionRequestDecision(input: {
   requestId: string;
   decision: "approve" | "reject";
   reason: string | null;
+  expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   /** Null means the approver kept the requester's proposal. */
   receiptDelivery: ReceiptDeliveryProposal | null;
 }): Promise<CorrectionDecisionSuccess> {
@@ -92,6 +97,12 @@ async function postCorrectionRequestDecision(input: {
       body: JSON.stringify({
         decision: input.decision,
         reason: input.reason,
+        ...(input.expectedRevision !== undefined
+          ? { expectedRevision: input.expectedRevision }
+          : {}),
+        ...(input.expectedStagedGiftUpdatedAt !== undefined
+          ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
+          : {}),
         receiptDelivery: input.receiptDelivery,
       }),
       headers: { "content-type": "application/json" },
@@ -155,10 +166,14 @@ export interface CorrectionChangeLine {
 
 export function CorrectionApprovalPanel({
   correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: {
   correctionRequests: ContributionCorrectionRequestView[];
+  detailRevision?: string | null;
+  stagedGiftUpdatedAt?: string | null;
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
   onDecided?: () => void;
 }) {
@@ -200,6 +215,8 @@ export function CorrectionApprovalPanel({
         <CorrectionApprovalRequestCard
           key={request.id}
           request={request}
+          detailRevision={detailRevision}
+          stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery ?? null}
           onDecided={(outcome) => {
             setDecidedOutcomes((previous) => ({
@@ -219,10 +236,14 @@ export function CorrectionApprovalPanel({
 
 function CorrectionApprovalRequestCard({
   request,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: {
   request: ContributionCorrectionRequestView;
+  detailRevision?: string | null;
+  stagedGiftUpdatedAt?: string | null;
   receiptDelivery: ContributionReceiptDeliveryContext | null;
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
@@ -259,6 +280,12 @@ function CorrectionApprovalRequestCard({
           ? error.message
           : "The correction decision failed.",
       );
+      if (
+        error instanceof Error &&
+        isStaleContributionErrorMessage(error.message)
+      ) {
+        void invalidateContributionOperationQueries(queryClient);
+      }
     },
     async onSuccess(outcome) {
       toast.success(
@@ -317,6 +344,12 @@ function CorrectionApprovalRequestCard({
       requestId: request.id,
       decision,
       reason: decisionReason.trim() || null,
+      ...(decision === "approve" && detailRevision !== undefined
+        ? { expectedRevision: detailRevision }
+        : {}),
+      ...(decision === "approve" && stagedGiftUpdatedAt !== undefined
+        ? { expectedStagedGiftUpdatedAt: stagedGiftUpdatedAt }
+        : {}),
       receiptDelivery:
         decision === "approve" && changedFromProposal ? selection : null,
     });

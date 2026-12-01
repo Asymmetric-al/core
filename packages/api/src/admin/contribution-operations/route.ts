@@ -87,6 +87,7 @@ export const actionRequestSchema = z.object({
   reason: z.string().max(1000).nullable().optional(),
   confirmationToken: z.string().max(200).nullable().optional(),
   expectedRevision: z.string().max(200).nullable().optional(),
+  expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
   idempotencyKey: z.string().max(200).nullable().optional(),
   payload: z.record(z.string(), z.unknown()).default({}),
 });
@@ -262,6 +263,7 @@ export const POST = withPlatformOperation(
         reason: body.reason ?? null,
         confirmationToken: body.confirmationToken ?? null,
         expectedRevision: body.expectedRevision ?? null,
+        expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
         idempotencyKey: body.idempotencyKey ?? null,
         dependencies: createContributionActionDependencies(supabaseAdmin, {
           sessionClient: callerSession.sessionClient,
@@ -300,6 +302,8 @@ export const POST = withPlatformOperation(
 export const decisionRequestSchema = z.object({
   decision: z.enum(["approve", "reject"]),
   reason: z.string().max(1000).nullable().optional(),
+  expectedRevision: z.string().max(200).nullable().optional(),
+  expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
   receiptDelivery: z
     .object({
       choice: z.enum(["email", "pdf", "defer"]),
@@ -348,6 +352,8 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
         requestId: correctionRequestId,
         decision: body.decision,
         reason: body.reason ?? null,
+        expectedRevision: body.expectedRevision ?? null,
+        expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
         receiptDelivery: body.receiptDelivery ?? null,
         deciderProfileId: auth.profileId,
         deciderCapabilities: viewerCapabilities,

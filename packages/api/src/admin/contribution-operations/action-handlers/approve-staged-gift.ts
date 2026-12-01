@@ -38,6 +38,9 @@ export async function executeApproveStagedGift<TContribution>(
     stagedGiftId,
     actorProfileId: input.actorProfileId,
     note: input.reason ?? null,
+    ...(input.expectedStagedGiftUpdatedAt !== undefined
+      ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
+      : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   });
   const auditEventId = await appendAuditEvent(

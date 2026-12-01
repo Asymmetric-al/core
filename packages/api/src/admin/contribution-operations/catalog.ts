@@ -295,3 +295,212 @@ export function getContributionReceiptSendBlock(input: {
 
   return null;
 }
+
+export interface PostingCommandRefusalDescriptor {
+  status: number;
+  message: string;
+  stale: boolean;
+}
+
+export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
+  Record<string, PostingCommandRefusalDescriptor>
+> = {
+  staged_gift_stale_revision: {
+    status: 409,
+    message:
+      "Another person changed this gift since you loaded it. Reload the latest detail, review the changes, and try again.",
+    stale: true,
+  },
+  staged_gift_already_posted: {
+    status: 409,
+    message:
+      "Another person already posted this gift. Refresh the detail to view the posted gift.",
+    stale: true,
+  },
+  staged_gift_not_relinkable: {
+    status: 409,
+    message:
+      "This gift can no longer be relinked in its current state. Reload the latest detail to review its status.",
+    stale: true,
+  },
+  staged_gift_refunded_or_closed: {
+    status: 409,
+    message:
+      "This gift has already been refunded, voided, or closed. Reload the latest detail to review its current status.",
+    stale: true,
+  },
+  staged_gift_held: {
+    status: 409,
+    message:
+      "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
+    stale: false,
+  },
+  staged_gift_donor_required: {
+    status: 409,
+    message:
+      "This gift needs a linked donor before it can be posted. Link a donor first, then approve and post.",
+    stale: false,
+  },
+  staged_gift_unpaid: {
+    status: 409,
+    message:
+      "This gift is not paid yet, so it cannot be posted. Wait for payment to settle before approving.",
+    stale: false,
+  },
+  staged_gift_refund_reserved: {
+    status: 409,
+    message:
+      "A refund is in progress for this gift, so it cannot be posted. Wait for the refund to finish before taking action.",
+    stale: false,
+  },
+  staged_gift_deferred_event: {
+    status: 409,
+    message:
+      "A reversing payment event or open payment task is still pending on this gift. Resolve it before approving and posting.",
+    stale: false,
+  },
+  staged_gift_allocations_unbalanced: {
+    status: 409,
+    message:
+      "The gift's line amounts do not add up to the payment amount. Correct the line breakdown before approving and posting.",
+    stale: false,
+  },
+  legacy_staged_gift_refused: {
+    status: 409,
+    message:
+      "This gift uses the older intake format and cannot be updated with line-based posting commands. Use the legacy contribution controls instead.",
+    stale: false,
+  },
+  approve_idempotency_key_conflict: {
+    status: 409,
+    message:
+      "That approval request key was already used for a different gift. Reload the gift detail and submit a fresh approval.",
+    stale: false,
+  },
+  read_committed_required: {
+    status: 409,
+    message:
+      "This action could not run because the database transaction used an unsupported isolation level. Try again.",
+    stale: false,
+  },
+  staged_gift_not_found: {
+    status: 404,
+    message:
+      "This staged gift could not be found in your organization. Reload the list and try again.",
+    stale: false,
+  },
+  donor_not_found: {
+    status: 404,
+    message:
+      "The selected donor could not be found in your organization. Choose another donor and try again.",
+    stale: false,
+  },
+  legal_entity_not_found: {
+    status: 404,
+    message:
+      "This organization does not have an active legal entity configured for posting. Configure a legal entity in settings before posting.",
+    stale: false,
+  },
+  staged_gift_approve_reason_invalid: {
+    status: 400,
+    message:
+      "Enter an approval note between 3 and 500 characters before posting.",
+    stale: false,
+  },
+  staged_gift_relink_reason_invalid: {
+    status: 400,
+    message:
+      "Enter a relink reason between 3 and 500 characters before saving.",
+    stale: false,
+  },
+  staged_gift_approve_input_invalid: {
+    status: 400,
+    message:
+      "Required approval details are missing. Reload the gift detail and try again.",
+    stale: false,
+  },
+  staged_gift_relink_input_invalid: {
+    status: 400,
+    message:
+      "Required donor relink details are missing. Reload the gift detail and try again.",
+    stale: false,
+  },
+};
+
+const POSTING_AUTHORITY_REFUSAL_MESSAGE =
+  "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.";
+
+export function describePostingCommandRefusal(
+  error: { code?: string; message: string },
+  fallback: string,
+): PostingCommandRefusalDescriptor {
+  const key = error.message.trim();
+  const known = POSTING_COMMAND_REFUSAL_MAP[key];
+  if (known) {
+    return known;
+  }
+  if (error.code === "42501" || key.startsWith("tenant_guard:")) {
+    return {
+      status: 403,
+      message: POSTING_AUTHORITY_REFUSAL_MESSAGE,
+      stale: false,
+    };
+  }
+  if (error.code === "P0002") {
+    return {
+      status: 404,
+      message:
+        "The requested gift or linked record could not be found. Reload the page and try again.",
+      stale: false,
+    };
+  }
+  if (
+    error.code === "22023" ||
+    error.code === "22P02" ||
+    error.code === "22007" ||
+    error.code === "22008" ||
+    error.code === "22004"
+  ) {
+    return {
+      status: 400,
+      message:
+        "The submitted gift details are not valid. Reload the gift detail and try again.",
+      stale: false,
+    };
+  }
+  if (
+    error.code === "40001" ||
+    error.code === "23505" ||
+    error.code === "23514" ||
+    error.code === "55000"
+  ) {
+    return {
+      status: 409,
+      message:
+        "This gift could not be updated in its current state. Reload the latest detail and try again.",
+      stale: error.code === "40001",
+    };
+  }
+  return {
+    status: 500,
+    message: fallback,
+    stale: false,
+  };
+}
+
+const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set(
+  Object.values(POSTING_COMMAND_REFUSAL_MAP)
+    .filter((entry) => entry.stale)
+    .map((entry) => entry.message),
+);
+
+export function isStaleContributionErrorMessage(message: string): boolean {
+  return (
+    /changed since you loaded/i.test(message) ||
+    /another person changed this gift/i.test(message) ||
+    /another person already posted this gift/i.test(message) ||
+    /can no longer be relinked/i.test(message) ||
+    /already been refunded, voided, or closed/i.test(message) ||
+    STALE_POSTING_REFUSAL_MESSAGES.has(message)
+  );
+}

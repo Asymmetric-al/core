@@ -170,6 +170,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     stagedGiftId: string;
     actorProfileId: string | null;
     note?: string | null;
+    expectedStagedGiftUpdatedAt?: string | null;
     idempotencyKey?: string | null;
   }) => Promise<unknown>;
   retryStagedGift?: (input: {
@@ -197,6 +198,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     contributionId: string;
     donorId: string;
     expectedRevision?: string | null;
+    expectedStagedGiftUpdatedAt?: string | null;
     idempotencyKey: string;
     reason?: string | null;
     stagedGiftId?: string | null;
@@ -334,6 +336,7 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * Stale saves are rejected server-side with a recovery path (ADR-CD-022).
    */
   expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   /** Caller idempotency key so retried saves cannot double-apply. */
   idempotencyKey?: string | null;
   organizationSettings?: ContributionOperationOrganizationSettings;

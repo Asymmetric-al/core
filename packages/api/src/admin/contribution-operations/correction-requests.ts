@@ -248,6 +248,8 @@ export interface DecideCorrectionRequestInput {
   deciderCapabilities: string[];
   dependencies: ContributionActionDependencies;
   policy?: CorrectionApprovalPolicy;
+  expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   /**
    * Approver's updated receipt delivery choice (ADR-CD-030). When omitted,
    * the requester's proposal stands; when provided, it overrides and the
@@ -438,13 +440,8 @@ export async function decideContributionCorrectionRequest(
     command: parseContributionCommand(request.actionType, applicationPayload),
     reason: request.reason,
     confirmationToken: `correction-request/${request.id}`,
-    // The stored pre-request expectedRevision is stale by construction:
-    // creating the request inserts a request row and an audit event, both of
-    // which change the detail revision fingerprint, so replaying it at apply
-    // time would 409 every approval. Concurrency protection here is the
-    // pending-status compare-and-set in recordDecision plus the approver's
-    // review of current state (#265).
-    expectedRevision: null,
+    expectedRevision: input.expectedRevision ?? null,
+    expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt ?? null,
     idempotencyKey: `correction-request-apply/${input.tenantId}/${request.id}`,
     dependencies: {
       ...input.dependencies,

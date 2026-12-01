@@ -348,6 +348,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       stagedGiftId: STAGED_GIFT_ID,
       actorProfileId: PROFILE_ID,
       note: "Verified split lines",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
       idempotencyKey: IDEMPOTENCY_KEY,
     });
     expect(rpc).toHaveBeenNthCalledWith(1, "approve_and_post_staged_gift", {
@@ -365,14 +366,20 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         stagedGiftId: STAGED_GIFT_ID,
         actorProfileId: PROFILE_ID,
         note: "Held gift attempt",
+        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
         idempotencyKey: IDEMPOTENCY_KEY,
       }),
-    ).rejects.toMatchObject({ status: 409, message: "staged_gift_held" });
+    ).rejects.toMatchObject({
+      status: 409,
+      message:
+        "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
+    });
 
     const relinkResult = await withSession.relinkDonor!({
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
       donorId: NEW_DONOR_ID,
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
       idempotencyKey: "relink-key",
       reason: "Merged duplicate donor record",
     });
@@ -393,10 +400,15 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         tenantId: TENANT_ID,
         contributionId: DONATION_ID,
         donorId: NEW_DONOR_ID,
+        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
         idempotencyKey: "relink-key-2",
         reason: "Unauthorized relink attempt",
       }),
-    ).rejects.toMatchObject({ status: 403, message: "forbidden" });
+    ).rejects.toMatchObject({
+      status: 403,
+      message:
+        "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
+    });
   });
 
   it("refuses approve_staged_gift and donor_relink with 401 SESSION_REQUIRED when the request carries no Supabase session", async () => {
@@ -462,6 +474,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
             stagedGiftId: STAGED_GIFT_ID,
             actionType: "approve_staged_gift",
             sourceSurface: "contribution_hub",
+            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
             idempotencyKey: IDEMPOTENCY_KEY,
             reason: "Checked allocations",
             payload: {},
@@ -509,6 +522,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
             contributionId: DONATION_ID,
             actionType: "donor_relink",
             sourceSurface: "contribution_hub",
+            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
             reason: "Merged duplicate donor",
             confirmationToken: "confirm-relink",
             payload: { donorId: NEW_DONOR_ID },

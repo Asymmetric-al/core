@@ -90,6 +90,7 @@ export interface ContributionDetailInput {
     crmPostStatus: string | null;
     reviewReason: string | null;
     twentyRecordId: string | null;
+    updatedAt?: string | null;
     holds?: GiftHold[];
   } | null;
   auditEvents?: Array<{
@@ -435,6 +436,7 @@ function buildContributionRevision(input: {
           crmPostStatus: input.stagedGift.crmPostStatus,
           reviewReason: input.stagedGift.reviewReason,
           twentyRecordId: input.stagedGift.twentyRecordId,
+          updatedAt: input.stagedGift.updatedAt ?? null,
         }
       : null,
     crmLinks: [...input.crmLinks]

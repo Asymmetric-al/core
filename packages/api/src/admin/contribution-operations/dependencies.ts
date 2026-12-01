@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { ensureCorrectionApprovalWorkflow } from "./approval-notifications";
+import { describePostingCommandRefusal } from "./catalog";
 import { createContributionCorrectionRequestInSupabase } from "./correction-requests";
 import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
 import {
@@ -37,34 +38,12 @@ interface PostingSessionRpcClient {
   ): Promise<{ data: Record<string, unknown> | null; error: RpcQueryError }>;
 }
 
-function mapPostingRpcStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
-  if (code === "P0002") return 404;
-  if (
-    code === "22023" ||
-    code === "22P02" ||
-    code === "22007" ||
-    code === "22008"
-  ) {
-    return 400;
-  }
-  if (
-    code === "40001" ||
-    code === "23505" ||
-    code === "23514" ||
-    code === "55000"
-  ) {
-    return 409;
-  }
-  return 500;
-}
-
 function throwPostingRpcError(
   error: { code?: string; message: string },
   fallback: string,
 ): never {
-  const status = mapPostingRpcStatus(error.code);
-  throw new ApiHttpError(status, status >= 500 ? fallback : error.message);
+  const described = describePostingCommandRefusal(error, fallback);
+  throw new ApiHttpError(described.status, described.message);
 }
 
 function normalizeApproveIdempotencyKey(
@@ -85,15 +64,15 @@ function normalizeApproveIdempotencyKey(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-async function loadStagedGiftForPostingCommand(input: {
+async function loadStagedGiftIdentityForRelink(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   contributionId: string;
   stagedGiftId?: string | null;
-}): Promise<{ id: string; donorId: string | null; updatedAt: string }> {
+}): Promise<{ id: string; donorId: string | null }> {
   let query = input.supabaseAdmin
     .from("staged_gifts")
-    .select("id, donor_id, updated_at")
+    .select("id, donor_id")
     .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.contributionId);
   if (input.stagedGiftId) {
@@ -105,14 +84,15 @@ async function loadStagedGiftForPostingCommand(input: {
   }
   const row = isRecord(data) ? data : null;
   const id = asString(row?.id);
-  const updatedAt = asString(row?.updated_at);
-  if (!id || !updatedAt) {
-    throw new ApiHttpError(404, "Staged gift not found for contribution.");
+  if (!id) {
+    throw new ApiHttpError(
+      404,
+      "This staged gift could not be found in your organization. Reload the list and try again.",
+    );
   }
   return {
     id,
     donorId: asString(row?.donor_id),
-    updatedAt,
   };
 }
 
@@ -135,17 +115,18 @@ export function createContributionActionDependencies(
       ? {
           approveStagedGift: async ({
             tenantId,
-            contributionId,
             stagedGiftId,
             note,
+            expectedStagedGiftUpdatedAt,
             idempotencyKey,
           }) => {
-            const staged = await loadStagedGiftForPostingCommand({
-              supabaseAdmin,
-              tenantId,
-              contributionId,
-              stagedGiftId,
-            });
+            const expectedUpdatedAt = expectedStagedGiftUpdatedAt?.trim() ?? "";
+            if (!expectedUpdatedAt) {
+              throw new ApiHttpError(
+                400,
+                "Required approval details are missing. Reload the gift detail and try again.",
+              );
+            }
             const trimmedNote = note?.trim() ?? "";
             const reason =
               trimmedNote.length > 0 ? trimmedNote : DEFAULT_APPROVAL_REASON;
@@ -153,12 +134,12 @@ export function createContributionActionDependencies(
               "approve_and_post_staged_gift",
               {
                 p_tenant_id: tenantId,
-                p_staged_gift_id: staged.id,
-                p_expected_updated_at: staged.updatedAt,
+                p_staged_gift_id: stagedGiftId,
+                p_expected_updated_at: expectedUpdatedAt,
                 p_idempotency_key: normalizeApproveIdempotencyKey(
                   idempotencyKey,
                   tenantId,
-                  staged.id,
+                  stagedGiftId,
                 ),
                 p_reason: reason,
               },
@@ -177,8 +158,16 @@ export function createContributionActionDependencies(
             donorId,
             reason,
             stagedGiftId,
+            expectedStagedGiftUpdatedAt,
           }) => {
-            const staged = await loadStagedGiftForPostingCommand({
+            const expectedUpdatedAt = expectedStagedGiftUpdatedAt?.trim() ?? "";
+            if (!expectedUpdatedAt) {
+              throw new ApiHttpError(
+                400,
+                "Required donor relink details are missing. Reload the gift detail and try again.",
+              );
+            }
+            const staged = await loadStagedGiftIdentityForRelink({
               supabaseAdmin,
               tenantId,
               contributionId,
@@ -188,14 +177,14 @@ export function createContributionActionDependencies(
             if (trimmedReason.length < 3 || trimmedReason.length > 500) {
               throw new ApiHttpError(
                 400,
-                "A reason of 3 to 500 characters is required.",
+                "Enter a relink reason between 3 and 500 characters before saving.",
               );
             }
             const { error } = await sessionRpc.rpc("relink_staged_gift_donor", {
               p_tenant_id: tenantId,
               p_staged_gift_id: staged.id,
               p_donor_id: donorId,
-              p_expected_updated_at: staged.updatedAt,
+              p_expected_updated_at: expectedUpdatedAt,
               p_reason: trimmedReason,
             });
             if (error) {

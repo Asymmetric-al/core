@@ -339,6 +339,8 @@ interface ContributionDetailSheetProps {
    * can decide render an inline approval panel.
    */
   correctionRequests?: ContributionCorrectionRequestView[];
+  detailRevision?: string | null;
+  stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
   /** Called after a correction request decision succeeds. */
@@ -539,6 +541,8 @@ export function ContributionDetailSheet({
   onRetryCrmPost,
   recurring,
   correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: ContributionDetailSheetProps) {
@@ -673,6 +677,8 @@ export function ContributionDetailSheet({
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
           correctionRequests={correctionRequests}
+          detailRevision={detailRevision}
+          stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery}
           onDecided={onDecided}
         />
@@ -1623,10 +1629,14 @@ function ReceiptAction({
 
 function ContributionCorrectionSection({
   correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: {
   correctionRequests: ContributionDetailSheetProps["correctionRequests"];
+  detailRevision: ContributionDetailSheetProps["detailRevision"];
+  stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
   receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
   onDecided: ContributionDetailSheetProps["onDecided"];
 }) {
@@ -1635,6 +1645,8 @@ function ContributionCorrectionSection({
     correctionRequests.length > 0 && (
       <CorrectionApprovalPanel
         correctionRequests={correctionRequests}
+        detailRevision={detailRevision}
+        stagedGiftUpdatedAt={stagedGiftUpdatedAt}
         receiptDelivery={receiptDelivery}
         onDecided={onDecided}
       />

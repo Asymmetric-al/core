@@ -454,7 +454,7 @@ async function loadContributionOperationDetail(input: {
     input.supabaseAdmin
       .from("staged_gifts")
       .select(
-        "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id",
+        "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id, updated_at",
       )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
@@ -601,6 +601,7 @@ async function loadContributionOperationDetail(input: {
         crmPostStatus: asString(stagedGiftResult.data.crm_post_status),
         reviewReason: asString(stagedGiftResult.data.review_reason),
         twentyRecordId: asString(stagedGiftResult.data.twenty_record_id),
+        updatedAt: asString(stagedGiftResult.data.updated_at),
         holds:
           input.withHolds === false
             ? []
