@@ -293,8 +293,13 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
+  # Starts when the browser smoke has passed, not after migrate and smoke: it
+  # applies its own migrations and seed and starts its own servers, as
+  # test-e2e-smoke does. No gate on develop reads it; e2e-gate on production
+  # still needs it, and migrate and smoke stay required there in their own
+  # right.
   test-e2e:
-    needs: [smoke, test-e2e-smoke]
+    needs: [test-e2e-smoke]
     if: >-
       github.event_name != 'merge_group' &&
       (github.event_name != 'pull_request' ||
