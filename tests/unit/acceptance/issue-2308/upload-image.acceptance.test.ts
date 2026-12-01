@@ -9,6 +9,8 @@
  * boundary moves there; C1 refuses a request that carries no session at all,
  * as strictly as it refused one with no bearer; C3 checks the client is made
  * for the request itself under its resolved scope, where it checked the token.
+ * Fix round 1, R2: a request carries what a browser now sends, the
+ * session cookie alone; a bearer is sent only where a case names one.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -44,6 +46,7 @@ const handler = fileURLToPath(
   new URL("../../../../packages/api/src/upload/image.ts", import.meta.url),
 );
 const TOKEN = "acceptance-caller-token";
+const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const publicUrl = (key: string) => `https://storage.example/profiles/${key}`;
@@ -72,8 +75,8 @@ function request({
   file = image(),
   path = "avatars",
   bucket = "profiles",
-  token = TOKEN,
-  cookie = "",
+  token = null,
+  cookie = BROWSER_SESSION,
 }: {
   file?: File | null;
   path?: string;

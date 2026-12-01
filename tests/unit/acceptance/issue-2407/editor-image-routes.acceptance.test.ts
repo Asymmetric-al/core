@@ -14,6 +14,8 @@
  * request that carries no session at all, as strictly as it refused one with
  * no bearer; a stored image checks the client is made for the request itself
  * under its resolved scope, where it checked the token.
+ * Fix round 1, R2: a request carries what a browser now sends, the
+ * session cookie alone; a bearer is sent only where a case names one.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -51,6 +53,7 @@ type Mount = (typeof MOUNTS)[number];
 const route = (mount: Mount) =>
   `apps/${mount}/app/api/upload/editor-image/route.ts`;
 const TOKEN = "acceptance-caller-token";
+const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const UUID = "[a-f\\d]{8}(?:-[a-f\\d]{4}){3}-[a-f\\d]{12}";
@@ -118,7 +121,8 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
 function request({
   file = image() as File | null,
   purpose = "care-thread" as string | null,
-  token = TOKEN as string | null,
+  token = null as string | null,
+  cookie = BROWSER_SESSION,
   length = undefined as string | undefined,
 } = {}) {
   const form = new FormData();
@@ -133,7 +137,7 @@ function request({
     userId: "other-user",
   }))
     form.set(k, v);
-  const headers = new Headers();
+  const headers = new Headers(cookie ? { cookie } : {});
   if (token !== null) headers.set("authorization", `Bearer ${token}`);
   if (length !== undefined) headers.set("content-length", length);
   return new Request("http://localhost:4000/api/upload/editor-image", {
@@ -212,7 +216,7 @@ afterEach(() => {
 
 describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   it("#2407a criterion 12: a request with no session, neither a bearer nor the session cookie, returns 401 before auth or client lookup", async () => {
-    await rejected(mount, request({ token: null }), 401);
+    await rejected(mount, request({ token: null, cookie: "" }), 401);
     expect(h.auth).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
