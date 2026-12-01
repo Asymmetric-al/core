@@ -15,7 +15,10 @@ import {
   retrieveLiveChargeForRefund,
 } from "../../stripe/refunds";
 
-import type { ContributionProviderOutcome } from "./types";
+import type {
+  ContributionProviderOutcome,
+  CorrectionRequestApprovalContext,
+} from "./types";
 import type {
   StripeRefundOutcome,
   StripeRefundsApi,
@@ -67,6 +70,7 @@ export interface RefundContributionThroughStripeInput {
   confirmationToken: string;
   expectedRevision?: string | null;
   idempotencyKey: string;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   /** Test seam: builds the Stripe client for the resolved secret key. */
   createStripe?: (secretKey: string) => StripeRefundsApi;
 }
@@ -104,7 +108,7 @@ export function refuseRefundWithoutConnectedAccount(): never {
 
 export async function refundContributionThroughStripe(
   input: RefundContributionThroughStripeInput,
-): Promise<ContributionProviderOutcome> {
+): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> {
   let refundAttempt = await loadContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -113,7 +117,10 @@ export async function refundContributionThroughStripe(
     requestedAmount: input.amount,
   });
 
-  if (refundAttempt?.state === "finalized") {
+  if (
+    refundAttempt?.state === "finalized" &&
+    !input.correctionRequestApproval
+  ) {
     if (!refundAttempt.providerOutcome) {
       throw new Error(
         "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
@@ -184,6 +191,54 @@ export async function refundContributionThroughStripe(
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
   });
+
+  let decisionRecorded = false;
+  if (!refundAttempt || input.correctionRequestApproval) {
+    const claimed = await claimContributionRefundAttempt({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      donationId: input.contributionId,
+      requestedAmount: input.amount,
+      idempotencyKey: input.idempotencyKey,
+      correctionRequestApproval: input.correctionRequestApproval ?? null,
+    });
+    refundAttempt = claimed.attempt;
+    decisionRecorded = claimed.decisionRecorded;
+
+    if (refundAttempt.state === "finalized") {
+      if (!refundAttempt.providerOutcome) {
+        throw new Error(
+          "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
+        );
+      }
+      return {
+        ...refundAttempt.providerOutcome,
+        ...(decisionRecorded ? { decisionRecorded: true } : {}),
+      };
+    }
+  }
+
+  if (!refundAttempt) {
+    throw new Error(
+      "contribution_refund_attempt_claim_failed: claimed row was not returned",
+    );
+  }
+  const activeRefundAttempt = refundAttempt;
+
+  const finalizeAttempt = async (
+    providerOutcome: ContributionProviderOutcome,
+  ): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> => {
+    await finalizeContributionRefundAttempt({
+      supabaseAdmin: input.supabaseAdmin,
+      attempt: activeRefundAttempt,
+      providerOutcome,
+    });
+    return {
+      ...providerOutcome,
+      ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    };
+  };
+
   const buildStripeClient = input.createStripe ?? createStripeClient;
   const stripe: StripeRefundsApi = buildStripeClient(secretKey);
 
@@ -209,19 +264,19 @@ export async function refundContributionThroughStripe(
         // Nothing was created yet, so a same-key retry is doubly safe.
         throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
       }
-      return {
+      return finalizeAttempt({
         provider: "stripe",
         status: "failed",
         errorCode: described.errorCode,
         errorMessage: described.errorMessage,
-      };
+      });
     }
 
     if (liveCharge) {
       const providerRemainingCents =
         (liveCharge.amount ?? 0) - (liveCharge.amount_refunded ?? 0);
       if (input.amount > providerRemainingCents) {
-        return {
+        return finalizeAttempt({
           provider: "stripe",
           status: "failed",
           errorCode: "refund_exceeds_provider_remaining",
@@ -229,48 +284,10 @@ export async function refundContributionThroughStripe(
             providerRemainingCents,
             detail.amount.currency,
           )}. A refund may still be pending provider confirmation.`,
-        };
+        });
       }
     }
   }
-
-  if (!refundAttempt) {
-    const claimed = await claimContributionRefundAttempt({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      donationId: input.contributionId,
-      requestedAmount: input.amount,
-      idempotencyKey: input.idempotencyKey,
-    });
-    refundAttempt = claimed.attempt;
-
-    if (refundAttempt.state === "finalized") {
-      if (!refundAttempt.providerOutcome) {
-        throw new Error(
-          "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
-        );
-      }
-      return refundAttempt.providerOutcome;
-    }
-  }
-
-  if (!refundAttempt) {
-    throw new Error(
-      "contribution_refund_attempt_claim_failed: claimed row was not returned",
-    );
-  }
-  const activeRefundAttempt = refundAttempt;
-
-  const finalizeAttempt = async (
-    providerOutcome: ContributionProviderOutcome,
-  ): Promise<ContributionProviderOutcome> => {
-    await finalizeContributionRefundAttempt({
-      supabaseAdmin: input.supabaseAdmin,
-      attempt: activeRefundAttempt,
-      providerOutcome,
-    });
-    return providerOutcome;
-  };
 
   let refundResult: Awaited<ReturnType<typeof createStripeRefund>>;
   try {

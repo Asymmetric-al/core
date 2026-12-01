@@ -165,6 +165,77 @@ function makeAdminStub(options: {
     : null;
 
   const client = {
+    rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+      if (name === "apply_contribution_adjustment_locked") {
+        if (options.intakeFormat === "line_based") {
+          const posted =
+            options.stagedStatus === "posted" ||
+            options.hasPostedGiftRow === true;
+          return {
+            data: null,
+            error: {
+              code: "23514",
+              message: posted
+                ? "posted_gift_mutation_refused"
+                : "line_based_unposted_correction_refused",
+            },
+          };
+        }
+        adjustmentInserts.push(args);
+        return {
+          data: [
+            {
+              adjustment_id: "adj-r1-1",
+              reused: false,
+              existing_donation_id: args.p_donation_id,
+              existing_adjustment_type: args.p_adjustment_type,
+              existing_effective_values: args.p_effective_values,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
+      if (name === "claim_contribution_refund_attempt_locked") {
+        const posted =
+          options.intakeFormat === "line_based" &&
+          (options.stagedStatus === "posted" ||
+            options.hasPostedGiftRow === true);
+        if (posted) {
+          return {
+            data: null,
+            error: {
+              code: "23514",
+              message: "posted_gift_mutation_refused",
+            },
+          };
+        }
+        refundAttemptInserts.push(args);
+        return {
+          data: [
+            {
+              id: "attempt-r1-1",
+              tenant_id: args.p_tenant_id,
+              donation_id: args.p_donation_id,
+              idempotency_key: args.p_idempotency_key,
+              requested_amount: args.p_requested_amount,
+              state: "claimed",
+              provider_outcome: null,
+              provider_reference_id: null,
+              correction_id: null,
+              claimed_at: "2026-12-01T00:10:00.000Z",
+              finalized_at: null,
+              created_at: "2026-12-01T00:10:00.000Z",
+              updated_at: "2026-12-01T00:10:00.000Z",
+              reused: false,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    }),
     from: vi.fn((table: string) => {
       if (table === "donations") {
         return makeTableChain({ data: donationRow, error: null });

@@ -3,11 +3,14 @@
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
 --   public.posted_gift_effective_lines_for_staff,
 --   public.posted_gift_effective_lines_for_tenant,
---   public.crm_donors_list, and public.claim_correction_receipt_snapshot;
+--   public.crm_donors_list, public.claim_correction_receipt_snapshot,
+--   public.claim_contribution_refund_attempt_locked, and
+--   public.apply_contribution_adjustment_locked;
 --   CREATE OR REPLACE FUNCTION public.line_based_gift_lines,
 --   public.donor_portal_login_lifetime, public.admin_contributions_summary,
---   public.search_crm_donors, public.crm_donor_text_page, and
---   public.missionary_workspace_follower_requests.
+--   public.search_crm_donors, public.crm_donor_text_page,
+--   public.missionary_workspace_follower_requests, and
+--   tenant_guard.approve_and_post_staged_gift.
 --   Metadata-only DDL; no table rewrites; SET LOCAL lock_timeout = '5s'.
 -- Recovery check (ledger version 20261201000300; returns one boolean, false
 --   before commit and true after; second-run replay stops at CREATE VIEW with
@@ -18,6 +21,8 @@
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)') IS NOT NULL
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
+--     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
+--     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)') IS NOT NULL
 --   ) AS applied;
 --   Then follow docs/ops/release-job.md ("If the migration committed but its
 --   ledger row is missing") with version 20261201000300.
@@ -950,6 +955,992 @@ ALTER FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, 
 REVOKE ALL ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
+  TO service_role;
+
+CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(
+  p_tenant_id UUID,
+  p_staged_gift_id UUID,
+  p_expected_updated_at TIMESTAMPTZ,
+  p_idempotency_key UUID,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_tenant_status TEXT;
+  v_assignment RECORD;
+  v_assignment_found BOOLEAN;
+  v_capability_held BOOLEAN;
+  v_reason TEXT;
+  v_key TEXT;
+  v_payload JSONB;
+  v_digest TEXT;
+  v_reason_digest TEXT;
+  v_donation_id UUID;
+  v_donation RECORD;
+  v_gift RECORD;
+  v_gift_found BOOLEAN;
+  v_log RECORD;
+  v_entity RECORD;
+  v_donor RECORD;
+  v_alloc RECORD;
+  v_fund_name TEXT;
+  v_label TEXT;
+  v_line_count BIGINT;
+  v_line_total BIGINT;
+  v_fee_total BIGINT;
+  v_lines_snapshot JSONB;
+  v_eligibility TEXT;
+  v_ineligibility TEXT;
+  v_gift_date DATE;
+  v_now TIMESTAMPTZ;
+  v_profile_id UUID;
+  v_posted_gift_id UUID;
+  v_receipt_fact_id UUID;
+  v_receipt_number BIGINT;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_assignment
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  v_assignment_found := FOUND;
+
+  v_capability_held := 'contributions.apply_corrections' = ANY (authz.assignment_capabilities(v_ctx.assignment_id));
+
+  IF (v_tenant_status = 'active') IS NOT TRUE
+     OR (
+       v_assignment_found
+       AND v_assignment.user_id = v_ctx.actor_id
+       AND v_assignment.tenant_id = v_ctx.tenant_id
+       AND v_assignment.is_active
+       AND v_assignment.revoked_at IS NULL
+     ) IS NOT TRUE
+     OR v_capability_held IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: the caller no longer holds the authority this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_reason := pg_catalog.btrim(
+    COALESCE(p_reason, ''),
+    E' \t\n\r\u000B\f\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'
+  );
+  IF (pg_catalog.char_length(v_reason) BETWEEN 3 AND 500) IS NOT TRUE THEN
+    RAISE EXCEPTION 'staged_gift_approve_reason_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_staged_gift_id IS NULL
+     OR p_expected_updated_at IS NULL
+     OR p_idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'staged_gift_approve_input_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_key := p_idempotency_key::TEXT;
+  v_payload := pg_catalog.jsonb_build_object(
+    'staged_gift_id', p_staged_gift_id,
+    'expected_updated_at', p_expected_updated_at AT TIME ZONE 'UTC',
+    'reason', v_reason
+  );
+  v_digest := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(v_payload::TEXT, 'UTF8')),
+    'hex'
+  );
+  v_reason_digest := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(v_reason, 'UTF8')),
+    'hex'
+  );
+
+  SELECT g.donation_id
+    INTO v_donation_id
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id;
+
+  IF NOT FOUND THEN
+    IF private.staged_gift_is_legacy(v_ctx.tenant_id, p_staged_gift_id) THEN
+      RAISE EXCEPTION 'legacy_staged_gift_refused'
+        USING ERRCODE = '23514';
+    END IF;
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT d.id,
+         d.status,
+         d.amount,
+         d.currency,
+         d.legal_entity_id,
+         d.payment_account_binding_id,
+         d.provider_account_ref,
+         d.livemode,
+         d.stripe_payment_intent_id,
+         d.is_anonymous,
+         d.gift_date,
+         d.created_at,
+         d.refund_amount,
+         d.site_id,
+         d.entry_surface,
+         d.source_code_id
+    INTO v_donation
+    FROM public.donations AS d
+   WHERE d.tenant_id = v_ctx.tenant_id
+     AND d.id = v_donation_id
+     FOR NO KEY UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT g.id,
+         g.donation_id,
+         g.donor_id,
+         g.legal_entity_id,
+         g.amount,
+         g.currency,
+         g.status,
+         g.updated_at
+    INTO v_gift
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id
+     FOR UPDATE;
+  v_gift_found := FOUND;
+
+  IF NOT v_gift_found THEN
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT l.id, l.action, l.actor_user_id, l.resource_id, l.command_payload, l.result_summary
+    INTO v_log
+    FROM public.crm_command_logs AS l
+   WHERE l.tenant_id = v_ctx.tenant_id
+     AND l.idempotency_key = v_key;
+
+  IF FOUND THEN
+    IF v_log.action IS DISTINCT FROM 'contributions.staged_gift.approve_and_post'
+       OR v_log.actor_user_id IS DISTINCT FROM v_ctx.actor_id
+       OR v_log.resource_id IS DISTINCT FROM p_staged_gift_id::TEXT
+       OR v_log.command_payload IS DISTINCT FROM pg_catalog.jsonb_build_object('sha256', v_digest) THEN
+      RAISE EXCEPTION 'approve_idempotency_key_conflict'
+        USING ERRCODE = '23505';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id,
+      'posted_gift_id', (v_log.result_summary ->> 'posted_gift_id')::UUID,
+      'receipt_eligibility', v_log.result_summary ->> 'receipt_eligibility',
+      'receipt_fact_id', NULLIF(v_log.result_summary ->> 'receipt_fact_id', '')::UUID,
+      'receipt_number', NULLIF(v_log.result_summary ->> 'receipt_number', '')::BIGINT,
+      'duplicate', true
+    );
+  END IF;
+
+  IF v_gift.status = 'posted'
+     OR EXISTS (
+       SELECT 1
+         FROM public.posted_gifts AS pg
+        WHERE pg.tenant_id = v_ctx.tenant_id
+          AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation.id)
+     ) THEN
+    RAISE EXCEPTION 'staged_gift_already_posted'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_gift.status IN ('refunded', 'voided', 'failed')
+     OR v_donation.status = 'refunded'
+     OR COALESCE(v_donation.refund_amount, 0) > 0 THEN
+    RAISE EXCEPTION 'staged_gift_refunded_or_closed'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_donation.status IS DISTINCT FROM 'completed' THEN
+    RAISE EXCEPTION 'staged_gift_unpaid'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_gift.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    RAISE EXCEPTION 'staged_gift_stale_revision'
+      USING ERRCODE = '40001';
+  END IF;
+
+  IF v_gift.donor_id IS NULL THEN
+    RAISE EXCEPTION 'staged_gift_donor_required'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.staged_gift_holds AS h
+     WHERE h.tenant_id = v_ctx.tenant_id
+       AND h.staged_gift_id = p_staged_gift_id
+       AND h.resolved_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_held'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.donation_id = v_donation.id
+       AND (
+         r.state = 'claimed'
+         OR (r.state = 'finalized' AND COALESCE(r.provider_outcome ->> 'status', '') = 'pending')
+       )
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_refund_reserved'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.donation_id = v_donation.id
+       AND r.state = 'finalized'
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending')
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_refunded_or_closed'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF (
+    v_donation.stripe_payment_intent_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = v_ctx.tenant_id
+         AND e.processing_status NOT IN ('processed', 'ignored')
+         AND e.provider_account_id = v_donation.provider_account_ref
+         AND e.livemode = v_donation.livemode
+         AND (
+           e.event_type LIKE 'charge.refund%'
+           OR e.event_type LIKE 'refund.%'
+           OR e.event_type LIKE 'charge.dispute.%'
+         )
+         AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
+    )
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.mission_control_task_links AS l
+      JOIN public.mission_control_tasks AS t
+        ON t.id = l.task_id
+       AND t.tenant_id = v_ctx.tenant_id
+     WHERE l.tenant_id = v_ctx.tenant_id
+       AND l.record_type = 'donation'
+       AND l.record_id = v_donation.id::TEXT
+       AND t.issue_type = 'payment_event_deferred'
+       AND t.status NOT IN ('resolved', 'closed', 'completed')
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_deferred_event'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT pg_catalog.count(*),
+         COALESCE(pg_catalog.sum(a.amount), 0),
+         COALESCE(pg_catalog.sum(a.amount) FILTER (WHERE a.is_fee_cover), 0)
+    INTO v_line_count, v_line_total, v_fee_total
+    FROM public.staged_gift_allocations AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.staged_gift_id = p_staged_gift_id;
+
+  IF v_line_count < 1 OR v_line_total <> v_gift.amount THEN
+    RAISE EXCEPTION 'staged_gift_allocations_unbalanced'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT le.legal_name, le.country_code, le.tax_id
+    INTO v_entity
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = v_ctx.tenant_id
+     AND le.id = v_gift.legal_entity_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'legal_entity_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT dn.name, dn.address
+    INTO v_donor
+    FROM public.donors AS dn
+   WHERE dn.tenant_id = v_ctx.tenant_id
+     AND dn.id = v_gift.donor_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'donor_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_entity.country_code IS DISTINCT FROM 'US' THEN
+    v_eligibility := 'issuer_not_supported';
+    v_ineligibility := 'issuer_not_supported';
+  ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
+    v_eligibility := 'issuer_tax_id_missing';
+    v_ineligibility := 'issuer_tax_id_missing';
+  ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
+    v_eligibility := 'donor_legal_name_missing';
+    v_ineligibility := 'donor_legal_name_missing';
+  ELSE
+    v_eligibility := 'eligible';
+    v_ineligibility := NULL;
+  END IF;
+
+  v_gift_date := COALESCE(v_donation.gift_date, (v_donation.created_at AT TIME ZONE 'UTC')::DATE);
+  v_now := pg_catalog.clock_timestamp();
+  v_profile_id := private.caller_profile_id();
+
+  INSERT INTO public.posted_gifts (
+    tenant_id,
+    donation_id,
+    staged_gift_id,
+    source_occurrence_key,
+    posting_kind,
+    donor_id,
+    legal_entity_id,
+    payment_account_binding_id,
+    is_anonymous,
+    amount,
+    fee_cover_amount_cents,
+    currency,
+    gift_date,
+    site_id,
+    entry_surface,
+    source_code_id,
+    recorded_outside_asym,
+    import_batch_id,
+    receipt_eligibility,
+    receipt_ineligibility_reason,
+    posted_by_mode,
+    posted_by_user_id,
+    posted_by_assignment_id,
+    auto_posting_policy_version,
+    posted_at
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_donation.id,
+    p_staged_gift_id,
+    'donation:' || v_donation.id::TEXT,
+    'online_intake',
+    v_gift.donor_id,
+    v_gift.legal_entity_id,
+    v_donation.payment_account_binding_id,
+    COALESCE(v_donation.is_anonymous, false),
+    v_gift.amount,
+    v_fee_total,
+    v_gift.currency,
+    v_gift_date,
+    v_donation.site_id,
+    v_donation.entry_surface,
+    v_donation.source_code_id,
+    false,
+    NULL,
+    v_eligibility,
+    v_ineligibility,
+    'human',
+    v_ctx.actor_id,
+    v_ctx.assignment_id,
+    NULL,
+    v_now
+  )
+  RETURNING id INTO v_posted_gift_id;
+
+  INSERT INTO public.posted_gift_lines (
+    tenant_id,
+    posted_gift_id,
+    legal_entity_id,
+    currency,
+    line_number,
+    fund_id,
+    missionary_id,
+    is_fee_cover,
+    amount
+  )
+  SELECT v_ctx.tenant_id,
+         v_posted_gift_id,
+         v_gift.legal_entity_id,
+         v_gift.currency,
+         a.line_number,
+         a.fund_id,
+         a.missionary_id,
+         a.is_fee_cover,
+         a.amount
+    FROM public.staged_gift_allocations AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.staged_gift_id = p_staged_gift_id
+   ORDER BY a.line_number;
+
+  v_receipt_fact_id := NULL;
+  v_receipt_number := NULL;
+
+  IF v_eligibility = 'eligible' THEN
+    v_lines_snapshot := '[]'::JSONB;
+    FOR v_alloc IN
+      SELECT a.line_number, a.fund_id, a.missionary_id, a.is_fee_cover, a.amount
+        FROM public.staged_gift_allocations AS a
+       WHERE a.tenant_id = v_ctx.tenant_id
+         AND a.staged_gift_id = p_staged_gift_id
+       ORDER BY a.line_number
+    LOOP
+      IF v_alloc.fund_id IS NOT NULL THEN
+        SELECT f.name
+          INTO v_fund_name
+          FROM public.funds AS f
+         WHERE f.tenant_id = v_ctx.tenant_id
+           AND f.id = v_alloc.fund_id;
+        v_label := v_fund_name;
+      ELSE
+        v_label := private.worker_public_name_in_tenant(v_ctx.tenant_id, v_alloc.missionary_id);
+      END IF;
+
+      v_lines_snapshot := v_lines_snapshot || pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'line_number', v_alloc.line_number,
+          'amount_cents', v_alloc.amount,
+          'is_fee_cover', v_alloc.is_fee_cover,
+          'fund_id', v_alloc.fund_id,
+          'missionary_id', v_alloc.missionary_id,
+          'label', v_label
+        )
+      );
+    END LOOP;
+
+    INSERT INTO public.legal_entity_receipt_sequences (
+      tenant_id,
+      legal_entity_id,
+      next_number,
+      updated_at
+    )
+    VALUES (
+      v_ctx.tenant_id,
+      v_gift.legal_entity_id,
+      2,
+      v_now
+    )
+    ON CONFLICT (tenant_id, legal_entity_id) DO UPDATE
+      SET next_number = public.legal_entity_receipt_sequences.next_number + 1,
+          updated_at = v_now
+    RETURNING next_number - 1 INTO v_receipt_number;
+
+    INSERT INTO public.gift_receipt_facts (
+      tenant_id,
+      posted_gift_id,
+      legal_entity_id,
+      donor_id,
+      receipt_number,
+      facts_version,
+      fact_reason,
+      donor_legal_name,
+      donor_address,
+      issuer_legal_name,
+      issuer_country_code,
+      issuer_tax_id,
+      currency,
+      gift_date,
+      total_amount_cents,
+      tax_deductible_amount_cents,
+      lines_snapshot,
+      issued_at
+    )
+    VALUES (
+      v_ctx.tenant_id,
+      v_posted_gift_id,
+      v_gift.legal_entity_id,
+      v_gift.donor_id,
+      v_receipt_number,
+      1,
+      'initial',
+      pg_catalog.btrim(v_donor.name),
+      v_donor.address,
+      v_entity.legal_name,
+      v_entity.country_code,
+      v_entity.tax_id,
+      v_gift.currency,
+      v_gift_date,
+      v_gift.amount,
+      v_gift.amount,
+      v_lines_snapshot,
+      v_now
+    )
+    RETURNING id INTO v_receipt_fact_id;
+  END IF;
+
+  UPDATE public.staged_gifts AS g
+     SET status = 'posted',
+         posted_at = v_now,
+         posted_by_profile_id = v_profile_id,
+         reviewed_at = COALESCE(g.reviewed_at, v_now),
+         reviewed_by_profile_id = COALESCE(g.reviewed_by_profile_id, v_profile_id),
+         updated_at = v_now
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id;
+
+  INSERT INTO public.crm_command_logs (
+    tenant_id,
+    actor_user_id,
+    actor_profile_id,
+    action,
+    resource_type,
+    resource_id,
+    idempotency_key,
+    status,
+    command_payload,
+    result_summary
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    v_profile_id,
+    'contributions.staged_gift.approve_and_post',
+    'staged_gift',
+    p_staged_gift_id::TEXT,
+    v_key,
+    'succeeded',
+    pg_catalog.jsonb_build_object('sha256', v_digest),
+    pg_catalog.jsonb_build_object(
+      'posted_gift_id', v_posted_gift_id,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number
+    )
+  );
+
+  INSERT INTO public.audit_logs (
+    tenant_id,
+    user_id,
+    action,
+    resource_type,
+    resource_id,
+    details
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'staged_gift_posted',
+    'posted_gift',
+    v_posted_gift_id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'staged_gift_id', p_staged_gift_id,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number,
+      'reason_sha256', v_reason_digest
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', tenant_guard.current_tenant_id(),
+    'staged_gift_id', p_staged_gift_id,
+    'posted_gift_id', v_posted_gift_id,
+    'receipt_eligibility', v_eligibility,
+    'receipt_fact_id', v_receipt_fact_id,
+    'receipt_number', v_receipt_number,
+    'duplicate', false
+  );
+END;
+$$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
+  OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
+  TO authenticated;
+
+CREATE FUNCTION public.claim_contribution_refund_attempt_locked(
+  p_tenant_id UUID,
+  p_donation_id UUID,
+  p_requested_amount BIGINT,
+  p_idempotency_key TEXT,
+  p_correction_request_id UUID DEFAULT NULL,
+  p_decider_profile_id UUID DEFAULT NULL,
+  p_decision_reason TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  tenant_id UUID,
+  donation_id UUID,
+  idempotency_key TEXT,
+  requested_amount BIGINT,
+  state TEXT,
+  provider_outcome JSONB,
+  provider_reference_id TEXT,
+  correction_id UUID,
+  claimed_at TIMESTAMPTZ,
+  finalized_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  reused BOOLEAN,
+  decision_recorded BOOLEAN
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_req RECORD;
+  v_donation RECORD;
+  v_staged_status TEXT := NULL;
+  v_attempt RECORD;
+  v_now TIMESTAMPTZ;
+  v_decision_recorded BOOLEAN := false;
+BEGIN
+  IF p_correction_request_id IS NOT NULL THEN
+    SELECT r.id, r.status, r.donation_id, r.action_type
+      INTO v_req
+      FROM public.contribution_correction_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'correction_request_not_found' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_req.donation_id IS DISTINCT FROM p_donation_id
+       OR v_req.action_type IS DISTINCT FROM 'refund' THEN
+      RAISE EXCEPTION 'correction_request_mismatch' USING ERRCODE = '23514';
+    END IF;
+    IF v_req.status IS DISTINCT FROM 'pending' THEN
+      RAISE EXCEPTION 'correction_request_already_decided' USING ERRCODE = '40001';
+    END IF;
+  END IF;
+
+  SELECT d.id, d.intake_format
+    INTO v_donation
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donation_id
+   FOR NO KEY UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'contribution_not_found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT g.status
+    INTO v_staged_status
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.donation_id = p_donation_id
+   FOR UPDATE;
+
+  SELECT a.*
+    INTO v_attempt
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.idempotency_key = p_idempotency_key;
+
+  IF FOUND THEN
+    IF v_attempt.donation_id IS DISTINCT FROM p_donation_id
+       OR v_attempt.requested_amount IS DISTINCT FROM p_requested_amount THEN
+      RAISE EXCEPTION 'refund_attempt_conflict' USING ERRCODE = '23505';
+    END IF;
+
+    IF p_correction_request_id IS NOT NULL THEN
+      v_now := pg_catalog.clock_timestamp();
+      UPDATE public.contribution_correction_requests AS r
+         SET status = 'approved',
+             decided_by_profile_id = p_decider_profile_id,
+             decided_at = v_now,
+             decision_reason = p_decision_reason,
+             updated_at = v_now
+       WHERE r.tenant_id = p_tenant_id
+         AND r.id = p_correction_request_id
+         AND r.status = 'pending';
+      v_decision_recorded := FOUND;
+    END IF;
+
+    RETURN QUERY SELECT
+      v_attempt.id,
+      v_attempt.tenant_id,
+      v_attempt.donation_id,
+      v_attempt.idempotency_key,
+      v_attempt.requested_amount,
+      v_attempt.state,
+      v_attempt.provider_outcome,
+      v_attempt.provider_reference_id,
+      v_attempt.correction_id,
+      v_attempt.claimed_at,
+      v_attempt.finalized_at,
+      v_attempt.created_at,
+      v_attempt.updated_at,
+      true,
+      v_decision_recorded;
+    RETURN;
+  END IF;
+
+  IF v_donation.intake_format = 'line_based'
+     AND (
+       v_staged_status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND pg.donation_id = p_donation_id
+       )
+     ) THEN
+    RAISE EXCEPTION 'posted_gift_mutation_refused' USING ERRCODE = '23514';
+  END IF;
+
+  INSERT INTO public.contribution_refund_attempts (
+    tenant_id,
+    donation_id,
+    requested_amount,
+    idempotency_key,
+    state
+  )
+  VALUES (
+    p_tenant_id,
+    p_donation_id,
+    p_requested_amount,
+    p_idempotency_key,
+    'claimed'
+  )
+  RETURNING * INTO v_attempt;
+
+  IF p_correction_request_id IS NOT NULL THEN
+    v_now := pg_catalog.clock_timestamp();
+    UPDATE public.contribution_correction_requests AS r
+       SET status = 'approved',
+           decided_by_profile_id = p_decider_profile_id,
+           decided_at = v_now,
+           decision_reason = p_decision_reason,
+           updated_at = v_now
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+       AND r.status = 'pending';
+    v_decision_recorded := FOUND;
+  END IF;
+
+  RETURN QUERY SELECT
+    v_attempt.id,
+    v_attempt.tenant_id,
+    v_attempt.donation_id,
+    v_attempt.idempotency_key,
+    v_attempt.requested_amount,
+    v_attempt.state,
+    v_attempt.provider_outcome,
+    v_attempt.provider_reference_id,
+    v_attempt.correction_id,
+    v_attempt.claimed_at,
+    v_attempt.finalized_at,
+    v_attempt.created_at,
+    v_attempt.updated_at,
+    false,
+    v_decision_recorded;
+END;
+$fn$;
+
+ALTER FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT)
+  TO service_role;
+
+CREATE FUNCTION public.apply_contribution_adjustment_locked(
+  p_tenant_id UUID,
+  p_donation_id UUID,
+  p_adjustment_type TEXT,
+  p_effective_values JSONB,
+  p_reason TEXT,
+  p_actor_profile_id UUID,
+  p_source_surface TEXT,
+  p_base_revision TEXT,
+  p_idempotency_key TEXT DEFAULT NULL,
+  p_correction_request_id UUID DEFAULT NULL,
+  p_decider_profile_id UUID DEFAULT NULL,
+  p_decision_reason TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  adjustment_id UUID,
+  reused BOOLEAN,
+  existing_donation_id UUID,
+  existing_adjustment_type TEXT,
+  existing_effective_values JSONB,
+  decision_recorded BOOLEAN
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_req RECORD;
+  v_donation RECORD;
+  v_staged_status TEXT := NULL;
+  v_existing RECORD;
+  v_adjustment_id UUID;
+  v_now TIMESTAMPTZ;
+  v_decision_recorded BOOLEAN := false;
+BEGIN
+  IF p_correction_request_id IS NOT NULL THEN
+    SELECT r.id, r.status, r.donation_id, r.action_type
+      INTO v_req
+      FROM public.contribution_correction_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+     FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'correction_request_not_found' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_req.donation_id IS DISTINCT FROM p_donation_id
+       OR v_req.action_type IS DISTINCT FROM p_adjustment_type THEN
+      RAISE EXCEPTION 'correction_request_mismatch' USING ERRCODE = '23514';
+    END IF;
+    IF v_req.status IS DISTINCT FROM 'pending' THEN
+      RAISE EXCEPTION 'correction_request_already_decided' USING ERRCODE = '40001';
+    END IF;
+  END IF;
+
+  SELECT d.id, d.intake_format
+    INTO v_donation
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donation_id
+   FOR NO KEY UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'contribution_not_found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT g.status
+    INTO v_staged_status
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.donation_id = p_donation_id
+   FOR UPDATE;
+
+  IF p_idempotency_key IS NOT NULL THEN
+    SELECT a.id, a.donation_id, a.adjustment_type, a.effective_values
+      INTO v_existing
+      FROM public.contribution_adjustments AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.idempotency_key = p_idempotency_key;
+
+    IF FOUND THEN
+      IF p_correction_request_id IS NOT NULL
+         AND v_existing.donation_id = p_donation_id
+         AND v_existing.adjustment_type = p_adjustment_type THEN
+        v_now := pg_catalog.clock_timestamp();
+        UPDATE public.contribution_correction_requests AS r
+           SET status = 'approved',
+               decided_by_profile_id = p_decider_profile_id,
+               decided_at = v_now,
+               decision_reason = p_decision_reason,
+               applied_adjustment_id = v_existing.id,
+               updated_at = v_now
+         WHERE r.tenant_id = p_tenant_id
+           AND r.id = p_correction_request_id
+           AND r.status = 'pending';
+        v_decision_recorded := FOUND;
+      END IF;
+
+      RETURN QUERY SELECT
+        v_existing.id,
+        true,
+        v_existing.donation_id,
+        v_existing.adjustment_type,
+        v_existing.effective_values,
+        v_decision_recorded;
+      RETURN;
+    END IF;
+  END IF;
+
+  IF v_donation.intake_format = 'line_based' THEN
+    IF v_staged_status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND pg.donation_id = p_donation_id
+       ) THEN
+      RAISE EXCEPTION 'posted_gift_mutation_refused' USING ERRCODE = '23514';
+    END IF;
+    RAISE EXCEPTION 'line_based_unposted_correction_refused' USING ERRCODE = '23514';
+  END IF;
+
+  INSERT INTO public.contribution_adjustments (
+    tenant_id,
+    donation_id,
+    adjustment_type,
+    status,
+    effective_values,
+    reason,
+    actor_profile_id,
+    source_surface,
+    base_revision,
+    idempotency_key
+  )
+  VALUES (
+    p_tenant_id,
+    p_donation_id,
+    p_adjustment_type,
+    'applied',
+    COALESCE(p_effective_values, '{}'::JSONB),
+    p_reason,
+    p_actor_profile_id,
+    p_source_surface,
+    p_base_revision,
+    p_idempotency_key
+  )
+  RETURNING id INTO v_adjustment_id;
+
+  IF p_correction_request_id IS NOT NULL THEN
+    v_now := pg_catalog.clock_timestamp();
+    UPDATE public.contribution_correction_requests AS r
+       SET status = 'approved',
+           decided_by_profile_id = p_decider_profile_id,
+           decided_at = v_now,
+           decision_reason = p_decision_reason,
+           applied_adjustment_id = v_adjustment_id,
+           updated_at = v_now
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+       AND r.status = 'pending';
+    v_decision_recorded := FOUND;
+  END IF;
+
+  RETURN QUERY SELECT
+    v_adjustment_id,
+    false,
+    p_donation_id,
+    p_adjustment_type,
+    COALESCE(p_effective_values, '{}'::JSONB),
+    v_decision_recorded;
+END;
+$fn$;
+
+ALTER FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
   TO service_role;
 
 COMMIT;

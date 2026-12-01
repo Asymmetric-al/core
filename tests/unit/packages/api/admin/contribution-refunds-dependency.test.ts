@@ -244,6 +244,64 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   };
 
   const client = {
+    async rpc(name: string, args: Record<string, unknown> = {}) {
+      if (name !== "claim_contribution_refund_attempt_locked") {
+        return { data: null, error: null };
+      }
+      const existing = refundAttempts.find(
+        (row) =>
+          row.tenant_id === args.p_tenant_id &&
+          row.idempotency_key === args.p_idempotency_key,
+      );
+      if (existing) {
+        if (
+          existing.donation_id !== args.p_donation_id ||
+          existing.requested_amount !== args.p_requested_amount
+        ) {
+          return {
+            data: null,
+            error: { code: "23505", message: "refund_attempt_conflict" },
+          };
+        }
+        return {
+          data: [
+            {
+              ...existing,
+              reused: true,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
+      const now = new Date().toISOString();
+      const inserted = {
+        id: `refund-attempt-${refundAttempts.length + 1}`,
+        tenant_id: args.p_tenant_id,
+        donation_id: args.p_donation_id,
+        idempotency_key: args.p_idempotency_key,
+        requested_amount: args.p_requested_amount,
+        state: "claimed",
+        provider_outcome: null,
+        provider_reference_id: null,
+        correction_id: null,
+        claimed_at: now,
+        finalized_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      refundAttempts.push(inserted);
+      return {
+        data: [
+          {
+            ...inserted,
+            reused: false,
+            decision_recorded: Boolean(args.p_correction_request_id),
+          },
+        ],
+        error: null,
+      };
+    },
     from(table: string) {
       const rows = tables[table];
       if (!rows) {

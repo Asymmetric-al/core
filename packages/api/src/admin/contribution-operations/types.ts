@@ -136,6 +136,12 @@ export interface ContributionCorrectionRecordInput {
   providerOutcome?: ContributionProviderOutcome | null;
 }
 
+export interface CorrectionRequestApprovalContext {
+  requestId: string;
+  deciderProfileId: string | null;
+  decisionReason: string | null;
+}
+
 export interface ContributionActionResult<TContribution = unknown> {
   canonicalContribution: TContribution;
   auditEventId: string;
@@ -150,6 +156,7 @@ export interface ContributionActionResult<TContribution = unknown> {
   receiptOutcome?: ReceiptDeliveryOutcome | null;
   /** True when an idempotent retry returned the previously applied adjustment. */
   idempotentReplay?: boolean;
+  decisionRecorded?: boolean;
   notification?: {
     decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
     taskIds?: string[];
@@ -217,12 +224,14 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     actorCapabilities?: string[];
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   }) => Promise<{
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
     status?: "pending" | "applied" | "failed" | "voided";
     adjustmentId?: string | null;
     idempotentReplay?: boolean;
+    decisionRecorded?: boolean;
     receiptOutcome?: ReceiptDeliveryOutcome | null;
   }>;
   sendCorrectionNotification?: (input: {
@@ -247,7 +256,8 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     confirmationToken: string;
     expectedRevision?: string | null;
     idempotencyKey: string;
-  }) => Promise<ContributionProviderOutcome>;
+    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
+  }) => Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }>;
   /**
    * Links a provider-accepted pending refund attempt to the correction that
    * represents it, then immediately reconciles against authoritative provider
@@ -320,6 +330,7 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * bypasses request creation but never audit, reasons, or idempotency.
    */
   approvedRequestId?: string | null;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   sourceSurface: ContributionSourceSurface;
   contributionId: string;
   stagedGiftId?: string | null;

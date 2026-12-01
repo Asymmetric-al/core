@@ -1,4 +1,7 @@
-import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
+import {
+  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+} from "./action-availability";
 import { isCorrectionAction, stableSerialize } from "./action-runtime";
 import { correctionEffectiveValues } from "./correction-effective-values";
 import {
@@ -15,6 +18,7 @@ import {
   resolveTenantReceiptDeliveryPolicy,
   validateReceiptDeliverySelection,
 } from "./receipt-delivery";
+import { loadLineBasedRefundApprovalBlock } from "./store";
 import { loadWorkerPublicNames } from "./worker-public-names";
 import {
   receiptRecipientDonorId,
@@ -41,6 +45,7 @@ import type {
 import type {
   ContributionActionType,
   ContributionSourceSurface,
+  CorrectionRequestApprovalContext,
 } from "./types";
 import type {
   DesignationAllocationInput,
@@ -153,6 +158,7 @@ export async function assertNotPostedLineBasedGift(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
+  actionType?: ContributionActionType;
 }): Promise<void> {
   const donationResult = await input.supabaseAdmin
     .from("donations")
@@ -185,6 +191,17 @@ export async function assertNotPostedLineBasedGift(input: {
 
   if (await hasPostedGiftRecord(input)) {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+
+  if (
+    input.actionType &&
+    isCorrectionAction(input.actionType) &&
+    input.actionType !== "stripe_replay"
+  ) {
+    throw new ApiHttpError(
+      409,
+      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+    );
   }
 }
 
@@ -613,9 +630,18 @@ async function loadContributionOperationDetail(input: {
       }
     : null;
 
+  const isLineBasedGift = donation.intakeFormat === "line_based";
   const isPostedLineBasedGift =
-    donation.intakeFormat === "line_based" &&
+    isLineBasedGift &&
     (stagedGift?.status === "posted" || (await hasPostedGiftRecord(input)));
+  const lineBasedRefundApprovalBlock =
+    isLineBasedGift && !isPostedLineBasedGift
+      ? await loadLineBasedRefundApprovalBlock({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          donationId: input.contributionId,
+        })
+      : null;
 
   const pledgeFundId = pledgeRow ? asString(pledgeRow.fund_id) : null;
   const pledgeMissionaryId = pledgeRow
@@ -847,7 +873,9 @@ async function loadContributionOperationDetail(input: {
           lastLinkedGiftAt: pledgeLastLinkedGiftAt,
         }
       : null,
+    isLineBasedGift,
     isPostedLineBasedGift,
+    lineBasedRefundApprovalBlock,
   });
 }
 
@@ -1541,6 +1569,38 @@ async function replayReceipt(input: {
   return runReceiptDelivery({ ...input, selection: input.selection });
 }
 
+type ApplyAdjustmentLockedRow = {
+  adjustment_id: string;
+  reused: boolean;
+  existing_donation_id: string;
+  existing_adjustment_type: string;
+  existing_effective_values: unknown;
+  decision_recorded: boolean;
+};
+
+type LockedAdjustmentRpcClient = {
+  rpc(
+    fn: "apply_contribution_adjustment_locked",
+    args: {
+      p_tenant_id: string;
+      p_donation_id: string;
+      p_adjustment_type: string;
+      p_effective_values: unknown;
+      p_reason: string;
+      p_actor_profile_id: string | null;
+      p_source_surface: string;
+      p_base_revision: string;
+      p_idempotency_key: string | null;
+      p_correction_request_id: string | null;
+      p_decider_profile_id: string | null;
+      p_decision_reason: string | null;
+    },
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
 export async function applyContributionCorrection(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -1553,6 +1613,7 @@ export async function applyContributionCorrection(input: {
   actorCapabilities?: string[];
   expectedRevision?: string | null;
   idempotencyKey?: string | null;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
 }) {
   const detailInput = {
     supabaseAdmin: input.supabaseAdmin,
@@ -1574,6 +1635,12 @@ export async function applyContributionCorrection(input: {
 
   if (before.isPostedLineBasedGift) {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+  if (before.isLineBasedGift) {
+    throw new ApiHttpError(
+      409,
+      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+    );
   }
 
   if (
@@ -1747,44 +1814,82 @@ export async function applyContributionCorrection(input: {
     };
   };
 
-  if (keyed) {
+  if (keyed && !input.correctionRequestApproval) {
     return replay(keyed.id);
   }
 
-  const insertResult = await input.supabaseAdmin
-    .from("contribution_adjustments")
-    .insert({
-      tenant_id: input.tenantId,
-      donation_id: input.contributionId,
-      adjustment_type: input.actionType,
-      status: "applied",
-      effective_values: effectiveValues,
-      reason: input.reason,
-      actor_profile_id: input.actorProfileId,
-      source_surface: input.sourceSurface,
-      base_revision: before.revision,
-      idempotency_key: input.idempotencyKey ?? null,
-    })
-    .select("id")
-    .single();
+  const rpcResult = await (
+    input.supabaseAdmin as unknown as LockedAdjustmentRpcClient
+  ).rpc("apply_contribution_adjustment_locked", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_type: input.actionType,
+    p_effective_values: effectiveValues,
+    p_reason: input.reason,
+    p_actor_profile_id: input.actorProfileId,
+    p_source_surface: input.sourceSurface,
+    p_base_revision: before.revision,
+    p_idempotency_key: input.idempotencyKey ?? null,
+    p_correction_request_id: input.correctionRequestApproval?.requestId ?? null,
+    p_decider_profile_id:
+      input.correctionRequestApproval?.deciderProfileId ?? null,
+    p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
+  });
 
-  if (insertResult.error) {
-    const isDuplicateKey =
-      insertResult.error.code === "23505" && Boolean(input.idempotencyKey);
-    if (!isDuplicateKey) {
-      throw new Error(insertResult.error.message);
+  if (rpcResult.error) {
+    const raw = (rpcResult.error.message ?? "").trim();
+    if (raw === "posted_gift_mutation_refused") {
+      throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
-
-    const raced = await findCorrectionByKey({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      idempotencyKey: input.idempotencyKey!,
-    });
-    if (!raced) {
-      throw new Error(
-        "Adjustment already exists but could not be loaded for replay.",
+    if (raw === "line_based_unposted_correction_refused") {
+      throw new ApiHttpError(
+        409,
+        UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
       );
     }
+    if (raw === "correction_request_already_decided") {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
+    if (raw === "correction_request_mismatch") {
+      throw new ApiHttpError(
+        409,
+        "Approved correction request does not match this contribution action.",
+      );
+    }
+    if (raw === "correction_request_not_found") {
+      throw new ApiHttpError(404, "Correction request not found.");
+    }
+    if (raw === "contribution_not_found") {
+      throw new ApiHttpError(404, "Contribution not found.");
+    }
+    throw new Error(
+      rpcResult.error.message ?? "Failed to apply contribution adjustment.",
+    );
+  }
+
+  const lockedRow = (
+    Array.isArray(rpcResult.data) ? rpcResult.data[0] : rpcResult.data
+  ) as ApplyAdjustmentLockedRow | null | undefined;
+  if (
+    !lockedRow ||
+    !isRecord(lockedRow) ||
+    typeof lockedRow.adjustment_id !== "string"
+  ) {
+    throw new Error("Failed to apply contribution adjustment.");
+  }
+
+  const decisionRecorded = lockedRow.decision_recorded === true;
+
+  if (lockedRow.reused) {
+    const raced: StoredCorrection = {
+      id: lockedRow.adjustment_id,
+      donationId: String(lockedRow.existing_donation_id ?? ""),
+      actionType: String(lockedRow.existing_adjustment_type ?? ""),
+      effectiveValues: lockedRow.existing_effective_values ?? null,
+    };
     if (raced.donationId !== input.contributionId) {
       refuseKeyOfAnotherGift();
     }
@@ -1801,12 +1906,14 @@ export async function applyContributionCorrection(input: {
             effectiveValues,
           })
         : workerPublicNames;
-    return replay(raced.id, current, currentNames);
+    const replayed = await replay(raced.id, current, currentNames);
+    return {
+      ...replayed,
+      ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    };
   }
 
-  const adjustmentId = String(
-    ((insertResult.data ?? {}) as Record<string, unknown>).id ?? "",
-  );
+  const adjustmentId = lockedRow.adjustment_id;
   const after = await loadContributionOperationDetail(detailInput);
 
   let receiptOutcome: ReceiptDeliveryOutcome | null = null;
@@ -1847,6 +1954,7 @@ export async function applyContributionCorrection(input: {
     status: "applied" as const,
     adjustmentId,
     idempotentReplay: false,
+    ...(decisionRecorded ? { decisionRecorded: true } : {}),
     receiptOutcome,
   };
 }

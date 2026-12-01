@@ -40,20 +40,23 @@ export async function executeRefund<TContribution>(
   );
 
   const refund = requireDependency(input.dependencies, "refundContribution");
-  const providerOutcome = sanitizeProviderOutcome(
-    await refund({
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      amount,
-      reason: input.reason ?? "",
-      confirmationToken:
-        normalizedToken(input.confirmationToken) ??
-        normalizedToken(input.approvedRequestId) ??
-        "",
-      expectedRevision: input.expectedRevision ?? null,
-      idempotencyKey: providerIdempotencyKey(input),
-    }),
-  );
+  const rawOutcome = await refund({
+    tenantId: input.tenantId,
+    contributionId: input.contributionId,
+    amount,
+    reason: input.reason ?? "",
+    confirmationToken:
+      normalizedToken(input.confirmationToken) ??
+      normalizedToken(input.approvedRequestId) ??
+      "",
+    expectedRevision: input.expectedRevision ?? null,
+    idempotencyKey: providerIdempotencyKey(input),
+    ...(input.correctionRequestApproval
+      ? { correctionRequestApproval: input.correctionRequestApproval }
+      : {}),
+  });
+  const providerOutcome = sanitizeProviderOutcome(rawOutcome);
+  const decisionRecorded = rawOutcome.decisionRecorded === true;
   const pendingReferenceId =
     providerOutcome.status === "pending"
       ? normalizedToken(providerOutcome.referenceId)
@@ -103,6 +106,7 @@ export async function executeRefund<TContribution>(
     canonicalContribution: await loadCanonicalContribution(input),
     auditEventId,
     correctionId,
+    decisionRecorded,
     notification,
     taskIds: notification.taskIds ?? [],
     providerOutcome,

@@ -1,6 +1,8 @@
 import {
   POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
   POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
+  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
   type ContributionActionAvailability,
 } from "./action-availability";
 import {
@@ -82,14 +84,23 @@ export function stripeReplayAvailability(): ContributionActionAvailability {
 
 function correctionAvailabilityEntry(
   actionType: CorrectionRequestActionType,
-  isPostedLineBasedGift = false,
+  options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry {
-  if (isPostedLineBasedGift) {
+  if (options?.isPostedLineBasedGift === true) {
     return {
       actionType,
       available: false,
       blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
       nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+      riskLevel: getContributionActionRiskLevel(actionType),
+    };
+  }
+  if (options?.isLineBasedGift === true) {
+    return {
+      actionType,
+      available: false,
+      blockedReason: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+      nextStep: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
       riskLevel: getContributionActionRiskLevel(actionType),
     };
   }
@@ -108,23 +119,22 @@ function correctionAvailabilityEntry(
  * permits direct application; the state availability itself remains open.
  */
 export function buildCorrectionActionAvailability(options?: {
+  isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
 }): CrmGiftInlineActionEntry[] {
-  const blocked = options?.isPostedLineBasedGift === true;
   return CORRECTION_REQUEST_ACTION_TYPES.map((actionType) =>
-    correctionAvailabilityEntry(actionType, blocked),
+    correctionAvailabilityEntry(actionType, options),
   );
 }
 
 /** Request-routed correction entries under the supplied tenant policy. */
 export function buildCorrectionRequestAvailability(
   approvalPolicy: CorrectionApprovalPolicy,
-  options?: { isPostedLineBasedGift?: boolean },
+  options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry[] {
-  const blocked = options?.isPostedLineBasedGift === true;
   return CORRECTION_REQUEST_ACTION_TYPES.filter((actionType) =>
     correctionRequiresApproval({ actionType, policy: approvalPolicy }),
-  ).map((actionType) => correctionAvailabilityEntry(actionType, blocked));
+  ).map((actionType) => correctionAvailabilityEntry(actionType, options));
 }
 
 export function requiredCapabilitiesForContributionOperation(

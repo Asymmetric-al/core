@@ -59,11 +59,25 @@ function makeSessionClient(
       if (fn === "claim_correction_receipt_snapshot") {
         await hooks.onBeforeReceiptClaim?.();
       }
-      return (
+      const res = await (
         base as unknown as {
-          rpc: (name: string, params: unknown) => Promise<unknown>;
+          rpc: (
+            name: string,
+            params: unknown,
+          ) => Promise<{ data: unknown; error: unknown }>;
         }
       ).rpc(fn, args);
+      if (
+        fn === "apply_contribution_adjustment_locked" &&
+        !res.error &&
+        hooks.timestamps &&
+        hooks.timestamps.length > 0
+      ) {
+        const createdAt = hooks.timestamps.shift()!;
+        const inserted = state.adjustments.at(-1);
+        if (inserted) inserted.created_at = createdAt;
+      }
+      return res;
     },
     from(table: string) {
       const builder = (

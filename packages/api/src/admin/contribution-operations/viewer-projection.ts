@@ -189,6 +189,7 @@ function viewerScopedActionAvailability(input: {
   );
 
   const correctionEntries = buildCorrectionActionAvailability({
+    isLineBasedGift: detail.isLineBasedGift,
     isPostedLineBasedGift: detail.isPostedLineBasedGift,
   }).filter((entry) =>
     viewerCanUseContributionOperation({

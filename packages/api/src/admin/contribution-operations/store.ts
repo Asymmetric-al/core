@@ -1,3 +1,7 @@
+import {
+  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+  type LineBasedRefundApprovalBlock,
+} from "./action-availability";
 import { loadContributionDetailFromSupabase } from "./operations";
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -7,6 +11,7 @@ import type {
   ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
   ContributionProviderOutcome,
+  CorrectionRequestApprovalContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -192,53 +197,142 @@ export async function loadContributionRefundAttempt(input: {
   return attempt;
 }
 
+type ClaimRefundAttemptLockedRow = ContributionRefundAttemptRow & {
+  reused?: boolean;
+  decision_recorded?: boolean;
+};
+
+type LockedRefundRpcClient = {
+  rpc(
+    fn: "claim_contribution_refund_attempt_locked",
+    args: {
+      p_tenant_id: string;
+      p_donation_id: string;
+      p_requested_amount: number;
+      p_idempotency_key: string;
+      p_correction_request_id: string | null;
+      p_decider_profile_id: string | null;
+      p_decision_reason: string | null;
+    },
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
 export async function claimContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   donationId: string;
   requestedAmount: number;
   idempotencyKey: string;
-}): Promise<{ attempt: ContributionRefundAttempt; reused: boolean }> {
-  const inserted = await input.supabaseAdmin
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
+}): Promise<{
+  attempt: ContributionRefundAttempt;
+  reused: boolean;
+  decisionRecorded: boolean;
+}> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as LockedRefundRpcClient
+  ).rpc("claim_contribution_refund_attempt_locked", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.donationId,
+    p_requested_amount: input.requestedAmount,
+    p_idempotency_key: input.idempotencyKey,
+    p_correction_request_id: input.correctionRequestApproval?.requestId ?? null,
+    p_decider_profile_id:
+      input.correctionRequestApproval?.deciderProfileId ?? null,
+    p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
+  });
+
+  if (error) {
+    const raw = (error.message ?? "").trim();
+    if (raw === "posted_gift_mutation_refused") {
+      throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+    }
+    if (raw === "refund_attempt_conflict") {
+      throw new ApiHttpError(409, REFUND_ATTEMPT_CONFLICT_MESSAGE);
+    }
+    if (raw === "correction_request_already_decided") {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
+    if (raw === "correction_request_mismatch") {
+      throw new ApiHttpError(
+        409,
+        "Approved correction request does not match this contribution action.",
+      );
+    }
+    if (raw === "correction_request_not_found") {
+      throw new ApiHttpError(404, "Correction request not found.");
+    }
+    if (raw === "contribution_not_found") {
+      throw new ApiHttpError(404, "Contribution not found.");
+    }
+    throw new Error(
+      `contribution_refund_attempt_claim_failed: ${error.message ?? "rpc error"}`,
+    );
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as
+    ClaimRefundAttemptLockedRow | null | undefined;
+  if (!row || !isRecord(row)) {
+    throw new Error(
+      "contribution_refund_attempt_claim_failed: claimed row was not returned",
+    );
+  }
+
+  return {
+    attempt: mapContributionRefundAttempt(row),
+    reused: row.reused === true,
+    decisionRecorded: row.decision_recorded === true,
+  };
+}
+
+export async function loadLineBasedRefundApprovalBlock(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  donationId: string;
+}): Promise<LineBasedRefundApprovalBlock> {
+  const { data, error } = await input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .upsert(
-      {
-        tenant_id: input.tenantId,
-        donation_id: input.donationId,
-        requested_amount: input.requestedAmount,
-        idempotency_key: input.idempotencyKey,
-        state: "claimed",
-      },
-      {
-        onConflict: "tenant_id,idempotency_key",
-        ignoreDuplicates: true,
-      },
-    )
-    .select("*")
-    .maybeSingle();
+    .select("state, provider_outcome")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.donationId);
 
-  if (inserted.error) {
+  if (error) {
     throw new Error(
-      `contribution_refund_attempt_claim_failed: ${inserted.error.message}`,
-    );
-  }
-  if (inserted.data) {
-    return {
-      attempt: mapContributionRefundAttempt(
-        inserted.data as ContributionRefundAttemptRow,
-      ),
-      reused: false,
-    };
-  }
-
-  const existing = await loadContributionRefundAttempt(input);
-  if (!existing) {
-    throw new Error(
-      "contribution_refund_attempt_claim_failed: conflicting row was not found",
+      `contribution_refund_attempt_load_failed: ${error.message}`,
     );
   }
 
-  return { attempt: existing, reused: true };
+  let hasReservedOrPending = false;
+  const rows = (Array.isArray(data) ? data : []) as Array<{
+    state?: unknown;
+    provider_outcome?: unknown;
+  }>;
+  for (const row of rows) {
+    const state = asString(row.state);
+    const outcomeStatus = isRecord(row.provider_outcome)
+      ? asString(row.provider_outcome.status)
+      : null;
+    if (
+      state === "claimed" ||
+      (state === "finalized" && outcomeStatus === "pending")
+    ) {
+      hasReservedOrPending = true;
+    } else if (
+      state === "finalized" &&
+      outcomeStatus !== "failed" &&
+      outcomeStatus !== "canceled"
+    ) {
+      return "refunded";
+    }
+  }
+
+  return hasReservedOrPending ? "reserved_or_pending" : null;
 }
 
 export async function finalizeContributionRefundAttempt(input: {

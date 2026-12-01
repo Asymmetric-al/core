@@ -227,6 +227,7 @@ export function createContributionActionDependencies(
           supabaseAdmin,
           tenantId: request.tenantId,
           contributionId: request.contributionId,
+          actionType: request.actionType,
         });
       }
       const requestId = await createContributionCorrectionRequestInSupabase({

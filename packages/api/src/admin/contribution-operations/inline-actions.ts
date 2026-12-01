@@ -85,6 +85,7 @@ export interface BuildInlineContributionActionsInput {
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
   viewerCapabilities: string[];
+  isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
 }
 
@@ -103,6 +104,7 @@ export function buildInlineContributionActions(
     )
     .filter((entry) => !isCorrectionRequestActionType(entry.actionType));
   const correctionEntries = buildCorrectionActionAvailability({
+    isLineBasedGift: input.isLineBasedGift,
     isPostedLineBasedGift: input.isPostedLineBasedGift,
   });
 

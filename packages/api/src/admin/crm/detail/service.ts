@@ -511,6 +511,7 @@ export async function getAdminCrmDonorDetail(input: {
       },
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,
+      isLineBasedGift: donation.intake_format === "line_based",
       isPostedLineBasedGift:
         donation.intake_format === "line_based" &&
         stagedGift?.status === "posted",

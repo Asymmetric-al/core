@@ -326,7 +326,7 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   staged_gift_refunded_or_closed: {
     status: 409,
     message:
-      "This gift has already been refunded, voided, or closed. Reload the latest detail to review its current status.",
+      "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.",
     stale: true,
   },
   staged_gift_held: {
@@ -350,7 +350,7 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   staged_gift_refund_reserved: {
     status: 409,
     message:
-      "A refund is in progress for this gift, so it cannot be posted. Wait for the refund to finish before taking action.",
+      "A refund has been reserved or is in progress for this gift, so it cannot be approved or posted. It remains received and not counted.",
     stale: false,
   },
   staged_gift_deferred_event: {

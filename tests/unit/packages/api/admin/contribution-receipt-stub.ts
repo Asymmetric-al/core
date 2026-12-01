@@ -976,11 +976,94 @@ async function runClaimCorrectionReceiptSnapshotStub(
 export function stub(state: State): AdminSupabaseClient {
   return {
     from: (table: string) => new QueryBuilder(table, state),
-    rpc: (name: string, args: Record<string, unknown> = {}) => {
+    rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      if (name === "apply_contribution_adjustment_locked") {
+        const key = args.p_idempotency_key;
+        if (state.winnerRow && state.winnerRow.idempotency_key === key) {
+          const winner = state.winnerRow;
+          state.adjustments.push(winner);
+          state.winnerRow = undefined;
+          return {
+            data: [
+              {
+                adjustment_id: winner.id,
+                reused: true,
+                existing_donation_id: winner.donation_id,
+                existing_adjustment_type: winner.adjustment_type,
+                existing_effective_values: winner.effective_values,
+                decision_recorded: Boolean(args.p_correction_request_id),
+              },
+            ],
+            error: null,
+          };
+        }
+        const existing =
+          typeof key === "string"
+            ? state.adjustments.find(
+                (row) =>
+                  row.tenant_id === args.p_tenant_id &&
+                  row.idempotency_key === key,
+              )
+            : undefined;
+        if (existing) {
+          return {
+            data: [
+              {
+                adjustment_id: existing.id,
+                reused: true,
+                existing_donation_id: existing.donation_id,
+                existing_adjustment_type: existing.adjustment_type,
+                existing_effective_values: existing.effective_values,
+                decision_recorded: Boolean(args.p_correction_request_id),
+              },
+            ],
+            error: null,
+          };
+        }
+        await state.writeGate?.("contribution_adjustments", "insert", {
+          tenant_id: args.p_tenant_id,
+          donation_id: args.p_donation_id,
+          adjustment_type: args.p_adjustment_type,
+          effective_values: args.p_effective_values,
+          reason: args.p_reason,
+          idempotency_key: args.p_idempotency_key,
+        });
+        state.ops?.push("insert contribution_adjustments");
+        const row = {
+          id: `adj-${state.adjustments.length + 1}`,
+          tenant_id: args.p_tenant_id,
+          donation_id: args.p_donation_id,
+          adjustment_type: args.p_adjustment_type,
+          status: "applied",
+          effective_values: args.p_effective_values ?? {},
+          reason: args.p_reason,
+          actor_profile_id: args.p_actor_profile_id ?? null,
+          source_surface: args.p_source_surface,
+          base_revision: args.p_base_revision,
+          idempotency_key: args.p_idempotency_key ?? null,
+          created_at: new Date(
+            Date.UTC(2026, 5, 1, 0, 0, state.adjustments.length),
+          ).toISOString(),
+        };
+        state.adjustments.push(row);
+        return {
+          data: [
+            {
+              adjustment_id: row.id,
+              reused: false,
+              existing_donation_id: row.donation_id,
+              existing_adjustment_type: row.adjustment_type,
+              existing_effective_values: row.effective_values,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
       if (name === "claim_correction_receipt_snapshot") {
         return runClaimCorrectionReceiptSnapshotStub(state, args);
       }
-      return Promise.resolve({ data: null, error: null });
+      return { data: null, error: null };
     },
   } as unknown as AdminSupabaseClient;
 }

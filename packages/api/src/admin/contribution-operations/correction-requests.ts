@@ -357,6 +357,22 @@ export async function decideContributionCorrectionRequest(
       );
     }
 
+    const updated = await recordDecision({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      requestId: input.requestId,
+      status: "rejected",
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+      followUpTaskId: null,
+    });
+    if (!updated) {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
+
     const followUpTaskId = input.createFollowUpTask
       ? await input.createFollowUpTask({
           tenantId: input.tenantId,
@@ -365,20 +381,19 @@ export async function decideContributionCorrectionRequest(
         })
       : null;
 
-    const updated = await recordDecision({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      requestId: input.requestId,
-      status: "rejected",
-      deciderProfileId: input.deciderProfileId,
-      decisionReason,
-      followUpTaskId,
-    });
-    if (!updated) {
-      throw new ApiHttpError(
-        409,
-        "This correction request was decided concurrently. Reload to see the outcome.",
-      );
+    if (followUpTaskId) {
+      const { error: followUpError } = await input.supabaseAdmin
+        .from("contribution_correction_requests")
+        .update({
+          follow_up_task_id: followUpTaskId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("tenant_id", input.tenantId)
+        .eq("id", input.requestId)
+        .eq("status", "rejected");
+      if (followUpError) {
+        throw new Error(followUpError.message);
+      }
     }
 
     await appendDecisionAuditEvent({
@@ -428,6 +443,7 @@ export async function decideContributionCorrectionRequest(
       : {}),
   };
 
+  const decisionReason = input.reason?.trim() || null;
   const result = await executeContributionAction({
     tenantId: input.tenantId,
     actorProfileId: input.deciderProfileId,
@@ -435,6 +451,11 @@ export async function decideContributionCorrectionRequest(
     actorCapabilities: input.deciderCapabilities,
     approvalPolicy: policy,
     approvedRequestId: request.id,
+    correctionRequestApproval: {
+      requestId: request.id,
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+    },
     sourceSurface: request.sourceSurface,
     contributionId: request.donationId,
     command: parseContributionCommand(request.actionType, applicationPayload),
@@ -467,20 +488,22 @@ export async function decideContributionCorrectionRequest(
     },
   });
 
-  const updated = await recordDecision({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    requestId: input.requestId,
-    status: "approved",
-    deciderProfileId: input.deciderProfileId,
-    decisionReason: input.reason?.trim() || null,
-    appliedAdjustmentId: result.adjustmentId ?? null,
-  });
-  if (!updated) {
-    throw new ApiHttpError(
-      409,
-      "This correction request was decided concurrently. Reload to see the outcome.",
-    );
+  if (!result.decisionRecorded) {
+    const updated = await recordDecision({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      requestId: input.requestId,
+      status: "approved",
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+      appliedAdjustmentId: result.adjustmentId ?? null,
+    });
+    if (!updated) {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
   }
 
   await appendDecisionAuditEvent({
