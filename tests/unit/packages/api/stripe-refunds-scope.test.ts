@@ -381,4 +381,41 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       providerRefundId: "re_1",
     });
   });
+
+  it("K3: reconciles a requires_action refund that Stripe later cancels instead of treating it as already reconciled", async () => {
+    const requiresActionAttempt = {
+      ...pending,
+      correctionId: null,
+      providerOutcome: {
+        provider: "stripe",
+        status: "requires_action",
+        referenceId: "re_action_1",
+      },
+    };
+    h.loadAttempt.mockResolvedValue(requiresActionAttempt);
+    const outcome = await reconcileStripeRefundLifecycle({
+      supabaseAdmin: {} as never,
+      tenantId: TENANT_B,
+      refund: {
+        id: "re_action_1",
+        object: "refund",
+        status: "canceled",
+      } as never,
+    });
+    expect(h.converge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt: requiresActionAttempt,
+        providerOutcome: expect.objectContaining({
+          provider: "stripe",
+          referenceId: "re_action_1",
+          status: "canceled",
+        }),
+      }),
+    );
+    expect(outcome).toMatchObject({
+      action: "refund_canceled",
+      donationId: "don_b",
+      providerRefundId: "re_action_1",
+    });
+  });
 });

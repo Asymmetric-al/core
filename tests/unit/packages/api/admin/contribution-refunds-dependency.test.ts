@@ -19,6 +19,7 @@ import { refundContributionThroughStripe } from "../../../../../packages/api/src
 import {
   convergePendingContributionRefundWorkflow,
   loadContributionRefundAttemptByProviderReference,
+  loadLineBasedRefundApprovalBlock,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/refunds";
 import {
@@ -1512,6 +1513,194 @@ describe("contribution refundContribution dependency", () => {
         "applied",
       );
       expect(correctionStatusForProviderOutcome(null)).toBe("applied");
+    });
+  });
+
+  describe("Addendum 2 (K1, K2, K3): claim ownership, unasked release, and requires_action lifecycle", () => {
+    it("K1: two concurrent same-key retries never overwrite a pending refund with a balance-check failure", async () => {
+      const stub = createSupabaseStub({ donation: donationRow() });
+      let firstCreated = false;
+      let releaseSecondClaim!: () => void;
+      const secondCanClaim = new Promise<void>((resolve) => {
+        releaseSecondClaim = resolve;
+      });
+      let claimCalls = 0;
+      const origRpc = stub.client.rpc.bind(stub.client);
+      (stub.client as unknown as { rpc: typeof origRpc }).rpc = async (
+        name: string,
+        args?: Record<string, unknown>,
+      ) => {
+        if (name === "claim_contribution_refund_attempt_locked") {
+          claimCalls += 1;
+          if (claimCalls === 2) {
+            await secondCanClaim;
+          }
+        }
+        return origRpc(name as never, args as never);
+      };
+
+      let retrieveCalls = 0;
+      const createStripe = (): StripeRefundsApi => ({
+        refunds: {
+          create: async () => {
+            firstCreated = true;
+            return stripeRefund({
+              id: "re_k1_pending",
+              status: "pending",
+              charge: expandedCharge({ amount_refunded: 5000 }),
+            });
+          },
+        },
+        charges: {
+          retrieve: async () => {
+            retrieveCalls += 1;
+            return liveCharge({
+              amount: 5000,
+              amount_refunded: firstCreated ? 5000 : 0,
+            });
+          },
+        },
+        paymentIntents: {
+          retrieve: async (id) =>
+            ({
+              id,
+              object: "payment_intent",
+              latest_charge: liveCharge(),
+            }) as unknown as Stripe.PaymentIntent,
+        },
+      });
+
+      const firstPromise = refundContributionThroughStripe(
+        refundInput({
+          supabaseAdmin: stub.client,
+          createStripe,
+        }),
+      );
+      const secondPromise = refundContributionThroughStripe(
+        refundInput({
+          supabaseAdmin: stub.client,
+          createStripe,
+        }),
+      );
+      await Promise.resolve();
+      releaseSecondClaim();
+
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+
+      expect(first).toEqual({
+        provider: "stripe",
+        status: "pending",
+        referenceId: "re_k1_pending",
+      });
+      expect(second).toEqual({
+        provider: "stripe",
+        status: "pending",
+        referenceId: "re_k1_pending",
+      });
+      expect(retrieveCalls).toBe(1);
+      expect(stub.refundAttempts[0]).toMatchObject({
+        state: "finalized",
+        provider_reference_id: "re_k1_pending",
+        provider_outcome: {
+          provider: "stripe",
+          status: "pending",
+          referenceId: "re_k1_pending",
+        },
+      });
+    });
+
+    it("K2: a live-charge lookup timeout before refund creation releases the unasked claim so no stranded reservation remains", async () => {
+      const stub = createSupabaseStub({ donation: donationRow() });
+      const releasedKeys: string[] = [];
+      const origRpc = stub.client.rpc.bind(stub.client);
+      (stub.client as unknown as { rpc: typeof origRpc }).rpc = async (
+        name: string,
+        args?: Record<string, unknown>,
+      ) => {
+        if (name === "release_contribution_refund_claim_locked") {
+          releasedKeys.push(String(args?.p_idempotency_key ?? ""));
+          const idx = stub.refundAttempts.findIndex(
+            (row) =>
+              row.tenant_id === args?.p_tenant_id &&
+              row.idempotency_key === args?.p_idempotency_key &&
+              row.state === "claimed",
+          );
+          if (idx >= 0) {
+            stub.refundAttempts.splice(idx, 1);
+            return { data: true, error: null };
+          }
+          return { data: false, error: null };
+        }
+        return origRpc(name as never, args as never);
+      };
+
+      const stripe = createStripeStub(() => stripeRefund(), {
+        retrieveError: {
+          type: "StripeConnectionError",
+          message: "Timed out reading charge",
+        },
+      });
+
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+          }),
+        ),
+      ).rejects.toMatchObject({ status: 502 });
+
+      expect(stripe.calls).toHaveLength(0);
+      expect(releasedKeys).toEqual([IDEMPOTENCY_KEY]);
+      expect(stub.refundAttempts).toHaveLength(0);
+    });
+
+    it("K3: loadLineBasedRefundApprovalBlock treats requires_action as reserved_or_pending and canceled as released", async () => {
+      const actionStub = createSupabaseStub({
+        donation: donationRow(),
+        refundAttempts: [
+          refundAttemptRow({
+            state: "finalized",
+            provider_reference_id: "re_k3_action",
+            provider_outcome: {
+              provider: "stripe",
+              status: "requires_action",
+              referenceId: "re_k3_action",
+            },
+            finalized_at: "2026-07-10T17:01:00.000Z",
+          }),
+        ],
+      });
+      await expect(
+        loadLineBasedRefundApprovalBlock({
+          supabaseAdmin: actionStub.client,
+          tenantId: TENANT_ID,
+          donationId: DONATION_ID,
+        }),
+      ).resolves.toBe("reserved_or_pending");
+
+      const canceledStub = createSupabaseStub({
+        donation: donationRow(),
+        refundAttempts: [
+          refundAttemptRow({
+            state: "finalized",
+            provider_reference_id: "re_k3_action",
+            provider_outcome: {
+              provider: "stripe",
+              status: "canceled",
+              referenceId: "re_k3_action",
+            },
+            finalized_at: "2026-07-10T17:01:00.000Z",
+          }),
+        ],
+      });
+      await expect(
+        loadLineBasedRefundApprovalBlock({
+          supabaseAdmin: canceledStub.client,
+          tenantId: TENANT_ID,
+          donationId: DONATION_ID,
+        }),
+      ).resolves.toBeNull();
     });
   });
 });

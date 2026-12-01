@@ -7,7 +7,9 @@ const state = vi.hoisted(() => ({
   clients: 0,
   scan: vi.fn(),
   list: vi.fn(),
+  listClaimed: vi.fn(),
   reconcile: vi.fn(),
+  reconcileClaimed: vi.fn(),
 }));
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
@@ -24,10 +26,14 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
-  () => ({ listAgedPendingContributionRefundAttempts: state.list }),
+  () => ({
+    listAgedPendingContributionRefundAttempts: state.list,
+    listAgedClaimedContributionRefundAttempts: state.listClaimed,
+  }),
 );
 vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
   reconcileStripeRefundByProviderId: state.reconcile,
+  reconcileAgedClaimedContributionRefundAttempt: state.reconcileClaimed,
 }));
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
@@ -48,7 +54,9 @@ beforeEach(() => {
   state.clients = 0;
   state.scan.mockReset().mockResolvedValue({ retried: 0 });
   state.list.mockReset().mockResolvedValue([]);
+  state.listClaimed.mockReset().mockResolvedValue([]);
   state.reconcile.mockReset();
+  state.reconcileClaimed.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -133,5 +141,50 @@ describe("AL-2681 part C-2b fix round F2: aged pending refund attempts keep a sc
       "utf8",
     );
     expect(source.match(/requireWorkflowAdminClient\(/g)).toHaveLength(1);
+  });
+
+  it("K2: sweeps aged stranded claimed refund attempts and reconciles them against provider truth", async () => {
+    const stranded = {
+      id: "claimed-1",
+      tenantId: "tenant-claimed",
+      donationId: "don-claimed",
+      idempotencyKey: "key-claimed-1",
+      requestedAmount: 5000,
+      state: "claimed",
+      providerOutcome: null,
+      providerReferenceId: null,
+      correctionId: null,
+      claimedAt: "2026-12-01T00:00:00.000Z",
+      finalizedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    state.listClaimed.mockResolvedValue([stranded]);
+    state.reconcileClaimed.mockResolvedValue({
+      action: "refund_claim_expired_uncreated",
+      donationId: "don-claimed",
+      handled: true,
+    });
+
+    const { result } = (await oneTick()) as { result: unknown };
+
+    expect(state.listClaimed).toHaveBeenCalledWith({
+      supabaseAdmin: state.client,
+    });
+    expect(state.reconcileClaimed).toHaveBeenCalledWith({
+      supabaseAdmin: state.client,
+      attempt: stranded,
+    });
+    expect(result).toMatchObject({
+      refunds: {
+        scanned: 1,
+        outcomes: [
+          {
+            action: "refund_claim_expired_uncreated",
+            donationId: "don-claimed",
+          },
+        ],
+      },
+    });
   });
 });

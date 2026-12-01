@@ -755,4 +755,109 @@ describe("decideContributionCorrectionRequest", () => {
     );
     expect(separateDecisionUpdates).toBe(0);
   });
+
+  it("K2: retrying approval of an approved refund whose durable attempt is still claimed resumes execution until finalized", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.action_type = "refund";
+    state.request.payload = { amount: 5000 };
+    state.request.status = "approved";
+    state.request.decided_by_profile_id = "approver-1";
+    const key = `correction-request-apply/${TENANT_ID}/${REQUEST_ID}`;
+    let attemptState: "claimed" | "finalized" = "claimed";
+
+    const base = createStub(state);
+    const clientWithAttempts = {
+      from(table: string) {
+        if (table === "contribution_refund_attempts") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: {
+                id: "attempt-k2",
+                tenant_id: TENANT_ID,
+                donation_id: "donation-1",
+                idempotency_key: key,
+                requested_amount: 5000,
+                state: attemptState,
+                provider_outcome:
+                  attemptState === "finalized"
+                    ? {
+                        provider: "stripe",
+                        status: "succeeded",
+                        referenceId: "re_k2",
+                      }
+                    : null,
+                provider_reference_id:
+                  attemptState === "finalized" ? "re_k2" : null,
+                correction_id: null,
+                claimed_at: "2026-12-01T00:00:00.000Z",
+                finalized_at:
+                  attemptState === "finalized"
+                    ? "2026-12-01T00:01:00.000Z"
+                    : null,
+                created_at: "2026-12-01T00:00:00.000Z",
+                updated_at: "2026-12-01T00:00:00.000Z",
+              },
+              error: null,
+            }),
+          };
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    const refundContribution = vi.fn(async () => {
+      attemptState = "finalized";
+      return {
+        provider: "stripe" as const,
+        status: "succeeded",
+        referenceId: "re_k2",
+        decisionRecorded: true,
+      };
+    });
+    const dependencies = {
+      ...approverDependencies(state),
+      refundContribution,
+    };
+
+    const resumed = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithAttempts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.run_refunds",
+      ],
+      dependencies,
+    });
+
+    expect(refundContribution).toHaveBeenCalledTimes(1);
+    expect(resumed.result?.providerOutcome).toEqual({
+      provider: "stripe",
+      status: "succeeded",
+      referenceId: "re_k2",
+    });
+
+    const secondReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithAttempts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.run_refunds",
+      ],
+      dependencies,
+    });
+    expect(refundContribution).toHaveBeenCalledTimes(1);
+    expect(secondReplay.idempotentReplay).toBe(true);
+  });
 });
