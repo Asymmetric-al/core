@@ -14,13 +14,14 @@
 -- partial change. This file has committed when this read-only check returns
 -- true (false before it, never an error):
 -- Check begins
---   SELECT to_regprocedure('public.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[])') IS NOT NULL
---      AND to_regprocedure('public.fulfil_site_publish(uuid,uuid,uuid,text,jsonb,uuid[],uuid[],uuid[],uuid,timestamp with time zone,jsonb,text,uuid[],uuid[])') IS NOT NULL
+--   SELECT to_regprocedure('public.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[])') IS NOT NULL
+--      AND to_regprocedure('public.fulfil_site_publish(uuid,uuid,uuid,text,jsonb,uuid[],uuid[],uuid[],uuid,timestamp with time zone,jsonb,text,uuid[],uuid[],text[],text[])') IS NOT NULL
 --      AND to_regprocedure('public.withdraw_site_release(uuid,uuid,text,uuid,text,text)') IS NOT NULL
 --      AND to_regprocedure('public.contain_media_asset(uuid,uuid,text)') IS NOT NULL
 --      AND to_regprocedure('public.set_publication_reach_default(uuid,text,text)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_missionary_subject(uuid,uuid)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_fund_subject(uuid,uuid)') IS NOT NULL
+--      AND to_regprocedure('public.web_studio_publish_hosts(uuid)') IS NOT NULL
 --      AND EXISTS (
 --        SELECT 1 FROM pg_trigger
 --         WHERE tgrelid = 'public.parties'::regclass
@@ -35,17 +36,18 @@
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.contain_media_asset(UUID, UUID, TEXT);
 --   DROP FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
---   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]);
---   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]);
+--   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
+--   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT);
+--   DROP FUNCTION public.web_studio_publish_hosts(UUID);
 --   DROP FUNCTION public.web_studio_fund_subject(UUID, UUID);
 --   DROP FUNCTION public.web_studio_missionary_subject(UUID, UUID);
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.contain_media_asset(UUID, UUID, TEXT);
 --   DROP FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
---   DROP FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]);
---   DROP FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]);
+--   DROP FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
+--   DROP FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION tenant_guard.set_publication_reach_default(UUID, TEXT, TEXT);
 --   CREATE OR REPLACE FUNCTION tenant_guard.delete_media_asset(
 --     p_tenant_id UUID,
@@ -147,6 +149,9 @@
 --   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   DROP TRIGGER parties_withdraw_site_releases ON public.parties;
 --   DROP FUNCTION private.withdraw_restricted_site_releases();
+--   DROP FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]);
+--   DROP FUNCTION private.extract_core_links_from_body(UUID, JSONB);
+--   DROP FUNCTION private.is_core_publish_host(UUID, TEXT);
 --   DROP FUNCTION private.media_asset_has_live_use(UUID, UUID);
 --   DROP FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT);
 --   DROP FUNCTION private.normalize_site_page_path(TEXT);
@@ -211,6 +216,412 @@ $$;
 ALTER FUNCTION private.normalize_site_page_path(TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.normalize_site_page_path(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.normalize_site_page_path(TEXT) TO tenant_guard;
+
+CREATE FUNCTION private.is_core_publish_host(
+  p_tenant_id UUID,
+  p_host TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_host TEXT;
+BEGIN
+  IF p_host IS NULL OR pg_catalog.btrim(p_host) = '' THEN
+    RETURN true;
+  END IF;
+  IF pg_catalog.octet_length(p_host) > 300 THEN
+    RETURN false;
+  END IF;
+  v_host := pg_catalog.lower(
+    pg_catalog.regexp_replace(
+      pg_catalog.btrim(p_host) COLLATE "C",
+      '\.?(:[0-9]+)?$',
+      ''
+    )
+  );
+  IF v_host = '' THEN
+    RETURN false;
+  END IF;
+  IF v_host = ANY (ARRAY[
+    'asymmetric.al',
+    'www.asymmetric.al',
+    'admin.asymmetric.al',
+    'donor.asymmetric.al',
+    'missionary.asymmetric.al'
+  ]) THEN
+    RETURN true;
+  END IF;
+  RETURN EXISTS (
+    SELECT 1
+      FROM public.site_domains AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.host = v_host
+       AND d.state IN ('ready', 'active')
+  );
+END;
+$$;
+ALTER FUNCTION private.is_core_publish_host(UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.is_core_publish_host(UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.is_core_publish_host(UUID, TEXT) TO tenant_guard;
+
+CREATE FUNCTION private.extract_core_links_from_body(
+  p_tenant_id UUID,
+  p_body JSONB
+)
+RETURNS TABLE (
+  worker_ids UUID[],
+  fund_ids UUID[],
+  page_paths TEXT[]
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_workers UUID[] := '{}'::UUID[];
+  v_funds UUID[] := '{}'::UUID[];
+  v_paths TEXT[] := '{}'::TEXT[];
+  v_href TEXT;
+  v_after_scheme TEXT;
+  v_authority TEXT;
+  v_host TEXT;
+  v_rest TEXT;
+  v_no_frag TEXT;
+  v_raw_path TEXT;
+  v_raw_query TEXT;
+  v_pair TEXT;
+  v_eq_pos INTEGER;
+  v_key TEXT;
+  v_val TEXT;
+  v_tok TEXT;
+  v_segs TEXT[];
+  v_clean_segs TEXT[];
+  v_seg TEXT;
+  v_slice TEXT[];
+  v_slice_idx INTEGER;
+  v_cand_id TEXT;
+  v_page_segs TEXT[];
+  v_page_path TEXT;
+  v_uuid_re CONSTANT TEXT := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  v_locale_re CONSTANT TEXT := '^[a-z]{2}(-[a-z0-9]{2,8})?$';
+BEGIN
+  IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
+    RETURN QUERY SELECT '{}'::UUID[], '{}'::UUID[], '{}'::TEXT[];
+    RETURN;
+  END IF;
+
+  FOR v_href IN
+    WITH RECURSIVE nodes(val) AS (
+      SELECT p_body
+      UNION ALL
+      SELECT CASE
+        WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN e.value
+        WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN a.elem
+      END
+      FROM nodes AS n
+      LEFT JOIN LATERAL pg_catalog.jsonb_each(
+        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN n.val ELSE '{}'::JSONB END
+      ) AS e(key, value) ON pg_catalog.jsonb_typeof(n.val) = 'object'
+      LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(
+        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN n.val ELSE '[]'::JSONB END
+      ) AS a(elem) ON pg_catalog.jsonb_typeof(n.val) = 'array'
+      WHERE pg_catalog.jsonb_typeof(n.val) IN ('object', 'array')
+    )
+    SELECT DISTINCT e.value
+      FROM nodes AS n
+      CROSS JOIN LATERAL pg_catalog.jsonb_each_text(n.val) AS e(key, value)
+     WHERE pg_catalog.jsonb_typeof(n.val) = 'object'
+       AND e.key IN ('primaryCtaHref', 'buttonHref', 'href', 'url')
+       AND e.value IS NOT NULL
+  LOOP
+    v_href := pg_catalog.btrim(v_href);
+    IF v_href = '' OR pg_catalog.left(v_href, 1) = '#' THEN
+      CONTINUE;
+    END IF;
+
+    IF (v_href COLLATE "C") ~* '^https?://' THEN
+      v_after_scheme := pg_catalog.regexp_replace(v_href, '^https?://', '', 'i');
+      v_authority := pg_catalog.split_part(
+        pg_catalog.split_part(
+          pg_catalog.split_part(v_after_scheme, '/', 1),
+          '?', 1
+        ),
+        '#', 1
+      );
+      v_host := pg_catalog.regexp_replace(v_authority, '^.*@', '');
+      v_rest := pg_catalog.substring(v_after_scheme FROM pg_catalog.char_length(v_authority) + 1);
+      IF v_rest = '' THEN
+        v_rest := '/';
+      END IF;
+    ELSIF pg_catalog.left(v_href, 2) = '//' THEN
+      v_after_scheme := pg_catalog.substring(v_href FROM 3);
+      v_authority := pg_catalog.split_part(
+        pg_catalog.split_part(
+          pg_catalog.split_part(v_after_scheme, '/', 1),
+          '?', 1
+        ),
+        '#', 1
+      );
+      v_host := pg_catalog.regexp_replace(v_authority, '^.*@', '');
+      v_rest := pg_catalog.substring(v_after_scheme FROM pg_catalog.char_length(v_authority) + 1);
+      IF v_rest = '' THEN
+        v_rest := '/';
+      END IF;
+    ELSIF (v_href COLLATE "C") ~* '^[a-z][a-z0-9+.-]*:' THEN
+      CONTINUE;
+    ELSE
+      v_host := NULL;
+      v_rest := v_href;
+    END IF;
+
+    IF NOT private.is_core_publish_host(p_tenant_id, v_host) THEN
+      CONTINUE;
+    END IF;
+
+    v_no_frag := pg_catalog.split_part(v_rest, '#', 1);
+    v_raw_path := pg_catalog.split_part(v_no_frag, '?', 1);
+    v_raw_query := CASE
+      WHEN pg_catalog.strpos(v_no_frag, '?') > 0
+        THEN pg_catalog.substring(v_no_frag FROM pg_catalog.strpos(v_no_frag, '?') + 1)
+      ELSE ''
+    END;
+
+    IF v_raw_query <> '' THEN
+      FOREACH v_pair IN ARRAY pg_catalog.string_to_array(v_raw_query, '&') LOOP
+        v_eq_pos := pg_catalog.strpos(v_pair, '=');
+        IF v_eq_pos <= 1 THEN
+          CONTINUE;
+        END IF;
+        v_key := pg_catalog.lower(pg_catalog.btrim(pg_catalog.left(v_pair, v_eq_pos - 1)));
+        v_val := pg_catalog.substring(v_pair FROM v_eq_pos + 1);
+        v_val := pg_catalog.replace(v_val, '+', ' ');
+        v_val := pg_catalog.regexp_replace(v_val, '%20', ' ', 'gi');
+        v_val := pg_catalog.regexp_replace(v_val, '%2c', ',', 'gi');
+        IF v_key = ANY (ARRAY[
+          'missionary_id', 'workerid', 'missionaryid', 'worker_id',
+          'assignmentid', 'assignment_id', 'ministry_assignment_id'
+        ]) THEN
+          FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
+            v_tok := pg_catalog.lower(pg_catalog.btrim(v_tok));
+            IF (v_tok COLLATE "C") ~ v_uuid_re THEN
+              v_workers := v_workers || v_tok::UUID;
+            END IF;
+          END LOOP;
+        ELSIF v_key = ANY (ARRAY['fund_id', 'fundid']) THEN
+          FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
+            v_tok := pg_catalog.lower(pg_catalog.btrim(v_tok));
+            IF (v_tok COLLATE "C") ~ v_uuid_re THEN
+              v_funds := v_funds || v_tok::UUID;
+            END IF;
+          END LOOP;
+        END IF;
+      END LOOP;
+    END IF;
+
+    v_clean_segs := '{}'::TEXT[];
+    v_segs := pg_catalog.string_to_array(pg_catalog.btrim(v_raw_path, '/'), '/');
+    IF v_segs IS NOT NULL THEN
+      FOREACH v_seg IN ARRAY v_segs LOOP
+        v_seg := pg_catalog.lower(
+          pg_catalog.btrim(pg_catalog.regexp_replace(v_seg, '%20', ' ', 'gi'))
+        );
+        IF v_seg <> '' THEN
+          v_clean_segs := v_clean_segs || v_seg;
+        END IF;
+      END LOOP;
+    END IF;
+
+    FOR v_slice_idx IN 1..3 LOOP
+      IF v_slice_idx = 1 THEN
+        v_slice := v_clean_segs;
+      ELSIF v_slice_idx = 2 THEN
+        IF pg_catalog.cardinality(v_clean_segs) >= 2
+           AND ((v_clean_segs[1] COLLATE "C") ~ v_locale_re
+                OR v_clean_segs[1] IN ('admin', 'missionary')) THEN
+          v_slice := v_clean_segs[2:pg_catalog.cardinality(v_clean_segs)];
+        ELSE
+          CONTINUE;
+        END IF;
+      ELSE
+        IF pg_catalog.cardinality(v_clean_segs) >= 3
+           AND (
+             ((v_clean_segs[1] COLLATE "C") ~ v_locale_re AND v_clean_segs[2] IN ('admin', 'missionary'))
+             OR (v_clean_segs[1] IN ('admin', 'missionary') AND (v_clean_segs[2] COLLATE "C") ~ v_locale_re)
+           ) THEN
+          v_slice := v_clean_segs[3:pg_catalog.cardinality(v_clean_segs)];
+        ELSE
+          CONTINUE;
+        END IF;
+      END IF;
+
+      IF pg_catalog.cardinality(v_slice) >= 2 THEN
+        IF v_slice[1] IN ('workers', 'missionaries') THEN
+          v_cand_id := v_slice[2];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] IN ('funds', 'projects') THEN
+          v_cand_id := v_slice[2];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_funds := v_funds || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'care' AND v_slice[2] = 'directory' AND pg_catalog.cardinality(v_slice) >= 3 THEN
+          v_cand_id := v_slice[3];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'missionaries' AND pg_catalog.cardinality(v_slice) >= 3 THEN
+          v_cand_id := v_slice[3];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'admin' AND pg_catalog.cardinality(v_slice) >= 4
+              AND v_slice[3] = 'workers' THEN
+          v_cand_id := v_slice[4];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'admin' AND pg_catalog.cardinality(v_slice) >= 5
+              AND v_slice[3] = 'member-care' AND v_slice[4] = 'directory' THEN
+          v_cand_id := v_slice[5];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        END IF;
+      END IF;
+    END LOOP;
+
+    v_page_segs := v_clean_segs;
+    IF pg_catalog.cardinality(v_page_segs) >= 1
+       AND (v_page_segs[1] COLLATE "C") ~ v_locale_re THEN
+      v_page_segs := v_page_segs[2:pg_catalog.cardinality(v_page_segs)];
+    END IF;
+    IF pg_catalog.cardinality(v_page_segs) = 0
+       OR (pg_catalog.cardinality(v_page_segs) = 1 AND v_page_segs[1] = 'home') THEN
+      v_page_path := '/' COLLATE "C";
+    ELSIF v_page_segs[1] NOT IN ('workers', 'missionaries', 'funds', 'projects', 'care') THEN
+      v_page_path := private.normalize_site_page_path(
+        pg_catalog.array_to_string(v_page_segs, '/')
+      );
+    ELSE
+      v_page_path := NULL;
+    END IF;
+    IF v_page_path IS NOT NULL THEN
+      v_paths := v_paths || v_page_path;
+    END IF;
+  END LOOP;
+
+  RETURN QUERY
+  SELECT
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT w ORDER BY w) FROM pg_catalog.unnest(v_workers) AS uw(w) WHERE w IS NOT NULL),
+      '{}'::UUID[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT f ORDER BY f) FROM pg_catalog.unnest(v_funds) AS uf(f) WHERE f IS NOT NULL),
+      '{}'::UUID[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT p ORDER BY p) FROM pg_catalog.unnest(v_paths) AS up(p) WHERE p IS NOT NULL),
+      '{}'::TEXT[]
+    );
+END;
+$$;
+ALTER FUNCTION private.extract_core_links_from_body(UUID, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) TO tenant_guard;
+
+CREATE FUNCTION private.resolve_referenced_page_targets(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_locale TEXT,
+  p_paths TEXT[]
+)
+RETURNS TABLE (
+  worker_ids UUID[],
+  fund_ids UUID[]
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH RECURSIVE reached(release_id, ref_workers, ref_funds, ref_paths) AS (
+    SELECT r.id,
+           CASE
+             WHEN r.ministry_assignment_id IS NOT NULL
+               THEN r.referenced_worker_ids || r.ministry_assignment_id
+             ELSE r.referenced_worker_ids
+           END,
+           CASE
+             WHEN r.fund_id IS NOT NULL
+               THEN r.referenced_fund_ids || r.fund_id
+             ELSE r.referenced_fund_ids
+           END,
+           r.referenced_page_paths
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+     WHERE h.tenant_id = p_tenant_id
+       AND h.site_id = p_site_id
+       AND h.doc_kind = 'page'
+       AND h.locale = p_locale
+       AND h.status = 'live'
+       AND h.path = ANY (COALESCE(p_paths, '{}'::TEXT[]))
+    UNION
+    SELECT r2.id,
+           CASE
+             WHEN r2.ministry_assignment_id IS NOT NULL
+               THEN r2.referenced_worker_ids || r2.ministry_assignment_id
+             ELSE r2.referenced_worker_ids
+           END,
+           CASE
+             WHEN r2.fund_id IS NOT NULL
+               THEN r2.referenced_fund_ids || r2.fund_id
+             ELSE r2.referenced_fund_ids
+           END,
+           r2.referenced_page_paths
+      FROM reached AS prev
+      JOIN public.site_release_heads AS h2
+        ON h2.tenant_id = p_tenant_id
+       AND h2.site_id = p_site_id
+       AND h2.doc_kind = 'page'
+       AND h2.locale = p_locale
+       AND h2.status = 'live'
+       AND h2.path = ANY (prev.ref_paths)
+      JOIN public.site_releases AS r2
+        ON r2.tenant_id = h2.tenant_id
+       AND r2.id = h2.release_id
+  )
+  SELECT
+    COALESCE(
+      (
+        SELECT pg_catalog.array_agg(DISTINCT w ORDER BY w)
+          FROM reached AS rc,
+               LATERAL pg_catalog.unnest(rc.ref_workers) AS uw(w)
+         WHERE w IS NOT NULL
+      ),
+      '{}'::UUID[]
+    ) AS worker_ids,
+    COALESCE(
+      (
+        SELECT pg_catalog.array_agg(DISTINCT f ORDER BY f)
+          FROM reached AS rc,
+               LATERAL pg_catalog.unnest(rc.ref_funds) AS uf(f)
+         WHERE f IS NOT NULL
+      ),
+      '{}'::UUID[]
+    ) AS fund_ids;
+$$;
+ALTER FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]) TO tenant_guard;
 
 CREATE FUNCTION private.check_publish_worker_safety(
   p_tenant_id UUID,
@@ -460,35 +871,53 @@ BEGIN
   IF pg_catalog.cardinality(v_workers) = 0 THEN
     RETURN NULL;
   END IF;
+  WITH RECURSIVE withdrawn_heads(id, site_id, locale, path) AS (
+    SELECT h.id, h.site_id, h.locale, h.path
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+     WHERE h.tenant_id = NEW.tenant_id
+       AND h.status = 'live'
+       AND (
+         r.ministry_assignment_id = ANY (v_workers)
+         OR r.referenced_worker_ids && v_workers
+         OR (r.fund_id IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM public.funds AS f
+            WHERE f.tenant_id = r.tenant_id
+              AND f.id = r.fund_id
+              AND f.missionary_id = ANY (v_workers)
+         ))
+         OR (pg_catalog.cardinality(r.referenced_fund_ids) > 0 AND EXISTS (
+           SELECT 1
+             FROM public.funds AS f
+            WHERE f.tenant_id = r.tenant_id
+              AND f.id = ANY (r.referenced_fund_ids)
+              AND f.missionary_id = ANY (v_workers)
+         ))
+       )
+    UNION
+    SELECT h2.id, h2.site_id, h2.locale, h2.path
+      FROM withdrawn_heads AS w
+      JOIN public.site_release_heads AS h2
+        ON h2.tenant_id = NEW.tenant_id
+       AND h2.site_id = w.site_id
+       AND h2.locale = w.locale
+       AND h2.status = 'live'
+      JOIN public.site_releases AS r2
+        ON r2.tenant_id = h2.tenant_id
+       AND r2.id = h2.release_id
+     WHERE w.path IS NOT NULL
+       AND w.path = ANY (r2.referenced_page_paths)
+  )
   UPDATE public.site_release_heads AS h
      SET status = 'withdrawn',
          release_id = NULL,
          withdrawal_cause = 'worker_restriction',
          head_revision = h.head_revision + 1,
          updated_at = pg_catalog.now()
-    FROM public.site_releases AS r
-   WHERE h.tenant_id = NEW.tenant_id
-     AND h.status = 'live'
-     AND r.tenant_id = h.tenant_id
-     AND r.id = h.release_id
-     AND (
-       r.ministry_assignment_id = ANY (v_workers)
-       OR r.referenced_worker_ids && v_workers
-       OR (r.fund_id IS NOT NULL AND EXISTS (
-         SELECT 1
-           FROM public.funds AS f
-          WHERE f.tenant_id = r.tenant_id
-            AND f.id = r.fund_id
-            AND f.missionary_id = ANY (v_workers)
-       ))
-       OR (pg_catalog.cardinality(r.referenced_fund_ids) > 0 AND EXISTS (
-         SELECT 1
-           FROM public.funds AS f
-          WHERE f.tenant_id = r.tenant_id
-            AND f.id = ANY (r.referenced_fund_ids)
-            AND f.missionary_id = ANY (v_workers)
-       ))
-     );
+   WHERE h.id IN (SELECT w.id FROM withdrawn_heads AS w);
   RETURN NULL;
 END;
 $$;
@@ -591,6 +1020,39 @@ ALTER FUNCTION public.web_studio_fund_subject(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.web_studio_fund_subject(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.web_studio_fund_subject(UUID, UUID) TO authenticated;
 
+CREATE FUNCTION public.web_studio_publish_hosts(
+  p_tenant_id UUID
+)
+RETURNS TABLE (
+  host TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT d.host
+    FROM public.site_domains AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.state IN ('ready', 'active')
+     AND p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit')
+  UNION
+  SELECT shared.host
+    FROM pg_catalog.unnest(ARRAY[
+      'asymmetric.al',
+      'www.asymmetric.al',
+      'admin.asymmetric.al',
+      'donor.asymmetric.al',
+      'missionary.asymmetric.al'
+    ]) AS shared(host)
+   WHERE p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit');
+$$;
+ALTER FUNCTION public.web_studio_publish_hosts(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_publish_hosts(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_publish_hosts(UUID) TO authenticated;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -671,7 +1133,9 @@ CREATE FUNCTION tenant_guard.request_site_publish(
   p_reach TEXT,
   p_locale TEXT,
   p_navigation_referenced_worker_ids UUID[] DEFAULT '{}'::UUID[],
-  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[]
+  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[],
+  p_page_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[],
+  p_navigation_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[]
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -689,8 +1153,14 @@ DECLARE
   v_worker_ids UUID[];
   v_fund_ids UUID[];
   v_clean_page_funds UUID[];
+  v_page_ref_paths TEXT[];
+  v_page_path_targets RECORD;
   v_checked_workers UUID[];
+  v_nav_worker_ids UUID[];
+  v_nav_fund_ids UUID[];
   v_nav_clean_funds UUID[];
+  v_nav_ref_paths TEXT[];
+  v_nav_path_targets RECORD;
   v_nav_checked_workers UUID[];
   v_expected_page_rev BIGINT;
   v_expected_nav_rev BIGINT;
@@ -734,6 +1204,24 @@ BEGIN
     RAISE EXCEPTION 'Unknown reach' USING ERRCODE = '22023';
   END IF;
 
+  IF p_navigation_doc_id IS NOT NULL THEN
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
+      INTO v_nav_ref_paths
+      FROM pg_catalog.unnest(COALESCE(p_navigation_referenced_page_paths, '{}'::TEXT[])) AS u(p_item)
+     WHERE p_item IS NOT NULL AND pg_catalog.btrim(p_item) <> '';
+    SELECT t.worker_ids, t.fund_ids
+      INTO v_nav_path_targets
+      FROM private.resolve_referenced_page_targets(v_ctx.tenant_id, p_site_id, v_locale, v_nav_ref_paths) AS t;
+    v_nav_worker_ids := COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(v_nav_path_targets.worker_ids, '{}'::UUID[]);
+    v_nav_fund_ids := COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(v_nav_path_targets.fund_ids, '{}'::UUID[]);
+  ELSE
+    v_nav_ref_paths := '{}'::TEXT[];
+    v_nav_worker_ids := '{}'::UUID[];
+    v_nav_fund_ids := '{}'::UUID[];
+  END IF;
+
   IF p_page_doc_id IS NOT NULL THEN
     IF p_reach IS NULL THEN
       SELECT d.default_reach
@@ -764,11 +1252,23 @@ BEGIN
       RAISE EXCEPTION 'Page subject does not match its family' USING ERRCODE = '22023';
     END IF;
 
-    v_worker_ids := COALESCE(p_referenced_worker_ids, '{}'::UUID[]);
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
+      INTO v_page_ref_paths
+      FROM pg_catalog.unnest(COALESCE(p_page_referenced_page_paths, '{}'::TEXT[])) AS u(p_item)
+     WHERE p_item IS NOT NULL
+       AND pg_catalog.btrim(p_item) <> ''
+       AND pg_catalog.lower(pg_catalog.btrim(p_item)) <> v_path;
+    SELECT t.worker_ids, t.fund_ids
+      INTO v_page_path_targets
+      FROM private.resolve_referenced_page_targets(v_ctx.tenant_id, p_site_id, v_locale, v_page_ref_paths) AS t;
+
+    v_worker_ids := COALESCE(p_referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(v_page_path_targets.worker_ids, '{}'::UUID[]);
     IF p_ministry_assignment_id IS NOT NULL THEN
       v_worker_ids := v_worker_ids || p_ministry_assignment_id;
     END IF;
-    v_fund_ids := COALESCE(p_referenced_fund_ids, '{}'::UUID[]);
+    v_fund_ids := COALESCE(p_referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(v_page_path_targets.fund_ids, '{}'::UUID[]);
     IF p_fund_id IS NOT NULL THEN
       v_fund_ids := v_fund_ids || p_fund_id;
     END IF;
@@ -777,6 +1277,11 @@ BEGIN
       INTO v_clean_page_funds
       FROM pg_catalog.unnest(v_fund_ids) AS u(f_id)
      WHERE f_id IS NOT NULL;
+
+    IF p_navigation_doc_id IS NOT NULL AND v_path = ANY (v_nav_ref_paths) THEN
+      v_nav_worker_ids := v_nav_worker_ids || v_worker_ids;
+      v_nav_fund_ids := v_nav_fund_ids || v_clean_page_funds;
+    END IF;
 
     IF p_navigation_doc_id IS NOT NULL THEN
       PERFORM p.id
@@ -788,12 +1293,12 @@ BEGIN
             WHERE m.tenant_id = v_ctx.tenant_id
               AND m.party_id IS NOT NULL
               AND (
-                m.id = ANY (v_worker_ids || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[]))
+                m.id = ANY (v_worker_ids || v_nav_worker_ids)
                 OR m.id IN (
                   SELECT f.missionary_id
                     FROM public.funds AS f
                    WHERE f.tenant_id = v_ctx.tenant_id
-                     AND f.id = ANY (v_clean_page_funds || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[]))
+                     AND f.id = ANY (v_clean_page_funds || v_nav_fund_ids)
                      AND f.missionary_id IS NOT NULL
                 )
               )
@@ -808,6 +1313,35 @@ BEGIN
       v_clean_page_funds,
       v_resolved_reach
     );
+
+    IF pg_catalog.cardinality(v_checked_workers) > 0
+       AND EXISTS (
+         SELECT 1
+           FROM public.missionaries AS m
+           JOIN public.parties AS p
+             ON p.tenant_id = m.tenant_id
+            AND p.id = m.party_id
+          WHERE m.tenant_id = v_ctx.tenant_id
+            AND m.id = ANY (v_checked_workers)
+            AND p.security_level IN ('restricted', 'high_risk')
+       )
+       AND EXISTS (
+         SELECT 1
+           FROM public.site_release_heads AS h
+           JOIN public.site_releases AS r
+             ON r.tenant_id = h.tenant_id
+            AND r.id = h.release_id
+          WHERE h.tenant_id = v_ctx.tenant_id
+            AND h.site_id = p_site_id
+            AND h.locale = v_locale
+            AND h.status = 'live'
+            AND r.reach = 'listed'
+            AND v_path = ANY (r.referenced_page_paths)
+            AND NOT (h.doc_kind = 'page' AND h.doc_id = p_page_doc_id)
+       ) THEN
+      RAISE EXCEPTION 'A live listed page or navigation already links to this address; update or withdraw it before publishing a restricted worker here'
+        USING ERRCODE = '42501', HINT = 'worker_listed_restricted';
+    END IF;
 
     SELECT COALESCE(
       (SELECT h.head_revision
@@ -824,18 +1358,19 @@ BEGIN
     v_path := NULL;
     v_checked_workers := '{}'::UUID[];
     v_clean_page_funds := '{}'::UUID[];
+    v_page_ref_paths := '{}'::TEXT[];
     v_expected_page_rev := NULL;
   END IF;
 
   IF p_navigation_doc_id IS NOT NULL THEN
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT f_id ORDER BY f_id), '{}'::UUID[])
       INTO v_nav_clean_funds
-      FROM pg_catalog.unnest(COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])) AS u(f_id)
+      FROM pg_catalog.unnest(v_nav_fund_ids) AS u(f_id)
      WHERE f_id IS NOT NULL;
 
     v_nav_checked_workers := private.check_publish_worker_safety(
       v_ctx.tenant_id,
-      COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[]),
+      v_nav_worker_ids,
       v_nav_clean_funds,
       'listed'
     );
@@ -863,9 +1398,9 @@ BEGIN
     requested_reach, resolved_reach, locale,
     page_doc_id, page_version_id, page_path, expected_page_head_revision,
     subject_kind, ministry_assignment_id, fund_id,
-    referenced_worker_ids, referenced_fund_ids,
+    referenced_worker_ids, referenced_fund_ids, referenced_page_paths,
     navigation_doc_id, navigation_updated_at,
-    navigation_referenced_worker_ids, navigation_referenced_fund_ids,
+    navigation_referenced_worker_ids, navigation_referenced_fund_ids, navigation_referenced_page_paths,
     expected_nav_head_revision,
     expires_at
   )
@@ -876,9 +1411,9 @@ BEGIN
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_subject_kind ELSE NULL END,
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_ministry_assignment_id ELSE NULL END,
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_fund_id ELSE NULL END,
-    v_checked_workers, v_clean_page_funds,
+    v_checked_workers, v_clean_page_funds, v_page_ref_paths,
     p_navigation_doc_id, p_navigation_updated_at,
-    v_nav_checked_workers, v_nav_clean_funds,
+    v_nav_checked_workers, v_nav_clean_funds, v_nav_ref_paths,
     v_expected_nav_rev,
     v_expires_at
   )
@@ -895,8 +1430,8 @@ BEGIN
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]) TO authenticated;
+REVOKE ALL ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]) TO authenticated;
 
 CREATE FUNCTION tenant_guard.fulfil_site_publish(
   p_tenant_id UUID,
@@ -913,7 +1448,9 @@ CREATE FUNCTION tenant_guard.fulfil_site_publish(
   p_navigation_body JSONB,
   p_content_digest TEXT,
   p_navigation_referenced_worker_ids UUID[] DEFAULT '{}'::UUID[],
-  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[]
+  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[],
+  p_page_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[],
+  p_navigation_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[]
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -930,10 +1467,16 @@ DECLARE
   v_org_default TEXT;
   v_reach TEXT;
   v_path TEXT;
+  v_page_body_links RECORD;
+  v_page_ref_paths TEXT[];
+  v_page_path_targets RECORD;
   v_worker_ids UUID[];
   v_fund_ids UUID[];
   v_clean_page_funds UUID[];
   v_checked_workers UUID[];
+  v_nav_body_links RECORD;
+  v_nav_ref_paths TEXT[];
+  v_nav_path_targets RECORD;
   v_nav_worker_ids UUID[];
   v_nav_fund_ids UUID[];
   v_nav_clean_funds UUID[];
@@ -1041,6 +1584,38 @@ BEGIN
       USING ERRCODE = '22023', HINT = 'intent_expired';
   END IF;
 
+  IF v_intent.navigation_doc_id IS NOT NULL THEN
+    IF p_navigation_body IS NULL OR pg_catalog.jsonb_typeof(p_navigation_body) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'Serialized navigation body is required' USING ERRCODE = '22023';
+    END IF;
+    SELECT l.worker_ids, l.fund_ids, l.page_paths
+      INTO v_nav_body_links
+      FROM private.extract_core_links_from_body(p_tenant_id, p_navigation_body) AS l;
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
+      INTO v_nav_ref_paths
+      FROM pg_catalog.unnest(
+        COALESCE(v_intent.navigation_referenced_page_paths, '{}'::TEXT[])
+        || COALESCE(p_navigation_referenced_page_paths, '{}'::TEXT[])
+        || COALESCE(v_nav_body_links.page_paths, '{}'::TEXT[])
+      ) AS u(p_item)
+     WHERE p_item IS NOT NULL AND pg_catalog.btrim(p_item) <> '';
+    SELECT t.worker_ids, t.fund_ids
+      INTO v_nav_path_targets
+      FROM private.resolve_referenced_page_targets(p_tenant_id, v_intent.site_id, v_intent.locale, v_nav_ref_paths) AS t;
+    v_nav_worker_ids := COALESCE(v_intent.navigation_referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(v_nav_body_links.worker_ids, '{}'::UUID[])
+      || COALESCE(v_nav_path_targets.worker_ids, '{}'::UUID[]);
+    v_nav_fund_ids := COALESCE(v_intent.navigation_referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(v_nav_body_links.fund_ids, '{}'::UUID[])
+      || COALESCE(v_nav_path_targets.fund_ids, '{}'::UUID[]);
+  ELSE
+    v_nav_ref_paths := '{}'::TEXT[];
+    v_nav_worker_ids := '{}'::UUID[];
+    v_nav_fund_ids := '{}'::UUID[];
+  END IF;
+
   IF v_intent.page_doc_id IS NOT NULL THEN
     IF v_intent.requested_reach IS NULL THEN
       SELECT d.default_reach
@@ -1066,13 +1641,34 @@ BEGIN
       RAISE EXCEPTION 'Serialized page body is required' USING ERRCODE = '22023';
     END IF;
 
+    SELECT l.worker_ids, l.fund_ids, l.page_paths
+      INTO v_page_body_links
+      FROM private.extract_core_links_from_body(p_tenant_id, p_page_body) AS l;
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
+      INTO v_page_ref_paths
+      FROM pg_catalog.unnest(
+        COALESCE(v_intent.referenced_page_paths, '{}'::TEXT[])
+        || COALESCE(p_page_referenced_page_paths, '{}'::TEXT[])
+        || COALESCE(v_page_body_links.page_paths, '{}'::TEXT[])
+      ) AS u(p_item)
+     WHERE p_item IS NOT NULL
+       AND pg_catalog.btrim(p_item) <> ''
+       AND pg_catalog.lower(pg_catalog.btrim(p_item)) <> v_path;
+    SELECT t.worker_ids, t.fund_ids
+      INTO v_page_path_targets
+      FROM private.resolve_referenced_page_targets(p_tenant_id, v_intent.site_id, v_intent.locale, v_page_ref_paths) AS t;
+
     v_worker_ids := COALESCE(v_intent.referenced_worker_ids, '{}'::UUID[])
-      || COALESCE(p_page_referenced_worker_ids, '{}'::UUID[]);
+      || COALESCE(p_page_referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(v_page_body_links.worker_ids, '{}'::UUID[])
+      || COALESCE(v_page_path_targets.worker_ids, '{}'::UUID[]);
     IF v_intent.ministry_assignment_id IS NOT NULL THEN
       v_worker_ids := v_worker_ids || v_intent.ministry_assignment_id;
     END IF;
     v_fund_ids := COALESCE(v_intent.referenced_fund_ids, '{}'::UUID[])
-      || COALESCE(p_page_referenced_fund_ids, '{}'::UUID[]);
+      || COALESCE(p_page_referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(v_page_body_links.fund_ids, '{}'::UUID[])
+      || COALESCE(v_page_path_targets.fund_ids, '{}'::UUID[]);
     IF v_intent.fund_id IS NOT NULL THEN
       v_fund_ids := v_fund_ids || v_intent.fund_id;
     END IF;
@@ -1082,18 +1678,11 @@ BEGIN
       FROM pg_catalog.unnest(v_fund_ids) AS u(f_id)
      WHERE f_id IS NOT NULL;
 
-    v_nav_worker_ids := CASE
-      WHEN v_intent.navigation_doc_id IS NOT NULL
-        THEN COALESCE(v_intent.navigation_referenced_worker_ids, '{}'::UUID[])
-          || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[])
-      ELSE '{}'::UUID[]
-    END;
-    v_nav_fund_ids := CASE
-      WHEN v_intent.navigation_doc_id IS NOT NULL
-        THEN COALESCE(v_intent.navigation_referenced_fund_ids, '{}'::UUID[])
-          || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
-      ELSE '{}'::UUID[]
-    END;
+    IF v_intent.navigation_doc_id IS NOT NULL AND v_path = ANY (v_nav_ref_paths) THEN
+      v_nav_worker_ids := v_nav_worker_ids || v_worker_ids;
+      v_nav_fund_ids := v_nav_fund_ids || v_clean_page_funds;
+    END IF;
+
     IF v_intent.navigation_doc_id IS NOT NULL THEN
       PERFORM p.id
         FROM public.parties AS p
@@ -1124,6 +1713,35 @@ BEGIN
       v_clean_page_funds,
       v_reach
     );
+
+    IF pg_catalog.cardinality(v_checked_workers) > 0
+       AND EXISTS (
+         SELECT 1
+           FROM public.missionaries AS m
+           JOIN public.parties AS p
+             ON p.tenant_id = m.tenant_id
+            AND p.id = m.party_id
+          WHERE m.tenant_id = p_tenant_id
+            AND m.id = ANY (v_checked_workers)
+            AND p.security_level IN ('restricted', 'high_risk')
+       )
+       AND EXISTS (
+         SELECT 1
+           FROM public.site_release_heads AS h
+           JOIN public.site_releases AS r
+             ON r.tenant_id = h.tenant_id
+            AND r.id = h.release_id
+          WHERE h.tenant_id = p_tenant_id
+            AND h.site_id = v_intent.site_id
+            AND h.locale = v_intent.locale
+            AND h.status = 'live'
+            AND r.reach = 'listed'
+            AND v_path = ANY (r.referenced_page_paths)
+            AND NOT (h.doc_kind = 'page' AND h.doc_id = v_intent.page_doc_id)
+       ) THEN
+      RAISE EXCEPTION 'A live listed page or navigation already links to this address; update or withdraw it before publishing a restricted worker here'
+        USING ERRCODE = '42501', HINT = 'worker_listed_restricted';
+    END IF;
 
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT a_id ORDER BY a_id), '{}'::UUID[])
       INTO v_clean_media
@@ -1158,21 +1776,14 @@ BEGIN
     v_path := NULL;
     v_checked_workers := '{}'::UUID[];
     v_clean_page_funds := '{}'::UUID[];
+    v_page_ref_paths := '{}'::TEXT[];
     v_clean_media := '{}'::UUID[];
   END IF;
 
   IF v_intent.navigation_doc_id IS NOT NULL THEN
-    IF p_navigation_body IS NULL OR pg_catalog.jsonb_typeof(p_navigation_body) IS DISTINCT FROM 'object' THEN
-      RAISE EXCEPTION 'Serialized navigation body is required' USING ERRCODE = '22023';
-    END IF;
-    v_nav_worker_ids := COALESCE(v_intent.navigation_referenced_worker_ids, '{}'::UUID[])
-      || COALESCE(p_navigation_referenced_worker_ids, '{}'::UUID[]);
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT f_id ORDER BY f_id), '{}'::UUID[])
       INTO v_nav_clean_funds
-      FROM pg_catalog.unnest(
-        COALESCE(v_intent.navigation_referenced_fund_ids, '{}'::UUID[])
-        || COALESCE(p_navigation_referenced_fund_ids, '{}'::UUID[])
-      ) AS u(f_id)
+      FROM pg_catalog.unnest(v_nav_fund_ids) AS u(f_id)
      WHERE f_id IS NOT NULL;
 
     v_nav_checked_workers := private.check_publish_worker_safety(
@@ -1197,14 +1808,14 @@ BEGIN
     INSERT INTO public.site_releases (
       tenant_id, site_id, intent_id, doc_kind, doc_id,
       doc_version_id, doc_updated_at, locale, path,
-      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids, referenced_fund_ids,
+      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids, referenced_fund_ids, referenced_page_paths,
       reach, content_digest, body,
       published_by, published_by_assignment_id, published_at
     )
     VALUES (
       p_tenant_id, v_intent.site_id, p_intent_id, 'navigation', v_intent.navigation_doc_id,
       NULL, v_intent.navigation_updated_at, v_intent.locale, NULL,
-      NULL, NULL, NULL, v_nav_checked_workers, v_nav_clean_funds,
+      NULL, NULL, NULL, v_nav_checked_workers, v_nav_clean_funds, v_nav_ref_paths,
       'listed', p_content_digest, p_navigation_body,
       v_intent.requested_by, v_intent.assignment_id, v_now
     )
@@ -1253,14 +1864,14 @@ BEGIN
     INSERT INTO public.site_releases (
       tenant_id, site_id, intent_id, doc_kind, doc_id,
       doc_version_id, doc_updated_at, locale, path,
-      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids, referenced_fund_ids,
+      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids, referenced_fund_ids, referenced_page_paths,
       reach, content_digest, body,
       published_by, published_by_assignment_id, published_at
     )
     VALUES (
       p_tenant_id, v_intent.site_id, p_intent_id, 'page', v_intent.page_doc_id,
       v_intent.page_version_id, NULL, v_intent.locale, v_path,
-      v_intent.subject_kind, v_intent.ministry_assignment_id, v_intent.fund_id, v_checked_workers, v_clean_page_funds,
+      v_intent.subject_kind, v_intent.ministry_assignment_id, v_intent.fund_id, v_checked_workers, v_clean_page_funds, v_page_ref_paths,
       v_reach, p_content_digest, p_page_body,
       v_intent.requested_by, v_intent.assignment_id, v_now
     )
@@ -1344,8 +1955,8 @@ BEGIN
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]) TO service_role;
 
 CREATE FUNCTION tenant_guard.withdraw_site_release(
   p_tenant_id UUID,
@@ -1669,7 +2280,9 @@ CREATE FUNCTION public.request_site_publish(
   p_reach TEXT,
   p_locale TEXT,
   p_navigation_referenced_worker_ids UUID[] DEFAULT '{}'::UUID[],
-  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[]
+  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[],
+  p_page_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[],
+  p_navigation_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[]
 )
 RETURNS JSONB
 LANGUAGE sql
@@ -1682,12 +2295,13 @@ AS $$
     p_subject_kind, p_ministry_assignment_id, p_fund_id,
     p_referenced_worker_ids, p_referenced_fund_ids,
     p_navigation_doc_id, p_navigation_updated_at, p_reach, p_locale,
-    p_navigation_referenced_worker_ids, p_navigation_referenced_fund_ids
+    p_navigation_referenced_worker_ids, p_navigation_referenced_fund_ids,
+    p_page_referenced_page_paths, p_navigation_referenced_page_paths
   );
 $$;
-ALTER FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[]) TO authenticated;
+ALTER FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]) TO authenticated;
 
 CREATE FUNCTION public.fulfil_site_publish(
   p_intent_id UUID,
@@ -1703,7 +2317,9 @@ CREATE FUNCTION public.fulfil_site_publish(
   p_navigation_body JSONB,
   p_content_digest TEXT,
   p_navigation_referenced_worker_ids UUID[] DEFAULT '{}'::UUID[],
-  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[]
+  p_navigation_referenced_fund_ids UUID[] DEFAULT '{}'::UUID[],
+  p_page_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[],
+  p_navigation_referenced_page_paths TEXT[] DEFAULT '{}'::TEXT[]
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1736,13 +2352,15 @@ BEGIN
     p_navigation_body,
     p_content_digest,
     p_navigation_referenced_worker_ids,
-    p_navigation_referenced_fund_ids
+    p_navigation_referenced_fund_ids,
+    p_page_referenced_page_paths,
+    p_navigation_referenced_page_paths
   );
 END;
 $$;
-ALTER FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[]) TO service_role;
+ALTER FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]) TO service_role;
 
 CREATE FUNCTION public.withdraw_site_release(
   p_tenant_id UUID,

@@ -355,6 +355,7 @@ describe("AL-2680 publish serializer", () => {
       },
       sitePagePaths,
       sitePageSubjects,
+      new Set(["hope.example"]),
     ) as unknown as {
       body: { label: string; items: unknown[] };
       referencedWorkerIds: string[];
@@ -435,6 +436,7 @@ describe("AL-2680 publish serializer", () => {
       {
         mediaAltById: new Map(),
         sitePagePaths: new Map(),
+        ownHosts: new Set(["hope.example"]),
       },
     );
 
@@ -521,7 +523,7 @@ describe("AL-2680 publish serializer", () => {
         mediaAltById: new Map(),
         sitePagePaths: new Map(),
         ownHosts,
-      } as Parameters<typeof serializePageForPublish>[1],
+      },
     );
 
     expect(serialized.referencedFundIds).toEqual([]);
@@ -632,10 +634,8 @@ describe("AL-2680 publish serializer", () => {
         sitePagePaths,
         sitePageSubjects,
         ownHosts,
-      } as Parameters<typeof serializePageForPublish>[1],
-    ) as ReturnType<typeof serializePageForPublish> & {
-      referencedPagePaths?: string[];
-    };
+      },
+    );
 
     expect(page.referencedWorkerIds).toEqual([janeWorker]);
     expect(page.referencedFundIds).toEqual([waterFund]);
@@ -644,13 +644,7 @@ describe("AL-2680 publish serializer", () => {
       "/jane-lee-3a1b2c3d",
     ]);
 
-    const nav = (
-      serializeNavigationForPublish as (...args: unknown[]) => ReturnType<
-        typeof serializeNavigationForPublish
-      > & {
-        referencedPagePaths?: string[];
-      }
-    )(
+    const nav = serializeNavigationForPublish(
       {
         label: "Main",
         items: [

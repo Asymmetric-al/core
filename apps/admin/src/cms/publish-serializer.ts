@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
-import { extractCoreAddressReferences } from "@asym/lib/payments/checkout-designations";
+import {
+  inspectCoreAddressCandidate,
+  normalizeCoreHost,
+} from "@asym/lib/payments/checkout-designations";
 
 import { isSafeExternalHref } from "./tenancy/navigation-rules";
 
@@ -110,22 +113,66 @@ export function normalizeSitePagePath(rawSlug: unknown): string {
   return `/${rawSlug}`;
 }
 
+function normalizeOwnHosts(
+  ownHosts: ReadonlySet<string> | undefined,
+): Set<string> {
+  const normalized = new Set<string>();
+  if (!ownHosts) return normalized;
+  for (const host of ownHosts) {
+    const clean = normalizeCoreHost(host);
+    if (clean) normalized.add(clean);
+  }
+  return normalized;
+}
+
+function invertPagePaths(
+  sitePagePaths: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const byPath = new Map<string, string>();
+  for (const [pageId, pagePath] of sitePagePaths.entries()) {
+    byPath.set(pagePath.toLowerCase(), pageId);
+  }
+  return byPath;
+}
+
 function collectAddressRefs(
   href: string | null,
   sourceLabel: string,
+  ownHosts: ReadonlySet<string>,
+  pageIdByPath: ReadonlyMap<string, string>,
+  sitePageSubjects: ReadonlyMap<string, SitePageSubject> | undefined,
   workerIds: Set<string>,
   fundIds: Set<string>,
+  referencedPagePaths: Set<string>,
   sources: MutableSourceMaps,
+  selfPath?: string | null,
 ) {
   if (!href) return;
-  const extracted = extractCoreAddressReferences(href);
-  for (const id of extracted.workerIds) {
+  const candidate = inspectCoreAddressCandidate(href);
+  if (candidate.host !== null && !ownHosts.has(candidate.host)) {
+    return;
+  }
+  for (const id of candidate.workerIds) {
     workerIds.add(id);
     addSource(sources.workers, id, sourceLabel);
   }
-  for (const id of extracted.fundIds) {
+  for (const id of candidate.fundIds) {
     fundIds.add(id);
     addSource(sources.funds, id, sourceLabel);
+  }
+  if (candidate.internalPagePath && candidate.internalPagePath !== selfPath) {
+    referencedPagePaths.add(candidate.internalPagePath);
+    const linkedPageId = pageIdByPath.get(candidate.internalPagePath);
+    if (linkedPageId) {
+      collectPageSubjectRefs(
+        linkedPageId,
+        sourceLabel,
+        sitePageSubjects,
+        workerIds,
+        fundIds,
+        sources,
+      );
+    }
   }
 }
 
@@ -152,10 +199,14 @@ function collectPageSubjectRefs(
 type SerializeContext = {
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
+  pageIdByPath: ReadonlyMap<string, string>;
   sitePageSubjects?: ReadonlyMap<string, SitePageSubject>;
+  ownHosts: ReadonlySet<string>;
+  selfPath: string;
   mediaIds: Set<string>;
   workerIds: Set<string>;
   fundIds: Set<string>;
+  referencedPagePaths: Set<string>;
   sources: MutableSourceMaps;
 };
 
@@ -258,9 +309,14 @@ function sanitizeLexicalNode(
     collectAddressRefs(
       resolvedUrl,
       sourceLabel,
+      ctx.ownHosts,
+      ctx.pageIdByPath,
+      ctx.sitePageSubjects,
       ctx.workerIds,
       ctx.fundIds,
+      ctx.referencedPagePaths,
       ctx.sources,
+      ctx.selfPath,
     );
     return {
       type: "link",
@@ -322,9 +378,14 @@ function serializeBlock(
       collectAddressRefs(
         ctaHref,
         `Hero block "${headline}"`,
+        ctx.ownHosts,
+        ctx.pageIdByPath,
+        ctx.sitePageSubjects,
         ctx.workerIds,
         ctx.fundIds,
+        ctx.referencedPagePaths,
         ctx.sources,
+        ctx.selfPath,
       );
       return {
         blockType: "hero",
@@ -371,9 +432,14 @@ function serializeBlock(
       collectAddressRefs(
         buttonHref,
         `Call-to-action block "${buttonLabel}"`,
+        ctx.ownHosts,
+        ctx.pageIdByPath,
+        ctx.sitePageSubjects,
         ctx.workerIds,
         ctx.fundIds,
+        ctx.referencedPagePaths,
         ctx.sources,
+        ctx.selfPath,
       );
       return {
         blockType: "call-to-action",
@@ -454,6 +520,7 @@ export type SerializedPagePublish = {
   mediaAssetIds: string[];
   referencedWorkerIds: string[];
   referencedFundIds: string[];
+  referencedPagePaths: string[];
   referenceSources: ReferenceSourceMap;
 };
 
@@ -461,6 +528,7 @@ export type SerializedNavigationPublish = {
   body: Record<string, unknown>;
   referencedWorkerIds: string[];
   referencedFundIds: string[];
+  referencedPagePaths: string[];
   referenceSources: ReferenceSourceMap;
 };
 
@@ -470,6 +538,7 @@ export function serializePageForPublish(
     mediaAltById: ReadonlyMap<string, string>;
     sitePagePaths: ReadonlyMap<string, string>;
     sitePageSubjects?: ReadonlyMap<string, SitePageSubject>;
+    ownHosts?: ReadonlySet<string>;
   },
 ): SerializedPagePublish {
   const path = normalizeSitePagePath(doc.slug);
@@ -506,10 +575,14 @@ export function serializePageForPublish(
   const ctx: SerializeContext = {
     mediaAltById: options.mediaAltById,
     sitePagePaths: options.sitePagePaths,
+    pageIdByPath: invertPagePaths(options.sitePagePaths),
     sitePageSubjects: options.sitePageSubjects,
+    ownHosts: normalizeOwnHosts(options.ownHosts),
+    selfPath: path,
     mediaIds: new Set<string>(),
     workerIds: new Set<string>(),
     fundIds: new Set<string>(),
+    referencedPagePaths: new Set<string>(),
     sources,
   };
 
@@ -546,6 +619,7 @@ export function serializePageForPublish(
     mediaAssetIds: [...ctx.mediaIds].sort(),
     referencedWorkerIds: [...ctx.workerIds].sort(),
     referencedFundIds: [...ctx.fundIds].sort(),
+    referencedPagePaths: [...ctx.referencedPagePaths].sort(),
     referenceSources: freezeSourceMaps(sources),
   };
 }
@@ -554,13 +628,17 @@ export function serializeNavigationForPublish(
   doc: Record<string, unknown>,
   sitePagePaths: ReadonlyMap<string, string>,
   sitePageSubjects?: ReadonlyMap<string, SitePageSubject>,
+  ownHosts?: ReadonlySet<string>,
 ): SerializedNavigationPublish {
   const label = optionalText(doc.label);
   if (!label) {
     throw new Error("Navigation label is required.");
   }
+  const normalizedOwnHosts = normalizeOwnHosts(ownHosts);
+  const pageIdByPath = invertPagePaths(sitePagePaths);
   const workerIds = new Set<string>();
   const fundIds = new Set<string>();
+  const referencedPagePaths = new Set<string>();
   const sources: MutableSourceMaps = {
     workers: new Map<string, Set<string>>(),
     funds: new Map<string, Set<string>>(),
@@ -599,10 +677,30 @@ export function serializeNavigationForPublish(
         fundIds,
         sources,
       );
-      collectAddressRefs(href, sourceLabel, workerIds, fundIds, sources);
+      collectAddressRefs(
+        href,
+        sourceLabel,
+        normalizedOwnHosts,
+        pageIdByPath,
+        sitePageSubjects,
+        workerIds,
+        fundIds,
+        referencedPagePaths,
+        sources,
+      );
     } else if (rawHref && isSafeExternalHref(rawHref)) {
       href = rawHref;
-      collectAddressRefs(href, sourceLabel, workerIds, fundIds, sources);
+      collectAddressRefs(
+        href,
+        sourceLabel,
+        normalizedOwnHosts,
+        pageIdByPath,
+        sitePageSubjects,
+        workerIds,
+        fundIds,
+        referencedPagePaths,
+        sources,
+      );
     } else {
       throw new Error("Navigation external href is invalid.");
     }
@@ -619,6 +717,7 @@ export function serializeNavigationForPublish(
     },
     referencedWorkerIds: [...workerIds].sort(),
     referencedFundIds: [...fundIds].sort(),
+    referencedPagePaths: [...referencedPagePaths].sort(),
     referenceSources: freezeSourceMaps(sources),
   };
 }

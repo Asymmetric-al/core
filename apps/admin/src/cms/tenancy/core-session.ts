@@ -3,6 +3,10 @@ import {
   type PublishReadClient,
 } from "@asym/api/cms/publish/reads";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
+import {
+  CORE_SHARED_HOSTS,
+  normalizeCoreHost,
+} from "@asym/lib/payments/checkout-designations";
 import { createServerClient } from "@supabase/ssr";
 
 import { readEditingActor } from "../access/tenant-context";
@@ -191,6 +195,26 @@ export async function readFund(
         ? row.missionary_id.toLowerCase()
         : null,
   };
+}
+
+export async function readPublishHosts(
+  session: CoreSession,
+): Promise<ReadonlySet<string>> {
+  const hosts = new Set<string>(CORE_SHARED_HOSTS);
+  const { data, error } = await session.client.rpc("web_studio_publish_hosts", {
+    p_tenant_id: session.tenantId,
+  });
+  if (error) {
+    throw new Error("Core could not read verified organization hosts.");
+  }
+  if (Array.isArray(data)) {
+    for (const row of data as Array<{ host?: unknown }>) {
+      const normalized =
+        typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
+      if (normalized) hosts.add(normalized);
+    }
+  }
+  return hosts;
 }
 
 export async function hasLiveSiteHead(

@@ -24,6 +24,23 @@ export type CoreAddressReferences = {
   fundIds: string[];
 };
 
+export type CoreAddressCandidate = CoreAddressReferences & {
+  host: string | null;
+  internalPagePath: string | null;
+};
+
+export type ExtractCoreAddressOptions = {
+  ownHosts?: ReadonlySet<string>;
+};
+
+export const CORE_SHARED_HOSTS = Object.freeze([
+  "asymmetric.al",
+  "www.asymmetric.al",
+  "admin.asymmetric.al",
+  "donor.asymmetric.al",
+  "missionary.asymmetric.al",
+]);
+
 export const CHECKOUT_WORKER_QUERY_PARAMS = [
   "missionary_id",
   "workerId",
@@ -51,7 +68,37 @@ const WORKER_PARAM_SET = new Set(
 const FUND_PARAM_SET = new Set(
   CORE_FUND_QUERY_PARAMS.map((key) => key.toLowerCase()),
 );
-const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
+const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z0-9]{2,8})?$/i;
+const APP_BASE_PREFIX_SET = new Set(["admin", "missionary"]);
+const SAFE_PAGE_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const NON_PAGE_FIRST_SEGMENTS = new Set([
+  "_next",
+  "admin",
+  "api",
+  "auth",
+  "care",
+  "checkout",
+  "cookies",
+  "donor-dashboard",
+  "forgot-password",
+  "funds",
+  "help",
+  "invite",
+  "lang",
+  "login",
+  "maplibre",
+  "missionaries",
+  "missionary",
+  "no-access",
+  "privacy",
+  "projects",
+  "register",
+  "sign",
+  "terms",
+  "web-studio",
+  "workers",
+]);
+const ABSOLUTE_OR_NETWORK_PATH_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,6 +123,15 @@ const safeDecodeSegment = (segment: string): string => {
     return segment;
   }
 };
+
+export function normalizeCoreHost(
+  rawHost: string | null | undefined,
+): string | null {
+  const trimmed = trimToNull(rawHost);
+  if (!trimmed || trimmed.length > 300) return null;
+  const normalized = trimmed.toLowerCase().replace(/\.?(?::[0-9]+)?$/, "");
+  return normalized.length > 0 ? normalized : null;
+}
 
 export function readCheckoutTarget(
   params: CheckoutSearchParams,
@@ -134,26 +190,82 @@ function collectPathSegmentRefs(
   ) {
     const id = normalizeUuid(segments[3]);
     if (id) workerIds.add(id);
+    return;
+  }
+  if (
+    head === "api" &&
+    second.toLowerCase() === "admin" &&
+    segments[2]?.toLowerCase() === "member-care" &&
+    segments[3]?.toLowerCase() === "directory"
+  ) {
+    const id = normalizeUuid(segments[4]);
+    if (id) workerIds.add(id);
   }
 }
 
-export function extractCoreAddressReferences(
+function collectPathSegmentRefsWithPrefixes(
+  segments: readonly string[],
+  workerIds: Set<string>,
+  fundIds: Set<string>,
+) {
+  collectPathSegmentRefs(segments, workerIds, fundIds);
+  const firstLower = segments[0]?.toLowerCase() ?? "";
+  const secondLower = segments[1]?.toLowerCase() ?? "";
+  if (LOCALE_SEGMENT_RE.test(firstLower) && segments.length >= 2) {
+    const rest = segments.slice(1);
+    collectPathSegmentRefs(rest, workerIds, fundIds);
+    if (APP_BASE_PREFIX_SET.has(secondLower) && rest.length >= 2) {
+      collectPathSegmentRefs(rest.slice(1), workerIds, fundIds);
+    }
+  }
+  if (APP_BASE_PREFIX_SET.has(firstLower) && segments.length >= 2) {
+    const rest = segments.slice(1);
+    collectPathSegmentRefs(rest, workerIds, fundIds);
+    if (LOCALE_SEGMENT_RE.test(secondLower) && rest.length >= 2) {
+      collectPathSegmentRefs(rest.slice(1), workerIds, fundIds);
+    }
+  }
+}
+
+function extractInternalPagePath(segments: readonly string[]): string | null {
+  let active = segments.map((segment) => segment.toLowerCase());
+  if (active.length >= 1 && LOCALE_SEGMENT_RE.test(active[0] ?? "")) {
+    active = active.slice(1);
+  }
+  if (active.length === 0) return "/";
+  if (active.length === 1 && active[0] === "home") return "/";
+  if (active.length > 10) return null;
+  const first = active[0] ?? "";
+  if (NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
+  if (first === "give" && active.length > 1) return null;
+  for (const seg of active) {
+    if (seg.length < 1 || seg.length > 80 || !SAFE_PAGE_SEGMENT_RE.test(seg)) {
+      return null;
+    }
+  }
+  const joined = `/${active.join("/")}`;
+  return joined.length <= 201 ? joined : null;
+}
+
+export function inspectCoreAddressCandidate(
   href: string | null | undefined,
-): CoreAddressReferences {
+): CoreAddressCandidate {
   const trimmed = trimToNull(href);
   if (!trimmed || trimmed.startsWith("#")) {
-    return { workerIds: [], fundIds: [] };
+    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
   }
+  const hasExplicitAuthority = ABSOLUTE_OR_NETWORK_PATH_RE.test(trimmed);
   let parsed: URL;
   try {
     parsed = new URL(trimmed, "https://site.local");
   } catch {
-    return { workerIds: [], fundIds: [] };
+    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { workerIds: [], fundIds: [] };
+    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
   }
 
+  const host = hasExplicitAuthority ? normalizeCoreHost(parsed.hostname) : null;
   const workerIds = new Set<string>();
   const fundIds = new Set<string>();
 
@@ -194,14 +306,31 @@ export function extractCoreAddressReferences(
     .split("/")
     .filter(Boolean)
     .map((segment) => safeDecodeSegment(segment).trim());
-  collectPathSegmentRefs(segments, workerIds, fundIds);
-  if (segments.length >= 3 && LOCALE_SEGMENT_RE.test(segments[0] ?? "")) {
-    collectPathSegmentRefs(segments.slice(1), workerIds, fundIds);
-  }
+  collectPathSegmentRefsWithPrefixes(segments, workerIds, fundIds);
+  const internalPagePath = extractInternalPagePath(segments);
 
   return {
+    host,
+    internalPagePath,
     workerIds: [...workerIds].sort(),
     fundIds: [...fundIds].sort(),
+  };
+}
+
+export function extractCoreAddressReferences(
+  href: string | null | undefined,
+  options?: ExtractCoreAddressOptions,
+): CoreAddressReferences {
+  const candidate = inspectCoreAddressCandidate(href);
+  if (candidate.host !== null) {
+    const ownHosts = options?.ownHosts;
+    if (!ownHosts || !ownHosts.has(candidate.host)) {
+      return { workerIds: [], fundIds: [] };
+    }
+  }
+  return {
+    workerIds: candidate.workerIds,
+    fundIds: candidate.fundIds,
   };
 }
 

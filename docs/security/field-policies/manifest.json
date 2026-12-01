@@ -5459,6 +5459,17 @@
         "public": "---",
         "export": "---"
       },
+      "referenced_page_paths": {
+        "type": "text[]",
+        "nullable": false,
+        "default": "'{}'::text[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "navigation_doc_id": {
         "type": "uuid",
         "nullable": true,
@@ -5494,6 +5505,17 @@
         "type": "uuid[]",
         "nullable": false,
         "default": "'{}'::uuid[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "navigation_referenced_page_paths": {
+        "type": "text[]",
+        "nullable": false,
+        "default": "'{}'::text[]",
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",
@@ -5712,6 +5734,17 @@
         "type": "uuid[]",
         "nullable": false,
         "default": "'{}'::uuid[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "referenced_page_paths": {
+        "type": "text[]",
+        "nullable": false,
+        "default": "'{}'::text[]",
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",

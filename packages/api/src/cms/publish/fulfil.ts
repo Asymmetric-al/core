@@ -12,11 +12,13 @@ export type FulfilSitePublishInput = {
   pageMediaAssetIds: string[];
   pageReferencedWorkerIds: string[];
   pageReferencedFundIds: string[];
+  pageReferencedPagePaths?: string[];
   navigationDocId: string | null;
   navigationUpdatedAt: string | null;
   navigationBody: Record<string, unknown> | null;
   navigationReferencedWorkerIds?: string[];
   navigationReferencedFundIds?: string[];
+  navigationReferencedPagePaths?: string[];
   contentDigest: string;
 };
 
@@ -129,6 +131,9 @@ export async function fulfilSitePublish(
     p_navigation_referenced_fund_ids: (
       input.navigationReferencedFundIds ?? []
     ).map((id) => id.toLowerCase()),
+    p_page_referenced_page_paths: input.pageReferencedPagePaths ?? [],
+    p_navigation_referenced_page_paths:
+      input.navigationReferencedPagePaths ?? [],
   });
 
   if (rpcError) {

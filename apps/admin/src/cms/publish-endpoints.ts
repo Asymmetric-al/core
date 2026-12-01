@@ -22,7 +22,7 @@ import {
   type ReferenceSourceMap,
   type SerializedNavigationPublish,
 } from "./publish-serializer";
-import { openCoreSession } from "./tenancy/core-session";
+import { openCoreSession, readPublishHosts } from "./tenancy/core-session";
 
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -221,6 +221,15 @@ export const webStudioPublishEndpoint: Endpoint = {
     }
 
     const session = await openSession(req);
+    let ownHosts: ReadonlySet<string>;
+    try {
+      ownHosts = await readPublishHosts(session);
+    } catch {
+      return json(
+        { error: "Could not read organization domains; retry safely." },
+        503,
+      );
+    }
     const initialRead = await readPublishDocuments(req.payload as never, {
       tenantId: actor.tenantId,
       siteId,
@@ -242,6 +251,7 @@ export const webStudioPublishEndpoint: Endpoint = {
             mediaAltById: initialRead.mediaAltById,
             sitePagePaths: initialRead.sitePagePaths,
             sitePageSubjects: initialRead.sitePageSubjects,
+            ownHosts,
           },
         );
       }
@@ -250,6 +260,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           initialRead.navigationDoc,
           initialRead.sitePagePaths,
           initialRead.sitePageSubjects,
+          ownHosts,
         );
       }
     } catch (error) {
@@ -297,6 +308,9 @@ export const webStudioPublishEndpoint: Endpoint = {
       p_navigation_referenced_worker_ids:
         serializedNav?.referencedWorkerIds ?? [],
       p_navigation_referenced_fund_ids: serializedNav?.referencedFundIds ?? [],
+      p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
+      p_navigation_referenced_page_paths:
+        serializedNav?.referencedPagePaths ?? [],
     });
 
     const initialSources = mergeReferenceSources(
@@ -342,6 +356,7 @@ export const webStudioPublishEndpoint: Endpoint = {
             mediaAltById: verifiedRead.mediaAltById,
             sitePagePaths: verifiedRead.sitePagePaths,
             sitePageSubjects: verifiedRead.sitePageSubjects,
+            ownHosts,
           },
         );
       }
@@ -350,6 +365,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           verifiedRead.navigationDoc,
           verifiedRead.sitePagePaths,
           verifiedRead.sitePageSubjects,
+          ownHosts,
         );
       }
     } catch (error) {
@@ -386,11 +402,13 @@ export const webStudioPublishEndpoint: Endpoint = {
         pageMediaAssetIds: serializedPage?.mediaAssetIds ?? [],
         pageReferencedWorkerIds: serializedPage?.referencedWorkerIds ?? [],
         pageReferencedFundIds: serializedPage?.referencedFundIds ?? [],
+        pageReferencedPagePaths: serializedPage?.referencedPagePaths ?? [],
         navigationDocId: navigation?.docId ?? null,
         navigationUpdatedAt: navigation?.updatedAt ?? null,
         navigationBody: serializedNav?.body ?? null,
         navigationReferencedWorkerIds: serializedNav?.referencedWorkerIds ?? [],
         navigationReferencedFundIds: serializedNav?.referencedFundIds ?? [],
+        navigationReferencedPagePaths: serializedNav?.referencedPagePaths ?? [],
         contentDigest,
       });
       return json(fulfilled, 200);
