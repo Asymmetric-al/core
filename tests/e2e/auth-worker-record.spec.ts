@@ -439,6 +439,9 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await waitForHydratedForm(page);
     await page.getByRole("button", { name: "Add worker" }).click();
     const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByText("GiveHope Demo Organization", { exact: true }),
+    ).toBeVisible();
     await expectAccessible(page, '[role="dialog"]');
     await dialog.getByLabel("Display name").fill(addedName);
     await dialog.getByLabel("Legal name").fill(addedLegal);

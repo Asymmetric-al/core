@@ -589,7 +589,10 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       .getQueryCache()
       .findAll({ queryKey: ["admin", "worker-legal-entities"] });
     expect(query!.queryKey).toContain(ORGANIZATION);
-    expect(dialog).toBeTruthy();
+    expect(await within(dialog).findByText(ENTITY_ONE.name)).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeNull();
   });
 
   it("issue 2835 item 7: the required fields say so: Display name and Legal name are required inputs and the Legal entity group is marked required (red: none is marked)", async () => {
