@@ -1087,77 +1087,17 @@ async function findReceiptSnapshot(input: {
     : null;
 }
 
-async function lastReceiptSend(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  snapshotId: string;
-}): Promise<string | null> {
-  const { data, error } = await input.supabaseAdmin
-    .from("email_send_logs")
-    .select("status, requested_at")
-    .eq("tenant_id", input.tenantId)
-    .eq("metadata->>receiptSnapshotId", input.snapshotId)
-    .order("requested_at", { ascending: false })
-    .limit(1);
-  if (error) {
-    throw new Error(error.message);
-  }
-  const row = (Array.isArray(data) ? data[0] : null) as
-    Record<string, unknown> | null | undefined;
-  return row && typeof row.status === "string" ? row.status : null;
-}
-
-async function insertReceiptSnapshot(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  adjustmentId: string | null;
-  kind: "email" | "pdf";
-  content: ReceiptSnapshotContentV1;
-}): Promise<{ snapshot: ReceiptSnapshotRef | null; existing: boolean }> {
-  const { data, error } = await input.supabaseAdmin
-    .from("contribution_receipt_snapshots")
-    .insert({
-      tenant_id: input.tenantId,
-      donation_id: input.contributionId,
-      adjustment_id: input.adjustmentId,
-      kind: input.kind,
-      content: input.content,
-    })
-    .select("id")
-    .single();
-
-  if (error?.code === "23505" && input.adjustmentId) {
-    const existing = await findReceiptSnapshot({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      adjustmentId: input.adjustmentId,
-      kind: input.kind,
-    });
-    if (!existing) {
-      throw new Error(error.message);
-    }
-    return { snapshot: existing, existing: true };
-  }
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const id = (data as Record<string, unknown> | null)?.id;
-  return {
-    snapshot:
-      typeof id === "string"
-        ? { id, createdAt: null, content: input.content }
-        : null,
-    existing: false,
-  };
-}
-
 const RECEIPT_NOT_DELIVERED =
   "The updated receipt email was not delivered: it bounced, was reported as spam, or the mail provider is blocking this address. Check the donor's email address.";
 
 const RECEIPT_STATE_UNRECOGNIZED =
   "This receipt's delivery is recorded in a state this screen does not know, so this action sent nothing. Check the email send log for this correction before you try again.";
+
+const NO_STAGED_GIFT_RECEIPT_REASON =
+  "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.";
+
+const SUPERSEDED_RECEIPT_REASON =
+  "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.";
 
 function emailReceiptOutcome(
   base: Pick<
@@ -1196,165 +1136,169 @@ function emailReceiptOutcome(
   return { ...base, status: "emailed", reason: null, snapshotId };
 }
 
-type ReceiptReplayStop = {
-  status: "superseded" | "blocked";
-  reason: string;
+type ReceiptClaimOutcome =
+  | "proceed"
+  | "superseded"
+  | "existing_pdf"
+  | "existing_terminal"
+  | "existing_in_flight"
+  | "existing_unrecognized"
+  | "existing_not_sent";
+
+type ReceiptClaimResult = {
+  outcome: ReceiptClaimOutcome;
+  snapshot: ReceiptSnapshotRef | null;
+  lastSendStatus: string | null;
+  isSuperseded: boolean;
 };
 
-const SUPERSEDED_RECEIPT_REASON =
-  "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.";
-
-const STORED_TIMESTAMP_RE =
-  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i;
-
-function parseStoredTimestampNs(value: string): bigint | null {
-  const match = STORED_TIMESTAMP_RE.exec(value.trim());
-  if (!match) return null;
-  const [, y, mo, d, h, mi, s, frac = "", tz = "Z"] = match;
-  const baseMs = Date.UTC(
-    Number(y),
-    Number(mo) - 1,
-    Number(d),
-    Number(h),
-    Number(mi),
-    Number(s),
-  );
-  if (Number.isNaN(baseMs)) return null;
-  let offsetMinutes = 0;
-  if (tz !== "Z" && tz !== "z") {
-    const sign = tz[0] === "-" ? -1 : 1;
-    const digits = tz.slice(1).replace(":", "");
-    const tzHours = Number(digits.slice(0, 2));
-    const tzMinutes = digits.length >= 4 ? Number(digits.slice(2, 4)) : 0;
-    offsetMinutes = sign * (tzHours * 60 + tzMinutes);
-  }
-  const utcMs = BigInt(baseMs) - BigInt(offsetMinutes) * 60_000n;
-  const fracNs = BigInt(frac.slice(0, 9).padEnd(9, "0"));
-  return utcMs * 1_000_000n + fracNs;
-}
-
-function compareStoredTimestamps(left: string, right: string): number | null {
-  const leftNs = parseStoredTimestampNs(left);
-  const rightNs = parseStoredTimestampNs(right);
-  if (leftNs === null || rightNs === null) return null;
-  if (leftNs < rightNs) return -1;
-  if (leftNs > rightNs) return 1;
-  return 0;
-}
-
-function isAdjustmentSuperseded(
-  adjustments: ReadonlyArray<{ id: string; status: string; createdAt: string }>,
-  ownAdjustmentId: string,
-): boolean {
-  const own = adjustments.find((item) => item.id === ownAdjustmentId);
-  if (!own) return false;
-  return adjustments.some(
-    (item) =>
-      item.id !== ownAdjustmentId &&
-      item.status === "applied" &&
-      (compareStoredTimestamps(item.createdAt, own.createdAt) ?? 0) > 0,
-  );
-}
-
-async function hasLaterAppliedAdjustment(input: {
+async function claimCorrectionReceiptSnapshot(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
   adjustmentId: string | null;
-}): Promise<boolean> {
-  if (!input.adjustmentId) return false;
-  const { data, error } = await input.supabaseAdmin
-    .from("contribution_adjustments")
-    .select("id, status, created_at")
-    .eq("tenant_id", input.tenantId)
-    .eq("donation_id", input.contributionId)
-    .eq("status", "applied");
+  kind: "email" | "pdf";
+  content: ReceiptSnapshotContentV1;
+  allowResend: boolean;
+}): Promise<ReceiptClaimResult> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as {
+      rpc: (
+        fn: "claim_correction_receipt_snapshot",
+        args: Record<string, unknown>,
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("claim_correction_receipt_snapshot", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_id: input.adjustmentId,
+    p_kind: input.kind,
+    p_content: input.content,
+    p_allow_resend: input.allowResend,
+    p_in_flight_ms: RECEIPT_SEND_IN_FLIGHT_MS,
+  });
   if (error) {
     throw new Error(error.message);
   }
-  const rows = (Array.isArray(data) ? data : []).map((row) => {
-    const record = row as Record<string, unknown>;
-    return {
-      id: String(record.id ?? ""),
-      status: String(record.status ?? ""),
-      createdAt: String(record.created_at ?? ""),
-    };
-  });
-  return isAdjustmentSuperseded(rows, input.adjustmentId);
+  const row = (Array.isArray(data) ? data[0] : data) as
+    Record<string, unknown> | null | undefined;
+  if (!row || typeof row.outcome !== "string") {
+    throw new Error("Updated receipt snapshot claim returned no outcome.");
+  }
+  const snapshotId =
+    typeof row.snapshot_id === "string" ? row.snapshot_id : null;
+  return {
+    outcome: row.outcome as ReceiptClaimOutcome,
+    snapshot: snapshotId
+      ? {
+          id: snapshotId,
+          createdAt:
+            typeof row.snapshot_created_at === "string"
+              ? row.snapshot_created_at
+              : null,
+          content: parseReceiptSnapshotContent(row.snapshot_content),
+        }
+      : null,
+    lastSendStatus:
+      typeof row.last_send_status === "string" ? row.last_send_status : null,
+    isSuperseded: row.is_superseded === true,
+  };
 }
 
-async function sendExistingEmailReceipt(input: {
+async function deliverClaimedEmailReceipt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   stagedGiftId: string | null;
-  snapshot: ReceiptSnapshotRef;
   base: Pick<
     ReceiptDeliveryOutcome,
     "affectedFields" | "requested" | "confirmed"
   >;
+  claim: ReceiptClaimResult;
   mayResend: boolean;
-  gate?: () => Promise<ReceiptReplayStop | null>;
+  blockedReason: string | null;
 }): Promise<ReceiptDeliveryOutcome> {
-  const last = await lastReceiptSend({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    snapshotId: input.snapshot.id,
-  });
-  if (last === "sent" || last === "suppressed") {
-    return emailReceiptOutcome(input.base, last, input.snapshot.id);
-  }
-  if (last === "bounced" || last === "complained") {
-    return emailReceiptOutcome(input.base, "bounced", input.snapshot.id);
-  }
-  if (last !== null && last !== "pending" && last !== "failed") {
+  const { claim, base } = input;
+  if (claim.outcome === "superseded") {
     return {
-      ...input.base,
-      status: "unrecognized",
-      reason: RECEIPT_STATE_UNRECOGNIZED,
-      snapshotId: input.snapshot.id,
-    };
-  }
-  const createdAt = input.snapshot.createdAt
-    ? Date.parse(input.snapshot.createdAt)
-    : Number.NaN;
-  const inFlight =
-    (last === null || last === "pending") &&
-    (Number.isNaN(createdAt) ||
-      Date.now() - createdAt < RECEIPT_SEND_IN_FLIGHT_MS);
-  if (inFlight) {
-    return {
-      ...input.base,
-      status: "pending",
-      reason:
-        "The updated receipt email for this correction is being sent; reload to see whether it went out.",
-      snapshotId: input.snapshot.id,
-    };
-  }
-  if (!input.mayResend) {
-    return last === "failed"
-      ? emailReceiptOutcome(input.base, "failed", input.snapshot.id)
-      : {
-          ...input.base,
-          status: "failed",
-          reason:
-            "The updated receipt email for this correction was not sent. Retry with email to send it.",
-          snapshotId: input.snapshot.id,
-        };
-  }
-  const stop = await input.gate?.();
-  if (stop) {
-    return { ...input.base, ...stop, snapshotId: null };
-  }
-  if (!input.stagedGiftId) {
-    return {
-      ...input.base,
-      status: "blocked",
-      reason:
-        "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.",
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
       snapshotId: null,
     };
   }
-  if (!input.snapshot.content) {
+  if (claim.outcome === "existing_terminal" && claim.snapshot) {
+    const status =
+      claim.lastSendStatus === "complained"
+        ? "bounced"
+        : (claim.lastSendStatus ?? "sent");
+    return emailReceiptOutcome(base, status, claim.snapshot.id);
+  }
+  if (claim.outcome === "existing_unrecognized" && claim.snapshot) {
+    return {
+      ...base,
+      status: "unrecognized",
+      reason: RECEIPT_STATE_UNRECOGNIZED,
+      snapshotId: claim.snapshot.id,
+    };
+  }
+  if (claim.outcome === "existing_in_flight" && claim.snapshot) {
+    return {
+      ...base,
+      status: "pending",
+      reason:
+        "The updated receipt email for this correction is being sent; reload to see whether it went out.",
+      snapshotId: claim.snapshot.id,
+    };
+  }
+  if (claim.outcome === "existing_not_sent" && claim.snapshot) {
+    if (input.mayResend) {
+      if (claim.isSuperseded) {
+        return {
+          ...base,
+          status: "superseded",
+          reason: SUPERSEDED_RECEIPT_REASON,
+          snapshotId: null,
+        };
+      }
+      if (input.blockedReason) {
+        return {
+          ...base,
+          status: "blocked",
+          reason: input.blockedReason,
+          snapshotId: null,
+        };
+      }
+      if (!input.stagedGiftId) {
+        return {
+          ...base,
+          status: "blocked",
+          reason: NO_STAGED_GIFT_RECEIPT_REASON,
+          snapshotId: null,
+        };
+      }
+    }
+    return claim.lastSendStatus === "failed"
+      ? emailReceiptOutcome(base, "failed", claim.snapshot.id)
+      : {
+          ...base,
+          status: "failed",
+          reason:
+            "The updated receipt email for this correction was not sent. Retry with email to send it.",
+          snapshotId: claim.snapshot.id,
+        };
+  }
+  if (!claim.snapshot) {
+    throw new Error("Updated receipt email snapshot was not created.");
+  }
+  if (!input.stagedGiftId) {
+    return {
+      ...base,
+      status: "blocked",
+      reason: NO_STAGED_GIFT_RECEIPT_REASON,
+      snapshotId: null,
+    };
+  }
+  if (!claim.snapshot.content) {
     throw new Error(
       "The stored receipt snapshot of this correction cannot be read, so it was not sent again.",
     );
@@ -1363,10 +1307,10 @@ async function sendExistingEmailReceipt(input: {
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
-    snapshotId: input.snapshot.id,
-    content: input.snapshot.content,
+    snapshotId: claim.snapshot.id,
+    content: claim.snapshot.content,
   });
-  return emailReceiptOutcome(input.base, receipt.status, input.snapshot.id);
+  return emailReceiptOutcome(base, receipt.status, claim.snapshot.id);
 }
 
 async function runReceiptDelivery(input: {
@@ -1396,14 +1340,16 @@ async function runReceiptDelivery(input: {
   }
 
   if (input.selection.choice === "pdf") {
-    if (
-      await hasLaterAppliedAdjustment({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.tenantId,
-        contributionId: input.contributionId,
-        adjustmentId: input.adjustmentId,
-      })
-    ) {
+    const claim = await claimCorrectionReceiptSnapshot({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
+      kind: "pdf",
+      content: input.snapshotContent,
+      allowResend: false,
+    });
+    if (claim.outcome === "superseded") {
       return {
         ...base,
         status: "superseded",
@@ -1411,19 +1357,11 @@ async function runReceiptDelivery(input: {
         snapshotId: null,
       };
     }
-    const inserted = await insertReceiptSnapshot({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      adjustmentId: input.adjustmentId,
-      kind: "pdf",
-      content: input.snapshotContent,
-    });
     return {
       ...base,
       status: "pdf_generated",
       reason: null,
-      snapshotId: inserted.snapshot?.id ?? null,
+      snapshotId: claim.snapshot?.id ?? null,
     };
   }
 
@@ -1431,86 +1369,30 @@ async function runReceiptDelivery(input: {
     return {
       ...base,
       status: "blocked",
-      reason:
-        "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.",
+      reason: NO_STAGED_GIFT_RECEIPT_REASON,
       snapshotId: null,
     };
   }
 
-  if (
-    await hasLaterAppliedAdjustment({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      adjustmentId: input.adjustmentId,
-    })
-  ) {
-    return {
-      ...base,
-      status: "superseded",
-      reason: SUPERSEDED_RECEIPT_REASON,
-      snapshotId: null,
-    };
-  }
-
-  const inserted = await insertReceiptSnapshot({
+  const claim = await claimCorrectionReceiptSnapshot({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     adjustmentId: input.adjustmentId,
     kind: "email",
     content: input.snapshotContent,
+    allowResend: true,
   });
 
-  if (!inserted.snapshot) {
-    throw new Error("Updated receipt email snapshot was not created.");
-  }
-
-  if (inserted.existing) {
-    return sendExistingEmailReceipt({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      stagedGiftId: input.stagedGiftId,
-      snapshot: inserted.snapshot,
-      base,
-      mayResend: true,
-      gate: async () =>
-        (await hasLaterAppliedAdjustment({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: input.tenantId,
-          contributionId: input.contributionId,
-          adjustmentId: input.adjustmentId,
-        }))
-          ? { status: "superseded", reason: SUPERSEDED_RECEIPT_REASON }
-          : null,
-    });
-  }
-
-  if (
-    await hasLaterAppliedAdjustment({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      adjustmentId: input.adjustmentId,
-    })
-  ) {
-    return {
-      ...base,
-      status: "superseded",
-      reason: SUPERSEDED_RECEIPT_REASON,
-      snapshotId: null,
-    };
-  }
-
-  const receipt = await sendUpdatedReceiptSnapshotEmail({
+  return deliverClaimedEmailReceipt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
-    snapshotId: inserted.snapshot.id,
-    content: input.snapshotContent,
+    base,
+    claim,
+    mayResend: true,
+    blockedReason: null,
   });
-
-  return emailReceiptOutcome(base, receipt.status, inserted.snapshot.id);
 }
 
 type StoredCorrection = {
@@ -1589,7 +1471,6 @@ async function replayReceipt(input: {
   tenantId: string;
   contributionId: string;
   adjustmentId: string;
-  detail: ContributionDetail;
   stagedGiftId: string | null;
   selection: ReceiptDeliverySelection | null;
   receiptAffected: boolean;
@@ -1603,14 +1484,6 @@ async function replayReceipt(input: {
     requested: input.requested,
     confirmed: input.selection,
   };
-  const superseded = isAdjustmentSuperseded(
-    input.detail.adjustments,
-    input.adjustmentId,
-  );
-  const supersededStop: ReceiptReplayStop = {
-    status: "superseded",
-    reason: SUPERSEDED_RECEIPT_REASON,
-  };
   const snapshots = await findCorrectionSnapshots({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -1618,18 +1491,26 @@ async function replayReceipt(input: {
   });
   if (snapshots.email) {
     const selection = input.selection;
-    return sendExistingEmailReceipt({
+    const mayResend = selection?.choice === "email";
+    const blockedReason =
+      mayResend && selection ? await input.check(selection) : null;
+    const claim = await claimCorrectionReceiptSnapshot({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
+      kind: "email",
+      content: input.snapshotContent,
+      allowResend: Boolean(mayResend && !blockedReason && input.stagedGiftId),
+    });
+    return deliverClaimedEmailReceipt({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       stagedGiftId: input.stagedGiftId,
-      snapshot: snapshots.email,
       base,
-      mayResend: selection?.choice === "email",
-      gate: async () => {
-        if (superseded) return supersededStop;
-        const blocked = selection ? await input.check(selection) : null;
-        return blocked ? { status: "blocked", reason: blocked } : null;
-      },
+      claim,
+      mayResend,
+      blockedReason,
     });
   }
   if (snapshots.pdf) {
@@ -1652,9 +1533,6 @@ async function replayReceipt(input: {
   }
   if (input.selection.choice === "defer") {
     return runReceiptDelivery({ ...input, selection: input.selection });
-  }
-  if (superseded) {
-    return { ...base, ...supersededStop, snapshotId: null };
   }
   const blocked = await input.check(input.selection);
   if (blocked) {
@@ -1851,7 +1729,6 @@ export async function applyContributionCorrection(input: {
               tenantId: input.tenantId,
               contributionId: input.contributionId,
               adjustmentId,
-              detail,
               stagedGiftId: detail.stagedGift?.id ?? null,
               selection: deliverySelection,
               receiptAffected,

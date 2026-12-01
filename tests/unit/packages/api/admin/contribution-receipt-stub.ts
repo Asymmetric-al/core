@@ -670,9 +670,318 @@ export class QueryBuilder {
   }
 }
 
+function parseStubTimestampNs(value: unknown): bigint {
+  if (typeof value !== "string") return 0n;
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(
+      value.trim(),
+    );
+  if (!match) return 0n;
+  const [, y, mo, d, h, mi, s, frac = "", tz = "Z"] = match;
+  const baseMs = Date.UTC(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h),
+    Number(mi),
+    Number(s),
+  );
+  let offsetMinutes = 0;
+  if (tz !== "Z" && tz !== "z") {
+    const sign = tz[0] === "-" ? -1 : 1;
+    const digits = tz.slice(1).replace(":", "");
+    offsetMinutes =
+      sign *
+      (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4) || 0));
+  }
+  const utcMs = BigInt(baseMs) - BigInt(offsetMinutes) * 60_000n;
+  return utcMs * 1_000_000n + BigInt(frac.slice(0, 9).padEnd(9, "0"));
+}
+
+async function runClaimCorrectionReceiptSnapshotStub(
+  state: State,
+  args: Record<string, unknown>,
+) {
+  const tenantId = String(args.p_tenant_id ?? "");
+  const donationId = String(args.p_donation_id ?? "");
+  const adjustmentId =
+    typeof args.p_adjustment_id === "string" ? args.p_adjustment_id : null;
+  const kind = String(args.p_kind ?? "");
+  const content = (args.p_content ?? {}) as Record<string, unknown>;
+  const allowResend = args.p_allow_resend === true;
+  const inFlightMs = Number(args.p_in_flight_ms ?? 300_000);
+
+  let hasNewer = false;
+  if (adjustmentId) {
+    const own = state.adjustments.find(
+      (row) =>
+        row.tenant_id === tenantId &&
+        row.donation_id === donationId &&
+        row.id === adjustmentId &&
+        row.status === "applied",
+    );
+    if (!own) {
+      hasNewer = true;
+    } else {
+      const ownNs = parseStubTimestampNs(own.created_at);
+      hasNewer = state.adjustments.some((other) => {
+        if (
+          other.tenant_id !== tenantId ||
+          other.donation_id !== donationId ||
+          other.status !== "applied" ||
+          other.id === adjustmentId
+        ) {
+          return false;
+        }
+        const otherNs = parseStubTimestampNs(other.created_at);
+        if (otherNs !== ownNs) return otherNs > ownNs;
+        return String(other.id) > adjustmentId;
+      });
+    }
+  }
+
+  let snap = adjustmentId
+    ? state.snapshots.find(
+        (row) =>
+          row.tenant_id === tenantId &&
+          row.adjustment_id === adjustmentId &&
+          row.kind === kind,
+      )
+    : undefined;
+
+  if (!snap && state.snapshotConflictOnce) {
+    state.snapshotConflictOnce = false;
+    snap = {
+      id: `snap-${state.snapshots.length + 1}`,
+      tenant_id: tenantId,
+      donation_id: donationId,
+      adjustment_id: adjustmentId,
+      kind,
+      content: structuredClone(content),
+      created_at: new Date().toISOString(),
+    };
+    state.snapshots.push(snap);
+  }
+
+  const nowMs = Date.now();
+  if (snap) {
+    if (kind === "pdf") {
+      return {
+        data: [
+          {
+            outcome: "existing_pdf",
+            snapshot_id: snap.id,
+            snapshot_created_at: snap.created_at,
+            snapshot_content: structuredClone(snap.content),
+            last_send_status: null,
+            is_superseded: hasNewer,
+          },
+        ],
+        error: null,
+      };
+    }
+    const matchingLogs = state.emailSendLogs
+      .filter(
+        (log) =>
+          log.tenant_id === tenantId &&
+          (log.metadata as Record<string, unknown> | undefined)
+            ?.receiptSnapshotId === snap!.id,
+      )
+      .sort((a, b) =>
+        String(b.requested_at ?? "").localeCompare(
+          String(a.requested_at ?? ""),
+        ),
+      );
+    const latestLog = matchingLogs[0];
+    const lastStatus =
+      typeof latestLog?.status === "string" ? latestLog.status : null;
+    const lastRequestedMs =
+      typeof latestLog?.requested_at === "string"
+        ? Date.parse(latestLog.requested_at)
+        : Number.NaN;
+
+    if (
+      lastStatus === "sent" ||
+      lastStatus === "suppressed" ||
+      lastStatus === "bounced" ||
+      lastStatus === "complained"
+    ) {
+      return {
+        data: [
+          {
+            outcome: "existing_terminal",
+            snapshot_id: snap.id,
+            snapshot_created_at: snap.created_at,
+            snapshot_content: structuredClone(snap.content),
+            last_send_status: lastStatus,
+            is_superseded: hasNewer,
+          },
+        ],
+        error: null,
+      };
+    }
+    if (
+      lastStatus !== null &&
+      lastStatus !== "pending" &&
+      lastStatus !== "failed"
+    ) {
+      return {
+        data: [
+          {
+            outcome: "existing_unrecognized",
+            snapshot_id: snap.id,
+            snapshot_created_at: snap.created_at,
+            snapshot_content: structuredClone(snap.content),
+            last_send_status: lastStatus,
+            is_superseded: hasNewer,
+          },
+        ],
+        error: null,
+      };
+    }
+
+    const snapCreatedMs =
+      typeof snap.created_at === "string"
+        ? Date.parse(snap.created_at)
+        : Number.NaN;
+    const inFlight =
+      lastStatus === null || lastStatus === "pending"
+        ? Number.isNaN(snapCreatedMs) || nowMs - snapCreatedMs < inFlightMs
+        : !Number.isNaN(lastRequestedMs) &&
+          !Number.isNaN(snapCreatedMs) &&
+          snapCreatedMs > lastRequestedMs &&
+          nowMs - snapCreatedMs < inFlightMs;
+
+    if (inFlight) {
+      return {
+        data: [
+          {
+            outcome: "existing_in_flight",
+            snapshot_id: snap.id,
+            snapshot_created_at: snap.created_at,
+            snapshot_content: structuredClone(snap.content),
+            last_send_status: lastStatus,
+            is_superseded: hasNewer,
+          },
+        ],
+        error: null,
+      };
+    }
+    if (!allowResend) {
+      return {
+        data: [
+          {
+            outcome: "existing_not_sent",
+            snapshot_id: snap.id,
+            snapshot_created_at: snap.created_at,
+            snapshot_content: structuredClone(snap.content),
+            last_send_status: lastStatus,
+            is_superseded: hasNewer,
+          },
+        ],
+        error: null,
+      };
+    }
+    if (hasNewer) {
+      return {
+        data: [
+          {
+            outcome: "superseded",
+            snapshot_id: null,
+            snapshot_created_at: null,
+            snapshot_content: null,
+            last_send_status: lastStatus,
+            is_superseded: true,
+          },
+        ],
+        error: null,
+      };
+    }
+    const bumpedMs = Number.isNaN(lastRequestedMs)
+      ? nowMs
+      : Math.max(nowMs, lastRequestedMs + 1);
+    snap.created_at = new Date(bumpedMs).toISOString();
+    return {
+      data: [
+        {
+          outcome: "proceed",
+          snapshot_id: snap.id,
+          snapshot_created_at: snap.created_at,
+          snapshot_content: structuredClone(snap.content),
+          last_send_status: lastStatus,
+          is_superseded: false,
+        },
+      ],
+      error: null,
+    };
+  }
+
+  if (hasNewer) {
+    return {
+      data: [
+        {
+          outcome: "superseded",
+          snapshot_id: null,
+          snapshot_created_at: null,
+          snapshot_content: null,
+          last_send_status: null,
+          is_superseded: true,
+        },
+      ],
+      error: null,
+    };
+  }
+
+  await state.writeGate?.("contribution_receipt_snapshots", "insert", {
+    tenant_id: tenantId,
+    donation_id: donationId,
+    adjustment_id: adjustmentId,
+    kind,
+    content,
+  });
+
+  if ((state.failSnapshotInserts ?? 0) > 0) {
+    state.failSnapshotInserts! -= 1;
+    return {
+      data: null,
+      error: { message: "snapshots are unavailable" },
+    };
+  }
+
+  const created = {
+    id: `snap-${state.snapshots.length + 1}`,
+    tenant_id: tenantId,
+    donation_id: donationId,
+    adjustment_id: adjustmentId,
+    kind,
+    content: structuredClone(content),
+    created_at: new Date().toISOString(),
+  };
+  state.snapshots.push(created);
+  return {
+    data: [
+      {
+        outcome: "proceed",
+        snapshot_id: created.id,
+        snapshot_created_at: created.created_at,
+        snapshot_content: structuredClone(created.content),
+        last_send_status: null,
+        is_superseded: false,
+      },
+    ],
+    error: null,
+  };
+}
+
 export function stub(state: State): AdminSupabaseClient {
   return {
     from: (table: string) => new QueryBuilder(table, state),
+    rpc: (name: string, args: Record<string, unknown> = {}) => {
+      if (name === "claim_correction_receipt_snapshot") {
+        return runClaimCorrectionReceiptSnapshotStub(state, args);
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
   } as unknown as AdminSupabaseClient;
 }
 

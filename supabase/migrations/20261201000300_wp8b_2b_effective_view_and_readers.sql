@@ -746,6 +746,187 @@ REVOKE ALL ON FUNCTION public.missionary_workspace_follower_requests(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.missionary_workspace_follower_requests(UUID, UUID) TO service_role;
 
+CREATE FUNCTION public.claim_correction_receipt_snapshot(
+  p_tenant_id UUID,
+  p_donation_id UUID,
+  p_adjustment_id UUID,
+  p_kind TEXT,
+  p_content JSONB,
+  p_allow_resend BOOLEAN DEFAULT false,
+  p_in_flight_ms INTEGER DEFAULT 300000
+)
+RETURNS TABLE (
+  outcome TEXT,
+  snapshot_id UUID,
+  snapshot_created_at TIMESTAMPTZ,
+  snapshot_content JSONB,
+  last_send_status TEXT,
+  is_superseded BOOLEAN
+)
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_locked UUID;
+  v_own_created_at TIMESTAMPTZ;
+  v_has_newer BOOLEAN := false;
+  v_snap RECORD;
+  v_last_status TEXT := NULL;
+  v_last_requested_at TIMESTAMPTZ := NULL;
+  v_now TIMESTAMPTZ;
+  v_in_flight BOOLEAN := false;
+  v_in_flight_interval INTERVAL := pg_catalog.make_interval(
+    secs => GREATEST(0, COALESCE(p_in_flight_ms, 300000)) / 1000.0
+  );
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('email', 'pdf') THEN
+    RAISE EXCEPTION 'Invalid receipt snapshot kind' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT d.id
+    INTO v_locked
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donation_id
+   FOR UPDATE;
+
+  IF v_locked IS NULL THEN
+    RAISE EXCEPTION 'Contribution not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF p_adjustment_id IS NOT NULL THEN
+    SELECT a.created_at
+      INTO v_own_created_at
+      FROM public.contribution_adjustments AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.donation_id = p_donation_id
+       AND a.id = p_adjustment_id
+       AND a.status = 'applied';
+
+    IF v_own_created_at IS NULL THEN
+      v_has_newer := true;
+    ELSE
+      SELECT EXISTS (
+        SELECT 1
+          FROM public.contribution_adjustments AS other
+         WHERE other.tenant_id = p_tenant_id
+           AND other.donation_id = p_donation_id
+           AND other.status = 'applied'
+           AND other.id <> p_adjustment_id
+           AND (
+             other.created_at > v_own_created_at
+             OR (other.created_at = v_own_created_at AND other.id > p_adjustment_id)
+           )
+      ) INTO v_has_newer;
+    END IF;
+
+    SELECT s.id, s.created_at, s.content
+      INTO v_snap
+      FROM public.contribution_receipt_snapshots AS s
+     WHERE s.tenant_id = p_tenant_id
+       AND s.adjustment_id = p_adjustment_id
+       AND s.kind = p_kind
+     LIMIT 1;
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  IF v_snap.id IS NOT NULL THEN
+    IF p_kind = 'pdf' THEN
+      RETURN QUERY SELECT 'existing_pdf'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, NULL::TEXT, v_has_newer;
+      RETURN;
+    END IF;
+
+    SELECT l.status, l.requested_at
+      INTO v_last_status, v_last_requested_at
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.metadata->>'receiptSnapshotId' = v_snap.id::TEXT
+     ORDER BY l.requested_at DESC
+     LIMIT 1;
+
+    IF v_last_status IN ('sent', 'suppressed', 'bounced', 'complained') THEN
+      RETURN QUERY SELECT 'existing_terminal'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;
+      RETURN;
+    END IF;
+
+    IF v_last_status IS NOT NULL AND v_last_status NOT IN ('pending', 'failed') THEN
+      RETURN QUERY SELECT 'existing_unrecognized'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;
+      RETURN;
+    END IF;
+
+    IF v_last_status IS NULL OR v_last_status = 'pending' THEN
+      v_in_flight := (v_now - v_snap.created_at) < v_in_flight_interval;
+    ELSE
+      v_in_flight :=
+        v_last_requested_at IS NOT NULL
+        AND v_snap.created_at > v_last_requested_at
+        AND (v_now - v_snap.created_at) < v_in_flight_interval;
+    END IF;
+
+    IF v_in_flight THEN
+      RETURN QUERY SELECT 'existing_in_flight'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;
+      RETURN;
+    END IF;
+
+    IF NOT COALESCE(p_allow_resend, false) THEN
+      RETURN QUERY SELECT 'existing_not_sent'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;
+      RETURN;
+    END IF;
+
+    IF v_has_newer THEN
+      RETURN QUERY SELECT 'superseded'::TEXT, NULL::UUID, NULL::TIMESTAMPTZ, NULL::JSONB, v_last_status, true;
+      RETURN;
+    END IF;
+
+    UPDATE public.contribution_receipt_snapshots AS s
+       SET created_at = GREATEST(
+             v_now,
+             COALESCE(v_last_requested_at + interval '1 microsecond', v_now)
+           )
+     WHERE s.id = v_snap.id
+       AND s.tenant_id = p_tenant_id
+     RETURNING s.created_at INTO v_snap.created_at;
+
+    RETURN QUERY SELECT 'proceed'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, false;
+    RETURN;
+  END IF;
+
+  IF v_has_newer THEN
+    RETURN QUERY SELECT 'superseded'::TEXT, NULL::UUID, NULL::TIMESTAMPTZ, NULL::JSONB, NULL::TEXT, true;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.contribution_receipt_snapshots (
+    tenant_id,
+    donation_id,
+    adjustment_id,
+    kind,
+    content,
+    created_at
+  )
+  VALUES (
+    p_tenant_id,
+    p_donation_id,
+    p_adjustment_id,
+    p_kind,
+    COALESCE(p_content, '{}'::JSONB),
+    v_now
+  )
+  RETURNING id, created_at, content INTO v_snap;
+
+  RETURN QUERY SELECT 'proceed'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, NULL::TEXT, false;
+END;
+$fn$;
+
+ALTER FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
+  TO service_role;
+
 COMMIT;
 
 SELECT pg_notify('pgrst', 'reload schema');

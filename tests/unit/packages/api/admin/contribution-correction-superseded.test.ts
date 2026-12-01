@@ -49,12 +49,22 @@ function makeSessionClient(
       callIndex: number,
       rows: Row[],
     ) => Promise<void> | void;
-    onSnapshotInserted?: () => Promise<void> | void;
+    onBeforeReceiptClaim?: () => Promise<void> | void;
   } = {},
 ): AdminSupabaseClient {
   let adjustmentSelects = 0;
   const base = stub(state);
   return {
+    async rpc(fn: string, args: unknown) {
+      if (fn === "claim_correction_receipt_snapshot") {
+        await hooks.onBeforeReceiptClaim?.();
+      }
+      return (
+        base as unknown as {
+          rpc: (name: string, params: unknown) => Promise<unknown>;
+        }
+      ).rpc(fn, args);
+    },
     from(table: string) {
       const builder = (
         base as unknown as { from: (t: string) => unknown }
@@ -105,13 +115,6 @@ function makeSessionClient(
                 adjustmentSelects,
                 Array.isArray(result.data) ? (result.data as Row[]) : [],
               );
-            }
-            if (
-              table === "contribution_receipt_snapshots" &&
-              op === "insert" &&
-              !result.error
-            ) {
-              await hooks.onSnapshotInserted?.();
             }
             return onFulfilled(result);
           },
@@ -233,9 +236,9 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     expect(state.snapshots).toHaveLength(1);
   });
 
-  it("two sessions where S2 commits after S1 inserts its snapshot but before S1 mails: S1 sends no mail and reports superseded", async () => {
+  it("two sessions where S2 commits right before S1 enters the atomic receipt claim: S1 sends no mail and reports superseded", async () => {
     const state = freshState(true);
-    const s1InsertedSnapshot = deferred();
+    const s1ReadyToClaim = deferred();
     const s2Finished = deferred();
 
     const timestamps = [
@@ -244,8 +247,8 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     ];
     const client1 = makeSessionClient(state, {
       timestamps,
-      onSnapshotInserted: async () => {
-        s1InsertedSnapshot.resolve();
+      onBeforeReceiptClaim: async () => {
+        s1ReadyToClaim.resolve();
         await s2Finished.promise;
       },
     });
@@ -274,7 +277,7 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
       idempotencyKey: "key-item23-postsnap-s1",
     });
 
-    await s1InsertedSnapshot.promise;
+    await s1ReadyToClaim.promise;
 
     const { revision: rev1 } = await loadContributionDetailFromSupabase({
       supabaseAdmin: client2,

@@ -278,6 +278,35 @@ function createStub(state: StubState): AdminSupabaseClient {
     from(table: string) {
       return new QueryBuilder(table, state);
     },
+    async rpc(name: string, args: Record<string, unknown> = {}) {
+      if (name !== "claim_correction_receipt_snapshot") {
+        return { data: null, error: null };
+      }
+      state.snapshots ??= [];
+      const row = {
+        id: `snap-${state.snapshots.length + 1}`,
+        tenant_id: args.p_tenant_id,
+        donation_id: args.p_donation_id,
+        adjustment_id: args.p_adjustment_id ?? null,
+        kind: args.p_kind,
+        content: args.p_content ?? {},
+        created_at: new Date().toISOString(),
+      };
+      state.snapshots.push(row);
+      return {
+        data: [
+          {
+            outcome: "proceed",
+            snapshot_id: row.id,
+            snapshot_created_at: row.created_at,
+            snapshot_content: row.content,
+            last_send_status: null,
+            is_superseded: false,
+          },
+        ],
+        error: null,
+      };
+    },
   } as unknown as AdminSupabaseClient;
 }
 

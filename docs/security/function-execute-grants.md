@@ -1033,18 +1033,19 @@ grantees unchanged; it also removes expired pause rows.
 
 ## View and reader functions added or updated by AL-2681 (WP8b PR 2b, effective-amount view and readers)
 
-| Object / Function                                                                   | Security | Grantees (exact)                    |
-| ----------------------------------------------------------------------------------- | -------- | ----------------------------------- |
-| `public.posted_gift_effective_lines` (view)                                         | INVOKER  | `postgres` (owner) only             |
-| `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`        | DEFINER  | `postgres` (owner), `authenticated` |
-| `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)` | DEFINER  | `postgres` (owner), `service_role`  |
-| `public.line_based_gift_lines(uuid, uuid[])`                                        | DEFINER  | `postgres` (owner), `service_role`  |
-| `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                              | DEFINER  | `postgres` (owner), `service_role`  |
-| `public.admin_contributions_summary(uuid)`                                          | INVOKER  | `postgres` (owner), `service_role`  |
-| `public.crm_donors_list(uuid)`                                                      | INVOKER  | `postgres` (owner), `authenticated` |
-| `public.search_crm_donors(uuid, text)`                                              | INVOKER  | `postgres` (owner), `authenticated` |
-| `public.crm_donor_text_page(uuid, text, boolean, integer)`                          | INVOKER  | `postgres` (owner), `authenticated` |
-| `public.missionary_workspace_follower_requests(uuid, uuid)`                         | INVOKER  | `postgres` (owner), `service_role`  |
+| Object / Function                                                                           | Security | Grantees (exact)                    |
+| ------------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `public.posted_gift_effective_lines` (view)                                                 | INVOKER  | `postgres` (owner) only             |
+| `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`                | DEFINER  | `postgres` (owner), `authenticated` |
+| `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)`         | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.line_based_gift_lines(uuid, uuid[])`                                                | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                      | DEFINER  | `postgres` (owner), `service_role`  |
+| `public.admin_contributions_summary(uuid)`                                                  | INVOKER  | `postgres` (owner), `service_role`  |
+| `public.crm_donors_list(uuid)`                                                              | INVOKER  | `postgres` (owner), `authenticated` |
+| `public.search_crm_donors(uuid, text)`                                                      | INVOKER  | `postgres` (owner), `authenticated` |
+| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                  | INVOKER  | `postgres` (owner), `authenticated` |
+| `public.missionary_workspace_follower_requests(uuid, uuid)`                                 | INVOKER  | `postgres` (owner), `service_role`  |
+| `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)` | INVOKER  | `postgres` (owner), `service_role`  |
 
 Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting. Direct `SELECT`

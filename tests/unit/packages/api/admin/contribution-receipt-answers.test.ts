@@ -234,6 +234,7 @@ describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back
     sendEmailMock.mockResolvedValueOnce(providerDown);
     const losing = correctWith(state, { key: "key-42-fail-row-after" });
     await gate.atGate;
+    state.snapshots[0]!.created_at = "2026-01-01T00:00:00.000Z";
     const winning = await correctWith(state, { key: "key-42-fail-row-after" });
     gate.release();
     const lost = await losing;
@@ -261,6 +262,7 @@ describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back
     });
     const winningRun = correctWith(state, { key: "key-42-refuse-last" });
     await atSend;
+    state.snapshots[0]!.created_at = "2026-01-01T00:00:00.000Z";
     const gate = gateOnce(state, "staged_gifts", "suppressed");
     state.suppressionTypes = ["bounce"];
     const losing = correctWith(state, { key: "key-42-refuse-last" });
@@ -285,6 +287,7 @@ describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back
     state.suppressionTypes = ["bounce"];
     const losing = correctWith(state, { key: "key-42-refuse-row-after" });
     await gate.atGate;
+    state.snapshots[0]!.created_at = "2026-01-01T00:00:00.000Z";
     state.suppressionTypes = [];
     const winning = await correctWith(state, {
       key: "key-42-refuse-row-after",
