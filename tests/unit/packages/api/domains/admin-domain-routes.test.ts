@@ -719,4 +719,48 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       p_host: "hope-missions.org",
     });
   });
+
+  it("R4: checkPOST re-validates attempt host against OPERATIONS_NAMES and reserved suffixes before any DNS lookup or claim", async () => {
+    const opsHost = "ops-late-entry.hope-missions.org";
+    vi.stubEnv("OPERATIONS_NAMES", `ops.asymmetric.al,${opsHost}`);
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: null,
+            domains: [],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: opsHost,
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: `_asym-verify.${opsHost}`,
+                challenge_token: `asym-verify=${"a".repeat(64)}`,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("RESERVED_HOST");
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+    expect(h.workerClaim).not.toHaveBeenCalled();
+  });
 });

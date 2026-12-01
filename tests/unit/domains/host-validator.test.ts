@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { EXPECTED_PROJECTS } from "../../../scripts/verify/vercel-build-controls.mjs";
 import {
   EXPECTED_PROJECT_IDS,
+  RESERVED_DOMAIN_SUFFIXES,
   isBlankDomainReason,
   isReservedDomainHost,
   joinDnsTxtChunks,
@@ -10,6 +14,32 @@ import {
   validateDomainHostForOnboarding,
 } from "../../../packages/api/src/domains/host-validator";
 import { parseOperationsNames } from "../../../packages/env/src/operations-names";
+
+function extractSeededReservedHostsFromMigration(): string[] {
+  const migrationPath = path.resolve(
+    process.cwd(),
+    "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
+  );
+  const sql = readFileSync(migrationPath, "utf8");
+  const blockMatch =
+    /INSERT INTO private\.reserved_domain_hosts\s*\(\s*host\s*,\s*reason\s*\)\s*VALUES([\s\S]*?);/i.exec(
+      sql,
+    );
+  if (!blockMatch) return [];
+  const hosts: string[] = [];
+  for (const match of blockMatch[1]!.matchAll(/\(\s*'([^']+)'\s*,/g)) {
+    hosts.push(match[1]!);
+  }
+  return hosts;
+}
+
+function missingMigrationReservedSuffixes(
+  appSuffixes: readonly string[],
+  migrationHosts: readonly string[],
+): string[] {
+  const seeded = new Set(migrationHosts);
+  return appSuffixes.filter((suffix) => !seeded.has(suffix));
+}
 
 describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => {
   it("normalizes canonical lower-case ASCII LDH hosts with optional trailing dot and rejects malformed inputs", () => {
@@ -153,5 +183,30 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       EXPECTED_PROJECTS.map((project) => [project.key, project.projectId]),
     );
     expect(EXPECTED_PROJECT_IDS).toEqual(fromScript);
+  });
+
+  it("R4: keeps migration-seeded private.reserved_domain_hosts equal to RESERVED_DOMAIN_SUFFIXES (incl. asymmetrical.org) and catches drift", () => {
+    expect(RESERVED_DOMAIN_SUFFIXES).toContain("asymmetrical.org");
+    expect(isReservedDomainHost("asymmetrical.org")).toBe(true);
+    expect(isReservedDomainHost("ops.asymmetrical.org")).toBe(true);
+
+    const migrationHosts = extractSeededReservedHostsFromMigration();
+    expect(migrationHosts.length).toBeGreaterThan(0);
+    expect(
+      missingMigrationReservedSuffixes(
+        RESERVED_DOMAIN_SUFFIXES,
+        migrationHosts,
+      ),
+    ).toEqual([]);
+    expect([...migrationHosts].sort()).toEqual(
+      [...RESERVED_DOMAIN_SUFFIXES].sort(),
+    );
+
+    expect(
+      missingMigrationReservedSuffixes(
+        [...RESERVED_DOMAIN_SUFFIXES, "unseeded-platform-host.net"],
+        migrationHosts,
+      ),
+    ).toEqual(["unseeded-platform-host.net"]);
   });
 });

@@ -6,6 +6,11 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  RESERVED_DOMAIN_SUFFIXES,
+  validateDomainHostForOnboarding,
+} from "../../../../packages/api/src/domains/host-validator";
+import { parseOperationsNames } from "../../../../packages/env/src/operations-names";
+import {
   ALL_SURFACES,
   HOME_SURFACES,
   caller,
@@ -1148,6 +1153,63 @@ describe.skipIf(!ADMIN_URL)(
           freshness_window_seconds: 600,
           mail_ready: true,
         });
+      }));
+
+    it("R4: fresh database refuses every platform suffix and OPERATIONS_NAMES entry without fixture inserts, matching the app validator", () =>
+      fixture(async () => {
+        await db.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R4 test open')`,
+          [id.TA],
+        );
+
+        const seededRows = await db.query(
+          "select host from private.reserved_domain_hosts order by host",
+        );
+        const seededHosts = seededRows.rows.map((row) => String(row.host));
+        expect(seededHosts).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
+        expect(seededHosts).toContain("asymmetrical.org");
+
+        const envOpsHosts = parseOperationsNames(
+          process.env.OPERATIONS_NAMES,
+        ).names.map((entry) => entry.replace(/:\d+$/, ""));
+        const hostsToCheck = new Set<string>([
+          "admin.asymmetric.al",
+          "development-admin.asymmetric.al",
+          "ops.asymmetric.al",
+          "asymmetrical.org",
+          "sub.asymmetrical.org",
+          "core-admin.vercel.app",
+        ]);
+        for (const suffix of RESERVED_DOMAIN_SUFFIXES) {
+          hostsToCheck.add(`sub.${suffix}`);
+          if (suffix.includes(".")) {
+            hostsToCheck.add(suffix);
+          }
+        }
+        for (const opsHost of envOpsHosts) {
+          if (opsHost.includes(".")) {
+            hostsToCheck.add(opsHost);
+            hostsToCheck.add(`sub.${opsHost}`);
+          }
+        }
+
+        const ch = makeChallenge();
+        for (const host of hostsToCheck) {
+          const appCheck = validateDomainHostForOnboarding(host, process.env);
+          expect(appCheck.ok, `app validator must refuse ${host}`).toBe(false);
+          if (!appCheck.ok) {
+            expect(appCheck.code, host).toBe("RESERVED_HOST");
+          }
+
+          const sqlCheck = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral})`,
+          );
+          expect(sqlCheck.code, `SQL must refuse ${host} with 22023`).toBe(
+            "22023",
+          );
+        }
       }));
   },
 );

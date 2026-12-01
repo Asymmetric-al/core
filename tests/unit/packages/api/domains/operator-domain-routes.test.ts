@@ -353,4 +353,63 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       host: "first.hope-missions.org",
     });
   });
+
+  it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
+    const addedOpsHost = "ops-added-later.hope-missions.org";
+    vi.stubEnv("OPERATIONS_NAMES", `${OPS_HOST},${addedOpsHost}`);
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: OP_USER, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [
+              {
+                id: SITE_A,
+                name: "Default Site",
+                is_default: true,
+                status: "active",
+                primary_domain: null,
+              },
+            ],
+            domains: [],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: addedOpsHost,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                challenge_record_name: `_asym-verify.${addedOpsHost}`,
+                challenge_token: `asym-verify=${"a".repeat(64)}`,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockReturnValue({ rpc });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("RESERVED_HOST");
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+    expect(h.workerClaim).not.toHaveBeenCalled();
+  });
 });
