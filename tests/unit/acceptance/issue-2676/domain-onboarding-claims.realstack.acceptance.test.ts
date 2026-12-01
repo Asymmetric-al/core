@@ -1,4 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,6 +29,29 @@ function makeChallenge() {
   const token = `asym-verify=${hex}`;
   const digest = createHash("sha256").update(token, "utf8").digest("hex");
   return { token, digestLiteral: `'\\x${digest}'::bytea` };
+}
+
+function extractDocumentedDownSql(migrationRelativePath: string): string {
+  const filePath = path.resolve(process.cwd(), migrationRelativePath);
+  const raw = readFileSync(filePath, "utf8");
+  const lines = raw.split(/\r?\n/);
+  const startIdx = lines.findIndex((line) => /^--\s*Down\b/.test(line));
+  if (startIdx < 0) {
+    throw new Error(`No documented Down header in ${migrationRelativePath}`);
+  }
+  const sqlLines: string[] = [];
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (!line.startsWith("--")) break;
+    const stripped = line.replace(/^-- ?/, "");
+    if (/^\s*(BEGIN|COMMIT);\s*$/i.test(stripped)) continue;
+    sqlLines.push(stripped);
+  }
+  const sql = sqlLines.join("\n").trim();
+  if (!sql) {
+    throw new Error(`Empty documented Down block in ${migrationRelativePath}`);
+  }
+  return sql;
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -769,6 +794,75 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         expect(HOME_SURFACES).toEqual(["donor_account", "staff", "missionary"]);
+      }));
+
+    it("R1: documented Downs of 20261201040000 and 20261201040100 refuse with 55000 while a claimed name, attempt, or proof row exists", () =>
+      fixture(async () => {
+        const host = `down-guard-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const ch = makeChallenge();
+        const started = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral},'R1 down guard test') as result`,
+          true,
+        );
+        expect(started.code, started.message).toBeNull();
+        const attemptId = (
+          started.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const claimed = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptId}', null, '{"r1":true}'::jsonb) as result`,
+          true,
+        );
+        expect(claimed.code, claimed.message).toBeNull();
+        expect((claimed.rows[0]!.result as { claimed: boolean }).claimed).toBe(
+          true,
+        );
+
+        const commandsDown = extractDocumentedDownSql(
+          "supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql",
+        );
+        const tablesDown = extractDocumentedDownSql(
+          "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
+        );
+
+        for (const [label, downSql] of [
+          ["20261201040100", commandsDown],
+          ["20261201040000", tablesDown],
+        ] as const) {
+          await db.query("savepoint r1_down_check");
+          let downErr: { code?: string; message?: string } | null = null;
+          try {
+            await db.query(downSql);
+          } catch (error) {
+            downErr = error as { code?: string; message?: string };
+          } finally {
+            await db.query("rollback to savepoint r1_down_check");
+          }
+          expect(downErr?.code, `${label} Down must refuse with 55000`).toBe(
+            "55000",
+          );
+          expect(downErr?.message ?? "", `${label} Down names tables`).toMatch(
+            /site_domain_proof_evidence|site_domain_verification_attempts|site_domains/,
+          );
+        }
+
+        const stillPresent = await db.query(
+          `select d.claim_attempt_id,
+                  (select count(*)::int from public.site_domain_proof_evidence where tenant_id = $1 and host = $2) as proof_count,
+                  (select count(*)::int from public.site_domain_verification_attempts where tenant_id = $1 and id = $3) as attempt_count
+             from public.site_domains as d
+            where d.tenant_id = $1 and d.host = $2`,
+          [id.TA, host, attemptId],
+        );
+        expect(stillPresent.rows[0]).toEqual({
+          claim_attempt_id: attemptId,
+          proof_count: 1,
+          attempt_count: 1,
+        });
       }));
   },
 );
