@@ -62,7 +62,10 @@ export async function createRequestSessionClient(
   request: Request,
   scope: RequestScope | null,
 ): Promise<RequestSessionClient> {
-  return createBearerSessionClient(request, scope) ?? createClient(scope);
+  return (
+    createBearerSessionClient(request, scope) ??
+    createClient(scope, {}, sessionCookiePolicyForRequest(request))
+  );
 }
 
 /**

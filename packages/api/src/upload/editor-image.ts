@@ -6,7 +6,12 @@ import {
 } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
-import { readForm, uploadOnce, validateImageFile } from "./image";
+import {
+  assertUploadSession,
+  readForm,
+  uploadOnce,
+  validateImageFile,
+} from "./image";
 import { editorImagePath, isEditorImagePurpose } from "../editor-images/key";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
@@ -15,6 +20,7 @@ const EDITOR_IMAGES_BUCKET = "document-uploads";
 
 export async function adminPOST(request: Request) {
   try {
+    assertUploadSession(request);
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
     const client = await createRequestSessionClient(

@@ -4,6 +4,7 @@ import {
   hasContextRoleClass,
   requireAuth,
 } from "@asym/auth/context";
+import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { MAX_FUNCTION_IMAGE_BYTES } from "@asym/lib/image-utils";
 import { NextResponse } from "next/server";
 
@@ -14,6 +15,7 @@ import {
 } from "../shared/http-errors";
 import {
   createRequestSessionClient,
+  requestCarriesSupabaseSession,
   type RequestSessionClient,
 } from "../shared/request-session-client";
 
@@ -208,8 +210,19 @@ export async function uploadOnce(
   if (failed) throw new ApiResponseContractError(502, UPLOAD_FAILED);
 }
 
+export function assertUploadSession(request: Request): void {
+  if (!requestCarriesSupabaseSession(request)) {
+    throw new ApiHttpError(401, "Unauthorized");
+  }
+  const { url, key } = getSupabasePublicConfig();
+  if (!url || !key) {
+    throw new ApiHttpError(503, "Image upload is not configured.");
+  }
+}
+
 export async function POST(request: Request) {
   try {
+    assertUploadSession(request);
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
     const client = await createRequestSessionClient(

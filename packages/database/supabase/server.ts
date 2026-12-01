@@ -33,10 +33,15 @@ export type { RequestScope };
  * Cookie/session implication: Supabase may refresh auth cookies while handling
  * server-side auth APIs. The `setAll` bridge ensures those cookies are written
  * through when mutation is allowed in the execution context.
+ *
+ * `cookiePolicy` names and marks the session cookie; a caller holding the
+ * request passes the one read from it, and otherwise it is read from the
+ * request's headers.
  */
 export async function createClient(
   scope: RequestScope | null,
   transport: { fetch?: typeof fetch } = {},
+  cookiePolicy?: SessionCookiePolicy | null,
 ) {
   const cookieStore = await cookies();
   const { url, key } = getSupabasePublicConfig();
@@ -47,7 +52,10 @@ export async function createClient(
     );
   }
 
-  const policy = await requestSessionCookiePolicy();
+  const policy =
+    cookiePolicy === undefined
+      ? await requestSessionCookiePolicy()
+      : cookiePolicy;
   if (!policy) {
     throw new Error(
       "Supabase client misconfigured: NEXT_PUBLIC_SUPABASE_URL names no project.",
