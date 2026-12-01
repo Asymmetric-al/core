@@ -44,6 +44,45 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
+    async function commitAsCaller(
+      who: Staff,
+      sql: string,
+      params: unknown[] = [],
+    ) {
+      await db.query("BEGIN");
+      try {
+        const res = outcomeOf(await asCaller(db, who, sql, params));
+        await db.query("COMMIT");
+        return res;
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
+    async function commitBegin(args: Parameters<typeof begin>[1]) {
+      await db.query("BEGIN");
+      try {
+        const res = begun(await begin(db, args));
+        await db.query("COMMIT");
+        return res;
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
+    async function commitWork(fn: () => Promise<void>) {
+      await db.query("BEGIN");
+      try {
+        await fn();
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
+
     async function setCallerSession(client: pg.Client, who: Staff) {
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
@@ -71,13 +110,12 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.entity],
         );
 
-        const fundA = outcomeOf(
-          await asCaller(
-            db,
+        const fundA = (
+          await commitAsCaller(
             adminA,
             "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund A', 'unrestricted', 'listed', NULL) AS r",
             [fx.A.tenant, fx.A.entity],
-          ),
+          )
         ).id as string;
 
         const pid2 = await pidOf(s2);
@@ -110,13 +148,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(editResult.message).toBe(R1_MESSAGE);
         }
 
-        const fundB = outcomeOf(
-          await asCaller(
-            db,
+        const fundB = (
+          await commitAsCaller(
             adminA,
             "SELECT public.create_organization_fund($1, $2, 'Race R1 Fund B', 'unrestricted', 'listed', NULL) AS r",
             [fx.A.tenant, fx.A.entity],
-          ),
+          )
         ).id as string;
 
         const pid1 = await pidOf(s1);
@@ -154,48 +191,52 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: string;
             operation_id: string;
           };
-          const pi = paymentIntent();
-          const cl = await claim(db, intake.operation_id);
-          await report(db, intake.operation_id, cl.attempt as number, {
-            result: "succeeded",
-            provider_object_id: pi,
+          let postedFactId = "";
+          await commitWork(async () => {
+            const pi = paymentIntent();
+            const cl = await claim(db, intake.operation_id);
+            await report(db, intake.operation_id, cl.attempt as number, {
+              result: "succeeded",
+              provider_object_id: pi,
+            });
+            const ev = await storeEvent(db, fx.A, {
+              pi,
+              amount: 3500,
+              metadata: {
+                asym_operation: intake.operation_id,
+                asym_intake: intake.donation_id,
+              },
+            });
+            expect((await work(db, ev.id)).outcome).toBe("applied");
+            const staged = (await giftOf(db, intake.donation_id))!;
+            await role(db, null);
+            const upd = (
+              await db.query(
+                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                [staged.id],
+              )
+            ).rows[0].u as string;
+            const posted = outcomeOf(
+              await asCaller(
+                db,
+                financeA,
+                "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+                [
+                  fx.A.tenant,
+                  staged.id,
+                  upd,
+                  randomUUID(),
+                  "Post after R1 class edit committed first",
+                ],
+              ),
+            );
+            postedFactId = posted.receipt_fact_id as string;
           });
-          const ev = await storeEvent(db, fx.A, {
-            pi,
-            amount: 3500,
-            metadata: {
-              asym_operation: intake.operation_id,
-              asym_intake: intake.donation_id,
-            },
-          });
-          expect((await work(db, ev.id)).outcome).toBe("applied");
-          const staged = (await giftOf(db, intake.donation_id))!;
-          await role(db, null);
-          const upd = (
-            await db.query(
-              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-              [staged.id],
-            )
-          ).rows[0].u as string;
-          const posted = outcomeOf(
-            await asCaller(
-              db,
-              financeA,
-              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
-              [
-                fx.A.tenant,
-                staged.id,
-                upd,
-                randomUUID(),
-                "Post after R1 class edit committed first",
-              ],
-            ),
-          );
           await role(db, null);
           const snap = (
             await db.query(
               "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
-              [posted.receipt_fact_id],
+              [postedFactId],
             )
           ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
           expect(snap[0]).toMatchObject({
@@ -215,26 +256,23 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.entity],
         );
 
-        const orgFund = outcomeOf(
-          await asCaller(
-            db,
+        const orgFund = (
+          await commitAsCaller(
             adminA,
             "SELECT public.create_organization_fund($1, $2, 'Race R2 Fund', 'unrestricted', 'listed', NULL) AS r",
             [fx.A.tenant, fx.A.entity],
-          ),
+          )
         ).id as string;
 
-        const begunGift = begun(
-          await begin(db, {
-            host: hosts.site,
-            lines: [{ fund: orgFund, amount: 4000 }],
-            contact: {
-              email: uniqueEmail("r2donor"),
-              first_name: "Katherine",
-              last_name: "Johnson",
-            },
-          }),
-        );
+        const begunGift = await commitBegin({
+          host: hosts.site,
+          lines: [{ fund: orgFund, amount: 4000 }],
+          contact: {
+            email: uniqueEmail("r2donor"),
+            first_name: "Katherine",
+            last_name: "Johnson",
+          },
+        });
 
         const pid2 = await pidOf(s2);
         await s1.query("BEGIN");
@@ -266,68 +304,72 @@ describe.skipIf(!ADMIN_URL)(
           expect(racedResult.message).toBe("target_not_found");
         }
 
-        const pi = paymentIntent();
-        const cl = await claim(db, begunGift.operation_id);
-        await report(db, begunGift.operation_id, cl.attempt as number, {
-          result: "succeeded",
-          provider_object_id: pi,
+        let postedGiftId = "";
+        await commitWork(async () => {
+          const pi = paymentIntent();
+          const cl = await claim(db, begunGift.operation_id);
+          await report(db, begunGift.operation_id, cl.attempt as number, {
+            result: "succeeded",
+            provider_object_id: pi,
+          });
+          const ev = await storeEvent(db, fx.A, {
+            pi,
+            amount: 4000,
+            metadata: {
+              asym_operation: begunGift.operation_id,
+              asym_intake: begunGift.donation_id,
+            },
+          });
+          expect((await work(db, ev.id)).outcome).toBe("applied");
+
+          const staged = (await giftOf(db, begunGift.donation_id))!;
+          const readUpd = async () => {
+            await role(db, null);
+            return (
+              await db.query(
+                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                [staged.id],
+              )
+            ).rows[0].u as string;
+          };
+
+          outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                JSON.stringify([{ fund_id: orgFund, amount: 4000 }]),
+                await readUpd(),
+                "Review keeping closed intake fund",
+              ],
+            ),
+          );
+
+          const posted = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                await readUpd(),
+                randomUUID(),
+                "Post begun gift after close",
+              ],
+            ),
+          );
+          postedGiftId = posted.posted_gift_id as string;
         });
-        const ev = await storeEvent(db, fx.A, {
-          pi,
-          amount: 4000,
-          metadata: {
-            asym_operation: begunGift.operation_id,
-            asym_intake: begunGift.donation_id,
-          },
-        });
-        expect((await work(db, ev.id)).outcome).toBe("applied");
-
-        const staged = (await giftOf(db, begunGift.donation_id))!;
-        const readUpd = async () => {
-          await role(db, null);
-          return (
-            await db.query(
-              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-              [staged.id],
-            )
-          ).rows[0].u as string;
-        };
-
-        outcomeOf(
-          await asCaller(
-            db,
-            financeA,
-            "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
-            [
-              fx.A.tenant,
-              staged.id,
-              JSON.stringify([{ fund_id: orgFund, amount: 4000 }]),
-              await readUpd(),
-              "Review keeping closed intake fund",
-            ],
-          ),
-        );
-
-        const posted = outcomeOf(
-          await asCaller(
-            db,
-            financeA,
-            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
-            [
-              fx.A.tenant,
-              staged.id,
-              await readUpd(),
-              randomUUID(),
-              "Post begun gift after close",
-            ],
-          ),
-        );
-        expect(posted.posted_gift_id).toBeTruthy();
+        expect(postedGiftId).toBeTruthy();
 
         const lines = (
           await db.query(
             "SELECT fund_id, amount::int FROM public.posted_gift_lines WHERE posted_gift_id = $1",
-            [posted.posted_gift_id],
+            [postedGiftId],
           )
         ).rows;
         expect(lines).toEqual([{ fund_id: orgFund, amount: 4000 }]);
@@ -338,23 +380,17 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await staff(db, fx.A, "admin");
         const ids: string[] = [];
         for (let i = 1; i <= 7; i += 1) {
-          const created = outcomeOf(
-            await asCaller(
-              db,
-              adminA,
-              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-              [fx.A.tenant, fx.A.entity, `Pin Race Fund ${i}`],
-            ),
+          const created = await commitAsCaller(
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity, `Pin Race Fund ${i}`],
           );
           ids.push(created.id as string);
         }
-        outcomeOf(
-          await asCaller(
-            db,
-            adminA,
-            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
-            [fx.A.tenant, ids.slice(0, 5)],
-          ),
+        await commitAsCaller(
+          adminA,
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, ids.slice(0, 5)],
         );
 
         const pid2 = await pidOf(s2);

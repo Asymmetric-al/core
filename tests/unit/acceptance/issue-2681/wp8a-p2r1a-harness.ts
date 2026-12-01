@@ -176,8 +176,8 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
       [s.binding, s.tenant, s.entity, s.account, intent],
     );
     await db.query(
-      `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name)
-       VALUES ($1, $2, $3, 'R1a fund')`,
+      `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility)
+       VALUES ($1, $2, $3, 'R1a fund', 'direct_link_only')`,
       [s.fund, s.tenant, s.entity],
     );
   }

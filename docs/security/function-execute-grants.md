@@ -1006,3 +1006,43 @@ replaces `tenant_guard.money_apply_payment_event` and, as its owner,
 `tenant_guard.begin_line_gift` (a replay answers `unconfirmed` rather than
 `closed` while a closed gift's PaymentIntent may still be paid), each with its
 owner, security and grantees unchanged.
+
+## Functions added or changed by AL-2681 (WP8d, pull request 1)
+
+| Function                                                                       | Security | EXECUTE grantees (exact)                    |
+| ------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
+| `private.create_legal_entity_with_starter_funds(uuid, text, text, text, text)` | INVOKER  | `postgres` (owner)                          |
+| `private.normalize_fund_text(text)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`          |
+| `private.fund_has_money_history(uuid, uuid)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`          |
+| `tenant_guard.create_organization_fund(uuid, uuid, text, text, text, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.update_organization_fund(uuid, uuid, text, text, text)`          | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.set_organization_fund_visibility(uuid, uuid, text, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.set_organization_fund_shortcuts(uuid, uuid[])`                   | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.pin_organization_fund(uuid, uuid)`                               | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.close_organization_fund(uuid, uuid, text)`                       | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `public.create_organization_fund(uuid, uuid, text, text, text, text)`          | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.update_organization_fund(uuid, uuid, text, text, text)`                | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.set_organization_fund_visibility(uuid, uuid, text, text)`              | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.set_organization_fund_shortcuts(uuid, uuid[])`                         | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.pin_organization_fund(uuid, uuid)`                                     | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.close_organization_fund(uuid, uuid, text)`                             | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.list_public_organization_funds(text)`                                  | DEFINER  | `postgres` (owner), `anon`, `authenticated` |
+
+`20261203010000_wp8d_1_org_funds_schema.sql` and
+`20261203010100_wp8d_1_org_funds_commands_and_checkout.sql` revoke `PUBLIC`,
+`anon`, `authenticated`, and `service_role` by name before granting. Every
+organization-level fund command opens with
+`tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings')`,
+requires `READ COMMITTED`, re-checks the locked assignment under
+`private.share_lock_tenant`, and writes `crm_command_logs` (digest-only) and
+`audit_logs` rows. `public.list_public_organization_funds(text)` is the fourth
+entry on `docs/security/anon-definer-allowlist.json` (Ruling 4). Replaced in
+place with owner, security, and grantees unchanged: `platform.provision_tenant`
+(calls `private.create_legal_entity_with_starter_funds`, returns and audits
+`starter_fund_id`), `public.checkout_giving_config` (requires
+`public_visibility <> 'hidden'` and returns `f.name` for single-target
+non-missionary funds), `tenant_guard.begin_line_gift` (`FOR KEY SHARE` fund
+lock and `hidden` refusal), `tenant_guard.review_staged_gift_allocations`
+(R2 refusal of new closed/hidden destinations while preserving intake funds),
+and `tenant_guard.approve_and_post_staged_gift` (stamps org-only
+`restriction_class` on `gift_receipt_facts.lines_snapshot`).

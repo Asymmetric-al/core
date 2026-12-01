@@ -433,7 +433,7 @@ export async function secondEntityBinding(db: pg.Client, side: Side) {
     [binding, side.tenant, side.otherEntity, account, intent],
   );
   await db.query(
-    "INSERT INTO public.funds (id, tenant_id, legal_entity_id, name) VALUES ($1, $2, $3, 'Second entity fund')",
+    "INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, $3, 'Second entity fund', 'direct_link_only')",
     [fund, side.tenant, side.otherEntity],
   );
   return { account, binding, fund };

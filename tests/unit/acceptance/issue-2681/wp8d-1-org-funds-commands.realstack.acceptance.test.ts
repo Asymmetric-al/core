@@ -155,11 +155,23 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        const donorParty = (
+          await db.query(
+            "SELECT public.donor_party_for_insert($1, NULL, 'First Donor', NULL) AS p",
+            [fx.A.tenant],
+          )
+        ).rows[0].p as string;
+        const donorId = (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'First Donor') RETURNING id",
+            [fx.A.tenant, donorParty],
+          )
+        ).rows[0].id as string;
         await db.query(
           `INSERT INTO public.donations
-             (tenant_id, legal_entity_id, fund_id, amount, currency, status)
+             (tenant_id, donor_id, fund_id, amount, currency, status)
            VALUES ($1, $2, $3, 5000, 'usd', 'completed')`,
-          [fx.A.tenant, fx.A.entity, fundId],
+          [fx.A.tenant, donorId, fundId],
         );
 
         const refusedEdit = await asCaller(

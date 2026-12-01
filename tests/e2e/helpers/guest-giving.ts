@@ -84,8 +84,8 @@ async function entityWithAccount(
     [tenant, entity, account, intent],
   );
   await db.query(
-    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name)
-     VALUES ($1, $2, $3, $4 || ' fund')`,
+    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility)
+     VALUES ($1, $2, $3, $4 || ' fund', 'direct_link_only')`,
     [fund, tenant, entity, name],
   );
   await db.query(
