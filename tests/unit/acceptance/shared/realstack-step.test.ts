@@ -629,6 +629,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     "issue-2679/media-storage",
     "issue-2680/review-routes",
     "issue-2678/workspace",
+    "issue-2681/wp8b-readers",
   ])(
     "runs %s in a blocking step (AL-2680 fix round T7 adds the review routes)",
     (suite) => {
