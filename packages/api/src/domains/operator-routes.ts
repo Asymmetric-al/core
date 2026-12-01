@@ -331,6 +331,20 @@ export function createOperatorDomainRouteHandlers(options?: {
       }
 
       if (attempt && !domain) {
+        const attemptHostCheck = validateDomainHostForOnboarding(
+          attempt.host,
+          getEnv(),
+        );
+        if (!attemptHostCheck.ok) {
+          return NextResponse.json(
+            {
+              error: attemptHostCheck.message,
+              code: attemptHostCheck.code,
+              requestId,
+            },
+            { status: 400 },
+          );
+        }
         const outcome = await verifyAndClaimAttempt({
           attempt,
           ports,

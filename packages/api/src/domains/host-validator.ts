@@ -10,6 +10,7 @@ export type ExpectedProjectKey = keyof typeof EXPECTED_PROJECT_IDS;
 
 export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
   "asymmetric.al",
+  "asymmetrical.org",
   "vercel.app",
   "supabase.co",
   "localhost",

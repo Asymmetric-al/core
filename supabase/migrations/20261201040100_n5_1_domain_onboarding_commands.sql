@@ -188,19 +188,6 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT p_host IS NULL
-     OR p_host COLLATE "C" = ANY (ARRAY[
-          'asymmetric.al',
-          'vercel.app',
-          'supabase.co',
-          'localhost',
-          'example',
-          'invalid',
-          'test',
-          'local',
-          'internal',
-          'arpa'
-        ]::text[])
-     OR p_host COLLATE "C" ~ '(^|\.)(asymmetric\.al|vercel\.app|supabase\.co|localhost|example|invalid|test|local|internal|arpa)$'
      OR EXISTS (
           SELECT 1
             FROM private.reserved_domain_hosts AS r

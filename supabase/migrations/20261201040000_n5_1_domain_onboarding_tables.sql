@@ -156,7 +156,7 @@ CREATE INDEX site_domain_proof_evidence_tenant_host_gen_idx
 CREATE TABLE private.reserved_domain_hosts (
   host text COLLATE "C" PRIMARY KEY CHECK (
     octet_length(host) <= 253 AND
-    host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+    host ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
   ),
   reason text NOT NULL CHECK (pg_catalog.btrim(reason) <> ''),
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
@@ -166,6 +166,19 @@ ALTER TABLE private.reserved_domain_hosts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reserved_domain_hosts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.reserved_domain_hosts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+INSERT INTO private.reserved_domain_hosts (host, reason) VALUES
+  ('asymmetric.al', 'Platform owned domain and operations host suffix'),
+  ('asymmetrical.org', 'Platform owned domain suffix'),
+  ('vercel.app', 'Hosting provider default domain suffix'),
+  ('supabase.co', 'Database provider domain suffix'),
+  ('localhost', 'Loopback reserved TLD (RFC 6761)'),
+  ('example', 'Documentation reserved TLD (RFC 6761)'),
+  ('invalid', 'Always-invalid reserved TLD (RFC 6761)'),
+  ('test', 'Testing reserved TLD (RFC 6761)'),
+  ('local', 'Multicast DNS reserved TLD (RFC 6762)'),
+  ('internal', 'Private-use reserved TLD (ICANN)'),
+  ('arpa', 'Infrastructure reserved TLD (RFC 3172)');
 
 CREATE TABLE private.domain_onboarding_enabled_tenants (
   tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE RESTRICT,
