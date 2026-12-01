@@ -676,6 +676,20 @@ describe("preflight arguments and output", () => {
     );
   });
 
+  it("closes the fast profile by saying that required CI runs the whole suites, and sends nobody to the full profile", () => {
+    const text = completionLines({
+      profile: "fast",
+      ran: 6,
+      skipped: 9,
+      seconds: 19,
+    }).join("\n");
+    expect(text).not.toMatch(/run the full preflight/);
+    expect(text).toMatch(
+      /Required CI runs the unit, acceptance and build stages on every pull request/,
+    );
+    expect(text).toContain("docs/ai/rules/general.md");
+  });
+
   it("says a skipped --only stage did not run instead of passing it", () => {
     const skipped = stage(fastStages(["README.md"]), "verify-phase25-spec");
     const lines = completionLines({
