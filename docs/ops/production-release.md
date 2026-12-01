@@ -9,13 +9,21 @@ plan by avoiding debug loops on the production branch.
 1. Do local implementation work on a non-production branch.
 2. Merge or push validated work to `develop` for development.
 3. Verify development behavior on the development URLs.
-4. Run the production release command:
+4. Choose the commit of `develop` to release and open a draft pull request into
+   `production` from a branch that stays at that commit (for example
+   `release/<date>`, created at the commit). `develop` is not frozen: a pull
+   request from `develop` itself would move with every merge and restart its
+   checks, and merges after the chosen commit wait for the next release. Wait
+   until `production`'s six required checks are green on that exact commit by
+   the pull request's own runs, and never cancel a run on it.
+5. Run the production release command from a checkout whose `develop` is at
+   that commit:
 
    ```bash
    bun run release:production
    ```
 
-5. The push starts the **Release** workflow (`.github/workflows/release.yml`).
+6. The push starts the **Release** workflow (`.github/workflows/release.yml`).
    Vercel's Git integration deploys nothing. After the owner
    [switches the job on](./release-job.md#switching-it-on), the run migrates
    the database, runs the catalog gates and the schema fingerprint, records
@@ -25,7 +33,7 @@ plan by avoiding debug loops on the production branch.
    release health function and no environment marker, and production keeps
    serving its current deployment. See
    [the release job runbook](./release-job.md).
-6. After the Release run is green, verify the exact commit:
+7. After the Release run is green, verify the exact commit:
 
    ```bash
    bun run verify:vercel-production -- --commit <sha>

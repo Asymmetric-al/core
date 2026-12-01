@@ -495,7 +495,7 @@ export function completionLines({
       FULL_PASS_LINE,
     ];
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Before a pull request is ready, run the full preflight: bun run ci:preflight`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs the unit, acceptance and build stages on every pull request; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 

@@ -57,11 +57,17 @@ rules.
    git commit -m "fix(scope): describe the change" -m "ref AL-123"
    ```
 
-5. **Run the repository gate.** Before marking the pull request ready:
+5. **Run the local checks.** Before marking the pull request ready, run the
+   tests you added or changed, every test file that names a file you changed
+   and the browser spec that drives a screen you changed, and then:
 
    ```bash
-   bun run ci:preflight
+   bun run ci:preflight -- --fast
    ```
+
+   Required CI runs the whole suites on every push; the pull request is ready
+   when the required checks are green on its exact head
+   (`docs/ai/rules/general.md`, CI gate).
 
 6. **Request review.** Include `Fixes #123` on its own line in the pull-request
    body, using the GitHub issue number. Keep `AL-123` in the branch and PR title;
@@ -75,7 +81,7 @@ rules.
 A human or approved agent may continue another authorized actor's branch. The
 pre-push hook guards direct production pushes and runs the fast preflight
 profile (`bun run ci:preflight -- --fast`); it does not inspect commit
-identity. Run the full `bun run ci:preflight` before the pull request is ready. Eve checks the authenticated GitHub command
+identity. Required CI, not a local full profile, proves the whole suites before the pull request is ready. Eve checks the authenticated GitHub command
 sender before privileged work. See `docs/ops/github-access.md`.
 
 ## Troubleshooting

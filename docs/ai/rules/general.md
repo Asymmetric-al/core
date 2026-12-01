@@ -33,10 +33,39 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 ### CI gate
 
-- Canonical PR readiness: `bun run ci:preflight`, the full profile, with
-  conditional development compilation. Use `bun run ci:preflight -- --full`
-  for explicit QA/release checkpoints. Routine develop merges do not trigger
-  Vercel deployments.
+- **Required CI is the whole-suite gate.** Every push to a pull request runs
+  the whole unit suite, the whole acceptance suite, the builds, the `migrate`
+  job and the browser smoke on clean machines, and `develop` merges only when
+  the required checks are green on the exact head. PR readiness is that
+  state, read from GitHub, not a local run. Routine develop merges do not
+  trigger Vercel deployments.
+- **Local checks before a handback or a push are sized by the change**
+  (owner's decision, 2 December 2026). Run all of these, and no whole suite:
+  1. the tests you added or changed. Red before green stays the rule
+     (`docs/ai/skills/tdd/SKILL.md`): this list sizes what you re-run, never
+     whether your change has a test;
+  2. every test file that names a file you changed (the search is in
+     `docs/ci.md`, "Local checks before a handback");
+  3. when you changed a screen or a route a person sees, the browser spec
+     that drives it, by the command its CI step runs (the lookup is in the
+     same section). A search for file names does not find it;
+  4. every test that pins a symbol, option, script name, workflow step or
+     database object you changed (grep `tests/` and `scripts/`);
+  5. for a migration, the replay
+     (`node scripts/verify/supabase-migrations.mjs`) and your own real-stack
+     suites;
+  6. `bun run ci:preflight -- --fast`, which `git push` runs too.
+- Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
+  or `bun run ci:preflight` without `--fast` on a machine you share with other
+  agents: those are the suites CI runs, they take the machine from the others
+  and they fail falsely under load. Nothing else is loosened: hooks stay on, a
+  failing test is fixed and never skipped or deleted, a test you touched is
+  run, and a check you did not run is not claimed. Say in the handback or the
+  pull request what you ran, and that the whole suites are CI's.
+- The full profile, `bun run ci:preflight`, stays the local mirror of CI's
+  blocking stages (`-- --full` compiles every app). A push to `production`
+  runs it, the Core factory's publish step runs it, and you may run it on a
+  machine you do not share. It is not required before a pull request.
 - Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
   formatting of the changed files, lint and typecheck of the affected
   workspaces, and the verifiers whose inputs the push changed (it prints a
@@ -52,7 +81,7 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
 - Run focused commands while iterating. Fix formatting with `bun run format`,
-  then prove the final result with `bun run ci:preflight`.
+  then run the local checks above; required CI proves the whole suites.
 - Documentation-only changes iterate on structural checks:
   `bunx prettier --check <files>`, plus `bunx vitest run tests/unit/docs` when
   an instruction, rulebook or skill changes. The PR gate is unchanged.
@@ -68,6 +97,22 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - If `next build` or `next dev` stops with a Next.js upgrade recommendation,
   rerun the same command once within five minutes, report the recommendation,
   and don't upgrade unasked.
+
+### Review depth by risk
+
+Size the review of a pull request by what its diff touches: the changed
+paths, never the branch name or the title (owner's decision, 2 December
+2026).
+
+| Class    | The diff touches                                                                                                                                                                                                                                                                                | Review                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| High     | Money; identity and sessions; permissions, tenant isolation or row security; a migration; `docs/security/**`; the release path (`scripts/release/**`, the push hook, `release.yml`, `release-source.yml`, a gate job or the definition of a required check); or a test that guards any of these | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
+| Standard | Anything else that changes behaviour                                                                                                                                                                                                                                                            | One independent review, one fix round, one confirmation                                                                                                                                                |
+| Light    | Documents only (never `docs/security/**`); CI scripts and workflow files that touch no gate job, no required check's definition and no release step                                                                                                                                             | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
+
+"Tests only" is not a class: a change to tests that guard money, identity or
+permissions is High. No class skips the independent review, and after a
+named last round only a blocking finding holds a merge.
 
 ### File hygiene
 
@@ -102,14 +147,14 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 ### PR checklist
 
 - [ ] Branch is not a direct production push to `production`
-- [ ] `bun run ci:preflight` (full profile) passes; the push hook's fast
-      profile alone is not PR readiness
+- [ ] The local checks sized by the change were run and are named in the
+      handback or the pull request; required CI is green on the exact head
 - [ ] Changes are minimal and scoped
 
 ## Minimal examples
 
 - Branch name: `feature/AL-123-add-metrics-card`
-- CI command: `bun run ci:preflight`
+- Local check before a push: `bun run ci:preflight -- --fast`
 
 ## Common mistakes / pitfalls
 
