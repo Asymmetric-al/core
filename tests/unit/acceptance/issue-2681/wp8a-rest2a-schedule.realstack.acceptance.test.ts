@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows as Array<{ id: string; reconciled_at: string | null }>;
       }
 
-      it("F5: every connected test account whose binding is pending, active or restricted is read within ceil(N / limit) ticks: N accounts, a limit of N - 1, two ticks; a pending binding is listed", () =>
+      it("F5: every connected test account whose binding is pending, active or restricted is listed within ceil(N / limit) ticks (the budget may defer a listed account, which keeps its place: ADR 0009 rule 55, WP8c item 28): N accounts, a limit of N - 1, two ticks; a pending binding is listed", () =>
         inTx(db, async () => {
           const w = await world();
           await role(db, null);

@@ -2565,3 +2565,52 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     ]);
   });
 });
+
+describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may still be paid is never called unpaid, and the page starts no second gift", () => {
+  const GIFT_CLOSED =
+    "This payment can no longer be completed, and your card wasn't charged. Your details are saved: start the gift again.";
+  const ALREADY_RECEIVED =
+    "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.";
+
+  for (const ending of ["the cancel is confirmed", "the late success arrives"])
+    it(`a fresh tab replays the gift's key and hears that the earlier payment is still being confirmed: the key is kept, nothing says the card wasn't charged, and the next Give sends the same key; then ${ending}`, async () => {
+      donateAnswers = [
+        created(),
+        { status: 409, body: { error: "payment_unconfirmed" } },
+        ending === "the cancel is confirmed"
+          ? { status: 409, body: { error: "gift_closed" } }
+          : { status: 409, body: { error: "gift_already_completed" } },
+      ];
+      await secondTab();
+      const key = String(donates()[0]!.body.key);
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /still confirming an earlier payment for this gift/,
+        ),
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).not.toMatch(
+        /wasn't charged|start the gift again/,
+      );
+      expect(donates()[1]!.body.key).toBe(key);
+      expect(storedGiftKeys()).toContain(key);
+      expect(screen.queryByRole("button", { name: "Give again" })).toBeNull();
+      const confirmed = stripe.confirms.length;
+
+      await waitFor(() =>
+        expect(giveButton()).not.toHaveProperty("disabled", true),
+      );
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(donates()).toHaveLength(3));
+      expect(donates()[2]!.body.key).toBe(key);
+      if (ending === "the cancel is confirmed") {
+        await waitFor(() =>
+          expect(screen.getByRole("alert").textContent).toBe(GIFT_CLOSED),
+        );
+        await waitFor(() => expect(storedGiftKeys()).not.toContain(key));
+      } else {
+        expect(await screen.findByText(ALREADY_RECEIVED)).toBeTruthy();
+      }
+      expect(stripe.confirms).toHaveLength(confirmed);
+    });
+});

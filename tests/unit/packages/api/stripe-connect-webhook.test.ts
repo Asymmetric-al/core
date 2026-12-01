@@ -116,10 +116,11 @@ function fakeDatabase(
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
+    seed?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const mappings = [...(options.mappings ?? [])];
-  const stored: Array<Record<string, unknown>> = [];
+  const stored: Array<Record<string, unknown>> = [...(options.seed ?? [])];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const order: string[] = [];
   const tablesTouched: string[] = [];
@@ -616,5 +617,104 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       "apps/missionary/app/api/webhooks/stripe/route.ts",
     ])
       expect(existsSync(path.join(REPO_ROOT, legacy))).toBe(false);
+  });
+});
+
+describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that cannot build a reader spends none of an account event's attempts", () => {
+  it.each([
+    ["a missing key", ""],
+    ["a malformed key", "not_a_stripe_key"],
+    ["a live key", "sk_live_platform"],
+  ])(
+    "%s: the mapped account's event is answered retry with no claim and no recorded failure",
+    async (_label, secretKey) => {
+      const db = fakeDatabase({
+        mappings: [
+          {
+            tenant_id: TENANT_A,
+            provider_account_id: "acct_alpha1",
+            livemode: false,
+          },
+        ],
+      });
+      const { rawBody, signature } = signed(thinEvent());
+      const res = await handler(
+        db,
+        fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
+        { secretKey },
+      ).POST(request(rawBody, signature));
+      expect(res.status).toBe(503);
+      expect(db.rpcCalls.map((c) => c.fn)).not.toContain(
+        "claim_provider_event",
+      );
+      expect(db.rpcCalls.map((c) => c.fn)).not.toContain(
+        "record_provider_event_failure",
+      );
+    },
+  );
+});
+
+describe("AL-2681 WP8c addendum A8: a redelivered account event that already reached a final state is answered 200 without building a reader", () => {
+  const mapped = [
+    {
+      tenant_id: TENANT_A,
+      provider_account_id: "acct_alpha1",
+      livemode: false,
+    },
+  ];
+
+  it.each(["processed", "ignored", "dead_letter", "deferred"])(
+    "stored %s: 200 with a missing key, and no claim",
+    async (status) => {
+      const event = thinEvent();
+      const db = fakeDatabase({
+        mappings: mapped,
+        seed: [
+          {
+            id: "00000000-0000-0000-0000-000000000199",
+            stripe_event_id: event.id,
+            tenant_id: TENANT_A,
+            processing_status: status,
+          },
+        ],
+      });
+      const { rawBody, signature } = signed(event);
+      const res = await handler(
+        db,
+        fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
+        { secretKey: "" },
+      ).POST(request(rawBody, signature));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        received: true,
+        outcome: status,
+      });
+      expect(db.rpcCalls.map((c) => c.fn)).not.toContain(
+        "claim_provider_event",
+      );
+    },
+  );
+
+  it("stored but not final: still 503 before any attempt is spent (item 29 stands)", async () => {
+    const event = thinEvent();
+    const db = fakeDatabase({
+      mappings: mapped,
+      seed: [
+        {
+          id: "00000000-0000-0000-0000-000000000198",
+          stripe_event_id: event.id,
+          tenant_id: TENANT_A,
+          processing_status: "received",
+        },
+      ],
+    });
+    const { rawBody, signature } = signed(event);
+    const res = await handler(
+      db,
+      fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
+      { secretKey: "" },
+    ).POST(request(rawBody, signature));
+    expect(res.status).toBe(503);
+    expect(db.rpcCalls.map((c) => c.fn)).not.toContain("claim_provider_event");
   });
 });

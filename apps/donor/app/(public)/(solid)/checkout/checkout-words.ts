@@ -40,6 +40,8 @@ export const CHECKOUT_WORDS = {
   notStoredAttempt:
     "We couldn't save your gift in this browser, so this attempt took no payment. Allow this site to store data, then try again.",
   checkingPayment: "Checking your earlier payment…",
+  earlierConfirming:
+    "We're still confirming an earlier payment for this gift, so this page took no new payment. Check again in a few minutes, or check your card or bank statement.",
   earlierUnconfirmed:
     "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
   openElsewhere:
@@ -126,6 +128,7 @@ const DETAIL_REFUSALS = new Set([
 const ABOUT_THIS_ATTEMPT = new Set([
   "gift_already_completed",
   "gift_closed",
+  "payment_unconfirmed",
   "idempotency_key_reused",
 ]);
 
@@ -227,6 +230,7 @@ export function intakeRefusalWords(
     return CHECKOUT_WORDS.actorRefused;
   if (error === "idempotency_key_reused") return CHECKOUT_WORDS.keyReused;
   if (error === "gift_closed") return CHECKOUT_WORDS.giftClosed;
+  if (error === "payment_unconfirmed") return CHECKOUT_WORDS.earlierConfirming;
   if (error === "gift_already_completed") return CHECKOUT_WORDS.alreadyReceived;
   if (
     error === "amount_out_of_range" &&
