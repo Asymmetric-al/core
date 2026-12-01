@@ -309,6 +309,17 @@ describe("release workflow (plan 7.4)", () => {
     expect(match).not.toBeNull();
     expect(Number(match![1])).toBe(150);
   });
+
+  it("counts the route probe's one time budget in the deploy job's worst case, which stays inside its limit (AL-2671 route probe R5)", async () => {
+    const { PROBE_BUDGET_MS } =
+      await import("../../../scripts/release/route-probe.mjs");
+    const deploy = job("deploy");
+    expect(PROBE_BUDGET_MS).toBe(6 * 60_000);
+    expect(deploy).toContain(
+      "+ the route probe's one budget for the release (6m)",
+    );
+    expect(deploy).toContain("= ~123m");
+  });
 });
 
 /**

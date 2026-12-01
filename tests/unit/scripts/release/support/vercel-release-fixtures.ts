@@ -153,6 +153,16 @@ export function fakeHealth(
   });
 }
 
+export const PROBE_FIXTURE_PATH = "/api/probe-fixture";
+
+export const oneRoute = (app: string) => [
+  {
+    app,
+    path: PROBE_FIXTURE_PATH,
+    file: `apps/${app}/app${PROBE_FIXTURE_PATH}/route.ts`,
+  },
+];
+
 export const healthy = (overrides: Record<string, unknown> = {}) => ({
   status: 200,
   body: {

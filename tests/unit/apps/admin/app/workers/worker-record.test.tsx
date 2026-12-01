@@ -969,6 +969,74 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       vi.unstubAllEnvs();
     }
   });
+  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      state.mc = {
+        capabilities: ["safety.restrict_publication", "people.manage_members"],
+      };
+      let delivery: "mailed" | "not-mailed" = "mailed";
+      current = worker({ hasLogin: false });
+      postReply = (path) =>
+        path.endsWith("/invite")
+          ? {
+              status: 201,
+              body: {
+                invitation: {
+                  invitationId: "00000000-0000-4000-8000-00000000e0e2",
+                  email: "heron@example.org",
+                  expiresAt: "2026-12-05T09:00:00+00:00",
+                },
+                delivery,
+              },
+            }
+          : { status: 200, body: { worker: current } };
+      show();
+      const ask = async () => {
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Invite to sign in: Worker Kestrel",
+          }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        return dialog;
+      };
+      const send = (dialog: HTMLElement) => {
+        fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+          target: { value: "heron@example.org" },
+        });
+        fireEvent.change(within(dialog).getByLabelText("Reason"), {
+          target: { value: "Sign in to your record" },
+        });
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Create invitation" }),
+        );
+      };
+      const dialog = await ask();
+      const region = dialog.querySelector('[role="status"]');
+      expect(region, "mounted before the submit").not.toBeNull();
+      expect(region!.textContent).toBe("");
+      send(dialog);
+      await waitFor(() =>
+        expect(region!.textContent).toBe(
+          "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
+        ),
+      );
+      expect(region!.isConnected).toBe(true);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+      delivery = "not-mailed";
+      const again = await ask();
+      send(again);
+      expect(
+        await within(again).findByText("Invitation not sent"),
+      ).toBeTruthy();
+      expect(again.textContent).not.toContain("accept from the email");
+      expect(again.textContent).toContain("No email was sent.");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("W5 (fix round of 2869): an invite refused 403 shows the route's own sentence, which names the missing permission, not the Restrict publication line (red: every 403 reads as the Restrict publication line)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],

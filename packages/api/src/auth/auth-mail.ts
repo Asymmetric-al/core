@@ -98,6 +98,51 @@ export function invitationMail(
   return { subject, text, html };
 }
 
+export function addressChangeCurrentMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Confirm the change of your sign-in e-mail";
+  const ending =
+    "The link works once, in one browser, and expires in an hour. Your sign-in e-mail changes only when this link and the one sent to the new address are both confirmed. If you didn’t ask, ignore this email and change your password.";
+  const text = [
+    `Someone asked to change the sign-in e-mail of your account with ${name} to another address.`,
+    "",
+    `To confirm, open this link: ${url}`,
+    "",
+    ending,
+  ].join("\n");
+  const html = `<p>Someone asked to change the sign-in e-mail of your account with ${escape(name)} to another address.</p><p><a href="${escape(url)}">Confirm the change</a></p><p>${escape(ending)}</p>`;
+  return { subject, text, html };
+}
+
+export function addressChangeNewMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Confirm your new sign-in e-mail";
+  const ending =
+    "The link works once, in one browser, and expires in an hour. The change happens only when this link and the one sent to the current address are both confirmed. If you didn’t ask, ignore this email.";
+  const text = [
+    `Someone asked to use this address to sign in to an account with ${name}.`,
+    "",
+    `To confirm, open this link: ${url}`,
+    "",
+    ending,
+  ].join("\n");
+  const html = `<p>Someone asked to use this address to sign in to an account with ${escape(name)}.</p><p><a href="${escape(url)}">Confirm this address</a></p><p>${escape(ending)}</p>`;
+  return { subject, text, html };
+}
+
+export function addressChangedMail(organization: string | null): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Your sign-in e-mail was changed";
+  const sentence = `The sign-in e-mail of your account with ${name} was changed to another address. If you didn’t make this change, contact ${name} right away.`;
+  return { subject, text: sentence, html: `<p>${escape(sentence)}</p>` };
+}
+
 export async function sendAuthMail(
   sender: AuthSender,
   to: string,

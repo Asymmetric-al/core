@@ -40,6 +40,7 @@ import {
   signInAccountKey,
   visitorAddress,
 } from "./sign-in-answers";
+import { unkeptPassword } from "./unkept-password";
 import {
   advanceLoginLinkEpoch,
   confirmProtectedLanding,
@@ -122,8 +123,45 @@ type Session = {
   end(): Promise<void>;
 };
 
-const unkeptPassword = () =>
-  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+const ATTEMPTS = 3;
+
+export function signInPath(): string {
+  return `${appBasePath()}/login`;
+}
+
+const savedView = (): DoorwayView => ({
+  title: "Your password is saved",
+  message: "We couldn’t sign you in just now. Sign in with your new password.",
+  link: { href: signInPath(), label: "Sign in" },
+});
+
+async function stashSession(
+  context: DoorwayContext,
+  kind: string,
+  recipientUserId: string,
+  tokens: Tokens,
+  credential: string,
+): Promise<boolean | "unavailable"> {
+  const sealed = sealWithLanding(
+    JSON.stringify({ ...tokens, credential }),
+    context.landingId,
+    stashLinkOf(context, kind),
+  );
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    try {
+      return await stashProtectedLandingSession(
+        landingKey(context),
+        kind,
+        recipientUserId,
+        sealed,
+      );
+    } catch {
+      continue;
+    }
+  }
+  console.error(`[auth] ${kind}_session_not_stashed`);
+  return "unavailable";
+}
 
 async function endVerifiedSession(
   client: VerifiedClient,
@@ -216,23 +254,29 @@ export function passwordLandingProducer(
     password: string,
     credential: string | null,
     confirmed: boolean,
+    settle: (response: Response) => Promise<Response>,
   ): Promise<Response> {
     const endEarlierLinks = async () => {
-      try {
-        await advanceLoginLinkEpoch(person.id);
-      } catch {
-        console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
+      for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+        try {
+          await advanceLoginLinkEpoch(person.id);
+          return true;
+        } catch {
+          continue;
+        }
       }
+      console.error(`[auth] ${spec.kind}_epoch_not_advanced`);
+      return false;
     };
+    const unfinished = () => settle(doorwayUnavailable(context.recoveryPath));
     if (spec.afterSave) {
       const stop = credential
         ? await spec.afterSave(context, session.client, credential)
         : refused(context);
       if (stop) {
-        if (stop.status !== 503) {
-          await endEarlierLinks();
-          await session.end();
-        }
+        if (stop.status === 503) return settle(stop);
+        if (!(await endEarlierLinks())) return unfinished();
+        await session.end();
         return stop;
       }
     }
@@ -246,7 +290,7 @@ export function passwordLandingProducer(
         answer = "unavailable";
       }
       if (answer === false) {
-        await endEarlierLinks();
+        if (!(await endEarlierLinks())) return unfinished();
         await session.end();
         return refused(context);
       }
@@ -261,7 +305,7 @@ export function passwordLandingProducer(
       }
     if (!used) {
       console.error(`[auth] ${spec.kind}_landing_not_consumed`);
-      await endEarlierLinks();
+      if (!(await endEarlierLinks())) return unfinished();
     }
     try {
       await clearSignInAccount(signInAccountKey(person.email));
@@ -269,14 +313,21 @@ export function passwordLandingProducer(
       console.error("[auth] sign_in_clear_failed");
     }
     await session.end();
+    let signedIn = false;
     try {
       const { error } = await browser.auth.signInWithPassword({
         email: person.email,
         password,
       });
-      if (error) console.error(`[auth] ${spec.kind}_session_not_replaced`);
+      signedIn = !error;
     } catch {
+      signedIn = false;
+    }
+    if (!signedIn) {
       console.error(`[auth] ${spec.kind}_session_not_replaced`);
+      return doorwayResponse(savedView(), {
+        cookies: [clearLanding(context.path)],
+      });
     }
     return doorwayRedirect(home(), [
       clearLanding(context.path),
@@ -321,6 +372,7 @@ export function passwordLandingProducer(
       password,
       credential,
       confirmed,
+      async (response) => response,
     );
   }
 
@@ -355,6 +407,7 @@ export function passwordLandingProducer(
 
     let credential: string;
     let tokens: Tokens;
+    let restash: (() => Promise<boolean>) | null = null;
     if (opening.status === "session") {
       const stashed = openWithLanding(
         opening.sealed,
@@ -404,28 +457,33 @@ export function passwordLandingProducer(
       if (redeemed === "unavailable")
         return doorwayUnavailable(context.recoveryPath);
       if (redeemed.userId !== opening.recipientUserId) return refused(context);
-      tokens = {
+      const verifiedTokens = {
         access_token: redeemed.accessToken,
         refresh_token: redeemed.refreshToken,
       };
-      let stashed: boolean | "unavailable";
-      try {
-        stashed = await stashProtectedLandingSession(
-          key,
+      tokens = verifiedTokens;
+      const recipientUserId = opening.recipientUserId;
+      const stash = () =>
+        stashSession(
+          context,
           spec.kind,
-          opening.recipientUserId,
-          sealWithLanding(
-            JSON.stringify({ ...tokens, credential }),
-            context.landingId,
-            stashLinkOf(context, spec.kind),
-          ),
+          recipientUserId,
+          verifiedTokens,
+          credential,
         );
-      } catch {
-        stashed = "unavailable";
-        console.error(`[auth] ${spec.kind}_session_not_stashed`);
-      }
+      const stashed = await stash();
       if (stashed === false) return refused(context);
+      if (stashed === "unavailable")
+        restash = async () => {
+          const again = await stash();
+          if (again !== "unavailable") restash = null;
+          return again === true;
+        };
     }
+    const retryable = async (response: Response) => {
+      if (restash) await restash();
+      return response;
+    };
 
     const verified = createAnonymousClient({
       fetch: visitorForwardingFetch(visitor),
@@ -436,10 +494,10 @@ export function passwordLandingProducer(
       end: () => endVerifiedSession(verified, spec.kind),
     };
     const { error: setError } = await verified.auth.setSession(tokens);
-    if (setError) return doorwayUnavailable(context.recoveryPath);
+    if (setError) return retryable(doorwayUnavailable(context.recoveryPath));
     const { data: read, error: readError } = await verified.auth.getUser();
     if (readError && providerUnavailable(readError))
-      return doorwayUnavailable(context.recoveryPath);
+      return retryable(doorwayUnavailable(context.recoveryPath));
     const person = read.user;
     if (!person || person.id !== opening.recipientUserId || !person.email) {
       await session.end();
@@ -449,17 +507,19 @@ export function passwordLandingProducer(
       const { error } = await verified.auth.updateUser({
         password: unkeptPassword(),
       });
-      if (error) return doorwayUnavailable(context.recoveryPath);
+      if (error) return retryable(doorwayUnavailable(context.recoveryPath));
     }
     const { data, error } = await verified.auth.updateUser({ password });
     if (error) {
       const reason = refusalOfSave(error);
-      return reason
-        ? again(context, reason)
-        : doorwayUnavailable(context.recoveryPath);
+      return retryable(
+        reason
+          ? again(context, reason)
+          : doorwayUnavailable(context.recoveryPath),
+      );
     }
     if (data.user?.id !== person.id)
-      return doorwayUnavailable(context.recoveryPath);
+      return retryable(doorwayUnavailable(context.recoveryPath));
 
     return finish(
       context,
@@ -469,6 +529,7 @@ export function passwordLandingProducer(
       password,
       credential,
       false,
+      retryable,
     );
   }
 
