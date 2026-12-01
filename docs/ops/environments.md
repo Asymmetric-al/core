@@ -469,9 +469,6 @@ defaults to dry-run. The workflow reads these GitHub secret names:
 
 - `STRIPE_SECRET_KEY`
 - `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-- `ADMIN_STRIPE_WEBHOOK_SECRET`
-- `DONOR_STRIPE_WEBHOOK_SECRET`
-- `MISSIONARY_STRIPE_WEBHOOK_SECRET`
 - `SENTRY_DSN`
 - `NEXT_PUBLIC_SENTRY_DSN`
 - `SENTRY_AUTH_TOKEN` (targeted only when source map upload is required)
