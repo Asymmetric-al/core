@@ -53,7 +53,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   return {
     id: String(intent.id),
     object: intent.object as ProviderPayment["object"],
-    status: String(intent.status),
+    status: intent.status as ProviderPayment["status"],
     amount: asListed(intent.amount),
     amount_received: asListed(intent.amount_received),
     currency: String(intent.currency),
