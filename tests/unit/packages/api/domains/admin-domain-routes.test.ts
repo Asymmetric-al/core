@@ -643,4 +643,80 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(isTenantMailReady).not.toHaveBeenCalled();
     expect(fetchSignedProbe).not.toHaveBeenCalled();
   });
+
+  it("R3: activatePOST calls activate_domain with only tenant and host (no caller observation time or evidence)", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: "hope-missions.org",
+            domains: [
+              {
+                host: "hope-missions.org",
+                generation: 40,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                state: "ready",
+                is_home: true,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                attached_by: USER_A,
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      if (fn === "activate_domain") {
+        return {
+          data: {
+            domain: {
+              host: "hope-missions.org",
+              generation: 40,
+              state: "active",
+            },
+            bound_site_primary: true,
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { code: "P0001" } };
+    });
+    h.session.mockResolvedValue({ rpc });
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    readAttachment.mockResolvedValue({
+      kind: "manual_operator_record" as const,
+    });
+    h.workerRecordProof.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "hope-missions.org", state: "ready" },
+    });
+    isTenantMailReady.mockResolvedValue(true);
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: "hope-missions.org" }),
+    );
+    expect(res.status).toBe(200);
+    const activateCall = rpc.mock.calls.find(
+      (call) => call[0] === "activate_domain",
+    );
+    expect(activateCall?.[1]).toEqual({
+      p_tenant_id: TENANT_A,
+      p_host: "hope-missions.org",
+    });
+  });
 });

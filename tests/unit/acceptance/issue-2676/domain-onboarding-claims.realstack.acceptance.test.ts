@@ -1019,5 +1019,135 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
       }));
+
+    it("R3: refuses forged caller time and evidence on activate_domain, refuses stale proofs older than 10 minutes, and refuses future-dated observations at recording", () =>
+      fixture(async () => {
+        await db.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R3 test open')`,
+          [id.TA],
+        );
+        const host = `r3-fresh-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const ch = makeChallenge();
+        const started = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+          true,
+        );
+        expect(started.code, started.message).toBeNull();
+        const attemptId = (
+          started.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const futureClaim = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptId}', now() + interval '5 minutes', '{"forged":true}'::jsonb)`,
+        );
+        expect(futureClaim.code).toBe("23514");
+
+        const claimed = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptId}', null, '{"matched":true}'::jsonb) as result`,
+          true,
+        );
+        expect(claimed.code, claimed.message).toBeNull();
+        const gen = (
+          claimed.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+
+        const attached = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TA}','${host}','R3 manual attach') as result`,
+          true,
+        );
+        expect(attached.code, attached.message).toBeNull();
+
+        const futureProof = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen},'routing', now() + interval '5 minutes','human','${id.UADM}','${id.mAdm}','{}'::jsonb)`,
+        );
+        expect(futureProof.code).toBe("23514");
+
+        for (const step of ["routing", "https", "sign_in_ready"] as const) {
+          const rec = await runAs(
+            "service_role",
+            {},
+            `select public.record_domain_proof(${gen},'${step}', null,'human','${id.UADM}','${id.mAdm}','{"step":"${step}"}'::jsonb) as result`,
+            true,
+          );
+          expect(rec.code, `${step}: ${rec.message}`).toBeNull();
+        }
+
+        await db.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [id.TA],
+        );
+
+        const forgedFourArg = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}', now() + interval '1 year', '{"liveProofsRechecked":true}'::jsonb)`,
+        );
+        expect(forgedFourArg.code).toBe("42883");
+
+        await db.query(
+          `update public.site_domain_proof_evidence
+              set observed_at = now() - interval '11 minutes'
+            where tenant_id = $1 and host = $2 and generation = $3
+              and proof_step in ('routing', 'https', 'sign_in_ready')`,
+          [id.TA, host, gen],
+        );
+
+        const staleActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}')`,
+        );
+        expect(staleActivate.code).toBe("23514");
+
+        const domainStillReady = await db.query(
+          "select state from public.site_domains where tenant_id = $1 and host = $2",
+          [id.TA, host],
+        );
+        expect(domainStillReady.rows[0]!.state).toBe("ready");
+
+        for (const step of ["routing", "https", "sign_in_ready"] as const) {
+          const rec = await runAs(
+            "service_role",
+            {},
+            `select public.record_domain_proof(${gen},'${step}', null,'human','${id.UADM}','${id.mAdm}','{"rechecked":true}'::jsonb) as result`,
+            true,
+          );
+          expect(rec.code, `${step}: ${rec.message}`).toBeNull();
+        }
+
+        const freshActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}') as result`,
+          true,
+        );
+        expect(freshActivate.code, freshActivate.message).toBeNull();
+        expect(
+          (freshActivate.rows[0]!.result as { domain: { state: string } })
+            .domain.state,
+        ).toBe("active");
+
+        const actEvidence = await db.query(
+          `select evidence from public.site_domain_proof_evidence
+            where tenant_id = $1 and host = $2 and generation = $3 and proof_step = 'activation'`,
+          [id.TA, host, gen],
+        );
+        expect(actEvidence.rows[0]!.evidence).toMatchObject({
+          source: "database_verified",
+          freshness_window_seconds: 600,
+          mail_ready: true,
+        });
+      }));
   },
 );
