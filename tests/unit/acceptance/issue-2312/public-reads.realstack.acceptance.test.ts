@@ -351,10 +351,11 @@ describe.skipIf(!ADMIN_URL)(
                     ? [
                         {
                           name: "tenant_guard_isolation",
-                          cmd: "SELECT",
+                          cmd: "ALL",
                           role: "tenant_guard",
                           qual: "tenant_id = (SELECT tenant_guard.current_tenant_id())",
-                          withCheck: null,
+                          withCheck:
+                            "tenant_id = (SELECT tenant_guard.current_tenant_id())",
                         },
                       ]
                     : []),

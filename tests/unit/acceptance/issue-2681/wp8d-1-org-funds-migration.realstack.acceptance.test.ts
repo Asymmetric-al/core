@@ -701,9 +701,12 @@ describe.skipIf(!ADMIN_URL)(
         await upgClient.query(
           `INSERT INTO public.tenants (id, name, slug) VALUES
              ($1, 'Demo Org', 'demo-org-upg'),
-             ($2, 'Second Org', 'second-org-upg')`,
+             ($2, 'Second Org', 'second-org-upg')
+           ON CONFLICT (id) DO NOTHING`,
           [demoTenant, secondTenant],
         );
+        await upgClient.query("DELETE FROM public.funds");
+        await upgClient.query("DELETE FROM public.legal_entities");
         await upgClient.query(
           `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
            SELECT md5(id::text || ':legal')::uuid, id, name, 'US', 'usd', name FROM public.tenants`,
@@ -719,14 +722,20 @@ describe.skipIf(!ADMIN_URL)(
              FROM generate_series(1, 6) AS gs`,
           [demoTenant],
         );
+        const demoLegal = (
+          await upgClient.query(
+            "SELECT md5($1::text || ':legal')::uuid AS id",
+            [demoTenant],
+          )
+        ).rows[0].id as string;
         await upgClient.query(
           `INSERT INTO public.missionaries (id, tenant_id, legal_entity_id, party_id)
            SELECT ('20000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
-                  $1,
-                  md5($1::text || ':legal')::uuid,
+                  $1::uuid,
+                  $2::uuid,
                   ('22000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid
              FROM generate_series(1, 6) AS gs`,
-          [demoTenant],
+          [demoTenant, demoLegal],
         );
         await upgClient.query(
           `WITH names AS (
@@ -736,32 +745,32 @@ describe.skipIf(!ADMIN_URL)(
                FROM generate_series(1, 8) AS gs
            )
            INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, missionary_id, is_active, start_date, end_date)
-           SELECT id, $1, md5($1::text || ':legal')::uuid, name, 'usd',
+           SELECT id, $1::uuid, $2::uuid, name, 'usd',
                   ('20000000-0000-0000-0000-' || lpad((((gs - 1) % 6) + 1)::text, 12, '0'))::uuid,
                   (gs <> 2),
                   (date '2025-11-01' + ((gs - 1) * interval '7 days'))::date,
                   CASE WHEN gs IN (2, 8) THEN NULL ELSE (date '2026-07-01' + ((gs - 1) * interval '10 days'))::date END
              FROM names`,
-          [demoTenant],
+          [demoTenant, demoLegal],
         );
         const legacyProjectId = "40000000-0000-0000-0000-000000000099";
         await upgClient.query(
           `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, is_active)
-           VALUES ($1, $2, md5($2::text || ':legal')::uuid, 'Legacy Clinic Build', 'usd', true)`,
-          [legacyProjectId, demoTenant],
+           VALUES ($1::uuid, $2::uuid, $3::uuid, 'Legacy Clinic Build', 'usd', true)`,
+          [legacyProjectId, demoTenant, demoLegal],
         );
 
         const siteId = (
           await upgClient.query(
             `INSERT INTO public.sites (tenant_id, name, is_default, status)
-             VALUES ($1, 'Demo Site', true, 'active') RETURNING id`,
+             VALUES ($1::uuid, 'Demo Upgrade Site', false, 'active') RETURNING id`,
             [demoTenant],
           )
         ).rows[0].id as string;
         await upgClient.query(
           `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
              control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
-           VALUES ('upg-check.give.example.test', $1, $2, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+           VALUES ('upg-check.give.example.test', $1::uuid, $2::uuid, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
           [demoTenant, siteId],
         );
         const intentId = randomUUID();
@@ -769,22 +778,22 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO public.payment_onboarding_intents
              (id, tenant_id, legal_entity_id, livemode, version, status, reason, created_by, assignment_id,
               provider_account_id, confirmed_at, confirmed_by_event)
-           VALUES ($1, $2, md5($2::text || ':legal')::uuid, false, 1, 'confirmed', 'upg test',
+           VALUES ($1::uuid, $2::uuid, $3::uuid, false, 1, 'confirmed', 'upg test',
                    gen_random_uuid(), gen_random_uuid(), 'acct_upg1', now(), 'evt_upg1')`,
-          [intentId, demoTenant],
+          [intentId, demoTenant, demoLegal],
         );
         await upgClient.query(
           `INSERT INTO public.payment_provider_accounts
              (tenant_id, legal_entity_id, provider_account_id, livemode, onboarding_intent_id, confirmed_at)
-           VALUES ($1, md5($1::text || ':legal')::uuid, 'acct_upg1', false, $2, now())`,
-          [demoTenant, intentId],
+           VALUES ($1::uuid, $2::uuid, 'acct_upg1', false, $3::uuid, now())`,
+          [demoTenant, demoLegal, intentId],
         );
         await upgClient.query(
           `INSERT INTO public.payment_account_bindings
              (tenant_id, legal_entity_id, version, status, provider_account_ref, livemode,
               onboarding_intent_id, activated_at)
-           VALUES ($1, md5($1::text || ':legal')::uuid, 1, 'active', 'acct_upg1', false, $2, now())`,
-          [demoTenant, intentId],
+           VALUES ($1::uuid, $2::uuid, 1, 'active', 'acct_upg1', false, $3::uuid, now())`,
+          [demoTenant, demoLegal, intentId],
         );
 
         const preIds = (

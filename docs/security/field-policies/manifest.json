@@ -2875,9 +2875,9 @@
         "nullable": false,
         "category": "contact",
         "mission_control": "ve-",
-        "donor": "---",
+        "donor": "v--",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "description": {
@@ -3026,6 +3026,56 @@
         "generated": "(NOT (system_purpose IS DISTINCT FROM 'fee_cover'::text))",
         "category": "internal",
         "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fund_kind": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "public_visibility": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "restriction_class": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "public_note": {
+        "type": "text",
+        "nullable": true,
+        "category": "public",
+        "mission_control": "ve-",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "shortcut_rank": {
+        "type": "smallint",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "ve-",
         "donor": "---",
         "missionary": "---",
         "public": "---",
