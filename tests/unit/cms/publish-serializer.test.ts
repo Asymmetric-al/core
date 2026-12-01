@@ -668,4 +668,141 @@ describe("AL-2680 publish serializer", () => {
     expect(nav.referencedWorkerIds).toEqual([janeWorker]);
     expect(nav.referencedPagePaths).toEqual(["/jane-lee-3a1b2c3d"]);
   });
+
+  it("B1 and B10(T10): refuses rich-text and navigation links to non-live pages naming the link, and keeps dropped unsafe custom link text inline without nesting paragraphs", () => {
+    const unpublishedPageId = "54444444-4444-4444-8444-444444444444";
+    const livePaths = new Map<string, string>([[PAGE_HOME, "/"]]);
+
+    expect(() =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [
+            {
+              label: "Draft Only Page",
+              page: unpublishedPageId,
+              openInNewTab: false,
+            },
+          ],
+        },
+        livePaths,
+      ),
+    ).toThrow(/Navigation item "Draft Only Page".*not live/i);
+
+    expect(() =>
+      serializePageForPublish(
+        {
+          title: "Home",
+          slug: "home",
+          family: "standard",
+          layout: [
+            {
+              blockType: "rich-text",
+              heading: "Intro",
+              body: {
+                root: {
+                  type: "root",
+                  version: 1,
+                  children: [
+                    {
+                      type: "paragraph",
+                      version: 1,
+                      children: [
+                        {
+                          type: "link",
+                          version: 1,
+                          fields: {
+                            linkType: "internal",
+                            doc: {
+                              relationTo: "pages",
+                              value: unpublishedPageId,
+                            },
+                          },
+                          children: [
+                            {
+                              type: "text",
+                              text: "draft",
+                              format: 0,
+                              version: 1,
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths: livePaths },
+      ),
+    ).toThrow(/Rich-text block "Intro".*not live/i);
+
+    const inlineDropped = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "rich-text",
+            heading: "Safety",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children: [
+                  {
+                    type: "paragraph",
+                    version: 1,
+                    children: [
+                      { type: "text", text: "Read ", format: 0, version: 1 },
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: "javascript:alert(1)",
+                        },
+                        children: [
+                          {
+                            type: "text",
+                            text: "our team",
+                            format: 1,
+                            version: 1,
+                          },
+                        ],
+                      },
+                      { type: "text", text: " here.", format: 0, version: 1 },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      { mediaAltById: new Map(), sitePagePaths: livePaths },
+    );
+    const blocks = inlineDropped.body.blocks as Array<{
+      body: {
+        root: {
+          children: Array<{
+            type: string;
+            children: Array<{ type: string; text?: string }>;
+          }>;
+        };
+      };
+    }>;
+    const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
+    expect(paragraphChildren.map((node) => node.type)).toEqual([
+      "text",
+      "text",
+      "text",
+    ]);
+    expect(paragraphChildren.map((node) => node.text).join("")).toBe(
+      "Read our team here.",
+    );
+  });
 });

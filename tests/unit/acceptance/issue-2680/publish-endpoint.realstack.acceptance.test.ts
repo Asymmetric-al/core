@@ -306,5 +306,110 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
       expect(stillPending.rows[0].status).toBe("pending");
     });
+
+    it("B1: resolves linked page addresses from live heads rather than renamed drafts and refuses links to non-live pages naming the link", async () => {
+      const { webStudioPublishEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const aboutSlug = `about-live-${randomUUID().slice(0, 8)}`;
+      const renamedSlug = `our-story-draft-${randomUUID().slice(0, 8)}`;
+      const aboutPage = await s.page(A, SITE_A, {
+        title: "About",
+        slug: aboutSlug,
+      });
+      const draftOnlyPage = await s.page(A, SITE_A, {
+        title: "Unpublished Draft",
+        slug: `draft-only-${randomUUID().slice(0, 8)}`,
+      });
+      const aboutVer = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
+          [aboutPage.id],
+        )
+      ).rows[0].id as string;
+
+      const callPublish = (payloadBody: Record<string, unknown>) => {
+        const req = Object.assign(
+          new Request(
+            "https://admin.example.org/web-studio/api/web-studio/publish",
+            {
+              method: "POST",
+              headers: {
+                cookie: "sb-test-user=pub-a",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(payloadBody),
+            },
+          ),
+          {
+            user: publisherA,
+            payload: s.payload,
+            context: {},
+            t: (key: string) => key,
+          },
+        );
+        return webStudioPublishEndpoint.handler(req as never);
+      };
+
+      const pubAbout = await callPublish({
+        siteId: SITE_A,
+        page: { docId: aboutPage.id, versionId: aboutVer },
+        reach: "listed",
+      });
+      expect(pubAbout.status).toBe(200);
+
+      await s.service.serviceUpdate(s.payload as never, {
+        collection: "pages",
+        id: aboutPage.id,
+        data: { slug: renamedSlug },
+        draft: true,
+      });
+
+      const navLiveTarget = await s.navigation(A, SITE_A, {
+        label: "Live Nav",
+        items: [{ label: "About Us", page: aboutPage.id, openInNewTab: false }],
+      });
+      const pubNavLive = await callPublish({
+        siteId: SITE_A,
+        navigation: {
+          docId: navLiveTarget.id,
+          updatedAt: String(navLiveTarget.updatedAt),
+        },
+        reach: "listed",
+      });
+      expect(pubNavLive.status).toBe(200);
+      const navLiveJson = (await pubNavLive.json()) as {
+        navigationReleaseId: string;
+      };
+      const navRelease = await s.admin.query(
+        "select body from public.site_releases where id = $1",
+        [navLiveJson.navigationReleaseId],
+      );
+      expect(navRelease.rows[0].body).toMatchObject({
+        items: [{ label: "About Us", href: `/${aboutSlug}` }],
+      });
+
+      const navDraftTarget = await s.navigation(A, SITE_A, {
+        label: "Draft Nav",
+        items: [
+          {
+            label: "Unpublished Item",
+            page: draftOnlyPage.id,
+            openInNewTab: false,
+          },
+        ],
+      });
+      const pubNavDraft = await callPublish({
+        siteId: SITE_A,
+        navigation: {
+          docId: navDraftTarget.id,
+          updatedAt: String(navDraftTarget.updatedAt),
+        },
+        reach: "listed",
+      });
+      expect(pubNavDraft.status).toBe(400);
+      const draftErr = (await pubNavDraft.json()) as { error: string };
+      expect(draftErr.error).toContain('Navigation item "Unpublished Item"');
+    });
   });
 });
