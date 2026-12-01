@@ -116,6 +116,30 @@ export async function sendCancelPayment(operationId: string) {
   await sendOneOperation(scheduleRuntime(), operationId);
 }
 
+export const REPEAT_READ_DEADLINE_MS = 5_000;
+
+export async function paymentStateFor(
+  input: { account: string; paymentIntentId: string },
+  secretKey: string = serverEnv.STRIPE_SECRET_KEY ?? "",
+) {
+  const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
+    timeout: REPEAT_READ_DEADLINE_MS,
+    maxNetworkRetries: 0,
+  });
+  const intent = await stripe.paymentIntents.retrieve(
+    input.paymentIntentId,
+    undefined,
+    { stripeAccount: input.account },
+  );
+  return {
+    id: intent.id,
+    status: intent.status,
+    amount: intent.amount,
+    currency: intent.currency,
+    livemode: intent.livemode,
+  };
+}
+
 export async function paymentClientSecret(input: {
   account: string;
   paymentIntentId: string;
