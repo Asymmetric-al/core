@@ -2235,7 +2235,7 @@ test("@cms publishing capability and Core session gate who is offered publishing
     await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(0);
 
     const nonPublisher = await nonPublisherContext.newPage();
-    await signInAs(nonPublisher, "admin", "demoCare", base);
+    await signInAs(nonPublisher, "admin", "twoTenantsCare", base);
     await enter(nonPublisher, DEMO);
     await nonPublisher.goto(`${base}/web-studio/collections/pages/${id}`);
     await expect(
