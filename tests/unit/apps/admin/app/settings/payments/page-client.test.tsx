@@ -193,7 +193,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
