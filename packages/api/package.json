@@ -24,6 +24,7 @@
     "./operator/history": "./src/operator/history.ts",
     "./operator/mfa": "./src/operator/mfa.ts",
     "./auth/sign-in": "./src/auth/sign-in.ts",
+    "./auth/other-sessions": "./src/auth/other-sessions.ts",
     "./auth/session": "./src/auth/session.ts",
     "./auth/password": "./src/auth/password.ts",
     "./auth/doorway": "./src/auth/doorway.ts",

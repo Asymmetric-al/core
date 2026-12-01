@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+
 /**
  * Plan 5.2: "a refused assignment or a change of signed-in user reloads
  * too" (council on the joined release, JB1), through the one bounded reload
@@ -40,20 +42,13 @@ const SCOPE = {
 const PERSON_A = SCOPE.userId;
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 
-/**
- * The configured project's session cookie, named as supabase-js names it
- * (`sb-<first label of the project's host>-auth-token`); only this one says
- * who is signed in (last read of the first release, L2).
- */
 const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
+const SIGNAL = "asym-session";
 
-/** The browser client's session cookie for `userId`, as @supabase/ssr writes it. */
 function signInBrowserAs(userId: string | null) {
-  document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
+  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
   if (userId === null) return;
-  const json = JSON.stringify({ access_token: "t", user: { id: userId } });
-  const value = `base64-${Buffer.from(json).toString("base64url")}`;
-  document.cookie = `${SESSION_COOKIE}=${value}; path=/`;
+  document.cookie = `${SIGNAL}=${sessionSignalOf(userId)}; path=/`;
 }
 
 async function load() {
@@ -152,12 +147,9 @@ afterEach(() => {
 });
 
 describe("a change of signed-in person", () => {
-  // Last read of the first release, L2: only this project's cookie names the
-  // person. Another project's on the same host must not retire the scope.
-  it("reads only this project's cookie: another project's beside it retires nothing", async () => {
+  it("reads only the tab signal: a script-visible session cookie of another person beside it retires nothing (D-18, AL-2671 N6 PR 1: the session cookie is HttpOnly and the opaque tab signal says who is signed in)", async () => {
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
-    // Set first, so a reader taking the first sb-…-auth-token finds it.
-    document.cookie = `sb-otherproject-auth-token=base64-${Buffer.from(json).toString("base64url")}; path=/`;
+    document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
     signInBrowserAs(PERSON_A);
     try {
       const mod = await load();
@@ -172,19 +164,13 @@ describe("a change of signed-in person", () => {
       expect(reloadDocument).not.toHaveBeenCalled();
       expect(sent(0).get("x-asym-assignment")).toBe(SCOPE.assignmentId);
     } finally {
-      document.cookie = "sb-otherproject-auth-token=; max-age=0; path=/";
+      document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
     }
   });
 
-  // L2: a cookie that cannot be read at hydration leaves no baseline; the
-  // next check tries again, so the check is not blind for the page's life.
-  it.each([
-    [PERSON_B, true],
-    [PERSON_A, false],
-  ] as const)(
-    "takes the baseline at the next check when the cookie was unreadable at hydration (later %s)",
-    async (later, retires) => {
-      document.cookie = `${SESSION_COOKIE}=base64-%%%not-base64%%%; path=/`;
+  it.each([PERSON_A, PERSON_B])(
+    "a signal absent at hydration is the baseline, so a later sign-in in another tab retires the scope (D-18, AL-2671 N6 PR 1: the signal has no unreadable form; later %s)",
+    async (later) => {
       const mod = await load();
       await renderCarePage(mod);
 
@@ -193,7 +179,7 @@ describe("a change of signed-in person", () => {
         window.dispatchEvent(new Event("focus"));
       });
 
-      expect(reloadDocument).toHaveBeenCalledTimes(retires ? 1 : 0);
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
     },
   );
 

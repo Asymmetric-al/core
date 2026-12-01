@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 /**
  * AL-2671 N6 PR 1, invariant 3: no page script holds a session token, so
@@ -63,15 +64,7 @@ beforeEach(() => {
     userId: USER,
     tenantId: TENANT,
     role: "staff",
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        roleClass: "staff",
-        status: "active",
-      },
-    ],
-    assignment: { tenantId: TENANT, roleClass: "staff" },
+    memberships: membershipsForRole("staff", TENANT),
   });
   h.bearer.mockReset();
   h.upload.mockReset().mockResolvedValue({ error: null });

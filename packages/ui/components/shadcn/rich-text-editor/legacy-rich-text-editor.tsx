@@ -1,7 +1,6 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { createBrowserClient } from "@asym/database/supabase";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -57,17 +56,11 @@ export function LegacyRichTextEditor({
     if (onImageClick || !imagePurpose) return undefined;
     if (imagePurpose === "feed") return uploadUpdateImage;
     return async (file: File) => {
-      const {
-        data: { session },
-      } = await createBrowserClient().auth.getSession();
-      if (!session?.access_token) throw new Error("No session token");
-
       const body = new FormData();
       body.append("file", file);
       body.append("purpose", imagePurpose);
       const response = await ownApiFetch("/api/upload/editor-image", {
         method: "POST",
-        headers: { Authorization: `Bearer ${session.access_token}` },
         body,
       });
       const data = (await response.json().catch(() => ({}))) as {

@@ -1,6 +1,6 @@
 import {
-  createBearerSupabaseClient,
   getAuthContext,
+  requestScopeOf,
   hasContextRoleClass,
   requireAuth,
 } from "@asym/auth/context";
@@ -12,6 +12,10 @@ import {
   ApiResponseContractError,
   toErrorResponse,
 } from "../shared/http-errors";
+import {
+  createRequestSessionClient,
+  type RequestSessionClient,
+} from "../shared/request-session-client";
 
 /** Cap on the cropped upload the control sends, not the source photo (#2308 OQ1). */
 export const MAX_PROFILE_IMAGE_BYTES = MAX_FUNCTION_IMAGE_BYTES;
@@ -95,14 +99,6 @@ export function buildProfileImageKey(input: {
   type: ProfileImageType;
 }): string {
   return `${input.purpose}/${input.tenantId}/${input.userId}/${crypto.randomUUID()}.${extensionForImageType(input.type)}`;
-}
-
-export function getBearerToken(request: Request): string | null {
-  const [scheme, ...rest] = (request.headers.get("authorization") ?? "")
-    .trim()
-    .split(" ");
-  const token = rest.join(" ").trim();
-  return scheme?.toLowerCase() === "bearer" && token ? token : null;
 }
 
 function assertProfilesBucket(value: FormDataEntryValue | null) {
@@ -191,9 +187,7 @@ export async function readForm(request: Request): Promise<FormData> {
   }
 }
 
-export type StorageBucket = ReturnType<
-  NonNullable<ReturnType<typeof createBearerSupabaseClient>>["storage"]["from"]
->;
+export type StorageBucket = ReturnType<RequestSessionClient["storage"]["from"]>;
 
 /** Writes once (`upsert: false`); storage detail stays server-side. */
 export async function uploadOnce(
@@ -216,17 +210,12 @@ export async function uploadOnce(
 
 export async function POST(request: Request) {
   try {
-    const token = getBearerToken(request);
-    if (!token) throw new ApiHttpError(401, "Unauthorized");
-
-    // Caller's own authority under the bucket's RLS, never the service role.
-    const client = createBearerSupabaseClient(token);
-    if (!client) {
-      throw new ApiHttpError(503, "Image upload is not configured.");
-    }
-
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
+    const client = await createRequestSessionClient(
+      request,
+      requestScopeOf(ctx),
+    );
 
     const form = await readForm(request);
     const purpose = parseUploadPurpose(form.get("path"));

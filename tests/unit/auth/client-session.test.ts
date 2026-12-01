@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "@supabase/supabase-js";
 
@@ -18,6 +19,11 @@ beforeEach(() => {
   getQueryClientMock.mockReturnValue({ clear: clearQueryClientMock });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.cookie = "asym-session=; max-age=0; path=/";
+});
+
 type Deferred<T> = {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -32,64 +38,39 @@ function deferred<T>(): Deferred<T> {
 }
 
 async function flushPromises() {
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
 }
 
-function createProfileClient(profile: unknown) {
-  const single = vi.fn(async () => ({ data: profile, error: null }));
-  const eq = vi.fn(() => ({ single }));
-  const select = vi.fn(() => ({ eq }));
-  const from = vi.fn(() => ({ select }));
-  return { from, select, eq, single };
+async function setSignal(userId: string | null) {
+  document.cookie = "asym-session=; max-age=0; path=/";
+  if (userId === null) return;
+  const { sessionSignalOf } =
+    await import("../../../packages/database/session-cookie");
+  document.cookie = `asym-session=${sessionSignalOf(userId)}; path=/`;
 }
 
-function browserClientWithoutProviderReads(rest: Record<string, unknown> = {}) {
-  const providerRead = vi.fn(() => {
-    throw new Error("The browser read the session from the provider.");
-  });
-  return {
-    providerRead,
-    supabase: {
-      ...rest,
-      auth: {
-        getUser: providerRead,
-        getSession: providerRead,
-        ...((rest.auth as object | undefined) ?? {}),
-      },
-    },
-  };
+function returnToTab() {
+  window.dispatchEvent(new Event("focus"));
 }
 
 describe("client session auth state", () => {
-  it("reads the signed-in user from Core's session route, never from the provider", async () => {
+  it("reads the signed-in user from Core's session route, never from the provider (D-18, AL-2671 N6 PR 1: no browser client is passed or made)", async () => {
     const user = { id: "user-1", email: "donor@example.com" } as User;
     const route = vi.fn(async () => Response.json({ user }));
     vi.stubGlobal("fetch", route);
-    try {
-      const { providerRead, supabase } = browserClientWithoutProviderReads({
-        from: createProfileClient(null).from,
-      });
-      const { loadClientAuthState } =
-        await import("../../../packages/auth/client-session");
+    const { loadClientAuthState } =
+      await import("../../../packages/auth/client-session");
 
-      const state = await loadClientAuthState(supabase as never, {
-        includeProfile: false,
-      });
+    const state = await loadClientAuthState({ includeProfile: false });
 
-      expect(state).toEqual({ user, profile: null, loading: false });
-      expect(route).toHaveBeenCalledWith(
-        "/api/auth/session",
-        expect.objectContaining({ cache: "no-store" }),
-      );
-      expect(providerRead).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(state).toEqual({ user, profile: null, loading: false });
+    expect(route).toHaveBeenCalledWith(
+      "/api/auth/session",
+      expect.objectContaining({ cache: "no-store" }),
+    );
   });
 
-  it("reads a refused or unreachable session route as signed out", async () => {
-    const { supabase } = browserClientWithoutProviderReads();
+  it("reads a refused or unreachable session route as signed out (D-18, AL-2671 N6 PR 1: the loader takes no client)", async () => {
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
     for (const answer of [
@@ -100,168 +81,142 @@ describe("client session auth state", () => {
       async () => new Response("not json", { status: 200 }),
     ]) {
       vi.stubGlobal("fetch", vi.fn(answer));
-      try {
-        await expect(
-          loadClientAuthState(supabase as never, { includeProfile: false }),
-        ).resolves.toEqual({ user: null, profile: null, loading: false });
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      await expect(
+        loadClientAuthState({ includeProfile: false }),
+      ).resolves.toEqual({ user: null, profile: null, loading: false });
     }
   });
 
-  it("drops the old owner before a new user profile load resolves, but not on same-user refresh", async () => {
+  it("publishes another person only when the route answers for them, after another tab rewrote the tab signal; the same person's re-read clears nothing (D-18, AL-2671 N6 PR 1: the tab signal and the route replace the provider's events)", async () => {
     const firstUser = { id: "first" } as User;
     const secondUser = { id: "second" } as User;
-    const profileClient = createProfileClient({ id: "first-profile" });
-    const nextProfile = deferred<{ data: unknown; error: null }>();
-    let authCallback!: (event: string, session: { user: User }) => void;
-    const supabase = {
-      auth: {
-        onAuthStateChange: vi.fn((callback) => {
-          authCallback = callback;
-          return { data: { subscription: { unsubscribe: vi.fn() } } };
-        }),
-      },
-      from: profileClient.from,
-    };
+    const answers: Array<() => Promise<Response>> = [
+      async () => Response.json({ user: firstUser, profile: null }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => (answers.shift() ?? answers[0]!)()),
+    );
+    await setSignal(firstUser.id);
     const states = vi.fn();
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
-    const stop = subscribeToClientAuthState(states, {
-      supabase: supabase as never,
-      readUser: async () => firstUser,
-    });
-    await vi.waitFor(() => expect(states).toHaveBeenCalled());
-    states.mockClear();
-    authCallback("TOKEN_REFRESHED", { user: firstUser });
-    await vi.waitFor(() => expect(states).toHaveBeenCalled());
-    expect(states).not.toHaveBeenCalledWith(
-      expect.objectContaining({ loading: true }),
+    const stop = subscribeToClientAuthState(states);
+    await vi.waitFor(() =>
+      expect(states).toHaveBeenLastCalledWith({
+        user: firstUser,
+        profile: null,
+        loading: false,
+      }),
     );
-    profileClient.single.mockImplementationOnce(
-      () => nextProfile.promise as never,
-    );
-    authCallback("SIGNED_IN", { user: secondUser });
-    expect(states).toHaveBeenLastCalledWith({
-      user: secondUser,
-      profile: null,
-      loading: true,
-    });
-    stop();
-    nextProfile.resolve({ data: { id: "second-profile" }, error: null });
+
+    returnToTab();
     await flushPromises();
+    expect(states).toHaveBeenCalledTimes(1);
+    expect(clearQueryClientMock).not.toHaveBeenCalled();
+
+    const next = deferred<Response>();
+    answers.push(() => next.promise);
+    await setSignal(secondUser.id);
+    returnToTab();
+    await flushPromises();
+    expect(states).toHaveBeenCalledTimes(1);
+    next.resolve(Response.json({ user: secondUser, profile: null }));
+    await vi.waitFor(() =>
+      expect(states).toHaveBeenLastCalledWith({
+        user: secondUser,
+        profile: null,
+        loading: false,
+      }),
+    );
+    expect(clearQueryClientMock).toHaveBeenCalledOnce();
+    stop();
   });
-  it("loads the current user and profile through one module interface", async () => {
+
+  it("loads the current user and profile through one module interface (D-18, AL-2671 N6 PR 1: from Core's session route)", async () => {
     const user = { id: "user-1", email: "donor@example.com" } as User;
     const profile = { id: "profile-1", user_id: "user-1", role: "donor" };
-    const profileClient = createProfileClient(profile);
-    const supabase = { auth: {}, from: profileClient.from };
+    const route = vi.fn(async () => Response.json({ user, profile }));
+    vi.stubGlobal("fetch", route);
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const state = await loadClientAuthState(supabase as never, {
-      readUser: async () => user,
-    });
+    const state = await loadClientAuthState();
 
     expect(state).toEqual({ user, profile, loading: false });
-    expect(profileClient.from).toHaveBeenCalledWith("profiles");
-    expect(profileClient.select).toHaveBeenCalledWith("*");
-    expect(profileClient.eq).toHaveBeenCalledWith("user_id", "user-1");
+    expect(route).toHaveBeenCalledWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 
-  it("does not query profiles when there is no current user", async () => {
-    const from = vi.fn();
-    const supabase = { auth: {}, from };
+  it("shows no profile when there is no current user (D-18, AL-2671 N6 PR 1: the route answers both)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ user: null, profile: { id: "stray-profile" } }),
+      ),
+    );
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const state = await loadClientAuthState(supabase as never, {
-      readUser: async () => null,
+    expect(await loadClientAuthState()).toEqual({
+      user: null,
+      profile: null,
+      loading: false,
     });
-
-    expect(state).toEqual({ user: null, profile: null, loading: false });
-    expect(from).not.toHaveBeenCalled();
   });
 
-  it("ignores a stale initial profile load after a later signed-out event", async () => {
+  it("ignores a stale initial load after a later signed-out read (D-18, AL-2671 N6 PR 1: the later read follows the tab signal)", async () => {
     const user = { id: "old-user" } as User;
-    const initialUser = deferred<User>();
-    const profileClient = createProfileClient({ id: "old-profile" });
-    const unsubscribe = vi.fn();
-    let authCallback: ((event: string, session: null) => void) | null = null;
-    const supabase = {
-      auth: {
-        onAuthStateChange: vi.fn((callback) => {
-          authCallback = callback;
-          return { data: { subscription: { unsubscribe } } };
-        }),
-      },
-      from: profileClient.from,
-    };
+    const initial = deferred<Response>();
+    const answers: Array<() => Promise<Response>> = [
+      () => initial.promise,
+      async () => Response.json({ user: null, profile: null }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answers.shift()!()),
+    );
+    await setSignal(user.id);
     const states: unknown[] = [];
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const stop = subscribeToClientAuthState(
-      (state) => {
-        states.push(state);
-      },
-      { supabase: supabase as never, readUser: () => initialUser.promise },
-    );
-
-    authCallback?.("SIGNED_OUT", null);
-    initialUser.resolve(user);
+    const stop = subscribeToClientAuthState((state) => {
+      states.push(state);
+    });
+    await setSignal(null);
+    returnToTab();
+    await flushPromises();
+    initial.resolve(Response.json({ user, profile: null }));
     await flushPromises();
     stop();
 
     expect(states).toEqual([{ user: null, profile: null, loading: false }]);
     expect(clearQueryClientMock).toHaveBeenCalledOnce();
-    expect(unsubscribe).toHaveBeenCalled();
   });
 
-  it("clears cached queries when the authenticated user changes", async () => {
-    const firstUser = { id: "user-1" } as User;
-    const secondUser = { id: "user-2" } as User;
-    const profileClient = createProfileClient(null);
-    let authCallback:
-      ((event: string, session: { user: User } | null) => void) | null = null;
-    const supabase = {
-      auth: {
-        onAuthStateChange: vi.fn((callback) => {
-          authCallback = callback;
-          return {
-            data: { subscription: { unsubscribe: vi.fn() } },
-          };
-        }),
-      },
-      from: profileClient.from,
-    };
+  it("stops following the tab signal once unsubscribed", async () => {
+    const route = vi.fn(async () =>
+      Response.json({ user: { id: "user-1" }, profile: null }),
+    );
+    vi.stubGlobal("fetch", route);
+    await setSignal("user-1");
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
-
-    const stop = subscribeToClientAuthState(vi.fn(), {
-      includeProfile: false,
-      supabase: supabase as never,
-      readUser: async () => firstUser,
-    });
-    await flushPromises();
-
-    authCallback?.("TOKEN_REFRESHED", { user: firstUser });
-    await flushPromises();
-    expect(clearQueryClientMock).not.toHaveBeenCalled();
-
-    authCallback?.("SIGNED_IN", { user: secondUser });
-    await flushPromises();
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
-
+    const stop = subscribeToClientAuthState(vi.fn());
+    await vi.waitFor(() => expect(route).toHaveBeenCalledTimes(1));
     stop();
+    await setSignal("user-2");
+    returnToTab();
+    await flushPromises();
+    expect(route).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("client session sign-out", () => {
-  it("does not clear browser auth or redirect when server sign-out fails", async () => {
-    const browserSignOut = vi.fn();
+  it("does not redirect when server sign-out fails", async () => {
     const notify = vi.fn();
     const redirect = vi.fn();
     const signOutOnServer = vi.fn(async () => ({
@@ -272,7 +227,6 @@ describe("client session sign-out", () => {
       await import("../../../packages/auth/client-session");
 
     const result = await signOutClientSession({
-      createClient: () => ({ auth: { signOut: browserSignOut } }) as never,
       notify,
       redirect,
       signOutOnServer,
@@ -284,12 +238,10 @@ describe("client session sign-out", () => {
       message: "Invalid sign-out request origin.",
     });
     expect(notify).toHaveBeenCalledWith("Invalid sign-out request origin.");
-    expect(browserSignOut).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
 
   it("fails closed when server sign-out rejects unexpectedly", async () => {
-    const browserSignOut = vi.fn();
     const logger = { warn: vi.fn() };
     const notify = vi.fn();
     const redirect = vi.fn();
@@ -301,7 +253,6 @@ describe("client session sign-out", () => {
       await import("../../../packages/auth/client-session");
 
     const result = await signOutClientSession({
-      createClient: () => ({ auth: { signOut: browserSignOut } }) as never,
       logger,
       notify,
       redirect,
@@ -320,51 +271,18 @@ describe("client session sign-out", () => {
     expect(notify).toHaveBeenCalledWith(
       "Unable to sign out. Please try again.",
     );
-    expect(browserSignOut).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
 
-  it("clears browser auth with local scope and redirects after server sign-out succeeds", async () => {
-    const browserSignOut = vi.fn(async () => ({ error: null }));
+  it("redirects after server sign-out succeeds, with no browser-side provider call (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie; the browser holds nothing to clear)", async () => {
     const redirect = vi.fn();
     const signOutOnServer = vi.fn(async () => ({ ok: true }));
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
-    const result = await signOutClientSession({
-      createClient: () => ({ auth: { signOut: browserSignOut } }) as never,
-      redirect,
-      signOutOnServer,
-    });
+    const result = await signOutClientSession({ redirect, signOutOnServer });
 
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(browserSignOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
-    expect(redirect).toHaveBeenCalledWith("/login");
-  });
-
-  it("still redirects when confirmed server sign-out succeeds but browser cleanup fails", async () => {
-    const browserSignOut = vi.fn(async () => {
-      throw new Error("local storage unavailable");
-    });
-    const logger = { warn: vi.fn(), error: vi.fn() };
-    const redirect = vi.fn();
-    const signOutOnServer = vi.fn(async () => ({ ok: true }));
-    const { signOutClientSession } =
-      await import("../../../packages/auth/client-session");
-
-    const result = await signOutClientSession({
-      createClient: () => ({ auth: { signOut: browserSignOut } }) as never,
-      logger,
-      redirect,
-      signOutOnServer,
-    });
-
-    expect(result).toEqual({ ok: true, redirected: true });
-    expect(logger.warn).toHaveBeenCalledWith(
-      "[auth] browser signout cleanup failed",
-      expect.any(Error),
-    );
     expect(clearQueryClientMock).toHaveBeenCalledOnce();
     expect(redirect).toHaveBeenCalledWith("/login");
   });

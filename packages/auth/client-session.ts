@@ -1,9 +1,9 @@
 "use client";
 
 import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
-import { createBrowserClient } from "@asym/database/supabase";
 
 import {
   signOutOnServer as defaultSignOutOnServer,
@@ -12,12 +12,10 @@ import {
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
 
 import type { Profile } from "@asym/database/types";
-import type { Session, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 
 const DEFAULT_SIGN_OUT_ERROR = "Unable to sign out. Please try again.";
 const DEFAULT_SIGN_OUT_REDIRECT = "/login";
-
-export type ClientSessionSupabase = ReturnType<typeof createBrowserClient>;
 
 export interface ClientAuthState {
   user: User | null;
@@ -28,14 +26,11 @@ export interface ClientAuthState {
 export type ReadSessionUser = () => Promise<User | null>;
 
 export interface SubscribeToClientAuthStateOptions {
-  supabase?: ClientSessionSupabase;
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;
-  readUser?: ReadSessionUser;
 }
 
 export interface SignOutClientSessionOptions {
-  createClient?: () => ClientSessionSupabase;
   logger?: Pick<Console, "warn">;
   notify?: (message: string) => void;
   redirect?: (href: string) => void;
@@ -47,7 +42,6 @@ export type SignOutClientSessionResult =
   | { ok: true; redirected: boolean }
   | { ok: false; message: string; redirected: false };
 
-let sharedBrowserClient: ClientSessionSupabase | null = null;
 let queryCacheUserId: string | null | undefined;
 const sessionCleanup = new Set<() => () => boolean | void>();
 
@@ -72,11 +66,6 @@ export function registerSessionChangeCleanup(cleanup: () => void) {
 export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
   for (const cleanup of [...sessionChangeCleanup]) cleanup();
-}
-
-export function getClientSessionSupabase() {
-  sharedBrowserClient ??= createBrowserClient();
-  return sharedBrowserClient;
 }
 
 function createSignedOutState(): ClientAuthState {
@@ -112,35 +101,6 @@ function isolateQueryCacheForUser(
   }
 }
 
-async function loadProfileForUser(
-  supabase: ClientSessionSupabase,
-  userId: string,
-) {
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("user_id", userId)
-    .single();
-
-  return (profile ?? null) as Profile | null;
-}
-
-async function createAuthStateForUser(
-  supabase: ClientSessionSupabase,
-  user: User | null,
-  includeProfile: boolean,
-): Promise<ClientAuthState> {
-  if (!user) {
-    return createSignedOutState();
-  }
-
-  const profile = includeProfile
-    ? await loadProfileForUser(supabase, user.id)
-    : null;
-
-  return { user, profile, loading: false };
-}
-
 export async function readSessionUser(): Promise<User | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
   if (!response.ok) return null;
@@ -149,88 +109,80 @@ export async function readSessionUser(): Promise<User | null> {
 }
 
 export async function loadClientAuthState(
-  supabase = getClientSessionSupabase(),
-  options: { includeProfile?: boolean; readUser?: ReadSessionUser } = {},
+  options: { includeProfile?: boolean } = {},
 ): Promise<ClientAuthState> {
   const includeProfile = options.includeProfile ?? true;
-  let user: User | null;
   try {
-    user = await (options.readUser ?? readSessionUser)();
+    const response = await ownApiFetch(
+      includeProfile ? "/api/auth/session?profile=1" : "/api/auth/session",
+      { method: "GET" },
+    );
+    if (!response.ok) return createSignedOutState();
+    const body = (await response.json()) as {
+      user?: User | null;
+      profile?: Profile | null;
+    } | null;
+    const user = body?.user ?? null;
+    if (!user) return createSignedOutState();
+    return {
+      user,
+      profile: includeProfile ? (body?.profile ?? null) : null,
+      loading: false,
+    };
   } catch {
     return createSignedOutState();
   }
-
-  if (!user) {
-    return createSignedOutState();
-  }
-
-  return createAuthStateForUser(supabase, user, includeProfile);
 }
 
 export function subscribeToClientAuthState(
   onState: (state: ClientAuthState) => void,
   options: SubscribeToClientAuthStateOptions = {},
 ) {
-  const supabase = options.supabase ?? getClientSessionSupabase();
   const includeProfile = options.includeProfile ?? true;
   const logger = options.logger ?? console;
   let active = true;
-  let authStateLoadVersion = 0;
-  let publishedUserId: string | null | undefined;
+  let version = 0;
+  let seenSignal = readBrowserSessionSignal();
 
-  function publishIfCurrent(nextVersion: number, state: ClientAuthState) {
-    if (active && nextVersion === authStateLoadVersion) {
-      publishedUserId = state.user?.id ?? null;
-      isolateQueryCacheForUser(state.user, logger);
-      onState(state);
-    }
+  function load() {
+    const current = ++version;
+    void loadClientAuthState({ includeProfile })
+      .then((state) => {
+        if (!active || current !== version) return;
+        isolateQueryCacheForUser(state.user, logger);
+        onState(state);
+      })
+      .catch((error) => {
+        logger.warn("[auth] client auth state load failed", error);
+      });
   }
 
-  function publishSignedOut() {
-    const nextVersion = ++authStateLoadVersion;
-    publishIfCurrent(nextVersion, createSignedOutState());
+  function recheck() {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    )
+      return;
+    const signal = readBrowserSessionSignal();
+    if (signal === seenSignal) return;
+    seenSignal = signal;
+    load();
   }
 
-  function handleClientAuthLoadFailure(nextVersion: number, error: unknown) {
-    logger.warn("[auth] client auth state load failed", error);
-    publishIfCurrent(nextVersion, createSignedOutState());
+  load();
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", recheck);
+    window.addEventListener("pageshow", recheck);
+    document.addEventListener("visibilitychange", recheck);
   }
-
-  function loadAndPublishForUser(user: User | null) {
-    const nextVersion = ++authStateLoadVersion;
-    if (user && publishedUserId !== undefined && publishedUserId !== user.id) {
-      publishIfCurrent(nextVersion, { user, profile: null, loading: true });
-    }
-
-    void createAuthStateForUser(supabase, user, includeProfile)
-      .then((state) => publishIfCurrent(nextVersion, state))
-      .catch((error) => handleClientAuthLoadFailure(nextVersion, error));
-  }
-
-  const initialVersion = ++authStateLoadVersion;
-  void loadClientAuthState(supabase, {
-    includeProfile,
-    readUser: options.readUser,
-  })
-    .then((state) => publishIfCurrent(initialVersion, state))
-    .catch((error) => handleClientAuthLoadFailure(initialVersion, error));
-
-  const {
-    data: { subscription },
-  } = supabase.auth.onAuthStateChange(
-    (_event: string, session: Session | null) => {
-      if (!session?.user) {
-        publishSignedOut();
-        return;
-      }
-
-      loadAndPublishForUser(session.user);
-    },
-  );
 
   return () => {
     active = false;
-    subscription.unsubscribe();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("pageshow", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    }
   };
 }
 
@@ -276,17 +228,6 @@ export async function signOutClientSession(
   ) {
     return { ok: true, redirected: false };
   }
-  const createClient = options.createClient ?? getClientSessionSupabase;
-
-  try {
-    const { error } = await createClient().auth.signOut({ scope: "local" });
-    if (error) {
-      logger.warn("[auth] browser signout cleanup failed", error);
-    }
-  } catch (error) {
-    logger.warn("[auth] browser signout cleanup failed", error);
-  }
-
   if (queryCacheUserId != null && queryCacheUserId !== signingOutUserId) {
     return { ok: true, redirected: false };
   }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { createServerClient } from "@supabase/ssr";
@@ -528,7 +528,10 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     { cwd: ROOT, encoding: "utf8" },
   )
     .split("\n")
-    .filter((file) => /\.(ts|tsx|mts|mjs)$/.test(file));
+    .filter(
+      (file) =>
+        /\.(ts|tsx|mts|mjs)$/.test(file) && existsSync(path.join(ROOT, file)),
+    );
 
   it("every file that makes a server client takes its cookie options from sessionCookieClient", () => {
     const missing: string[] = [];
