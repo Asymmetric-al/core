@@ -17,6 +17,7 @@
 --   SELECT to_regprocedure('public.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb)') IS NOT NULL
 --      AND to_regprocedure('public.fulfil_site_publish(uuid,uuid,uuid,text,jsonb,uuid[],uuid[],uuid[],uuid,timestamp with time zone,jsonb,text,uuid[],uuid[],text[],text[])') IS NOT NULL
 --      AND to_regprocedure('public.withdraw_site_release(uuid,uuid,text,uuid,text,text)') IS NOT NULL
+--      AND to_regprocedure('public.reveal_site_release(uuid,uuid,text)') IS NOT NULL
 --      AND to_regprocedure('public.contain_media_asset(uuid,uuid,text)') IS NOT NULL
 --      AND to_regprocedure('public.set_publication_reach_default(uuid,text,text)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_missionary_subject(uuid,uuid)') IS NOT NULL
@@ -36,6 +37,7 @@
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.contain_media_asset(UUID, UUID, TEXT);
+--   DROP FUNCTION public.reveal_site_release(UUID, UUID, TEXT);
 --   DROP FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
 --   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[], JSONB, JSONB);
@@ -47,6 +49,7 @@
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.contain_media_asset(UUID, UUID, TEXT);
+--   DROP FUNCTION tenant_guard.reveal_site_release(UUID, UUID, TEXT);
 --   DROP FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
 --   DROP FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[], JSONB, JSONB);
@@ -1307,10 +1310,51 @@ BEGIN
   UPDATE public.site_release_heads AS h
      SET status = 'withdrawn',
          release_id = NULL,
+         path = NULL,
          withdrawal_cause = 'worker_restriction',
          head_revision = h.head_revision + 1,
          updated_at = pg_catalog.now()
    WHERE h.id IN (SELECT w.id FROM withdrawn_heads AS w);
+
+  UPDATE public.site_release_heads AS h
+     SET path = NULL,
+         updated_at = pg_catalog.now()
+   WHERE h.tenant_id = NEW.tenant_id
+     AND h.status = 'withdrawn'
+     AND h.path IS NOT NULL
+     AND (
+       (
+         pg_catalog.cardinality(v_withheld_names) > 0
+         AND EXISTS (
+           SELECT 1
+             FROM pg_catalog.unnest(v_withheld_names) AS wn(name)
+            WHERE pg_catalog.strpos(
+              ' ' || private.fold_name_for_screening(h.path) || ' ',
+              ' ' || wn.name || ' '
+            ) > 0
+         )
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM public.site_releases AS r
+          WHERE r.tenant_id = h.tenant_id
+            AND r.site_id = h.site_id
+            AND r.doc_kind = h.doc_kind
+            AND r.doc_id = h.doc_id
+            AND r.locale = h.locale
+            AND (
+              r.referenced_worker_ids && v_workers
+              OR (
+                pg_catalog.cardinality(v_withheld_names) > 0
+                AND EXISTS (
+                  SELECT 1
+                    FROM pg_catalog.unnest(v_withheld_names) AS wn(name)
+                   WHERE pg_catalog.strpos(r.screened_text, ' ' || wn.name || ' ') > 0
+                )
+              )
+            )
+       )
+     );
   RETURN NULL;
 END;
 $$;
@@ -2412,8 +2456,7 @@ BEGIN
       'page_release_id', v_page_release_id,
       'navigation_release_id', v_nav_release_id,
       'reach', v_reach,
-      'locale', v_intent.locale,
-      'path', v_path
+      'locale', v_intent.locale
     )
   );
 
@@ -2529,6 +2572,95 @@ END;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION tenant_guard.reveal_site_release(
+  p_tenant_id UUID,
+  p_release_id UUID,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_request_tenant_id UUID;
+  v_reason TEXT;
+  v_release RECORD;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'safety.restrict_publication');
+
+  BEGIN
+    v_request_tenant_id := authz.request_tenant_id();
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_request_tenant_id := NULL;
+  END;
+  IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
+    RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'safety.restrict_publication');
+
+  IF p_release_id IS NULL THEN
+    RAISE EXCEPTION 'Release ID is required' USING ERRCODE = '22004';
+  END IF;
+  v_reason := private.normalize_safety_text(p_reason);
+  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'A reason of at most 500 characters is required' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT r.id, r.site_id, r.doc_kind, r.doc_id, r.doc_version_id,
+         r.doc_updated_at, r.locale, r.path, r.subject_kind,
+         r.ministry_assignment_id, r.fund_id,
+         r.referenced_worker_ids, r.referenced_fund_ids,
+         r.referenced_page_paths, r.reach, r.body, r.published_at
+    INTO v_release
+    FROM public.site_releases AS r
+   WHERE r.tenant_id = v_ctx.tenant_id
+     AND r.id = p_release_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Site release not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'site_release.revealed',
+    'site_release',
+    v_release.id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'reason', v_reason
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'release_id', v_release.id,
+    'site_id', v_release.site_id,
+    'doc_kind', v_release.doc_kind,
+    'doc_id', v_release.doc_id,
+    'doc_version_id', v_release.doc_version_id,
+    'doc_updated_at', v_release.doc_updated_at,
+    'locale', v_release.locale,
+    'path', v_release.path,
+    'subject_kind', v_release.subject_kind,
+    'ministry_assignment_id', v_release.ministry_assignment_id,
+    'fund_id', v_release.fund_id,
+    'referenced_worker_ids', v_release.referenced_worker_ids,
+    'referenced_fund_ids', v_release.referenced_fund_ids,
+    'referenced_page_paths', v_release.referenced_page_paths,
+    'reach', v_release.reach,
+    'body', v_release.body,
+    'published_at', v_release.published_at
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.reveal_site_release(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.reveal_site_release(UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION tenant_guard.contain_media_asset(
   p_tenant_id UUID,
@@ -2862,6 +2994,23 @@ $$;
 ALTER FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION public.reveal_site_release(
+  p_tenant_id UUID,
+  p_release_id UUID,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.reveal_site_release(p_tenant_id, p_release_id, p_reason);
+$$;
+ALTER FUNCTION public.reveal_site_release(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.reveal_site_release(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.reveal_site_release(UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION public.contain_media_asset(
   p_tenant_id UUID,

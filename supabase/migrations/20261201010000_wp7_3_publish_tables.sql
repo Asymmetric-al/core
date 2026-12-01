@@ -290,7 +290,22 @@ ALTER TABLE public.site_releases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_releases FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.site_releases FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE public.site_releases TO authenticated;
+GRANT SELECT (
+  id,
+  tenant_id,
+  site_id,
+  intent_id,
+  doc_kind,
+  doc_id,
+  doc_version_id,
+  doc_updated_at,
+  locale,
+  reach,
+  content_digest,
+  published_by,
+  published_by_assignment_id,
+  published_at
+) ON TABLE public.site_releases TO authenticated;
 GRANT SELECT, INSERT ON TABLE public.site_releases TO tenant_guard;
 
 CREATE POLICY site_releases_staff_read
@@ -337,7 +352,7 @@ CREATE TABLE public.site_release_heads (
   CONSTRAINT site_release_heads_release_fkey
     FOREIGN KEY (tenant_id, release_id) REFERENCES public.site_releases (tenant_id, id) ON DELETE RESTRICT,
   CONSTRAINT site_release_heads_kind_path_check CHECK (
-    (doc_kind = 'page' AND path IS NOT NULL)
+    (doc_kind = 'page' AND (status = 'withdrawn' OR path IS NOT NULL))
     OR (doc_kind = 'navigation' AND path IS NULL)
   ),
   CONSTRAINT site_release_heads_live_release_check CHECK (

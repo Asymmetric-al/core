@@ -281,7 +281,7 @@ describe.skipIf(!ADMIN_URL)(
         await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
         const beforeHeads = (
           await reader.query(
-            `select h.doc_kind, h.path, r.body
+            `select h.doc_kind, h.path, r.content_digest
                from public.site_release_heads h
                join public.site_releases r on r.id = h.release_id
               where h.tenant_id = $1 and h.site_id = $2 and h.status = 'live'
@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(beforeHeads[0]).toMatchObject({
           doc_kind: "navigation",
           path: null,
-          body: { version: "old", items: [] },
+          content_digest: sha256("nav-old"),
         });
 
         await writer.query("commit");
@@ -302,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
         const afterHeads = (
           await reader.query(
-            `select h.doc_kind, h.path, r.body
+            `select h.doc_kind, h.path, r.content_digest
                from public.site_release_heads h
                join public.site_releases r on r.id = h.release_id
               where h.tenant_id = $1 and h.site_id = $2 and h.status = 'live'
@@ -314,14 +314,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(afterHeads).toHaveLength(2);
         expect(afterHeads[0]).toMatchObject({
           doc_kind: "navigation",
-          body: {
-            version: "new",
-            items: [{ label: "Launch", href: "/launch" }],
-          },
+          content_digest: sha256("pair-new"),
         });
         expect(afterHeads[1]).toMatchObject({
           doc_kind: "page",
           path: "/launch",
+          content_digest: sha256("pair-new"),
         });
       });
     }, 60_000);
