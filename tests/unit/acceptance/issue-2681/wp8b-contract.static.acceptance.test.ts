@@ -140,6 +140,21 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     );
   });
 
+  it("addendum C6 e: every count gate stands before the first write, and the gates block itself writes nothing", () => {
+    const b = body();
+    const gatesEnd = b.indexOf("$gates$;");
+    expect(gatesEnd).toBeGreaterThan(-1);
+    const afterLocks = b.slice(b.indexOf("$locks$;"));
+    const firstWrite = afterLocks.search(
+      /^(INSERT|UPDATE|DELETE|MERGE|CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE|COMMENT|WITH)\b/m,
+    );
+    expect(firstWrite).toBeGreaterThan(afterLocks.indexOf("$gates$;"));
+    const gates = b.slice(b.indexOf("DO $gates$"), gatesEnd);
+    expect(gates).not.toMatch(
+      /\b(INSERT|UPDATE|DELETE|MERGE|CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE)\b/,
+    );
+  });
+
   it("fix round R5 (ruled): the catch-up of 20261126200000 now skips a Party that already has a linked login, links confirmed logins only, never two new logins to one Party, and writes one audit row per link naming the migration", () => {
     const c = sql().slice(
       sql().indexOf("-- catch-up: begin\n"),
@@ -206,7 +221,49 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         "donationsCollection",
       );
   });
-  it("fix round R9 T8: every product call of replace_staged_gift_allocations passes the checked status, so the retired three-argument shape is never called", () => {
+  function callObjects(text: string, name: string) {
+    const calls: string[] = [];
+    let at = text.indexOf(name);
+    while (at !== -1) {
+      const open = text.indexOf("{", at);
+      const close = text.indexOf(")", at);
+      if (open === -1 || (close !== -1 && close < open)) {
+        calls.push("");
+      } else {
+        let depth = 0;
+        let end = open;
+        for (; end < text.length; end += 1) {
+          if (text[end] === "{") depth += 1;
+          if (text[end] === "}") depth -= 1;
+          if (depth === 0) break;
+        }
+        calls.push(text.slice(open, end + 1));
+      }
+      at = text.indexOf(name, at + name.length);
+    }
+    return calls;
+  }
+  const namesStatus = (call: string) =>
+    /[{,]\s*p_expected_status\s*[:,}]/.test(
+      call.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, ""),
+    );
+
+  it("addendum C6 d: the scan reads each call's own argument object: a status named only in a comment or in a neighbouring call does not count, and a call that names it does", () => {
+    const name = "replace_staged_gift_allocations";
+    const inComment = `rpc("${name}", { p_tenant_id: t, p_staged_gift_id: g, p_allocations: a /* p_expected_status */ })`;
+    const lineComment = `rpc("${name}", {\n  p_tenant_id: t,\n  // p_expected_status: s,\n  p_allocations: a,\n})`;
+    const neighbour = `rpc("${name}", { p_tenant_id: t, p_allocations: a }); rpc("other_function", { p_expected_status: s });`;
+    const variable = `rpc("${name}", args)`;
+    const good = `rpc("${name}", {\n  p_tenant_id: t,\n  p_staged_gift_id: g,\n  p_expected_status: s,\n  p_allocations: a,\n})`;
+    for (const bad of [inComment, lineComment, neighbour, variable]) {
+      const calls = callObjects(bad, name);
+      expect(calls, bad).toHaveLength(1);
+      expect(namesStatus(calls[0]!), bad).toBe(false);
+    }
+    expect(callObjects(good, name).map(namesStatus)).toEqual([true]);
+  });
+
+  it("fix round R9 T8: every product call of replace_staged_gift_allocations names the checked status in its own argument object, so the retired three-argument shape is never called", () => {
     let files = "";
     try {
       files = execFileSync(
@@ -227,15 +284,16 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     } catch (e) {
       if ((e as { status?: number }).status !== 1) throw e;
     }
-    for (const file of files.split("\n").filter(Boolean)) {
-      const text = readFileSync(file, "utf8");
-      let at = text.indexOf("replace_staged_gift_allocations");
-      while (at !== -1) {
-        expect(text.slice(at, at + 600), `${file} at ${at}`).toContain(
-          "p_expected_status",
-        );
-        at = text.indexOf("replace_staged_gift_allocations", at + 1);
-      }
+    const found = files.split("\n").filter(Boolean);
+    expect(found.length).toBeGreaterThan(0);
+    for (const file of found) {
+      const calls = callObjects(
+        readFileSync(file, "utf8"),
+        "replace_staged_gift_allocations",
+      );
+      calls.forEach((call, index) =>
+        expect(namesStatus(call), `${file} call ${index + 1}`).toBe(true),
+      );
     }
   });
 });

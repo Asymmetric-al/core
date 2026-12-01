@@ -289,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it("never 1: each gated kind planted in turn stops the migration with 55000 and its count, before any change and changing nothing; production's rows (legacy gifts pending for more than 30 days, every queue drained) pass the gates (fix round R2, R7 b and R9 T5: an outbox row naming another organization's gift, legacy intakes processing within 30 days or created earlier and updated within them, raw events in every waiting or dead state, an outbox donor with no organization)", () =>
+    it("never 1: each gated kind planted in turn stops the migration with 55000 and its count, and the refused run, rolled back, leaves links, audits, the seal and the gift key as they were (that every gate stands before the first write is checked statically, addendum C6 e); production's rows (legacy gifts pending for more than 30 days, every queue drained) pass the gates (fix round R2, R7 b and R9 T5: an outbox row naming another organization's gift, legacy intakes processing within 30 days or created earlier and updated within them, raw events in every waiting or dead state, an outbox donor with no organization)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const RAW =
@@ -330,6 +330,11 @@ describe.skipIf(!ADMIN_URL)(
             "a legacy gift created 31 days ago and updated yesterday",
             LEGACY,
             () => legacyGift(w.A, "pending", 31, null, 1),
+          ],
+          [
+            "a legacy gift created 2 days ago whose updated time reads 40 days ago (the later of the two times counts, not the updated time alone; addendum C6 c)",
+            LEGACY,
+            () => legacyGift(w.A, "pending", 2, null, 40),
           ],
           [
             "a staged gift with another organization's donor",
