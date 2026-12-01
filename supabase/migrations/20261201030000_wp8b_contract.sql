@@ -56,21 +56,31 @@
 --    tenant_guard by name, and an origin-mode trigger refuses every write
 --    (23514). Its two readers select only.
 --
--- Locks, all held to COMMIT, every table locked first, once, in the live
--- writers' order (the outbox before donations, docs/security/tenant-guard.md)
--- and in the strongest mode this file needs for it, so nothing is upgraded
--- later: public.donation_saga_outbox (ACCESS EXCLUSIVE), public.donations (SHARE ROW EXCLUSIVE),
--- public.staged_gifts (ACCESS EXCLUSIVE), public.donors (ACCESS EXCLUSIVE, as
--- replacing the two donor keys drops their triggers on it),
--- public.account_links (ROW EXCLUSIVE), public.audit_logs (ROW EXCLUSIVE),
--- public.stripe_raw_events (SHARE ROW EXCLUSIVE), public.tenants (ROW SHARE),
--- public.parties (ROW SHARE), public.missionaries (ACCESS SHARE),
--- public.profiles (ACCESS SHARE), auth.users (ROW SHARE). A writer that holds
--- an outbox row and then writes its intake waits for this file or finishes
--- before it; neither is ended as a deadlock. lock_timeout stops a run rather
--- than queue it behind live traffic. Sizes: the gates and the catch-up read
--- whole tables; the keys are added NOT VALID and validated; the unique index
--- on donations is built under the held lock.
+-- Locks. The rule: this file never waits for a lock while it holds one, so
+-- no live transaction is ever the victim of a deadlock with it. Live writers
+-- do not share one order (a guest checkout writes donations before the
+-- outbox; the payment paths take the outbox first; a signed-in checkout reads
+-- donors first; a staff relink reads staging first), so the file takes every
+-- lock it needs in one step, each NOWAIT, inside a block that gives all of
+-- them back when any one is held elsewhere, sleeps 0.10 to 0.25 seconds and
+-- tries again. After 40 tries it stops with 55P03 wp8b_contract_busy,
+-- holding nothing and having changed nothing; the release log shows that
+-- error under its Supabase migrations step, the release stops before
+-- anything is deployed, and a fresh dispatch runs the file again. The modes,
+-- held to COMMIT, leave no row lock it could wait on: every table whose rows
+-- it locks (through the catch-up's keys) is EXCLUSIVE, which no row lock
+-- passes. public.donation_saga_outbox (ACCESS EXCLUSIVE), public.donations
+-- (SHARE ROW EXCLUSIVE), public.staged_gifts (ACCESS EXCLUSIVE), public.donors
+-- (ACCESS EXCLUSIVE, as replacing the two donor keys drops their triggers on
+-- it), public.account_links (EXCLUSIVE: from the catch-up's read to COMMIT no
+-- other session writes a link), public.audit_logs (ROW EXCLUSIVE),
+-- public.stripe_raw_events (SHARE ROW EXCLUSIVE), public.tenants, public.parties
+-- and auth.users (EXCLUSIVE), public.missionaries and public.profiles (ACCESS
+-- SHARE). A live transaction that asks for one of them meanwhile waits for
+-- this file's COMMIT and then goes on. lock_timeout bounds anything else.
+-- Sizes: the gates and the catch-up read whole tables; the keys are added
+-- NOT VALID and validated; the unique index on donations is built under the
+-- held lock.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
 -- next run at CREATE TABLE private.wp8b_contract_down (42P07, relation
@@ -96,18 +106,39 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.account_links IN ROW EXCLUSIVE MODE;
-LOCK TABLE public.audit_logs IN ROW EXCLUSIVE MODE;
-LOCK TABLE public.stripe_raw_events IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE public.tenants IN ROW SHARE MODE;
-LOCK TABLE public.parties IN ROW SHARE MODE;
-LOCK TABLE public.missionaries IN ACCESS SHARE MODE;
-LOCK TABLE public.profiles IN ACCESS SHARE MODE;
-LOCK TABLE auth.users IN ROW SHARE MODE;
+-- 0. Every lock at once or none, never waiting while holding one.
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.account_links IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.audit_logs IN ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.stripe_raw_events IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.parties IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.missionaries IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.profiles IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE auth.users IN EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp8b_contract_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this migration needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Start the release again: the migration runs again from the start.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 -- 1. The count gates.
 DO $gates$

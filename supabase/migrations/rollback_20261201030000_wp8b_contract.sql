@@ -16,19 +16,47 @@
 -- key and its index, and the record. The catch-up's links and their audit
 -- rows stay, as people may already have signed in through them.
 --
--- Locks, all taken first and held to COMMIT, the outbox before donations:
--- public.donation_saga_outbox, public.donations, public.staged_gifts,
--- public.donors and public.stripe_raw_events, each ACCESS EXCLUSIVE.
+-- Locks, under the Up's rule: it never waits for a lock while it holds one.
+-- It takes public.donation_saga_outbox, public.donations,
+-- public.staged_gifts, public.donors and public.stripe_raw_events ACCESS
+-- EXCLUSIVE and supabase_migrations.schema_migrations EXCLUSIVE (when the
+-- ledger exists) in one step, each NOWAIT; when any is held elsewhere it
+-- gives all back, sleeps 0.10 to 0.25 seconds and tries again, and after 40
+-- tries stops with 55P03 wp8b_contract_down_busy, having changed nothing.
+-- All are held to COMMIT, so no release records a version meanwhile.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = public, pg_catalog;
 
-LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.donations IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.stripe_raw_events IN ACCESS EXCLUSIVE MODE;
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donations IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.stripe_raw_events IN ACCESS EXCLUSIVE MODE NOWAIT;
+      IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+        EXECUTE 'LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE NOWAIT';
+      END IF;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp8b_contract_down_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this Down needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Run the file again.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 DO $refuse$
 DECLARE
