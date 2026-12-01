@@ -131,12 +131,21 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
         name: string,
         args: {
           p_ids?: string[];
+          p_posted_gift_ids?: string[];
           p_profile_ids?: string[];
           p_tenant_id?: string;
         },
       ) => {
         if (name === "posted_gift_effective_lines_for_staff") {
           return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+        }
+        if (name === "posted_gift_anonymity_for_staff") {
+          return Promise.resolve({
+            data: (tables.posted_gift_anonymity ?? []).filter((row) =>
+              args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
+            ),
+            error: null,
+          });
         }
         if (name === "tenant_member_directory")
           return Promise.resolve({
@@ -909,5 +918,122 @@ describe("Phase 5 CRM donor detail and reports", () => {
       "donation_crm_links",
     ]);
     expect(report.rows[0]?.label).toMatch(/leftover|reconciliation/i);
+  });
+
+  it("A11: identity-restricted export treats a donor with named defaults whose posted gift in period was anonymous as anonymous and omits their group id from audit", async () => {
+    const tables: Record<string, Row[]> = {
+      ...baseTables,
+      donations: [],
+      donors: [
+        {
+          id: "donor-anon-gift",
+          tenant_id: "tenant-1",
+          name: "Secret Supporter",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-named-gift",
+          tenant_id: "tenant-1",
+          name: "Open Supporter",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-anon-1",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-anon-gift",
+          gift_date: "2026-11-15",
+          currency: "usd",
+          effective_amount_cents: 5000,
+          recorded_outside_asym: false,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-named-1",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-named-gift",
+          gift_date: "2026-11-16",
+          currency: "usd",
+          effective_amount_cents: 7500,
+          recorded_outside_asym: false,
+        },
+      ],
+      posted_gift_anonymity: [
+        { posted_gift_id: "pg-anon-1", is_anonymous: true },
+        { posted_gift_id: "pg-named-1", is_anonymous: false },
+      ],
+    };
+
+    const groups = await buildAdminCrmExportGroups({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+    });
+
+    const anonGroup = groups.rows.find((r) => r.row.id === "donor-anon-gift");
+    const namedGroup = groups.rows.find((r) => r.row.id === "donor-named-gift");
+    expect(anonGroup?.anonymous).toBe(true);
+    expect(namedGroup?.anonymous).toBe(false);
+
+    const fieldPolicies = policies("mission_control", "crm_report_groups", [
+      { fieldKey: "label" },
+      { fieldKey: "net_amount_cents" },
+      { fieldKey: "gift_count" },
+    ]);
+
+    const restricted = serializeAdminCrmReportCsv(
+      groups,
+      {
+        assignmentId: "membership-dev",
+        userId: "user-dev",
+        tenantId: "tenant-1",
+        revision: "v1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: false,
+      },
+      fieldPolicies,
+    );
+    expect(restricted.csv).not.toContain("Secret Supporter");
+    expect(restricted.csv).not.toContain("donor-anon-gift");
+    expect(restricted.csv).toContain("Open Supporter");
+    expect(restricted.groupIds).toEqual(["donors:donor-named-gift"]);
+    expect(restricted.anonymousGroups).toBe(1);
+
+    const finance = serializeAdminCrmReportCsv(
+      groups,
+      {
+        assignmentId: "membership-fin",
+        userId: "user-fin",
+        tenantId: "tenant-1",
+        revision: "v1",
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+      },
+      fieldPolicies,
+    );
+    expect(finance.csv).toContain("Secret Supporter");
+    expect(finance.groupIds).toEqual(["donors:donor-named-gift"]);
+    expect(finance.anonymousGroups).toBe(1);
   });
 });

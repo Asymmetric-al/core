@@ -19,8 +19,13 @@ import {
 } from "./wp8a-rest1-harness";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
 import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
+import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
-import { buildAdminCrmReport } from "../../../../packages/api/src/admin/crm/reports/service";
+import {
+  buildAdminCrmExportGroups,
+  buildAdminCrmReport,
+} from "../../../../packages/api/src/admin/crm/reports/service";
+import { policies } from "../../packages/api/projection/fixtures";
 import { listAdminCrmRecords } from "../../../../packages/api/src/admin/crm/service";
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
 import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
@@ -778,6 +783,45 @@ describe.skipIf(!ready)(
           spouseLogin.id,
         ]);
       }
+    });
+
+    it("8. A11 identity-restricted export: donor with named defaults whose posted gift was anonymous is redacted in restricted CSV and counted as anonymousGroups in audit", async () => {
+      const groupsA = await buildAdminCrmExportGroups({
+        sessionClient: asStaffSession("financeA"),
+        tenantId: fx.A.tenant,
+        params: parseAdminCrmReportParams(
+          new URLSearchParams({ slice: "donors" }),
+        ),
+      });
+      const anonRow = groupsA.rows.find((row) => row.row.id === ids.anonDonor);
+      const namedRow = groupsA.rows.find(
+        (row) => row.row.id === ids.namedDonor,
+      );
+      expect(anonRow?.anonymous).toBe(true);
+      expect(namedRow?.anonymous).toBe(false);
+
+      const exported = serializeAdminCrmReportCsv(
+        groupsA,
+        {
+          assignmentId: assignments.financeA!,
+          userId: logins.financeA!.id,
+          tenantId: fx.A.tenant,
+          revision: "v1",
+          membershipRole: "staff",
+          staffRole: "development",
+          isTenantAdmin: false,
+        },
+        policies("mission_control", "crm_report_groups", [
+          { fieldKey: "label" },
+          { fieldKey: "net_amount_cents" },
+          { fieldKey: "gift_count" },
+        ]),
+      );
+      expect(exported.csv).not.toContain("Anonymous Donor");
+      expect(exported.csv).not.toContain(ids.anonDonor!);
+      expect(exported.csv).toContain("Named Donor");
+      expect(exported.groupIds).toEqual([`donors:${ids.namedDonor}`]);
+      expect(exported.anonymousGroups).toBe(1);
     });
   },
 );
