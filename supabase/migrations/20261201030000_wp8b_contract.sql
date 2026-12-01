@@ -24,7 +24,9 @@
 --    checkout_giving_config stay.
 -- 4. No role but postgres inserts a legacy_header intake or staged gift or a
 --    legacy_saga outbox row (23514), whether it names the format or leaves
---    it to the default; existing rows are not touched.
+--    it to the default, or moves a staged gift onto a legacy_header intake
+--    it did not point at (23514); a row's format never changes (as before);
+--    existing rows are not touched.
 -- 5. staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey become
 --    (tenant_id, donor_id) keys to donors (tenant_id, id): a donor of
 --    another organization can no longer be attached, and deleting a donor
@@ -410,6 +412,12 @@ BEGIN
                 '%s may re-point a staged gift only at an intake it may see, of the gift''s organization and format (intake format %s, gift %s).',
                 current_user, COALESCE(v_format, 'unseen'), NEW.intake_format
               );
+    END IF;
+
+    IF v_format = 'legacy_header' AND current_user <> 'postgres' THEN
+      RAISE EXCEPTION 'staged_gift_legacy_retired'
+        USING ERRCODE = '23514',
+              DETAIL = 'The legacy intake is retired: no staged gift is moved onto a legacy-format gift.';
     END IF;
   END IF;
 
