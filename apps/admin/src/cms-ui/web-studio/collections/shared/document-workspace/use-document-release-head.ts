@@ -3,8 +3,12 @@
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
+import { useEffect, useState } from "react";
 
 import type { WebStudioCollectionConfig } from "../../config";
+
+export type DocumentReleaseHeadStatus =
+  "idle" | "loading" | "ready" | "unavailable";
 
 export type DocumentReleaseHead = {
   id: string;
@@ -148,6 +152,14 @@ export function useDocumentReleaseHead(
     !isTrashed,
   );
 
+  const targetKey = enabled
+    ? [api, docKind, documentId, siteId, tenantId, locale].join("|")
+    : null;
+  const [confirmed, setConfirmed] = useState<{
+    key: string;
+    data: DocumentReleaseHeadPayload;
+  } | null>(null);
+
   const queryKey = [
     "web-studio",
     "release-head",
@@ -193,12 +205,42 @@ export function useDocumentReleaseHead(
         if (!response.ok) throw new Error();
         const raw: unknown = await response.json();
         if (signal.aborted) return null;
-        return parsePayload(raw);
+        const parsed = parsePayload(raw);
+        if (!parsed) throw new Error();
+        return parsed;
       } catch {
         throw new Error("The publication state is unavailable.");
       }
     },
   });
+
+  useEffect(() => {
+    if (!targetKey) {
+      setConfirmed(null);
+      return;
+    }
+    if (query.isSuccess && query.data) {
+      setConfirmed({ key: targetKey, data: query.data });
+    }
+  }, [targetKey, query.isSuccess, query.data]);
+
+  const activeData =
+    targetKey && query.isSuccess && query.data
+      ? query.data
+      : targetKey && confirmed?.key === targetKey
+        ? confirmed.data
+        : null;
+  const confirmedHead =
+    targetKey && query.isSuccess && !query.isFetching && query.data
+      ? query.data.head
+      : null;
+  const status: DocumentReleaseHeadStatus = !targetKey
+    ? "idle"
+    : activeData
+      ? "ready"
+      : query.isError
+        ? "unavailable"
+        : "loading";
 
   return {
     apiRoute: api,
@@ -206,7 +248,9 @@ export function useDocumentReleaseHead(
     documentId,
     siteId,
     locale: locale || "en",
-    data: enabled && query.isSuccess && !query.isFetching ? query.data : null,
+    data: activeData,
+    confirmedHead,
+    status,
     refetch: query.refetch,
   };
 }

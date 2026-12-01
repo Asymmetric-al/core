@@ -758,7 +758,7 @@ export function NativeCollectionEditView({
   const releaseHead = useDocumentReleaseHead(studioConfig);
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
-    releaseHead.data?.head,
+    releaseHead.confirmedHead,
   );
   const model = resolveNativeCollectionEditModel({
     collectionSlug,
@@ -985,13 +985,24 @@ function NativeDocumentFormBridge({
   const modified = useFormModified();
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
-  const coreHead =
-    studioConfig.slug === "pages" || studioConfig.slug === "navigation"
-      ? (releaseHead.data?.head ?? null)
+  const isPublishableCollection =
+    studioConfig.slug === "pages" || studioConfig.slug === "navigation";
+  const coreHead = isPublishableCollection
+    ? (releaseHead.data?.head ?? null)
+    : undefined;
+  const coreHeadStatus = isPublishableCollection
+    ? releaseHead.status
+    : undefined;
+  const onRetryPublicationState =
+    isPublishableCollection && releaseHead.status === "unavailable"
+      ? () => {
+          void releaseHead.refetch();
+        }
       : undefined;
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
     coreHead,
+    coreHeadStatus,
     currentUpdatedAt:
       typeof data?.updatedAt === "string" ? data.updatedAt : null,
     currentVersionId: releaseHead.data?.latestVersionId ?? null,
@@ -1058,7 +1069,10 @@ function NativeDocumentFormBridge({
         : null}
       {stateTarget
         ? createPortal(
-            <NativeDocumentStateSummary items={stateItems} />,
+            <NativeDocumentStateSummary
+              items={stateItems}
+              onRetryPublicationState={onRetryPublicationState}
+            />,
             stateTarget,
           )
         : null}
@@ -1070,7 +1084,10 @@ function NativeDocumentFormBridge({
         : null}
       {stripStateTarget
         ? createPortal(
-            <NativeDocumentStateSummary items={stateItems} />,
+            <NativeDocumentStateSummary
+              items={stateItems}
+              onRetryPublicationState={onRetryPublicationState}
+            />,
             stripStateTarget,
           )
         : null}
@@ -1142,8 +1159,10 @@ function NativeDocumentStateGrid({
 
 function NativeDocumentStateSummary({
   items,
+  onRetryPublicationState,
 }: {
   items: ReturnType<typeof buildNativeDocumentStateItems>;
+  onRetryPublicationState?: () => void;
 }) {
   return (
     <section aria-label="Document state">
@@ -1166,6 +1185,18 @@ function NativeDocumentStateSummary({
             <dd className="text-xs text-muted-foreground">
               {item.description}
             </dd>
+            {item.id === "publication" && onRetryPublicationState ? (
+              <dd className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetryPublicationState}
+                >
+                  Retry
+                </Button>
+              </dd>
+            ) : null}
           </div>
         ))}
       </dl>

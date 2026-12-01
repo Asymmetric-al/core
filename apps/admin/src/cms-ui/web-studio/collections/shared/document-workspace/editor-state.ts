@@ -8,9 +8,13 @@ export type CoreReleaseHeadState = {
   withdrawalCause?: "manual" | "worker_restriction" | null;
 };
 
+export type CoreReleaseHeadStatus =
+  "idle" | "loading" | "ready" | "unavailable";
+
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
   coreHead?: CoreReleaseHeadState | null;
+  coreHeadStatus?: CoreReleaseHeadStatus;
   documentId: string | null;
   documentIsLocked: boolean;
   hasDrafts: boolean;
@@ -268,6 +272,23 @@ function resolvePublicationState(
         "This document was withdrawn from the site. Publish again to make it live.",
       label: "Withdrawn",
       tone: "info",
+    };
+  }
+
+  if (!input.coreHead && input.coreHeadStatus === "unavailable") {
+    return {
+      description:
+        "Could not read whether this document is live on the site. Retry to check.",
+      label: "Publication state unavailable",
+      tone: "warning",
+    };
+  }
+
+  if (!input.coreHead && input.coreHeadStatus === "loading") {
+    return {
+      description: "Reading whether this document is live on the site.",
+      label: "Checking publication state",
+      tone: "muted",
     };
   }
 

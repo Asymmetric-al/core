@@ -536,7 +536,16 @@ export const webStudioHeadsEndpoint: Endpoint = {
     }
     const docId = docIdRaw.toLowerCase();
     const siteId = siteIdRaw.toLowerCase();
-    const session = await openSession(req);
+    const session = await openCoreSession(req);
+    if (!session) {
+      return json(
+        {
+          error:
+            "Publication state is unavailable without a signed-in Core session.",
+        },
+        503,
+      );
+    }
 
     const [headRead, navDocs, latestPageVersion] = await Promise.all([
       readWebStudioReleaseHead(session.client as unknown as PublishReadClient, {
