@@ -25,9 +25,17 @@
 -- AND to_regprocedure('public.claim_verified_domain(uuid,timestamptz,jsonb)') IS NOT NULL
 -- AND to_regprocedure('public.designate_first_home(uuid,text,text)') IS NOT NULL.
 --
--- Down (additive; revert while nothing depends on it), in one transaction:
+-- Down (operator last resort; refuses with 55000 while onboarding rows exist), in one transaction:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
+--   LOCK TABLE public.site_domains IN SHARE ROW EXCLUSIVE MODE;
+--   DO $$ BEGIN
+--     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
+--        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
+--        OR EXISTS (SELECT 1 FROM public.site_domains WHERE claim_attempt_id IS NOT NULL) THEN
+--       RAISE EXCEPTION 'Down of 20261201040100 refused: domain onboarding rows would be orphaned; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
+--     END IF;
+--   END $$;
 --   DROP FUNCTION
 --     public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea),
 --     public.cancel_domain_verification(uuid, uuid),
