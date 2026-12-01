@@ -249,49 +249,55 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
             .map((animation) => animation.finished.catch(() => {})),
         );
       });
-      const eyebrowContrast = await route
-        .getByText("The Protocol", { exact: true })
-        .evaluate((node) => {
-          const canvas = document.createElement("canvas");
-          canvas.width = canvas.height = 1;
-          const context = canvas.getContext("2d")!;
-          const luminance = (color: string) => {
-            context.clearRect(0, 0, 1, 1);
-            context.fillStyle = color;
-            context.fillRect(0, 0, 1, 1);
-            return [...context.getImageData(0, 0, 1, 1).data]
-              .slice(0, 3)
-              .reduce((sum, value, index) => {
-                const channel = value / 255;
-                return (
-                  sum +
-                  (channel <= 0.04045
-                    ? channel / 12.92
-                    : ((channel + 0.055) / 1.055) ** 2.4) *
-                    [0.2126, 0.7152, 0.0722][index]!
-                );
-              }, 0);
-          };
-          const foreground = luminance(getComputedStyle(node).color);
-          const background = luminance(
-            getComputedStyle(node.closest("section")!).backgroundColor,
-          );
+      const approach = route.locator("section").filter({
+        has: page.getByRole("heading", { name: "Our approach", exact: true }),
+      });
+      const descriptions = approach.getByRole("paragraph");
+      await expect(descriptions).toHaveCount(4);
+      const contrasts = await descriptions.evaluateAll((nodes) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d")!;
+        const luminance = (color: string) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data]
+            .slice(0, 3)
+            .reduce((sum, value, index) => {
+              const channel = value / 255;
+              return (
+                sum +
+                (channel <= 0.04045
+                  ? channel / 12.92
+                  : ((channel + 0.055) / 1.055) ** 2.4) *
+                  [0.2126, 0.7152, 0.0722][index]!
+              );
+            }, 0);
+        };
+        return nodes.map((node) => {
+          const style = getComputedStyle(node);
+          const surface = node.closest('[data-slot="card"]')!;
+          const background = getComputedStyle(surface).backgroundColor;
+          const fg = luminance(style.color);
+          const bg = luminance(background);
           return {
-            color: getComputedStyle(node).color,
-            colorScheme: getComputedStyle(node).colorScheme,
-            background: getComputedStyle(node.closest("section")!)
-              .backgroundColor,
-            ratio:
-              (Math.max(foreground, background) + 0.05) /
-              (Math.min(foreground, background) + 0.05),
+            text: node.textContent,
+            colorScheme: style.colorScheme,
+            color: style.color,
+            background,
+            ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
           };
         });
-      await testInfo.attach("dark-parent-eyebrow", {
-        body: JSON.stringify(eyebrowContrast),
+      });
+      await testInfo.attach("dark-parent-card-text", {
+        body: JSON.stringify(contrasts),
         contentType: "application/json",
       });
-      expect(eyebrowContrast.colorScheme).toBe("dark");
-      expect(eyebrowContrast.ratio).toBeGreaterThanOrEqual(4.5);
+      for (const contrast of contrasts) {
+        expect(contrast.colorScheme).toBe("dark");
+        expect(contrast.ratio, contrast.text ?? "").toBeGreaterThanOrEqual(4.5);
+      }
       await expect(page.locator("html")).toHaveClass("light");
       expect(errors).toEqual([]);
     });
