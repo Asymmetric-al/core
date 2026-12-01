@@ -1,3 +1,7 @@
+import {
+  sessionProfileOf,
+  type SessionProfile,
+} from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
 
 import { noStoreJson, providerUnavailable } from "./sign-in-answers";
@@ -9,14 +13,16 @@ type SessionClient = Awaited<ReturnType<typeof createClient>>;
 async function readProfile(
   supabase: SessionClient,
   user: User,
-): Promise<unknown> {
+): Promise<SessionProfile | null> {
   try {
     const { data, error } = await supabase
       .from("profiles")
-      .select("*")
+      .select(
+        "id, user_id, email, first_name, last_name, display_name, avatar_url",
+      )
       .eq("user_id", user.id)
       .maybeSingle();
-    return error ? null : (data ?? null);
+    return error ? null : sessionProfileOf(data);
   } catch {
     return null;
   }

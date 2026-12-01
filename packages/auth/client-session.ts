@@ -11,7 +11,7 @@ import {
 } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
 
-import type { Profile } from "@asym/database/types";
+import type { SessionProfile } from "./session-profile";
 import type { User } from "@supabase/supabase-js";
 
 const DEFAULT_SIGN_OUT_ERROR = "Unable to sign out. Please try again.";
@@ -19,7 +19,7 @@ const DEFAULT_SIGN_OUT_REDIRECT = "/login";
 
 export interface ClientAuthState {
   user: User | null;
-  profile: Profile | null;
+  profile: SessionProfile | null;
   loading: boolean;
 }
 
@@ -120,7 +120,7 @@ export async function loadClientAuthState(
     if (!response.ok) return createSignedOutState();
     const body = (await response.json()) as {
       user?: User | null;
-      profile?: Profile | null;
+      profile?: SessionProfile | null;
     } | null;
     const user = body?.user ?? null;
     if (!user) return createSignedOutState();

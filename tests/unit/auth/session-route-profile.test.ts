@@ -4,7 +4,15 @@ const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "ada@example.test",
 };
-const PROFILE = { user_id: USER.id, first_name: "Ada" };
+const PROFILE = {
+  id: "p-1",
+  user_id: USER.id,
+  email: USER.email,
+  first_name: "Ada",
+  last_name: "Lovelace",
+  display_name: null,
+  avatar_url: null,
+};
 
 const h = vi.hoisted(() => ({
   user: null as unknown,
