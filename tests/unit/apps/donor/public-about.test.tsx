@@ -4,7 +4,9 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-1967 Render the actual donor route to check its content.
 import AboutPage from "../../../../apps/donor/app/(public)/(hero)/about/page";
+// eslint-disable-next-line no-restricted-imports -- AL-1967 Check the skip target in the public route layout.
 import HeroPublicLayout from "../../../../apps/donor/app/(public)/(hero)/layout";
 import { ViewTransitionRouteLayerContext } from "../../../../packages/lib/view-transitions";
 

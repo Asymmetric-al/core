@@ -173,7 +173,7 @@ describe("asking for a reset link", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("sends one request for a double submit", async () => {
+  it("sends one request for a double submit and preserves a deliberate focus change", async () => {
     let finish: (value: unknown) => void = () => undefined;
     auth.resetPasswordForEmail.mockReturnValue(
       new Promise((resolve) => {
@@ -192,9 +192,12 @@ describe("asking for a reset link", () => {
       name: "Send reset link",
     });
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
+    const back = screen.getByRole("link", { name: "Back to sign in" });
+    back.focus();
     finish({ data: {}, error: null });
 
     await screen.findByRole("status");
+    expect(document.activeElement).toBe(back);
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
   });
 

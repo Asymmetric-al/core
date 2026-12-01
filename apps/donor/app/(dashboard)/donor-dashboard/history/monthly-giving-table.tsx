@@ -34,14 +34,18 @@ export function MonthlyGivingTable({
 }) {
   return (
     <Collapsible className="min-w-0">
-      <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
-        Monthly amounts
-        <ChevronDown
-          data-icon="inline-end"
-          aria-hidden
-          className="in-aria-expanded:rotate-180"
-        />
-      </CollapsibleTrigger>
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" size="sm">
+            Monthly amounts
+            <ChevronDown
+              data-icon="inline-end"
+              aria-hidden
+              className="in-aria-expanded:rotate-180"
+            />
+          </Button>
+        }
+      />
       <CollapsibleContent className="pt-3">
         <Table>
           <TableCaption>{caption}</TableCaption>

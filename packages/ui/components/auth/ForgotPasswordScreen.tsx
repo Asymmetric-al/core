@@ -61,7 +61,7 @@ export function ForgotPasswordScreen({
   const submitRef = React.useRef<HTMLButtonElement>(null);
   const previousReceipt = React.useRef<string | null>(null);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (sentTo && document.activeElement === document.body) {
       headingRef.current?.focus();
     } else if (!sentTo && previousReceipt.current) {

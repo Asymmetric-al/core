@@ -1721,7 +1721,7 @@
   "tests/unit/apps/admin/internal-alias.test.ts": 5,
   "tests/unit/apps/admin/mc-shell-agent-bridge.test.tsx": 3,
   "tests/unit/apps/admin/mc-shell-navigation-names.test.tsx": 5,
-  "tests/unit/apps/admin/mc-shell-sticky-header.test.ts": 3,
+  "tests/unit/apps/admin/mc-shell-sticky-header.test.ts": 1,
   "tests/unit/apps/admin/media-route-redirect.test.ts": 1,
   "tests/unit/apps/admin/mission-control-catalog.test.ts": 4,
   "tests/unit/apps/admin/mission-control-home.test.tsx": 12,

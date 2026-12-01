@@ -66,9 +66,7 @@ export default function SignStudioPublicSigningPage() {
                   Return home
                 </Link>
               ) : (
-                <DialogTrigger render={<Button />}>
-                  Preview signature
-                </DialogTrigger>
+                <DialogTrigger render={<Button>Preview signature</Button>} />
               )}
               <DialogContent finalFocus={completed ? heading : undefined}>
                 <DialogHeader>
