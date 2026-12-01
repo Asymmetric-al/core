@@ -203,6 +203,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/mission-control/automations`                       | Node.js (no `runtime` segment export) | Mission Control automations, admin client                               |
 | admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Mission Control task attention dashboard                                |
 | admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
+| admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
+| admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
+| admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
+| admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)              |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                      |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |

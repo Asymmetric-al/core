@@ -29,6 +29,7 @@ export interface DesignationFundInput {
   start_date: string | null;
   end_date: string | null;
   system_purpose?: string | null;
+  fund_kind?: string | null;
 }
 
 export interface DesignationAllocationInput {
@@ -65,6 +66,19 @@ export function deriveFundType(
 ): ContributionDesignationFundType {
   if (!fund) {
     return "general";
+  }
+  switch (fund.fund_kind) {
+    case "organization":
+    case "system":
+      return "general";
+    case "missionary":
+      return "missionary";
+    case "campaign":
+      return "campaign";
+    case "project":
+      return "project";
+    default:
+      break;
   }
   if (fund.missionary_id) {
     return "missionary";
