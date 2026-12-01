@@ -63,6 +63,33 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("asking for a reset link", () => {
+  it("shows the inbox step and lets the visitor correct the address before requesting again", async () => {
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+    const heading = await screen.findByRole("heading", {
+      name: "Check your email",
+    });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.getByRole("status").textContent).toContain("ada@example.com");
+    expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Request another link" }),
+    );
+    const email = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Email",
+    });
+    expect(document.activeElement).toBe(email);
+    expect(email.value).toBe("ada@example.com");
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    type("Email", "corrected@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "corrected@example.com",
+    );
+  });
+
   it("sends the link back to the host the page was opened on", async () => {
     render(<ForgotPasswordScreen />);
     type("Email", "  Ada@Example.com ");
@@ -114,9 +141,10 @@ describe("asking for a reset link", () => {
     expect((await screen.findByRole("status")).textContent).toBe(sent);
     expect(sent).toContain("ask for a new link in a few minutes");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByLabelText("Email").hasAttribute("aria-invalid")).toBe(
-      false,
-    );
+    expect(
+      screen.getByRole("heading", { name: "Check your email" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
   });
 
   it("gives a general message for any other refusal, without Auth's wording", async () => {
@@ -130,9 +158,15 @@ describe("asking for a reset link", () => {
     });
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    const send = screen.getByRole("button", { name: "Send reset link" });
+    send.focus();
+    fireEvent.click(send);
 
     const alert = await screen.findByRole("alert");
+    expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+    expect(screen.getByLabelText("Email").hasAttribute("aria-invalid")).toBe(
+      false,
+    );
     expect(alert.textContent).toBe(
       "The reset link couldn’t be sent. Try again in a moment.",
     );

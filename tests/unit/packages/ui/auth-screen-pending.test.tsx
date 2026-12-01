@@ -10,6 +10,7 @@ import {
 import { AuthApiError } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
 import {
@@ -74,6 +75,30 @@ afterEach(() => {
 });
 
 describe("auth form pending submissions", () => {
+  it("keeps registration labels attached to the visible fields after leaving sign-in", () => {
+    render(
+      <>
+        <div hidden>
+          <FullLoginCard
+            title="Sign in"
+            email=""
+            password=""
+            onEmailChange={vi.fn()}
+            onPasswordChange={vi.fn()}
+            onSubmit={vi.fn()}
+          />
+        </div>
+        <RegisterScreen appId="donor" enabled />
+      </>,
+    );
+    const form = screen
+      .getByRole("button", { name: "Create account" })
+      .closest("form")!;
+    for (const label of form.querySelectorAll("label")) {
+      expect(form.contains(label.control), label.textContent ?? "").toBe(true);
+    }
+  });
+
   it("with the switch on, registration makes no session in the browser: it asks Core, and the landing step that signs the person in marks the shared origin (N4 2b, ruling D4; base: the browser's sign-up marked it)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     try {
