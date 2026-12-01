@@ -3504,5 +3504,244 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(auditRow?.details?.reach).toBe("link_only");
     });
+
+    it("A7(b): withdraw_restricted_site_releases has no dead branches and every surviving WHEN clause and body branch is strictly necessary", async () => {
+      const fnDefRow = await scalar<string>(
+        "select pg_get_functiondef('private.withdraw_restricted_site_releases()'::regprocedure) as def",
+      );
+      const fnDef = fnDefRow!.def;
+      expect(fnDef).not.toContain("ministry_assignment_id");
+      expect(fnDef).not.toContain("public.funds");
+
+      const trigDefRow = await scalar<string>(
+        `select pg_get_triggerdef(oid) as def
+           from pg_trigger
+          where tgrelid = 'public.parties'::regclass
+            and tgname = 'parties_withdraw_site_releases'
+            and not tgisinternal`,
+      );
+      const trigDef = trigDefRow!.def;
+
+      const partyId = randomUUID();
+      const workerId = randomUUID();
+      const refSlug = `a7b-ref-${partyId.slice(0, 8)}`;
+      const textSlug = `a7b-text-${partyId.slice(0, 8)}`;
+      const linkSlug = `a7b-link-${partyId.slice(0, 8)}`;
+      const refDoc = randomUUID();
+      const textDoc = randomUUID();
+      const linkDoc = randomUUID();
+
+      await superSql(
+        `insert into public.parties (id, tenant_id, display_name, legal_name, security_level, do_not_publish)
+         values (${lit(partyId)}::uuid, ${lit(id.TA)}::uuid, 'Nadia Brooks', 'Nadia Brooks', 'standard', false);
+         insert into public.missionaries (id, tenant_id, party_id)
+         values (${lit(workerId)}::uuid, ${lit(id.TA)}::uuid, ${lit(partyId)}::uuid);`,
+      );
+
+      const pubOne = async (
+        docId: string,
+        slug: string,
+        opts: {
+          workers?: string[];
+          refPaths?: string[];
+          body: Record<string, unknown>;
+        },
+      ) => {
+        const verId = randomUUID();
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            subjectKind: "standard",
+            refWorkers: opts.workers ?? [],
+            pageRefPaths: opts.refPaths ?? [],
+            reach: "listed",
+            pageBody: opts.body,
+          }),
+        );
+        expect(req.ok, req.message).toBe(true);
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            refWorkers: opts.workers ?? [],
+            pageRefPaths: opts.refPaths ?? [],
+            pageBody: opts.body,
+            digest: sha256(`a7b-${docId}-${verId}`),
+          }),
+        );
+        expect(ful.ok, ful.message).toBe(true);
+      };
+
+      await pubOne(linkDoc, linkSlug, {
+        refPaths: [`/${refSlug}`],
+        body: {
+          title: "Regional Overview",
+          blocks: [
+            {
+              blockType: "callToAction",
+              buttonHref: `/${refSlug}`,
+              buttonLabel: "Meet the team",
+            },
+          ],
+        },
+      });
+      await pubOne(refDoc, refSlug, {
+        workers: [workerId],
+        body: { title: "Team Member Profile", blocks: [] },
+      });
+      await pubOne(textDoc, textSlug, {
+        body: { title: "Newsletter featuring Nadia Brooks", blocks: [] },
+      });
+
+      const tx = new pg.Client({ connectionString: ADMIN_URL! });
+      await tx.connect();
+      try {
+        await tx.query("begin");
+
+        const headStatus = async (docId: string) =>
+          (
+            await tx.query(
+              "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+              [id.TA, docId],
+            )
+          ).rows[0]?.status as string;
+
+        await tx.query("savepoint baseline");
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(refDoc)).toBe("withdrawn");
+        expect(await headStatus(textDoc)).toBe("withdrawn");
+        expect(await headStatus(linkDoc)).toBe("withdrawn");
+        await tx.query("rollback to savepoint baseline");
+
+        await tx.query("savepoint m_when_restricted");
+        await tx.query(
+          "drop trigger parties_withdraw_site_releases on public.parties",
+        );
+        await tx.query(
+          `create trigger parties_withdraw_site_releases
+             after update of security_level, do_not_publish on public.parties
+             for each row
+             when (
+               (new.security_level = 'high_risk' and old.security_level is distinct from 'high_risk')
+               or (new.do_not_publish is true and old.do_not_publish is not true)
+             )
+             execute function private.withdraw_restricted_site_releases()`,
+        );
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(refDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_when_restricted");
+
+        await tx.query("savepoint m_when_high_risk");
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        await tx.query(
+          "update public.site_release_heads set status = 'live', release_id = (select id from public.site_releases where tenant_id = $1 and doc_id = $2 order by published_at desc limit 1), path = $3 where tenant_id = $1 and doc_id = $2",
+          [id.TA, refDoc, `/${refSlug}`],
+        );
+        await tx.query(
+          "drop trigger parties_withdraw_site_releases on public.parties",
+        );
+        await tx.query(
+          `create trigger parties_withdraw_site_releases
+             after update of security_level, do_not_publish on public.parties
+             for each row
+             when (
+               (new.security_level = 'restricted' and old.security_level not in ('restricted', 'high_risk'))
+               or (new.do_not_publish is true and old.do_not_publish is not true)
+             )
+             execute function private.withdraw_restricted_site_releases()`,
+        );
+        await tx.query(
+          "update public.parties set security_level = 'high_risk' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(refDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_when_high_risk");
+
+        await tx.query("savepoint m_when_dnp");
+        await tx.query(
+          "drop trigger parties_withdraw_site_releases on public.parties",
+        );
+        await tx.query(
+          `create trigger parties_withdraw_site_releases
+             after update of security_level, do_not_publish on public.parties
+             for each row
+             when (
+               (new.security_level = 'restricted' and old.security_level not in ('restricted', 'high_risk'))
+               or (new.security_level = 'high_risk' and old.security_level is distinct from 'high_risk')
+             )
+             execute function private.withdraw_restricted_site_releases()`,
+        );
+        await tx.query(
+          "update public.parties set do_not_publish = true where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(refDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_when_dnp");
+
+        await tx.query("savepoint m_body_workers");
+        const fnNoWorkers = fnDef.replace(
+          "r.referenced_worker_ids && v_workers",
+          "false",
+        );
+        expect(fnNoWorkers).not.toBe(fnDef);
+        await tx.query(fnNoWorkers);
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(refDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_body_workers");
+
+        await tx.query("savepoint m_body_screened");
+        const fnNoScreened = fnDef.replace(
+          "pg_catalog.strpos(r.screened_text, ' ' || wn.name || ' ') > 0",
+          "false",
+        );
+        expect(fnNoScreened).not.toBe(fnDef);
+        await tx.query(fnNoScreened);
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(textDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_body_screened");
+
+        await tx.query("savepoint m_body_recursive");
+        const fnNoRecursive = fnDef.replace(
+          "w.path = ANY (r2.referenced_page_paths)",
+          "false",
+        );
+        expect(fnNoRecursive).not.toBe(fnDef);
+        await tx.query(fnNoRecursive);
+        await tx.query(
+          "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+          [id.TA, partyId],
+        );
+        expect(await headStatus(linkDoc)).toBe("live");
+        await tx.query("rollback to savepoint m_body_recursive");
+
+        expect(trigDef).toContain("parties_withdraw_site_releases");
+        await tx.query("rollback");
+      } finally {
+        await tx.query("rollback").catch(() => undefined);
+        await tx.end().catch(() => undefined);
+      }
+    });
   },
 );
