@@ -1,20 +1,17 @@
-import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { createClient } from "@asym/database/supabase/server";
 
 import { noStoreJson, providerUnavailable } from "./sign-in-answers";
-import { createRequestSessionClient } from "../shared/request-session-client";
 
 import type { User } from "@supabase/supabase-js";
 
-async function readProfile(request: Request, user: User): Promise<unknown> {
+type SessionClient = Awaited<ReturnType<typeof createClient>>;
+
+async function readProfile(
+  supabase: SessionClient,
+  user: User,
+): Promise<unknown> {
   try {
-    const context = await getAuthContext(request);
-    if (!context.isAuthenticated || context.userId !== user.id) return null;
-    const client = await createRequestSessionClient(
-      request,
-      requestScopeOf(context),
-    );
-    const { data, error } = await client
+    const { data, error } = await supabase
       .from("profiles")
       .select("*")
       .eq("user_id", user.id)
@@ -42,7 +39,7 @@ export async function GET(request: Request) {
     if (!withProfile) return noStoreJson({ user: user ?? null });
     return noStoreJson({
       user: user ?? null,
-      profile: user ? await readProfile(request, user) : null,
+      profile: user ? await readProfile(supabase, user) : null,
     });
   } catch {
     return noStoreJson(
