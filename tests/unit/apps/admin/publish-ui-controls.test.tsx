@@ -10,13 +10,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import SitesPage from "../../../apps/admin/app/(app)/settings/sites/page-client";
+import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
   QueryClient,
   QueryClientProvider,
-} from "../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import { DocumentPublishControls } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
-import { MediaContainButton } from "../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
 const mocks = vi.hoisted(() => ({
   capabilities: ["sites.manage", "safety.restrict_publication"] as string[],
@@ -300,6 +300,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const reachSection = await screen.findByRole("region", {
       name: "Default publication reach",
     });
+    await within(reachSection).findByText("Link only");
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
     expect(screen.getAllByRole("region", { name: "Sites" })).toHaveLength(1);
 
@@ -329,6 +330,48 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           }),
         }),
       ),
+    );
+  });
+
+  it("SitesPage hides Default publication reach and makes no default-reach GET without safety.restrict_publication", async () => {
+    mocks.capabilities = ["sites.manage"];
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mocks.ownApiFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/sites") {
+        return new Response(
+          JSON.stringify({
+            sites: [
+              {
+                id: SITE_ID,
+                name: "GiveHope",
+                is_default: true,
+                status: "active",
+                primary_domain: "givehope.localhost",
+              },
+            ],
+            brand: { display_name: "GiveHope" },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SitesPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("region", { name: "Sites" });
+    expect(
+      screen.queryByRole("region", { name: "Default publication reach" }),
+    ).toBeNull();
+    expect(mocks.ownApiFetch).not.toHaveBeenCalledWith(
+      "/api/admin/publication-reach-default",
+      expect.anything(),
     );
   });
 });

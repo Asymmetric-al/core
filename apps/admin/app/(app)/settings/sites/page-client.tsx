@@ -41,6 +41,11 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { Label } from "@asym/ui/components/shadcn/label";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   Table,
@@ -51,21 +56,26 @@ import {
   TableHeader,
   TableRow,
 } from "@asym/ui/components/shadcn/table";
+import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  PUBLICATION_REACH_DEFAULT_QUERY_KEY,
   SITE_SETTINGS_QUERY_KEY,
   SiteSettingsError,
   createSite,
   errorText,
   isInvalidNameError,
   isNoAccessError,
+  loadPublicationReachDefault,
   loadSiteSettings,
   setDonorAccountName,
+  setPublicationReachDefault,
   setSiteStatus,
   stripNameEdges,
+  type PublicationReachValue,
   type SiteSummary,
 } from "./site-settings-api";
 
@@ -595,7 +605,163 @@ function SitesSection({
   );
 }
 
-function SiteSettingsScreen() {
+function DefaultPublicationReachSection() {
+  const queryClient = useQueryClient();
+  const headingId = useId();
+  const listedId = useId();
+  const linkOnlyId = useId();
+  const reasonId = useId();
+  const reasonErrorId = useId();
+
+  const reachQuery = useQuery({
+    queryKey: PUBLICATION_REACH_DEFAULT_QUERY_KEY,
+    queryFn: ({ signal }) => loadPublicationReachDefault(signal),
+    retry: false,
+  });
+
+  const [selected, setSelected] = useState<PublicationReachValue | null>(null);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const effectiveReach = selected ?? reachQuery.data?.defaultReach ?? "";
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) return;
+    if (effectiveReach !== "listed" && effectiveReach !== "link_only") {
+      setSubmitError("Choose Listed or Link only before updating.");
+      return;
+    }
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      setReasonError("Enter a reason for setting the default reach.");
+      return;
+    }
+    setPending(true);
+    setReasonError(null);
+    setSubmitError(null);
+    try {
+      const saved = await setPublicationReachDefault(
+        effectiveReach,
+        trimmedReason,
+      );
+      setSelected(saved.defaultReach);
+      setReason("");
+      await queryClient.invalidateQueries({
+        queryKey: PUBLICATION_REACH_DEFAULT_QUERY_KEY,
+      });
+      toast.success(
+        `Default publication reach set to ${saved.defaultReach === "listed" ? "Listed" : "Link only"}.`,
+      );
+    } catch (caught) {
+      setSubmitError(errorText(caught));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id={headingId} className="text-base font-semibold">
+          Default publication reach
+        </h2>
+        {reachQuery.data?.defaultReach ? (
+          <Badge variant="secondary">
+            {reachQuery.data.defaultReach === "listed" ? "Listed" : "Link only"}
+          </Badge>
+        ) : reachQuery.isSuccess ? (
+          <Badge variant="outline">Not set</Badge>
+        ) : null}
+      </div>
+      <p className="max-w-xl text-sm text-muted-foreground">
+        Applied when a publisher publishes without choosing a visibility reach.
+        Restricted workers cannot be listed regardless of default.
+      </p>
+      <form
+        noValidate
+        onSubmit={(event) => void handleSubmit(event)}
+        className="flex max-w-xl flex-col gap-4"
+      >
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">Reach option</legend>
+          <RadioGroup
+            value={effectiveReach}
+            onValueChange={(value) => {
+              if (value === "listed" || value === "link_only") {
+                setSelected(value);
+                setSubmitError(null);
+              }
+            }}
+          >
+            <div className="flex items-start gap-2">
+              <RadioGroupItem
+                id={listedId}
+                value="listed"
+                disabled={pending || reachQuery.isPending}
+              />
+              <Label htmlFor={listedId}>
+                Listed — visible on the site and search
+              </Label>
+            </div>
+            <div className="flex items-start gap-2">
+              <RadioGroupItem
+                id={linkOnlyId}
+                value="link_only"
+                disabled={pending || reachQuery.isPending}
+              />
+              <Label htmlFor={linkOnlyId}>
+                Link only — accessible only by direct link
+              </Label>
+            </div>
+          </RadioGroup>
+        </fieldset>
+        <Field data-invalid={reasonError ? true : undefined}>
+          <FieldLabel htmlFor={reasonId}>Reason</FieldLabel>
+          <Textarea
+            id={reasonId}
+            value={reason}
+            maxLength={500}
+            disabled={pending || reachQuery.isPending}
+            aria-invalid={reasonError ? true : undefined}
+            aria-describedby={reasonError ? reasonErrorId : undefined}
+            onChange={(event) => {
+              setReason(event.target.value);
+              if (reasonError) setReasonError(null);
+            }}
+          />
+          <FieldDescription>
+            Recorded in the organization audit log. Up to 500 characters.
+          </FieldDescription>
+          {reasonError ? (
+            <FieldError id={reasonErrorId}>{reasonError}</FieldError>
+          ) : null}
+        </Field>
+        {submitError ? (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{submitError}</AlertDescription>
+          </Alert>
+        ) : null}
+        <div>
+          <Button
+            type="submit"
+            disabled={pending || reachQuery.isPending || !effectiveReach}
+          >
+            Set default reach
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function SiteSettingsScreen({
+  canSetDefaultReach,
+}: {
+  canSetDefaultReach: boolean;
+}) {
   const queryClient = useQueryClient();
   const settings = useQuery({
     queryKey: SITE_SETTINGS_QUERY_KEY,
@@ -639,6 +805,7 @@ function SiteSettingsScreen() {
           onSettled={refresh}
         />
         <SitesSection sites={settings.data.sites} onSettled={refresh} />
+        {canSetDefaultReach ? <DefaultPublicationReachSection /> : null}
       </div>
     );
   }
@@ -653,5 +820,9 @@ function SiteSettingsScreen() {
 export default function SitesPage() {
   const { capabilities = [] } = useMC();
   if (!capabilities.includes("sites.manage")) return <SitesNoAccess />;
-  return <SiteSettingsScreen />;
+  return (
+    <SiteSettingsScreen
+      canSetDefaultReach={capabilities.includes("safety.restrict_publication")}
+    />
+  );
 }

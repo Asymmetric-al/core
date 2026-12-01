@@ -1,7 +1,14 @@
 export type UploadStatus = "failed" | "idle" | "uploading";
 
+export type CoreReleaseHeadState = {
+  status: "live" | "withdrawn";
+  reach?: "listed" | "link_only" | null;
+  sourceVersionId?: string | null;
+};
+
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
+  coreHead?: CoreReleaseHeadState | null;
   documentId: string | null;
   documentIsLocked: boolean;
   hasDrafts: boolean;
@@ -29,6 +36,7 @@ type NativeDocumentStateItem = NativeDocumentPrimaryState & {
 };
 
 type NativeDocumentStateItemsInput = NativeDocumentPrimaryStateInput & {
+  currentVersionId?: string | null;
   hasPublishedDoc: boolean;
   previewSupported: boolean;
   previewURL: string | null;
@@ -137,15 +145,15 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
-  if (input.status === "published") {
+  if (input.coreHead?.status === "live") {
     return {
-      description: "This document has a published version.",
+      description: "This document has a live release on the site.",
       label: "Published",
       tone: "success",
     };
   }
 
-  if (input.status === "draft") {
+  if (input.hasDrafts) {
     return {
       description: "The latest saved version is a draft.",
       label: "Draft saved",
@@ -189,7 +197,7 @@ export function glanceNativeDocumentStateItems(
 function resolvePublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
-  if (!input.hasDrafts) {
+  if (!input.hasDrafts && input.coreHead === undefined) {
     return {
       description: "This collection saves without draft or publish versions.",
       label: "Direct save",
@@ -197,10 +205,28 @@ function resolvePublicationState(
     };
   }
 
-  // Who can see it, not the status again: public reads (the organization's
-  // site) get only published versions (`publishedPublicReadAccess`); drafts
-  // stay with signed-in editors.
-  if (input.status === "published") {
+  if (input.coreHead?.status === "live") {
+    const hasNewerDraft =
+      input.hasDrafts &&
+      Boolean(input.currentVersionId) &&
+      Boolean(input.coreHead.sourceVersionId) &&
+      input.currentVersionId !== input.coreHead.sourceVersionId;
+    if (hasNewerDraft) {
+      return {
+        description:
+          "The site can show the last published version. Publish to share these changes.",
+        label: "Older version public",
+        tone: "warning",
+      };
+    }
+    if (input.coreHead.reach === "link_only") {
+      return {
+        description:
+          "People with the link can open this published version. It is hidden from listings and search.",
+        label: "Shared by link",
+        tone: "success",
+      };
+    }
     return {
       description:
         "The organization's site can show this version. Only editors see drafts.",
@@ -209,21 +235,12 @@ function resolvePublicationState(
     };
   }
 
-  if (input.hasPublishedDoc && input.unpublishedVersionCount > 0) {
+  if (input.coreHead?.status === "withdrawn") {
     return {
       description:
-        "The site can show the last published version. Publish to share these changes.",
-      label: "Older version public",
-      tone: "warning",
-    };
-  }
-
-  if (input.hasPublishedDoc) {
-    return {
-      description:
-        "The organization's site can show the published version. Only editors see drafts.",
-      label: "Public",
-      tone: "success",
+        "This document was withdrawn from the site. Publish again to make it live.",
+      label: "Withdrawn",
+      tone: "info",
     };
   }
 

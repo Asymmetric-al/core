@@ -29,10 +29,12 @@ import {
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
-import { Trash2, Upload } from "lucide-react";
+import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { ShieldAlert, Trash2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 
 import {
+  containMediaFile,
   deleteMediaFile,
   mediaAddress,
   mediaDetailsErrors,
@@ -357,5 +359,124 @@ export function MediaDeleteButton({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+export function MediaContainButton({
+  id,
+  label,
+  onContained,
+}: {
+  id: string;
+  label: string;
+  onContained: () => void;
+}) {
+  const reasonId = useId();
+  const reasonErrorId = useId();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const reset = () => {
+    setReason("");
+    setReasonError(null);
+    setFailure(null);
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setReasonError("Enter a reason for containing this image.");
+      return;
+    }
+    setBusy(true);
+    setReasonError(null);
+    setFailure(null);
+    const outcome = await containMediaFile(id, trimmed).catch(() => ({
+      ok: false as const,
+      message: "Containment stopped before it could be confirmed. Try again.",
+    }));
+    setBusy(false);
+    if (outcome.ok) {
+      reset();
+      setOpen(false);
+      onContained();
+      return;
+    }
+    setFailure(outcome.message);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        if (!next) reset();
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button variant="outline" size="sm">
+            <ShieldAlert aria-hidden="true" />
+            Contain image
+          </Button>
+        }
+      />
+      <DialogContent>
+        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+          <DialogHeader>
+            <DialogTitle>Contain this image?</DialogTitle>
+            <DialogDescription>
+              “{label}” immediately stops serving to signed-in and public
+              viewers. Published pages that reference it remain live without
+              this image.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={reasonId}>Reason</Label>
+            <Textarea
+              id={reasonId}
+              value={reason}
+              maxLength={500}
+              disabled={busy}
+              aria-invalid={reasonError ? true : undefined}
+              aria-describedby={reasonError ? reasonErrorId : undefined}
+              onChange={(event) => {
+                setReason(event.target.value);
+                if (reasonError) setReasonError(null);
+              }}
+            />
+            {reasonError ? (
+              <p id={reasonErrorId} className="text-sm text-destructive">
+                {reasonError}
+              </p>
+            ) : null}
+          </div>
+          {failure ? (
+            <Alert variant="destructive">
+              <AlertTitle>Image containment could not finish</AlertTitle>
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          ) : null}
+          <DialogFooter>
+            <DialogClose
+              disabled={busy}
+              render={<Button type="button" variant="outline" />}
+            >
+              Cancel
+            </DialogClose>
+            <Button type="submit" variant="destructive" disabled={busy}>
+              {busy ? <Spinner aria-hidden="true" /> : null}
+              {busy ? "Containing…" : "Contain now"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

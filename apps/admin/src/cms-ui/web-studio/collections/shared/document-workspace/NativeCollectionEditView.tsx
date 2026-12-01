@@ -55,6 +55,8 @@ import {
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
+import { DocumentPublishControls } from "./publish-controls";
+import { useDocumentReleaseHead } from "./use-document-release-head";
 import { usePublishedPageURL } from "./use-published-page-url";
 import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/preview-url";
 import { mediaAddress } from "../../../media/media-upload";
@@ -744,13 +746,20 @@ export function NativeCollectionEditView({
     useState<HTMLDivElement | null>(null);
   const [stripStateTarget, setStripStateTarget] =
     useState<HTMLDivElement | null>(null);
+  const [publishTarget, setPublishTarget] = useState<HTMLSpanElement | null>(
+    null,
+  );
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
   );
   usePopupTriggerRoles(payloadEditRoot);
   const documentId = documentIdFromData(data);
   const previewSupported = studioConfig.previewMode !== "none";
-  const publicPreviewURL = usePublishedPageURL(studioConfig);
+  const releaseHead = useDocumentReleaseHead(studioConfig);
+  const publicPreviewURL = usePublishedPageURL(
+    studioConfig,
+    releaseHead.data?.head,
+  );
   const model = resolveNativeCollectionEditModel({
     collectionSlug,
     data: data as Record<string, unknown> | null | undefined,
@@ -801,6 +810,7 @@ export function NativeCollectionEditView({
           <NativeCollectionEditHeader
             actions={
               <>
+                <span ref={setPublishTarget} className="contents" />
                 {documentActions}
                 <NativeCollectionEditActions
                   apiHref={model.apiHref}
@@ -887,6 +897,8 @@ export function NativeCollectionEditView({
                   <NativeDocumentFormBridge
                     model={model}
                     previewSupported={previewSupported}
+                    publishTarget={publishTarget}
+                    releaseHead={releaseHead}
                     stateTarget={stateTarget}
                     statusTarget={statusTarget}
                     stripCompactTarget={stripCompactTarget}
@@ -937,6 +949,8 @@ export function NativeCollectionEditView({
 function NativeDocumentFormBridge({
   model,
   previewSupported,
+  publishTarget,
+  releaseHead,
   stateTarget,
   statusTarget,
   stripCompactTarget,
@@ -945,6 +959,8 @@ function NativeDocumentFormBridge({
 }: {
   model: NativeCollectionEditModel;
   previewSupported: boolean;
+  publishTarget: HTMLSpanElement | null;
+  releaseHead: ReturnType<typeof useDocumentReleaseHead>;
   stateTarget: HTMLDivElement | null;
   statusTarget: HTMLSpanElement | null;
   stripCompactTarget: HTMLDivElement | null;
@@ -969,8 +985,14 @@ function NativeDocumentFormBridge({
   const modified = useFormModified();
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
+  const coreHead =
+    studioConfig.slug === "pages" || studioConfig.slug === "navigation"
+      ? (releaseHead.data?.head ?? null)
+      : undefined;
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
+    coreHead,
+    currentVersionId: releaseHead.data?.latestVersionId ?? null,
     documentId: documentIdFromData(data),
     documentIsLocked: isLockedByAnotherEditor({
       currentEditor,
@@ -992,9 +1014,38 @@ function NativeDocumentFormBridge({
     uploadStatus,
   });
   const primary = stateItems[0];
+  const publishDocKind = releaseHead.docKind;
+  const publishDocId = releaseHead.documentId;
+  const publishSiteId = releaseHead.siteId;
+  const publishHeadData = releaseHead.data;
+  const navigationUpdatedAt =
+    typeof data?.updatedAt === "string" ? data.updatedAt : null;
 
   return (
     <>
+      {publishTarget &&
+      publishDocKind &&
+      publishDocId &&
+      publishSiteId &&
+      publishHeadData?.canPublish
+        ? createPortal(
+            <DocumentPublishControls
+              apiRoute={releaseHead.apiRoute}
+              docKind={publishDocKind}
+              docId={publishDocId}
+              siteId={publishSiteId}
+              locale={releaseHead.locale}
+              latestVersionId={publishHeadData.latestVersionId}
+              navigationUpdatedAt={navigationUpdatedAt}
+              modified={modified}
+              headState={publishHeadData}
+              onChanged={() => {
+                void releaseHead.refetch();
+              }}
+            />,
+            publishTarget,
+          )
+        : null}
       {statusTarget && primary
         ? createPortal(
             <Badge variant={STATE_BADGE_VARIANT[primary.tone]}>
