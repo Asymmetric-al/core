@@ -1,5 +1,5 @@
 import { requestScopeOf } from "@asym/auth/context";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { adminPOST } from "../../../../../packages/api/src/upload/editor-image";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -18,7 +18,10 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
-  () => ({ createRequestSessionClient: h.client }),
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.client,
+  }),
 );
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -66,15 +69,21 @@ beforeEach(() => {
   h.upload.mockResolvedValue({ data: {}, error: null });
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2a", () => {
   it.each([
     [
-      "no public config (D-18, AL-2671 N6 PR 1: the request's session client fails, so a generic 500)",
-      () => (
-        h.client.mockRejectedValue(new Error("Supabase client misconfigured")),
-        req()
-      ),
-      500,
+      "no session, neither a bearer nor the session cookie (D-18, AL-2671 N6 PR 1: the cookie session counts too)",
+      () => req({}, null),
+      401,
+    ],
+    [
+      "no public config",
+      () => (vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ""), req()),
+      503,
     ],
     [
       "unresolved session",

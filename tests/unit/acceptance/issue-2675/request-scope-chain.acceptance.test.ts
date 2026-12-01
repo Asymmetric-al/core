@@ -20,6 +20,10 @@ import {
  * The person is a signed fixture identity, as the end-to-end suites sign
  * them in, with an administrator row in each fixture tenant. Only the
  * service-key client, the audit log and the Supabase network are stand-ins.
+
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
+ * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 
 vi.mock("next/headers", () => ({
@@ -288,7 +292,7 @@ describe("Eve governance operator route", () => {
         method: "PATCH",
         headers: {
           ...scopeHeaders,
-          cookie: `${identity}; sb-project-auth-token=session`,
+          cookie: `${identity}; sb-example-auth-token=session`,
           "x-asym-role-class": "staff",
         },
       }),

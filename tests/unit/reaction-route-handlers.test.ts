@@ -236,7 +236,7 @@ describe("donor reaction route handlers", () => {
   });
 
   it.each(mutationCases)(
-    "$label uses the admin RPC after auth and tenant validation, and revalidates only the post's own tag (AL-2680: the tenant's posts tag is gone, since a feed is read per request and no server cache holds it)",
+    "$label uses the admin RPC after auth and tenant validation, and revalidates only the post's own tag (AL-2680: the tenant's posts tag is gone, since a feed is read per request and no server cache holds it; AL-2671 N6 PR 1, D-18: the client names its cookie from the request's own address)",
     async ({ handler, rpcName }) => {
       const requestClient = mockRequestClient();
       const adminRpc = mockAdminRpc({
@@ -253,10 +253,13 @@ describe("donor reaction route handlers", () => {
       expect(response.status).toBe(200);
       expect(getAuthContextMock).toHaveBeenCalledOnce();
       // The post lookup runs on the caller's token with the resolved scope.
-      expect(createClientMock).toHaveBeenCalledWith({
-        tenantId: TENANT_ID,
-        assignmentId: DONOR_ASSIGNMENT_ID,
-      });
+      expect(createClientMock).toHaveBeenCalledWith(
+        { tenantId: TENANT_ID, assignmentId: DONOR_ASSIGNMENT_ID },
+        {},
+        expect.objectContaining({
+          name: expect.stringMatching(/^(?:__Host-)?sb-[^.]+-auth-token$/),
+        }),
+      );
       expect(requestClient.from.mock.calls).toEqual([["posts"]]);
       expect(requestClient.postLookup.eq).toHaveBeenNthCalledWith(
         1,

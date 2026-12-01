@@ -6,6 +6,14 @@
  * and createBearerSupabaseClient are mocked; storage is a recorder.
  * Mutants: M13 (client text in key / upsert) c12 success cases, M14 c12
  * type/size cases, M22 criterion 23.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 3): no page script holds a session token,
+ * so the route acts as the request's own session, a bearer or the HttpOnly
+ * session cookie, through `createRequestSessionClient`, the seam mocked here
+ * in place of createBearerSupabaseClient. Criterion 12's first case refuses a
+ * request that carries no session at all, as strictly as it refused one with
+ * no bearer; a stored image checks the client is made for the request itself
+ * under its resolved scope, where it checked the token.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,6 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BUCKET, DEMO } from "./harness";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+
+import { requestScopeOf } from "@asym/auth/context";
 
 import type * as AuthModule from "@asym/auth/context";
 
@@ -27,8 +37,14 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
-  createBearerSupabaseClient: h.client,
 }));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.client,
+  }),
+);
 
 const MOUNTS = ["admin"] as const;
 type Mount = (typeof MOUNTS)[number];
@@ -158,7 +174,8 @@ async function stored(
   expect(body.path).toMatch(
     new RegExp(`^editor/${tenant}/${USER}/${UUID}\\.${ext}$`),
   );
-  expect(h.client).toHaveBeenCalledWith(TOKEN);
+  const ctx = (await h.auth.mock.results[0]!.value) as AuthModule.AuthContext;
+  expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
   expect(h.from.mock.calls.map(([b]) => b)).toEqual([BUCKET]);
   expect(h.upload).toHaveBeenCalledTimes(1);
   expect(h.upload).toHaveBeenCalledWith(
@@ -175,7 +192,7 @@ async function stored(
 beforeEach(() => {
   vi.resetAllMocks();
   h.auth.mockImplementation(async () => ctxFor("staff"));
-  h.client.mockReturnValue({ storage: { from: h.from } });
+  h.client.mockResolvedValue({ storage: { from: h.from } });
   h.from.mockReturnValue({ upload: h.upload, getPublicUrl: h.publicUrl });
   h.upload.mockImplementation(async (path: string) => ({
     data: { path },
@@ -194,7 +211,7 @@ afterEach(() => {
 });
 
 describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
-  it("#2407a criterion 12: no bearer returns 401 before auth or client lookup", async () => {
+  it("#2407a criterion 12: a request with no session, neither a bearer nor the session cookie, returns 401 before auth or client lookup", async () => {
     await rejected(mount, request({ token: null }), 401);
     expect(h.auth).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
@@ -212,7 +229,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
-    h.client.mockReturnValue(null);
+    h.client.mockResolvedValue(null);
     await rejected(mount, request(), 503);
   });
   it.each([null, "avatars", "editor", "../feed", "FEED", "feed"])(

@@ -2,11 +2,20 @@
  * #2308 spec r1 §4 C1–C10; Samson approval comment 6420148722.
  * Owned by Acceptance. Builder must not edit these tests to satisfy the feature.
  * Fake auth/client boundary only: no live Storage/Auth and no realstack file.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 3): no page script holds a session token,
+ * so the route acts as the request's own session, a bearer or the HttpOnly
+ * session cookie, through `createRequestSessionClient`. The fake client
+ * boundary moves there; C1 refuses a request that carries no session at all,
+ * as strictly as it refused one with no bearer; C3 checks the client is made
+ * for the request itself under its resolved scope, where it checked the token.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { requestScopeOf } from "@asym/auth/context";
 
 import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
@@ -22,8 +31,14 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
-  createBearerSupabaseClient: h.client,
 }));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.client,
+  }),
+);
 
 const handler = fileURLToPath(
   new URL("../../../../packages/api/src/upload/image.ts", import.meta.url),
@@ -106,7 +121,7 @@ async function stored(req: Request, purpose = "avatars", ext = "webp") {
       "i",
     ),
   );
-  expect(h.client).toHaveBeenCalledWith(TOKEN);
+  expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(context));
   expect(h.from).toHaveBeenCalledWith("profiles");
   expect(h.from.mock.calls.every(([bucket]) => bucket === "profiles")).toBe(
     true,
@@ -138,7 +153,7 @@ beforeEach(() => {
     isAuthenticated: true,
   };
   h.auth.mockImplementation(async () => context);
-  h.client.mockReturnValue({ storage: { from: h.from } });
+  h.client.mockResolvedValue({ storage: { from: h.from } });
   h.from.mockReturnValue({
     upload: h.upload,
     getPublicUrl: h.publicUrl,
@@ -162,7 +177,7 @@ afterEach(() => {
 
 describe("#2308 missionary avatar and cover uploads (A)", () => {
   it.each(["", "asym_e2e_auth_missionary=fake-signed-session"])(
-    "C1: missing bearer returns 401 before auth/client lookup, cookie=%s",
+    "C1: a request with no session, neither a bearer nor the session cookie, returns 401 before auth/client lookup, cookie=%s",
     async (cookie) => {
       await rejected(request({ token: null, cookie }), 401);
       expect(h.auth).not.toHaveBeenCalled();
@@ -283,7 +298,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
         part === "key" ? "" : "test-anon",
       );
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
-      h.client.mockReturnValue(null);
+      h.client.mockResolvedValue(null);
       await rejected(request(), 503);
     },
   );

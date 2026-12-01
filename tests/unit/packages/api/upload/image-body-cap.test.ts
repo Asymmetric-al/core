@@ -16,7 +16,10 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
-  () => ({ createRequestSessionClient: h.client }),
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.client,
+  }),
 );
 
 import {

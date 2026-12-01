@@ -3,13 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
-/**
- * AL-2671 N6 PR 1, invariant 3: no page script holds a session token, so
- * the two upload routes authenticate the request's own session, cookie or
- * bearer, through `createRequestSessionClient`, and the browser sends no
- * `Authorization` header.
- */
-
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const SCOPE = { tenantId: TENANT, assignmentId: "a-1" };
@@ -28,9 +21,13 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   createBearerSupabaseClient: h.bearer,
   requestScopeOf: () => SCOPE,
 }));
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: h.session,
-}));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.session,
+  }),
+);
 
 import { adminPOST } from "../../../../packages/api/src/upload/editor-image";
 import { POST } from "../../../../packages/api/src/upload/image";
