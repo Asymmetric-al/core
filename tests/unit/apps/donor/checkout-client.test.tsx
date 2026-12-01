@@ -3258,9 +3258,11 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
       },
     });
     await screen.findByText("Your card number is incomplete.");
-    for (const control of controls)
-      expect(inert(control), control.id).toBe(false);
-    expect(root.getAttribute("aria-busy")).not.toBe("true");
+    await waitFor(() => {
+      for (const control of controls)
+        expect(inert(control), control.id).toBe(false);
+      expect(root.getAttribute("aria-busy")).not.toBe("true");
+    });
     expect(document.activeElement).toBe(giveButton());
   });
 
