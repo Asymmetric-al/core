@@ -1085,11 +1085,14 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA],
       );
 
-      const stillLive = await rows(
+      const stillLive = await rows<{ doc_id: string; status: string }>(
         "select doc_id, status from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3) order by doc_id",
         [id.TA, workerPageDoc, restrictedPageDoc],
       );
-      expect(stillLive.every((r) => r.status === "live")).toBe(true);
+      const expectedLiveIds = [workerPageDoc, restrictedPageDoc].sort();
+      expect(stillLive).toEqual(
+        expectedLiveIds.map((doc_id) => ({ doc_id, status: "live" })),
+      );
 
       await db.query(
         "update public.tenants set status = 'active' where id = $1",
@@ -1285,6 +1288,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("projects missionary and fund starter subjects using worker_published_name, refusing do_not_publish and masking restricted funds", async () => {
+      const ensureAlias = await runAs(
+        admin,
+        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(partyRestricted)}, null, 'Cedar Updated', null, 'Projection alias setup')`,
+      );
+      expect(ensureAlias.ok, ensureAlias.message).toBe(true);
+
       const restrictedMissionary = await runAs(
         dev,
         `select * from public.web_studio_missionary_subject(${lit(id.TA)}, ${lit(workerRestricted)})`,
@@ -2038,47 +2047,41 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toBe(true);
 
-      expect(
-        (
-          await runAs(
-            dev,
-            `select * from public.resolve_staff_media_access(${lit(r6Ready)}::uuid)`,
-          )
-        ).rows,
-      ).toHaveLength(1);
-      expect(
-        (
-          await runAs(
-            dev,
-            `select * from public.resolve_staff_media_access(${lit(r6Contained)}::uuid)`,
-          )
-        ).rows,
-      ).toHaveLength(0);
+      const staffReadyRes = await runAs(
+        dev,
+        `select * from public.resolve_staff_media_access(${lit(r6Ready)}::uuid)`,
+      );
+      expect(staffReadyRes.ok, staffReadyRes.message).toBe(true);
+      expect(staffReadyRes.rows).toHaveLength(1);
+
+      const staffContainedRes = await runAs(
+        dev,
+        `select * from public.resolve_staff_media_access(${lit(r6Contained)}::uuid)`,
+      );
+      expect(staffContainedRes.ok, staffContainedRes.message).toBe(true);
+      expect(staffContainedRes.rows).toHaveLength(0);
+
       for (const caller of [dev, missionaryA, donorA]) {
-        expect(
-          (
-            await runAs(
-              caller,
-              `select * from public.resolve_signed_in_media_tenant(${lit(r6Contained)}::uuid)`,
-            )
-          ).rows,
-        ).toHaveLength(0);
-        expect(
-          (
-            await runAs(
-              caller,
-              `select * from public.resolve_signed_in_media_tenant(${lit(r6MinistryContained)}::uuid)`,
-            )
-          ).rows,
-        ).toHaveLength(0);
-        expect(
-          (
-            await runAs(
-              caller,
-              `select public.resolve_signed_in_media_access(${lit(r6MinistryContained)}::uuid) as readable`,
-            )
-          ).row?.readable,
-        ).toBe(false);
+        const tenantContainedRes = await runAs(
+          caller,
+          `select * from public.resolve_signed_in_media_tenant(${lit(r6Contained)}::uuid)`,
+        );
+        expect(tenantContainedRes.ok, tenantContainedRes.message).toBe(true);
+        expect(tenantContainedRes.rows).toHaveLength(0);
+
+        const tenantMinistryRes = await runAs(
+          caller,
+          `select * from public.resolve_signed_in_media_tenant(${lit(r6MinistryContained)}::uuid)`,
+        );
+        expect(tenantMinistryRes.ok, tenantMinistryRes.message).toBe(true);
+        expect(tenantMinistryRes.rows).toHaveLength(0);
+
+        const accessMinistryRes = await runAs(
+          caller,
+          `select public.resolve_signed_in_media_access(${lit(r6MinistryContained)}::uuid) as readable`,
+        );
+        expect(accessMinistryRes.ok, accessMinistryRes.message).toBe(true);
+        expect(accessMinistryRes.row?.readable).toBe(false);
       }
 
       const staffList = await runAs(
@@ -2226,6 +2229,7 @@ describe.skipIf(!ADMIN_URL)(
           pageVersion: pageVer,
           pageSlug: "r6-contained-img",
           subjectKind: "standard",
+          reach: "listed",
         }),
       );
       expect(pubReq.ok, pubReq.message).toBe(true);

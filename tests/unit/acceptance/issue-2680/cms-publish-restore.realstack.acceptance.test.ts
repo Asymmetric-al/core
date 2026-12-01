@@ -245,17 +245,19 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     });
 
     it("#2839 #2: restoring a published version restores as draft while published version and Core release stay unchanged", async () => {
+      const pageSlug = `restore-draft-${randomUUID().slice(0, 8)}`;
       const page = await s.service.serviceCreate(s.payload as never, {
         collection: "pages",
         data: {
           tenant: A,
           site: SITE_A,
           title: "Published Title",
-          slug: `restore-draft-${randomUUID().slice(0, 8)}`,
+          slug: pageSlug,
           _status: "published",
         },
         draft: false,
       });
+      s.created.push(["pages", page.id]);
 
       const publishedVersions = await s.admin.query(
         "select id, version__status from cms._pages_v where parent_id = $1 and version__status = 'published'",
@@ -263,6 +265,29 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
       expect(publishedVersions.rows).toHaveLength(1);
       const publishedVersionId = publishedVersions.rows[0].id as string;
+
+      await publishRealHead({
+        sessionToken: "pub-a",
+        tenantId: A,
+        siteId: SITE_A,
+        page: {
+          docId: page.id,
+          versionId: publishedVersionId,
+          slug: pageSlug,
+        },
+      });
+      const headBefore = (
+        await s.admin.query(
+          "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
+          [A, SITE_A, page.id],
+        )
+      ).rows[0] as {
+        status: string;
+        release_id: string;
+        head_revision: string | number;
+      };
+      expect(headBefore.status).toBe("live");
+      expect(headBefore.release_id).toBeTruthy();
 
       await s.payload.update({
         collection: "pages",
@@ -308,10 +333,17 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(latestVersion.rows[0].version__status).toBe("draft");
       expect(latestVersion.rows[0].version_title).toBe("Published Title");
 
-      await s.service.serviceDelete(s.payload as never, {
-        collection: "pages",
-        id: page.id,
-      });
+      const headAfter = (
+        await s.admin.query(
+          "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
+          [A, SITE_A, page.id],
+        )
+      ).rows[0] as {
+        status: string;
+        release_id: string;
+        head_revision: string | number;
+      };
+      expect(headAfter).toEqual(headBefore);
     });
 
     it("R4: enforces live-head delete refusal via real site_release_heads RLS across publisher of A, non-publisher of A, and staff of B", async () => {

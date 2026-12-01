@@ -158,6 +158,16 @@ export function createRealPgSupabaseClient(
             return res.rows as Record<string, unknown>[];
           });
           if (singleMode === "maybeSingle") {
+            if (rows.length > 1) {
+              return {
+                data: null,
+                error: {
+                  code: "PGRST116",
+                  message:
+                    "JSON object requested, multiple (or no) rows returned",
+                },
+              };
+            }
             return { data: rows[0] ?? null, error: null };
           }
           return { data: rows, error: null };
