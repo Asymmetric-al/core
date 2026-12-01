@@ -240,4 +240,70 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     ).toBeNull();
     expect(view.queryByText(/status: active/i)).toBeNull();
   });
+
+  it("B3: keeps the action result alert visible after the reload that follows Check proofs", async () => {
+    let getCount = 0;
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        getCount += 1;
+        return jsonResponse({
+          onboarding_enabled: true,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [],
+          attempts: [],
+          domains: [
+            {
+              host: "first.hope-missions.org",
+              generation: 51,
+              site_id: SITE_A,
+              surfaces: ["website", "donor_account", "staff", "missionary"],
+              expected_project: "donor",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_A,
+              pointing: { visible: true, records: [] },
+              reviewUrl: null,
+            },
+          ],
+        });
+      }
+      if (init?.method === "POST" && url === "/api/operator/domains/check") {
+        return jsonResponse({
+          ok: false,
+          code: "HTTPS_PROOF_MISSING",
+          message:
+            "HTTPS certificate and front routing probe did not verify yet.",
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByRole("button", { name: /check proofs/i });
+
+    fireEvent.click(view.getByRole("button", { name: /check proofs/i }));
+
+    await waitFor(() => {
+      expect(getCount).toBe(2);
+    });
+    expect(
+      view.getByText(
+        "HTTPS certificate and front routing probe did not verify yet.",
+      ),
+    ).toBeTruthy();
+  });
 });
