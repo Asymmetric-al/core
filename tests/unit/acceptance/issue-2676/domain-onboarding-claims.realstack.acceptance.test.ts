@@ -2074,5 +2074,138 @@ describe.skipIf(!ADMIN_URL)(
           ).toBeNull();
         }
       }));
+
+    it("A6: failed observations are recorded, invalidate earlier passing proofs, and record_domain_check writes one check atomically", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A6 open')",
+          [id.TA],
+        );
+        const host = `a6-atomic-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const started = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          true,
+        );
+        expect(started.code, started.message).toBeNull();
+        const attemptId = (
+          started.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const claimed = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptId}', null, '{"matched":true}'::jsonb) as result`,
+          true,
+        );
+        expect(claimed.code, claimed.message).toBeNull();
+        const gen = (
+          claimed.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+
+        const attached = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TA}','${host}','A6 attach') as result`,
+          true,
+        );
+        expect(attached.code, attached.message).toBeNull();
+
+        await db.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [id.TA],
+        );
+
+        const passBatch = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+          true,
+        );
+        expect(passBatch.code, passBatch.message).toBeNull();
+
+        const beforeBadBatch = await db.query(
+          "select count(*)::int as c from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 and generation = $3",
+          [id.TA, host, gen],
+        );
+
+        const badBatch = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"routing","passed":true,"evidence":{"shouldRollback":true}},{"proof_step":"not_a_real_step","passed":true,"evidence":{}}]'::jsonb)`,
+        );
+        expect(badBatch.code).toBe("22023");
+
+        const afterBadBatch = await db.query(
+          "select count(*)::int as c from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 and generation = $3",
+          [id.TA, host, gen],
+        );
+        expect(afterBadBatch.rows[0]!.c).toBe(beforeBadBatch.rows[0]!.c);
+
+        const failedRouting = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"routing","passed":false,"evidence":{"code":"DNS_NOT_POINTING"}}]'::jsonb) as result`,
+          true,
+        );
+        expect(failedRouting.code, failedRouting.message).toBeNull();
+
+        const failedRow = await db.query(
+          `select passed, evidence from public.site_domain_proof_evidence
+            where tenant_id = $1 and host = $2 and generation = $3 and proof_step = 'routing'
+            order by observed_at desc, created_at desc, ctid desc limit 1`,
+          [id.TA, host, gen],
+        );
+        expect(failedRow.rows[0]).toMatchObject({
+          passed: false,
+          evidence: { code: "DNS_NOT_POINTING" },
+        });
+
+        const domainAfterFail = await db.query(
+          "select state, routing_proved_at from public.site_domains where tenant_id = $1 and host = $2",
+          [id.TA, host],
+        );
+        expect(domainAfterFail.rows[0]!.routing_proved_at).toBeNull();
+        expect(domainAfterFail.rows[0]!.state).toBe("claimed");
+
+        const activateAfterFail = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}')`,
+        );
+        expect(activateAfterFail.code).toBe("23514");
+
+        const recoverBatch = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+          true,
+        );
+        expect(recoverBatch.code, recoverBatch.message).toBeNull();
+
+        const activateAfterRecover = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}') as result`,
+          true,
+        );
+        expect(
+          activateAfterRecover.code,
+          activateAfterRecover.message,
+        ).toBeNull();
+        expect(
+          (
+            activateAfterRecover.rows[0]!.result as {
+              domain: { state: string };
+            }
+          ).domain.state,
+        ).toBe("active");
+      }));
   },
 );

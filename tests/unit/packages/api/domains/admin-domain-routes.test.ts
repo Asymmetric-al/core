@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   auditLog: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordProof: vi.fn(),
+  workerRecordCheck: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -45,6 +46,7 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainProof: h.workerRecordProof,
+  recordDomainCheck: h.workerRecordCheck,
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
@@ -1053,5 +1055,127 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(body.domains.map((d) => d.host)).toEqual(["good.hope-missions.org"]);
     expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
     expect(body.omitted_rows).toEqual({ domains: 1, attempts: 1 });
+  });
+
+  it("A6: checkPOST records failed observations atomically and records a full passing check in one recordDomainCheck call", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        onboarding_enabled: true,
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "atomic.hope-missions.org",
+            generation: 55,
+            site_id: SITE_A,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            expected_project: "donor",
+            state: "ready",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            attached_by: USER_A,
+            routing_proved_at: "2026-12-01T00:02:00Z",
+            https_proved_at: "2026-12-01T00:03:00Z",
+            sign_in_ready_at: "2026-12-01T00:04:00Z",
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+        ],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+    readAttachment.mockResolvedValue({
+      kind: "manual_operator_record" as const,
+    });
+    h.workerRecordCheck.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "atomic.hope-missions.org", state: "claimed" },
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+
+    dnsResolveAddress.mockResolvedValue({ a: [], aaaa: [], cname: [] });
+    const failRoutingRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "atomic.hope-missions.org" }),
+    );
+    expect(failRoutingRes.status).toBe(200);
+    expect((await failRoutingRes.json()).ok).toBe(false);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        generation: 55,
+        observedAt: null,
+        observations: [
+          expect.objectContaining({
+            proofStep: "routing",
+            passed: false,
+          }),
+        ],
+      }),
+    );
+
+    h.workerRecordCheck.mockClear();
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    fetchSignedProbe.mockResolvedValue({
+      ok: false,
+      code: "TLS_ERROR",
+      message: "Certificate mismatch",
+    });
+    const failHttpsRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "atomic.hope-missions.org" }),
+    );
+    expect(failHttpsRes.status).toBe(200);
+    expect((await failHttpsRes.json()).ok).toBe(false);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        generation: 55,
+        observations: [
+          expect.objectContaining({ proofStep: "routing", passed: true }),
+          expect.objectContaining({ proofStep: "https", passed: false }),
+        ],
+      }),
+    );
+
+    h.workerRecordCheck.mockClear();
+    fetchSignedProbe.mockImplementation(async ({ host, path, nonce }) => {
+      const target = path === ADMIN_DOMAIN_PROBE_PATH ? "admin" : "front";
+      return {
+        ok: true,
+        tlsValid: true,
+        status: 200,
+        body: {
+          host,
+          target,
+          nonce,
+          signature: "stub",
+          issuedAt: "2026-12-01T00:00:00Z",
+        },
+        signatureValid: true,
+      };
+    });
+    const okRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "atomic.hope-missions.org" }),
+    );
+    expect(okRes.status).toBe(200);
+    expect((await okRes.json()).ok).toBe(true);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        generation: 55,
+        observations: [
+          expect.objectContaining({ proofStep: "routing", passed: true }),
+          expect.objectContaining({ proofStep: "https", passed: true }),
+          expect.objectContaining({ proofStep: "sign_in_ready", passed: true }),
+        ],
+      }),
+    );
   });
 });
