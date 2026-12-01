@@ -36,6 +36,14 @@ function parseCookieHeader(header: string | null | undefined) {
     .filter((cookie) => cookie.name.length > 0);
 }
 
+function requestAddress(req: PayloadRequest): URL | null {
+  try {
+    return req.url ? new URL(req.url) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function openCoreSession(
   req: PayloadRequest,
   dependencies: Dependencies = {},
@@ -46,7 +54,11 @@ export async function openCoreSession(
   if (!actor || !url || !anonKey) return null;
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
   if (cookies.length === 0 || !req.headers) return null;
-  const policy = sessionCookiePolicyForHeaders(req.headers, null, { url });
+  const policy = sessionCookiePolicyForHeaders(
+    req.headers,
+    requestAddress(req),
+    { url },
+  );
   if (!policy) return null;
   const client = (dependencies.createClient ?? createServerClient)(
     url,
