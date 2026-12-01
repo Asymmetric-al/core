@@ -5782,6 +5782,17 @@
         "public": "---",
         "export": "---"
       },
+      "screened_text": {
+        "type": "text",
+        "nullable": false,
+        "default": "''::text",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "published_by": {
         "type": "uuid",
         "nullable": false,

@@ -9,7 +9,7 @@
 -- media_assets_ready_fields_check (keeping media_assets at 17 columns;
 -- containment actor/assignment/time/reason are recorded in public.audit_logs),
 -- grants SELECT (missionary_id, system_purpose) on public.funds to
--- tenant_guard, and inserts 350 baseline rows in public.field_policies.
+-- tenant_guard, and inserts 355 baseline rows in public.field_policies.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - ACCESS EXCLUSIVE on new tables (publication_reach_defaults,
@@ -256,6 +256,7 @@ CREATE TABLE public.site_releases (
   body JSONB NOT NULL
     CONSTRAINT site_releases_body_object_check
       CHECK (pg_catalog.jsonb_typeof(body) = 'object'),
+  screened_text TEXT NOT NULL DEFAULT '',
   published_by UUID NOT NULL,
   published_by_assignment_id UUID NOT NULL,
   published_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
@@ -496,6 +497,7 @@ FROM (
     ('site_releases', 'reach', 'internal'),
     ('site_releases', 'content_digest', 'internal'),
     ('site_releases', 'body', 'internal'),
+    ('site_releases', 'screened_text', 'internal'),
     ('site_releases', 'published_by', 'internal'),
     ('site_releases', 'published_by_assignment_id', 'internal'),
     ('site_releases', 'published_at', 'internal'),

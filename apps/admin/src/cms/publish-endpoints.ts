@@ -324,6 +324,8 @@ export const webStudioPublishEndpoint: Endpoint = {
       p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
       p_navigation_referenced_page_paths:
         serializedNav?.referencedPagePaths ?? [],
+      p_page_body: serializedPage?.body ?? null,
+      p_navigation_body: serializedNav?.body ?? null,
     });
 
     const initialSources = mergeReferenceSources(
