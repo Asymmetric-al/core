@@ -137,9 +137,13 @@
 -- 20261201030000.
 --
 -- Down, an operator's last resort, only after the build of the release
--- before is back and only while this is the newest migration applied: run
+-- before is back, only while this is the newest migration applied, and only
+-- when no release job and no preview rebuild is running and none can start
+-- (a release commits this file before its CLI writes the ledger row, and no
+-- lock can see that interval): run, by this command line and never pasted
+-- into an interactive session,
 --   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201030000_wp8b_contract.sql
--- once, in one session. The file also sets ON_ERROR_STOP itself, so a
+-- once. The file also sets ON_ERROR_STOP itself, so a
 -- refusal or any error ends psql with a non-zero status and nothing after it
 -- runs. Under the same lock rule as this file, it locks
 -- supabase_migrations.schema_migrations EXCLUSIVE before it reads it, refuses

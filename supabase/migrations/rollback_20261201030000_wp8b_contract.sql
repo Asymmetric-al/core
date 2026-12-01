@@ -3,9 +3,14 @@
 --
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this one is never applied by it. An operator's last resort, only after
--- the build of the release before is back and only while 20261201030000 is
--- the newest migration applied: run this file as written, in one psql
--- session, as postgres:
+-- the build of the release before is back, only while 20261201030000 is the
+-- newest migration applied, and only when no release job and no preview
+-- rebuild is running and none can start: the coordinator holds releases for
+-- its length. A release commits the Up and only then does its CLI write the
+-- ledger row; a Down started between the two finds no row to delete, and the
+-- CLI then records a version whose schema is gone, so the next release skips
+-- it. No lock on the ledger can see that interval. Run it as postgres by this
+-- command line, never pasted into an interactive session:
 --   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201030000_wp8b_contract.sql
 -- The file sets ON_ERROR_STOP itself too: a refusal or any error ends psql at
 -- once with a non-zero status, and nothing after it runs.
