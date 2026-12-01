@@ -1,6 +1,13 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -164,7 +171,13 @@ describe("legacy Unlayer adapter", () => {
       state.deferReady = true;
       const ref = createRef<LegacyUnlayerEditorHandle>();
       const onReady = vi.fn();
-      render(<LegacyUnlayerEmailEditor ref={ref} mode="document" onReady={onReady} />);
+      render(
+        <LegacyUnlayerEmailEditor
+          ref={ref}
+          mode="document"
+          onReady={onReady}
+        />,
+      );
       act(() => ref.current?.loadDesign(state.design));
       act(() => vi.advanceTimersByTime(30_000));
       expect(screen.getByRole("alert").textContent).toMatch(/document editor/i);

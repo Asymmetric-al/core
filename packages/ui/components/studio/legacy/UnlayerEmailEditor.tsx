@@ -199,11 +199,23 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   const [attempt, setAttempt] = useState(0);
   const editorRegionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isMounted || loadingState === "ready" || loadingState === "unavailable") return;
-    const unavailable = () => setLoadingState(current => current === "ready" ? current : "unavailable");
+    if (
+      !isMounted ||
+      loadingState === "ready" ||
+      loadingState === "unavailable"
+    )
+      return;
+    const unavailable = () =>
+      setLoadingState((current) =>
+        current === "ready" ? current : "unavailable",
+      );
     const onResourceError = (event: Event) => {
       const target = event.target;
-      if (target instanceof HTMLScriptElement && target.src === EMBED_SCRIPT_URL) unavailable();
+      if (
+        target instanceof HTMLScriptElement &&
+        target.src === EMBED_SCRIPT_URL
+      )
+        unavailable();
     };
     const timer = window.setTimeout(unavailable, EDITOR_READY_TIMEOUT_MS);
     window.addEventListener("error", onResourceError, true);
@@ -214,14 +226,14 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   }, [isMounted, loadingState, setLoadingState, attempt]);
 
   function retryEditor() {
-    // react-email-editor reuses a script tag even when its request failed.
-    // A working SDK can be reused to create a fresh editor instance.
     if (typeof unlayer === "undefined") {
-      document.querySelector<HTMLScriptElement>(`script[src="${EMBED_SCRIPT_URL}"]`)?.remove();
+      document
+        .querySelector<HTMLScriptElement>(`script[src="${EMBED_SCRIPT_URL}"]`)
+        ?.remove();
     }
     editorRegionRef.current?.focus();
     setLoadingState("mounting");
-    setAttempt(current => current + 1);
+    setAttempt((current) => current + 1);
   }
 
   const handleEditorLoad: EmailEditorProps["onLoad"] = useCallback(() => {
@@ -233,7 +245,8 @@ export const LegacyUnlayerEmailEditor = forwardRef<
     (unlayer: UnlayerEditorInstance) => {
       if (emailEditorRef.current?.editor !== unlayer) return;
       if (!designLoadedRef.current) {
-        const designToLoad = pendingDesignRef.current ?? initialDesign ?? DEFAULT_BLANK_DESIGN;
+        const designToLoad =
+          pendingDesignRef.current ?? initialDesign ?? DEFAULT_BLANK_DESIGN;
         unlayer.loadDesign(designToLoad as never);
         designLoadedRef.current = true;
         pendingDesignRef.current = null;
@@ -389,63 +402,73 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   }
 
   return (
-    <div ref={editorRegionRef} role="group" aria-label={`${loadingLabel} editor`} tabIndex={-1} className={cn("unlayer-editor-wrapper", className)}>
+    <div
+      ref={editorRegionRef}
+      role="group"
+      aria-label={`${loadingLabel} editor`}
+      tabIndex={-1}
+      className={cn("unlayer-editor-wrapper", className)}
+    >
       {loadingState === "unavailable" ? (
         <section className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-background p-6 text-center">
           <p role="alert">The {loadingLabel} editor hasn’t finished loading.</p>
-          <Button type="button" variant="outline" onClick={retryEditor}>Retry editor</Button>
+          <Button type="button" variant="outline" onClick={retryEditor}>
+            Retry editor
+          </Button>
         </section>
-      ) : loadingState !== "ready" && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/95 backdrop-blur-sm transition-opacity duration-300">
-          <div className="flex flex-col items-center gap-6 max-w-xs text-center">
-            <div className="relative">
-              <div className="absolute inset-0 rounded-2xl bg-primary/20 blur-xl animate-pulse" />
-              <div className="relative p-4 rounded-2xl bg-primary/10 border border-primary/20">
-                <LoadingIcon className="size-8 text-primary" />
+      ) : (
+        loadingState !== "ready" && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/95 backdrop-blur-sm transition-opacity duration-300">
+            <div className="flex flex-col items-center gap-6 max-w-xs text-center">
+              <div className="relative">
+                <div className="absolute inset-0 rounded-2xl bg-primary/20 blur-xl animate-pulse" />
+                <div className="relative p-4 rounded-2xl bg-primary/10 border border-primary/20">
+                  <LoadingIcon className="size-8 text-primary" />
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-2 w-full">
-              <div className="flex items-center justify-center gap-2">
-                <Loader2 className="size-4 animate-spin text-primary" />
-                <span className="text-sm font-medium text-foreground">
-                  {loadingState === "mounting"
-                    ? `Preparing ${loadingLabel} editor…`
-                    : "Loading components…"}
-                </span>
+              <div className="space-y-2 w-full">
+                <div className="flex items-center justify-center gap-2">
+                  <Loader2 className="size-4 animate-spin text-primary" />
+                  <span className="text-sm font-medium text-foreground">
+                    {loadingState === "mounting"
+                      ? `Preparing ${loadingLabel} editor…`
+                      : "Loading components…"}
+                  </span>
+                </div>
+                <Progress
+                  aria-label={`Loading ${loadingLabel} editor`}
+                  value={null}
+                  className="h-1.5 w-48"
+                />
               </div>
-              <Progress
-                aria-label={`Loading ${loadingLabel} editor`}
-                value={null}
-                className="h-1.5 w-48"
-              />
-            </div>
 
-            {!accountConfig.isConfigured && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 px-3 py-2 rounded-full">
-                <span className="size-1.5 rounded-full bg-amber-500" />
-                Free mode - Limited features
-              </div>
-            )}
+              {!accountConfig.isConfigured && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 px-3 py-2 rounded-full">
+                  <span className="size-1.5 rounded-full bg-amber-500" />
+                  Free mode - Limited features
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )
       )}
 
       <div inert={loadingState !== "ready"}>
-      <EmailEditor
-        key={attempt}
-        scriptUrl={EMBED_SCRIPT_URL}
-        ref={emailEditorRef}
-        editorId={stableEditorId}
-        onLoad={handleEditorLoad}
-        onReady={handleEditorReady}
-        options={editorOptions as EmailEditorProps["options"]}
-        style={{
-          width: "100%",
-          opacity: loadingState === "ready" ? 1 : 0,
-          transition: "opacity 0.3s ease-in-out",
-        }}
-      />
+        <EmailEditor
+          key={attempt}
+          scriptUrl={EMBED_SCRIPT_URL}
+          ref={emailEditorRef}
+          editorId={stableEditorId}
+          onLoad={handleEditorLoad}
+          onReady={handleEditorReady}
+          options={editorOptions as EmailEditorProps["options"]}
+          style={{
+            width: "100%",
+            opacity: loadingState === "ready" ? 1 : 0,
+            transition: "opacity 0.3s ease-in-out",
+          }}
+        />
       </div>
     </div>
   );
