@@ -864,5 +864,160 @@ describe.skipIf(!ADMIN_URL)(
           attempt_count: 1,
         });
       }));
+
+    it("R2: tenant domain onboarding is closed by default in every admin command and human claim, isolated per organization, and stops the next act when closed again", () =>
+      fixture(async () => {
+        const hostA = `r2-a-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const hostA2 = `r2-a2-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const hostB = `r2-b-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const chA = makeChallenge();
+        const chB = makeChallenge();
+
+        const readClosed = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_tenant_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(readClosed.code, readClosed.message).toBeNull();
+        expect(
+          (readClosed.rows[0]!.result as { onboarding_enabled?: boolean })
+            .onboarding_enabled,
+        ).toBe(false);
+
+        const closedStart = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production','${chA.token}',${chA.digestLiteral})`,
+        );
+        expect(closedStart.code).toBe("42501");
+
+        const readyHost = `r2-ready-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        await db.query(
+          `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
+           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+          [readyHost, id.TA, id.siteA],
+        );
+        await db.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [id.TA],
+        );
+
+        const closedHome = await runAs(
+          "authenticated",
+          ADM,
+          `select public.designate_home('${id.TA}','${readyHost}')`,
+        );
+        expect(closedHome.code).toBe("42501");
+
+        const closedActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${readyHost}')`,
+        );
+        expect(closedActivate.code).toBe("42501");
+
+        await db.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R2 test open for A')`,
+          [id.TA],
+        );
+
+        const readOpenA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_tenant_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(readOpenA.code, readOpenA.message).toBeNull();
+        expect(
+          (readOpenA.rows[0]!.result as { onboarding_enabled?: boolean })
+            .onboarding_enabled,
+        ).toBe(true);
+
+        const startOpenA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${hostA}','${id.siteA}',array['website']::text[],'production','${chA.token}',${chA.digestLiteral}) as result`,
+          true,
+        );
+        expect(startOpenA.code, startOpenA.message).toBeNull();
+        const attemptAId = (
+          startOpenA.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const touchOpenA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.touch_domain_verification_check('${id.TA}','${attemptAId}') as result`,
+          true,
+        );
+        expect(touchOpenA.code, touchOpenA.message).toBeNull();
+
+        const readClosedB = await runAs(
+          "authenticated",
+          BADM,
+          `select public.read_tenant_domain_onboarding('${id.TB}') as result`,
+        );
+        expect(readClosedB.code, readClosedB.message).toBeNull();
+        expect(
+          (readClosedB.rows[0]!.result as { onboarding_enabled?: boolean })
+            .onboarding_enabled,
+        ).toBe(false);
+
+        const startClosedB = await runAs(
+          "authenticated",
+          BADM,
+          `select public.start_domain_verification('${id.TB}','${hostB}','${id.siteB}',array['website']::text[],'production','${chB.token}',${chB.digestLiteral})`,
+        );
+        expect(startClosedB.code).toBe("42501");
+
+        await db.query(
+          `delete from private.domain_onboarding_enabled_tenants where tenant_id = $1`,
+          [id.TA],
+        );
+
+        const touchAfterClose = await runAs(
+          "authenticated",
+          ADM,
+          `select public.touch_domain_verification_check('${id.TA}','${attemptAId}')`,
+        );
+        expect(touchAfterClose.code).toBe("42501");
+
+        const claimAfterClose = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptAId}', null, '{}'::jsonb)`,
+        );
+        expect(claimAfterClose.code).toBe("42501");
+
+        const startAfterClose = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${hostA2}','${id.siteA}',array['website']::text[],'production','${chB.token}',${chB.digestLiteral})`,
+        );
+        expect(startAfterClose.code).toBe("42501");
+
+        const opCh = makeChallenge();
+        const opHost = `r2-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const opStart = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','${opCh.token}',${opCh.digestLiteral},'Operator works while self-service closed') as result`,
+          true,
+        );
+        expect(opStart.code, opStart.message).toBeNull();
+        const opAttemptId = (
+          opStart.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        const opClaim = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${opAttemptId}', null, '{}'::jsonb) as result`,
+          true,
+        );
+        expect(opClaim.code, opClaim.message).toBeNull();
+        expect((opClaim.rows[0]!.result as { claimed: boolean }).claimed).toBe(
+          true,
+        );
+      }));
   },
 );

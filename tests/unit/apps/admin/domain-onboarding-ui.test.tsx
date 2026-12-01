@@ -177,4 +177,23 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     });
     expect(view.getByText("_vercel.attached.hope-missions.org")).toBeTruthy();
   });
+
+  it("R2: renders no onboarding form or buttons and shows one plain sentence when onboarding is closed for the organization", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          onboarding_enabled: false,
+          home_primary_domain: null,
+          attempts: [],
+          domains: [],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    await view.findByText(/domain onboarding is not enabled/i);
+    expect(view.queryByRole("button")).toBeNull();
+    expect(view.queryByRole("textbox")).toBeNull();
+  });
 });

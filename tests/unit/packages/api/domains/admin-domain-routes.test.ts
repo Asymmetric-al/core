@@ -570,4 +570,77 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       }),
     );
   });
+
+  it("R2: refuses check and activate with 403 ONBOARDING_CLOSED no-store before any probe or DNS lookup when onboarding is closed", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: false,
+            home_primary_domain: null,
+            domains: [
+              {
+                host: "hope-missions.org",
+                generation: 40,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                state: "ready",
+                is_home: true,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: "pending.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.pending.hope-missions.org",
+                challenge_token: `asym-verify=${"a".repeat(64)}`,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { code: "42501" } };
+    });
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const listRes = await handlers.listGET(get("/api/admin/domains"));
+    expect(listRes.status).toBe(200);
+    expect((await listRes.json()).onboarding_enabled).toBe(false);
+
+    const checkRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+    );
+    expect(checkRes.status).toBe(403);
+    expect(checkRes.headers.get("cache-control")).toBe("no-store");
+    expect((await checkRes.json()).code).toBe("ONBOARDING_CLOSED");
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+    expect(fetchSignedProbe).not.toHaveBeenCalled();
+
+    const activateRes = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: "hope-missions.org" }),
+    );
+    expect(activateRes.status).toBe(403);
+    expect(activateRes.headers.get("cache-control")).toBe("no-store");
+    expect((await activateRes.json()).code).toBe("ONBOARDING_CLOSED");
+    expect(isTenantMailReady).not.toHaveBeenCalled();
+    expect(fetchSignedProbe).not.toHaveBeenCalled();
+  });
 });
