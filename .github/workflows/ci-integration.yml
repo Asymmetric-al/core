@@ -301,8 +301,8 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository)
     continue-on-error: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
     runs-on: ubuntu-latest
-    # On GitHub #2734 took 23m16s (Web Studio 505s, production gate 286s).
-    timeout-minutes: 35
+    # Normal hosted runs take 24-29m; 45m leaves headroom for slower runners (#2874 item 36).
+    timeout-minutes: 45
     services:
       postgres:
         image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24

@@ -356,7 +356,7 @@ This check runs unit tests and fails if blocked warning patterns are present in 
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
 - _Server-entry load gate:_ `tests/unit/scripts/server-entries-load.test.ts` loads every server entry the way the hosting runtime loads it, on a Node that refuses `require()` of an ES module. What it loads, what it keeps external and what it does not cover: [the server-entry load gate](ops/server-entry-load-gate.md).
-- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/`. `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
+- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/` (on POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`). `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
 
 Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:unit:cms`.
 
@@ -439,7 +439,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (visual regression smoke by app; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
-     The job has a 35-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
+     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
   `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporter
   streams each test's progress and writes an atomic, bounded
