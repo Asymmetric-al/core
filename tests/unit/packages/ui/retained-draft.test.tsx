@@ -203,8 +203,6 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        createClient: () =>
-          ({ auth: { signOut: async () => ({ error: null }) } }) as never,
         logger: { warn: vi.fn() },
         redirect: vi.fn(),
       });
@@ -303,37 +301,33 @@ describe("provider-owned retained drafts", () => {
     expect(draft.isSaving).toBe(false);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
   });
-  it("purges synchronously before browser signout cleanup fails", async () => {
+  it("purges synchronously before the sign-out redirect (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
-    const browserCleanup = vi.fn(async () => {
+    const redirect = vi.fn(() => {
       expect(beforeUnload()).toBe(false);
       expect(draft.read()).toBeNull();
-      throw new Error("Browser cleanup failed");
     });
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        createClient: () => ({ auth: { signOut: browserCleanup } }) as never,
         logger: { warn: vi.fn() },
-        redirect: vi.fn(),
+        redirect,
       });
     });
-    expect(browserCleanup).toHaveBeenCalledOnce();
+    expect(redirect).toHaveBeenCalledOnce();
     act(() => draft.update({ text: "Late" }));
     expect(draft.value).toBeNull();
   });
   it("does not let a previous owner logout purge the new owner", async () => {
     const view = render(<View />);
     let resolveSignOut!: (result: { ok: true }) => void;
-    const browserCleanup = vi.fn(async () => ({ error: null }));
     const redirect = vi.fn();
     const pending = signOutClientSession({
       signOutOnServer: () =>
         new Promise((resolve) => {
           resolveSignOut = resolve;
         }),
-      createClient: () => ({ auth: { signOut: browserCleanup } }) as never,
       redirect,
       logger: { warn: vi.fn() },
     });
@@ -344,7 +338,6 @@ describe("provider-owned retained drafts", () => {
       await pending;
     });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "New owner");
-    expect(browserCleanup).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
   it("lets a cleanup that owns nothing run without overruling an owner that changed during sign-out (WP6 rest, pull request 2, fix round F1)", async () => {
@@ -359,8 +352,6 @@ describe("provider-owned retained drafts", () => {
           new Promise((resolve) => {
             resolveSignOut = resolve;
           }),
-        createClient: () =>
-          ({ auth: { signOut: async () => ({ error: null }) } }) as never,
         redirect,
         logger: { warn: vi.fn() },
       });

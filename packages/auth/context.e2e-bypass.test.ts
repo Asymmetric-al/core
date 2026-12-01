@@ -166,7 +166,7 @@ describe("getAuthContext E2E bypass", () => {
     ]);
   });
 
-  it("persists refreshed auth cookies for request-scoped API handlers", async () => {
+  it("persists refreshed auth cookies for request-scoped API handlers (D-18, AL-2671 N6 PR 1: with the cookie module's attributes, Secure when the request names no loopback host)", async () => {
     const setCookie = vi.fn();
     mockedCreateServerClient.mockImplementation((_url, _key, options) => ({
       auth: {
@@ -201,7 +201,7 @@ describe("getAuthContext E2E bypass", () => {
     expect(setCookie).toHaveBeenCalledWith(
       "sb-access-token",
       "refreshed-token",
-      { path: "/" },
+      { path: "/", sameSite: "lax", httpOnly: true, secure: true },
     );
   });
 

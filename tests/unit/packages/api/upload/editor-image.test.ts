@@ -1,9 +1,10 @@
+import { requestScopeOf } from "@asym/auth/context";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { adminPOST } from "../../../../../packages/api/src/upload/editor-image";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -14,8 +15,11 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
-  createBearerSupabaseClient: h.client,
 }));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({ createRequestSessionClient: h.client }),
+);
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -54,7 +58,7 @@ function req(
 beforeEach(() => {
   vi.resetAllMocks();
   h.auth.mockResolvedValue(ctx("staff"));
-  h.client.mockReturnValue({ storage: { from: h.from } });
+  h.client.mockResolvedValue({ storage: { from: h.from } });
   h.from.mockReturnValue({
     upload: h.upload,
     getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn/${p}` } }),
@@ -64,8 +68,14 @@ beforeEach(() => {
 
 describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2a", () => {
   it.each([
-    ["no bearer", () => req({}, null), 401],
-    ["no public config", () => (h.client.mockReturnValue(null), req()), 503],
+    [
+      "no public config (D-18, AL-2671 N6 PR 1: the request's session client fails, so a generic 500)",
+      () => (
+        h.client.mockRejectedValue(new Error("Supabase client misconfigured")),
+        req()
+      ),
+      500,
+    ],
     [
       "unresolved session",
       () => (h.auth.mockResolvedValue(ctx("staff", false)), req()),
@@ -128,7 +138,10 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
         new RegExp(`^editor/${TENANT}/${USER}/[0-9a-f-]{36}\\.png$`),
       );
       expect(body.url).toBe(`https://cdn/${body.path}`);
-      expect(h.client).toHaveBeenCalledWith("tok");
+      expect(h.client).toHaveBeenCalledWith(
+        expect.any(Request),
+        requestScopeOf(ctx(role)),
+      );
       expect(h.from.mock.calls).toEqual([["document-uploads"]]);
       expect(h.upload).toHaveBeenCalledWith(body.path, expect.any(File), {
         contentType: "image/png",

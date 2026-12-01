@@ -49,7 +49,7 @@ describe("Eve admin cookie authentication", () => {
     });
   });
 
-  it('authenticates Request cookies without a Next request scope (D-18, N2 part 1: the unproxied assistant also passes nameTenant: "ignore")', async () => {
+  it('authenticates Request cookies without a Next request scope (D-18, N2 part 1: the unproxied assistant also passes nameTenant: "ignore"; AL-2671 N6 PR 1: over HTTPS the session cookie carries __Host-)', async () => {
     getAuthContextMock.mockImplementation(async (request: Request) => {
       if (
         request.headers.get("authorization") !== "Bearer cookie-access-token"
@@ -80,7 +80,7 @@ describe("Eve admin cookie authentication", () => {
 
     const request = new Request("https://eve.test/eve/v1/session", {
       headers: {
-        cookie: `sb-project-auth-token=base64-${cookieSession}; preference=compact`,
+        cookie: `__Host-sb-project-auth-token=base64-${cookieSession}; preference=compact`,
       },
       method: "POST",
     });

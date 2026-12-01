@@ -96,7 +96,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 describe("Supabase route response adapters", () => {
-  it("keeps the SDK cache headers when metrics queries rotate the session", async () => {
+  it("keeps the SDK cache headers when metrics queries rotate the session (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
     const { GET } =
       await import("../../../packages/api/src/missionaries/metrics");
     const response = await GET(
@@ -108,7 +108,9 @@ describe("Supabase route response adapters", () => {
 
     expect(response.status).toBe(404);
     expect(response.cookies.get("sb-session")?.value).toBe("");
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     expect(response.headers.get("expires")).toBe("0");
     expect(response.headers.get("pragma")).toBe("no-cache");
   });

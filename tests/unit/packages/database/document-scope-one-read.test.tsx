@@ -2,6 +2,8 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+
 /**
  * Last read of the first release, L1: one decision per send. A wrapper that
  * asked "retired?" and then read the scope in a second step, which checked
@@ -26,10 +28,10 @@ vi.mock(
       >();
     return {
       ...real,
-      readBrowserSessionUserId: () =>
+      readBrowserSessionSignal: () =>
         reads.queue.length > 0
           ? reads.queue.shift()
-          : real.readBrowserSessionUserId(),
+          : real.readBrowserSessionSignal(),
     };
   },
 );
@@ -80,7 +82,7 @@ async function load() {
 
 async function renderScopedPage(mod: Awaited<ReturnType<typeof load>>) {
   // The page fixes its scope while person A is signed in.
-  reads.queue.push(PERSON_A);
+  reads.queue.push(sessionSignalOf(PERSON_A));
   render(
     <mod.DocumentScopeProvider scope={SCOPE}>
       <p>care rows</p>
@@ -103,12 +105,17 @@ afterEach(() => {
 });
 
 describe("one decision per send", () => {
-  it("ownApiFetch: a session that changes between two cookie reads never sends the request without its scope", async () => {
+  it("ownApiFetch: a session that changes between two cookie reads never sends the request without its scope (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
     const mod = await load();
     await renderScopedPage(mod);
 
     // The first read sees person A, any later one person B.
-    reads.queue.push(PERSON_A, PERSON_B, PERSON_B, PERSON_B);
+    reads.queue.push(
+      sessionSignalOf(PERSON_A),
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+    );
     await act(async () => {
       await mod.ownApiFetch("/api/donor/settings", {
         method: "PATCH",
@@ -122,12 +129,17 @@ describe("one decision per send", () => {
     }
   });
 
-  it("the Data API fetch: the same", async () => {
+  it("the Data API fetch: the same (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
     const mod = await load();
     await renderScopedPage(mod);
     const supabase = mod.createBrowserClient();
 
-    reads.queue.push(PERSON_A, PERSON_B, PERSON_B, PERSON_B);
+    reads.queue.push(
+      sessionSignalOf(PERSON_A),
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+    );
     await act(async () => {
       await supabase
         .from("donor_settings")
@@ -145,11 +157,15 @@ describe("one decision per send", () => {
     }
   });
 
-  it("a person who changed at the send's one read: no network call", async () => {
+  it("a person who changed at the send's one read: no network call (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
     const mod = await load();
     await renderScopedPage(mod);
 
-    reads.queue.push(PERSON_B, PERSON_B, PERSON_B);
+    reads.queue.push(
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+      sessionSignalOf(PERSON_B),
+    );
     let response: Response | undefined;
     await act(async () => {
       response = await mod.ownApiFetch("/api/donor/settings", {
