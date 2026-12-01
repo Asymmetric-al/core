@@ -782,7 +782,7 @@ describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an extern
   it("answers from the importing package's directory, a nested node_modules included", () => {
     const root = fixture({
       "entry.ts":
-        'import { where } from "outer";\nif (!where.endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
+        'import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
       "node_modules/outer/package.json": JSON.stringify({
         name: "outer",
         main: "./index.js",
