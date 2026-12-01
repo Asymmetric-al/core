@@ -306,4 +306,72 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
       ),
     ).toBeTruthy();
   });
+
+  it("B6(T34): renders Designate first home only for a ready domain that serves all three home surfaces", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          onboarding_enabled: true,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [],
+          attempts: [],
+          domains: [
+            {
+              host: "web-only.hope-missions.org",
+              generation: 60,
+              site_id: SITE_A,
+              surfaces: ["website"],
+              expected_project: "donor",
+              state: "ready",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: "2026-12-01T00:02:00Z",
+              https_proved_at: "2026-12-01T00:03:00Z",
+              sign_in_ready_at: "2026-12-01T00:04:00Z",
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_A,
+              pointing: { visible: true, records: [] },
+              reviewUrl: null,
+            },
+            {
+              host: "full-home.hope-missions.org",
+              generation: 61,
+              site_id: SITE_A,
+              surfaces: ["website", "donor_account", "staff", "missionary"],
+              expected_project: "donor",
+              state: "ready",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: "2026-12-01T00:02:00Z",
+              https_proved_at: "2026-12-01T00:03:00Z",
+              sign_in_ready_at: "2026-12-01T00:04:00Z",
+              activation_proved_at: null,
+              claim_attempt_id: ATTEMPT_A,
+              pointing: { visible: true, records: [] },
+              reviewUrl: null,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText("web-only.hope-missions.org");
+    const homeButtons = view.getAllByRole("button", {
+      name: /designate first home/i,
+    });
+    expect(homeButtons).toHaveLength(1);
+  });
 });

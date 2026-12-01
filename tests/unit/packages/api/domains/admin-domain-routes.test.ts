@@ -1267,4 +1267,104 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(addrBody.message).not.toMatch(/not found/i);
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
+
+  it("B6(T7): signs each probe at the moment it is sent instead of reusing one timestamp across both probes", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        onboarding_enabled: true,
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "fresh-sign.hope-missions.org",
+            generation: 57,
+            site_id: SITE_A,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            attached_by: USER_A,
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+        ],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+    readAttachment.mockResolvedValue({
+      kind: "manual_operator_record" as const,
+    });
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    h.workerRecordCheck.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "fresh-sign.hope-missions.org", state: "ready" },
+    });
+
+    let currentMs = Date.parse("2026-12-02T00:00:00Z");
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => currentMs);
+    const seenIssuedAt: Record<string, number> = {};
+    fetchSignedProbe.mockImplementation(
+      async ({
+        url,
+        host,
+        probeHeader,
+      }: {
+        url: string;
+        host: string;
+        probeHeader: string;
+      }) => {
+        const target = url.includes(ADMIN_DOMAIN_PROBE_PATH)
+          ? "admin"
+          : "front";
+        seenIssuedAt[target] = Number(probeHeader.split(".")[1]);
+        const key =
+          target === "front"
+            ? process.env.FRONT_STAMP_KEY_ADMIN!
+            : process.env.FRONT_STAMP_KEY!;
+        const verified = await verifyDomainProbe({
+          header: probeHeader,
+          host,
+          target,
+          keys: { current: key },
+          now: currentMs,
+        });
+        if (target === "front") {
+          currentMs += 45_000;
+        }
+        return {
+          ok: true,
+          status: 200,
+          digest: verified.ok ? verified.digest : null,
+          tlsValid: true,
+          tlsHostMatched: true,
+        };
+      },
+    );
+
+    try {
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        post("/api/admin/domains/check", {
+          host: "fresh-sign.hope-missions.org",
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(seenIssuedAt.front).toBeDefined();
+      expect(seenIssuedAt.admin).toBeDefined();
+      expect(seenIssuedAt.admin!).toBeGreaterThan(seenIssuedAt.front!);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

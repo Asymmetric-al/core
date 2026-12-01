@@ -294,4 +294,23 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       ).toEqual({ ok: true, host: registrable });
     }
   });
+
+  it("B6(T15): onboarding refuses hosts longer than 240 chars so _asym-verify.<host> fits 253, while general host limit stays 253", () => {
+    const label60 = "a".repeat(60);
+    const host240 = `${label60}.${label60}.${label60}.${"b".repeat(53)}.org`;
+    const host241 = `${label60}.${label60}.${label60}.${"b".repeat(54)}.org`;
+    expect(host240.length).toBe(240);
+    expect(host241.length).toBe(241);
+
+    expect(normalizeDomainHost(host241)).toEqual({ ok: true, host: host241 });
+    expect(validateDomainHostForOnboarding(host240)).toEqual({
+      ok: true,
+      host: host240,
+    });
+    const over = validateDomainHostForOnboarding(host241);
+    expect(over.ok).toBe(false);
+    if (!over.ok) {
+      expect(over.code).toBe("INVALID_HOST");
+    }
+  });
 });

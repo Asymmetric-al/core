@@ -2253,5 +2253,32 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(preserved.rows).toHaveLength(1);
       }));
+
+    it("B6(T15): SQL onboarding commands refuse hosts over 240 characters so _asym-verify.<host> always fits 253", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'B6 T15 open')",
+          [id.TA],
+        );
+        const label60 = "a".repeat(60);
+        const host240 = `${label60}.${label60}.${label60}.${"b".repeat(53)}.org`;
+        const host241 = `${label60}.${label60}.${label60}.${"b".repeat(54)}.org`;
+        expect(host240.length).toBe(240);
+        expect(host241.length).toBe(241);
+
+        const refused = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host241}','${id.siteA}',array['website']::text[],'production')`,
+        );
+        expect(refused.code).toBe("22023");
+
+        const accepted = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host240}','${id.siteA}',array['website']::text[],'production') as result`,
+        );
+        expect(accepted.code, accepted.message).toBeNull();
+      }));
   },
 );
