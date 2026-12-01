@@ -68,6 +68,8 @@ function setup(
   const calls: Call[] = [];
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
+    if (fn === "check_signed_in_repeat_gift")
+      return { data: { state: "clear" }, error: null };
     if (fn === "take_intake_attempt")
       return {
         data:
@@ -466,7 +468,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const s = setup({ isHomeHost, resolveActor: async () => sessionActor });
     await s.handler(request(body({ mode: "signed_in", actor: forgedActor })));
     expect(isHomeHost).toHaveBeenCalledWith("give.example.test");
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = s.calls.find((c) => c.fn === "begin_checked_line_gift")!;
     expect(begin.args.p_entry_surface).toBe("website");
     expect(begin.args.p_actor).toEqual(sessionActor);
   });
@@ -482,7 +484,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         }),
       ),
     );
-    const begin = signed.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = signed.calls.find((c) => c.fn === "begin_checked_line_gift")!;
     expect(begin.args.p_entry_surface).toBe("donor_account");
     expect(begin.args.p_actor).toEqual(sessionActor);
 
@@ -889,5 +891,298 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
     expect(await res.json()).toEqual({ error: "payment_unconfirmed" });
     expect(s.sendFirst).not.toHaveBeenCalled();
     expect(s.clientSecret).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the login's own recent gifts; a guest never is", () => {
+  const ACTOR = {
+    user_id: "77777777-7777-4777-8777-777777777777",
+    email: "signed@example.test",
+    email_confirmed: true,
+  };
+  const PI_OPEN = "pi_openone1";
+
+  function repeatSetup(
+    answers: Record<string, Array<{ data: unknown; error: unknown }>>,
+    over: Partial<GuestIntakeDeps> = {},
+  ) {
+    const queues = Object.fromEntries(
+      Object.entries(answers).map(([fn, list]) => [fn, [...list]]),
+    );
+    const calls: Call[] = [];
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      calls.push({ fn, args });
+      if (fn === "take_intake_attempt")
+        return {
+          data: { admitted: true, retry_after_seconds: null },
+          error: null,
+        };
+      const queued = queues[fn]?.shift();
+      if (queued) return queued;
+      if (fn === "begin_line_gift" || fn === "begin_checked_line_gift")
+        return { data: CREATED, error: null };
+      return { data: null, error: { message: "unexpected" } };
+    });
+    const readPayment = vi.fn(async () => ({
+      id: PI_OPEN,
+      status: "succeeded",
+      amount: 6000,
+      currency: "usd",
+      livemode: false,
+    }));
+    const base = setup({
+      rpc: () => rpc as never,
+      resolveActor: async () => ACTOR,
+      readPayment,
+      ...over,
+    });
+    return { ...base, calls, rpc, readPayment };
+  }
+
+  const signedIn = (extra: Record<string, unknown> = {}) =>
+    request(body({ mode: "signed_in", coverFees: false, ...extra }));
+  const fns = (calls: Call[]) =>
+    calls.map((c) => c.fn).filter((fn) => fn !== "take_intake_attempt");
+
+  it("the guest path never asks the check, never reads the provider, and answers alike whatever address is typed", async () => {
+    const answers: unknown[] = [];
+    for (const email of ["known@example.test", "unknown@example.test"]) {
+      const s = repeatSetup({});
+      const res = await s.handler(
+        request(
+          body({ contact: { email }, repeatDecision: "confirmed_repeat" }),
+        ),
+      );
+      expect(fns(s.calls)).toEqual(["begin_line_gift"]);
+      expect(s.readPayment).not.toHaveBeenCalled();
+      answers.push([res.status, await res.json()]);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it("last list C5: an organization that is not active (55000 from the check) answers 503 giving_unavailable, never payment_not_started", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        {
+          data: null,
+          error: { code: "55000", message: "organization_inactive" },
+        },
+      ],
+    });
+    const res = await s.handler(signedIn());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "giving_unavailable" });
+    expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
+  });
+
+  it("a clear check begins the gift through the checked command, decision clear, and answers as before", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [{ data: { state: "clear" }, error: null }],
+    });
+    const res = await s.handler(signedIn());
+    expect(res.status).toBe(200);
+    expect(fns(s.calls)).toEqual([
+      "check_signed_in_repeat_gift",
+      "begin_checked_line_gift",
+    ]);
+    const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
+    expect(check.args).toMatchObject({
+      p_host: "give.example.test",
+      p_client_key: "browser-key-0001",
+      p_user_id: ACTOR.user_id,
+      p_provider: {},
+    });
+    expect(
+      s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
+    ).toMatchObject({ p_repeat_check: "clear", p_actor: ACTOR });
+  });
+
+  it("a key that already began a gift is replayed by the plain intake command, never checked again", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        { data: { state: "existing" }, error: null },
+      ],
+    });
+    await s.handler(signedIn());
+    expect(fns(s.calls)).toEqual([
+      "check_signed_in_repeat_gift",
+      "begin_line_gift",
+    ]);
+  });
+
+  it("a match pauses: 200 with the state, the prior amount, its age and this gift's amount, and nothing else; no gift is begun and no payment is sent", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        {
+          data: {
+            state: "paused",
+            outcome: "match_found",
+            prior_state: "paid",
+            prior_amount: 6000,
+            prior_currency: "usd",
+            minutes_ago: 5,
+            expires_at: "2026-11-30T19:00:00Z",
+          },
+          error: null,
+        },
+      ],
+    });
+    const res = await s.handler(signedIn());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      repeatCheck: {
+        state: "paid",
+        priorAmountCents: 6000,
+        minutesAgo: 5,
+        amountCents: 10000,
+      },
+    });
+    expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
+    expect(s.sendFirst).not.toHaveBeenCalled();
+  });
+
+  it("an uncertain check pauses as unavailable with this gift's amount only", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        {
+          data: {
+            state: "paused",
+            outcome: "check_unavailable",
+            reason: "send_unknown",
+            expires_at: "2026-11-30T19:00:00Z",
+          },
+          error: null,
+        },
+      ],
+    });
+    const res = await s.handler(signedIn());
+    expect(await res.json()).toEqual({
+      repeatCheck: { state: "unavailable", amountCents: 10000 },
+    });
+  });
+
+  it("a PaymentIntent the check names is read at the provider on its own account, and the readings go back to the check; a read that fails is a fault", async () => {
+    const s = repeatSetup(
+      {
+        check_signed_in_repeat_gift: [
+          {
+            data: {
+              state: "needs_provider",
+              reads: [
+                { payment_intent: PI_OPEN, account: "acct_alpha1" },
+                { payment_intent: "pi_brokenone", account: "acct_alpha1" },
+              ],
+            },
+            error: null,
+          },
+          { data: { state: "clear" }, error: null },
+        ],
+      },
+      {
+        readPayment: vi.fn(async (input: { paymentIntentId: string }) => {
+          if (input.paymentIntentId === "pi_brokenone")
+            throw new Error("Stripe unavailable");
+          return {
+            id: PI_OPEN,
+            status: "requires_payment_method",
+            amount: 6000,
+            currency: "usd",
+            livemode: false,
+          };
+        }),
+      },
+    );
+    await s.handler(signedIn());
+    const checks = s.calls.filter(
+      (c) => c.fn === "check_signed_in_repeat_gift",
+    );
+    expect(checks).toHaveLength(2);
+    expect(checks[1]!.args.p_provider).toEqual({
+      [PI_OPEN]: {
+        id: PI_OPEN,
+        status: "requires_payment_method",
+        amount: 6000,
+        currency: "usd",
+        livemode: false,
+      },
+      pi_brokenone: { fault: true },
+    });
+  });
+
+  it("Continue sends its decision to the checked command without checking first", async () => {
+    for (const decision of ["confirmed_repeat", "confirmed_unchecked"]) {
+      const s = repeatSetup({});
+      const res = await s.handler(signedIn({ repeatDecision: decision }));
+      expect(res.status).toBe(200);
+      expect(fns(s.calls)).toEqual(["begin_checked_line_gift"]);
+      expect(
+        s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
+      ).toMatchObject({ p_repeat_check: decision });
+    }
+  });
+
+  it("a decision the database no longer accepts (missing, expired, mismatched) and a clear over a new match check again with the same key and pause", async () => {
+    const paused = {
+      data: {
+        state: "paused",
+        outcome: "check_unavailable",
+        reason: "time_unknown",
+        expires_at: "2026-11-30T19:00:00Z",
+      },
+      error: null,
+    };
+    for (const message of [
+      "repeat_check_missing",
+      "repeat_check_expired",
+      "repeat_check_mismatch",
+    ]) {
+      const s = repeatSetup({
+        begin_checked_line_gift: [
+          { data: null, error: { code: "22023", message } },
+        ],
+        check_signed_in_repeat_gift: [paused],
+      });
+      const res = await s.handler(
+        signedIn({ repeatDecision: "confirmed_repeat" }),
+      );
+      expect(fns(s.calls)).toEqual([
+        "begin_checked_line_gift",
+        "check_signed_in_repeat_gift",
+      ]);
+      expect(await res.json()).toEqual({
+        repeatCheck: { state: "unavailable", amountCents: 10000 },
+      });
+    }
+    const stale = repeatSetup({
+      check_signed_in_repeat_gift: [
+        { data: { state: "clear" }, error: null },
+        paused,
+      ],
+      begin_checked_line_gift: [
+        { data: null, error: { code: "22023", message: "repeat_check_stale" } },
+      ],
+    });
+    const res = await stale.handler(signedIn());
+    expect(fns(stale.calls)).toEqual([
+      "check_signed_in_repeat_gift",
+      "begin_checked_line_gift",
+      "check_signed_in_repeat_gift",
+    ]);
+    expect((await res.json()).repeatCheck.state).toBe("unavailable");
+  });
+
+  it("a check the database cannot answer is a retryable 503 payment_not_started, and nothing is begun", async () => {
+    const s = repeatSetup({
+      check_signed_in_repeat_gift: [
+        { data: null, error: { message: "database down" } },
+      ],
+    });
+    const res = await s.handler(signedIn());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "payment_not_started",
+      retry: true,
+    });
+    expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
   });
 });
