@@ -77,11 +77,20 @@ function SupportInboxSelection() {
   const agents = useSupportAgents();
   const savedViews = useSupportSavedViews();
   const conversations = useSupportConversations();
+  const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
+    "before-stats" | "after-inbox" | null
+  >(null);
+  const showSetupNotice =
+    !currentAgentId && agents.isReady && savedViews.isReady;
 
-  const canResolveSetup =
-    !currentAgentId && !agents.isError && !savedViews.isError;
-  if (canResolveSetup && (agents.isLoading || savedViews.isLoading)) {
-    return <SupportInboxSkeleton />;
+  if (setupNoticePlacement === null) {
+    if (showSetupNotice) {
+      setSetupNoticePlacement("before-stats");
+    } else if (currentAgentId || agents.isError || savedViews.isError) {
+      setSetupNoticePlacement("after-inbox");
+    } else if (agents.isLoading || savedViews.isLoading) {
+      return <SupportInboxSkeleton />;
+    }
   }
 
   return (
@@ -92,9 +101,10 @@ function SupportInboxSelection() {
         currentAgentId={currentAgentId}
         conversations={conversations}
         agentSetup={{
-          visible: canResolveSetup && agents.isReady && savedViews.isReady,
+          visible: showSetupNotice,
           canManageAll: savedViews.access.canManageAll,
         }}
+        setupNoticeAfterInbox={setupNoticePlacement === "after-inbox"}
       />
     </SupportSnoozeMenuRequestProvider>
   );
@@ -104,10 +114,12 @@ function SupportInboxBody({
   currentAgentId,
   conversations,
   agentSetup,
+  setupNoticeAfterInbox,
 }: {
   currentAgentId: string | null;
   conversations: ReturnType<typeof useSupportConversations>;
   agentSetup: React.ComponentProps<typeof SupportAgentSetupNotice>;
+  setupNoticeAfterInbox: boolean;
 }) {
   const { state, setState, resetState } = useSupportInboxState();
   // From lg the conversation opens in the side pane, below lg in the phone
@@ -402,6 +414,8 @@ function SupportInboxBody({
     },
   });
 
+  const setupNotice = <SupportAgentSetupNotice {...agentSetup} />;
+
   return (
     <div
       ref={inboxRef}
@@ -415,7 +429,7 @@ function SupportInboxBody({
     >
       <SupportCommandPalette searchRef={paletteSearchRef} />
       <SupportFailureBanner returnFocus={focusViewSwitcher} />
-      <SupportAgentSetupNotice {...agentSetup} />
+      {setupNoticeAfterInbox ? null : setupNotice}
       <StatsStrip />
 
       <div className="flex min-h-0 flex-col gap-4 lg:grid lg:grid-cols-12">
@@ -547,6 +561,7 @@ function SupportInboxBody({
           finalFocus={sheetFinalFocus}
         />
       )}
+      {setupNoticeAfterInbox ? setupNotice : null}
     </div>
   );
 }
