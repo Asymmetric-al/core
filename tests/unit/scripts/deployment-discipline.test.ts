@@ -100,7 +100,19 @@ describe("deployment discipline verifier", () => {
     expect(workflow).toContain("run: bun run test:e2e:production-gate");
     expect(workflow).not.toContain("run: bun run test:e2e --project=chromium");
     // D-18 / #2874 item 36: normal runs take 24-29m; bound the job at 45 minutes and keep step caps.
-    expect(workflow).toContain("timeout-minutes: 45");
+    const testE2eStart = workflow.indexOf("\n  test-e2e:\n");
+    expect(testE2eStart).toBeGreaterThanOrEqual(0);
+    const nextJobOffset = workflow
+      .slice(testE2eStart + "\n  test-e2e:\n".length)
+      .search(/\n {2}[a-z0-9-]+:\n/);
+    const testE2eBlock =
+      nextJobOffset === -1
+        ? workflow.slice(testE2eStart)
+        : workflow.slice(
+            testE2eStart,
+            testE2eStart + "\n  test-e2e:\n".length + nextJobOffset,
+          );
+    expect(testE2eBlock).toMatch(/^ {4}timeout-minutes: 45$/m);
     expect(workflow).toContain("timeout-minutes: 25");
     expect(workflow).toContain("timeout-minutes: 10");
     expect(packageJson.scripts["test:e2e:smoke"]).toContain(
