@@ -381,23 +381,40 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       },
     ]);
 
-    const res = await webStudioHeadsEndpoint.handler(
+    const findVersions = vi.fn().mockResolvedValue({
+      docs: [{ id: PAGE_VER }],
+    });
+    const req = Object.assign(
       makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
         "GET",
         undefined,
         makeUser("finance"),
-      ) as never,
+      ),
+      { payload: { findVersions } },
     );
+    const res = await webStudioHeadsEndpoint.handler(req as never);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(findVersions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          and: expect.arrayContaining([
+            { parent: { equals: PAGE_DOC } },
+            { latest: { equals: true } },
+            { "version.tenant": { equals: TENANT } },
+            { "version.site": { equals: SITE } },
+          ]),
+        },
+      }),
+    );
     expect(selects.site_releases).toBe(
       "id, reach, doc_version_id, doc_updated_at, published_at",
     );
     expect(await res.json()).toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
-      latestVersionId: null,
+      latestVersionId: PAGE_VER,
       head: {
         id: headId,
         status: "live",

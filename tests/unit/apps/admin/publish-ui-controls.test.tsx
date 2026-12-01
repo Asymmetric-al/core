@@ -264,7 +264,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Contain image" }));
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: /Contain this image/i,
     });
     fireEvent.click(
@@ -435,5 +435,84 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       "/api/admin/publication-reach-default",
       expect.anything(),
     );
+  });
+
+  it("B10 (T1): SitesPage shows an error with Retry and keeps the default-reach form disabled when the read fails", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let reachCalls = 0;
+    mocks.ownApiFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/sites") {
+        return new Response(
+          JSON.stringify({
+            sites: [
+              {
+                id: SITE_ID,
+                name: "GiveHope",
+                is_default: true,
+                status: "active",
+                primary_domain: "givehope.localhost",
+              },
+            ],
+            brand: { display_name: "GiveHope" },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/admin/publication-reach-default") {
+        reachCalls += 1;
+        if (reachCalls === 1) {
+          return new Response(JSON.stringify({ error: "Database timeout" }), {
+            status: 503,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            defaultReach: "listed",
+            reason: "Loaded on retry",
+            setAt: "2026-12-01T08:00:00.000Z",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SitesPage />
+      </QueryClientProvider>,
+    );
+
+    const reachSection = await screen.findByRole("region", {
+      name: "Default publication reach",
+    });
+    const retryButton = await within(reachSection).findByRole("button", {
+      name: "Retry",
+    });
+    expect(within(reachSection).getByRole("alert")).toBeTruthy();
+    expect(within(reachSection).queryByText("Not set")).toBeNull();
+    expect(
+      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (
+        within(reachSection).getByRole("button", {
+          name: "Set default reach",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    for (const radio of within(reachSection).getAllByRole("radio")) {
+      expect(radio.getAttribute("aria-disabled")).toBe("true");
+    }
+
+    fireEvent.click(retryButton);
+    await within(reachSection).findByText("Listed");
+    expect(
+      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+        .disabled,
+    ).toBe(false);
   });
 });
