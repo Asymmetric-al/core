@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -43,29 +44,68 @@ for (const { name, out } of entries) {
 process.stdout.write(JSON.stringify({ loaded, failures }));
 `;
 
-export function serverEntries(root = ROOT) {
+export const ROUTE_APPS = ["admin", "donor", "missionary"];
+
+function apiEntries(root) {
   const api = JSON.parse(
     readFileSync(path.join(root, "packages/api/package.json"), "utf8"),
   );
-  const fromApi = Object.entries(api.exports)
-    .filter(
-      ([, target]) =>
-        typeof target === "string" &&
-        /\.tsx?$/.test(target) &&
-        !target.includes("*"),
-    )
-    .map(([key, target]) => [
-      `@asym/api${key.slice(1)}`,
-      path.join("packages/api", target),
-    ]);
-  return [...fromApi, ...LIBRARY_ENTRIES]
-    .map(([name, file]) => ({ name, file: path.join(root, file) }))
-    .filter((entry) => existsSync(entry.file));
+  return Object.entries(api.exports).flatMap(([key, target]) => {
+    if (typeof target !== "string" || !/\.tsx?$/.test(target)) return [];
+    const name = `@asym/api${key.slice(1)}`;
+    if (!target.includes("*"))
+      return [[name, path.posix.join("packages/api", target)]];
+    const [before, after] = target.split("*");
+    const dir = path.posix.join("packages/api", before);
+    return readdirSync(path.join(root, dir))
+      .filter((file) => file.endsWith(after))
+      .map((file) => [
+        name.replace("*", file.slice(0, -after.length)),
+        path.posix.join(dir, file),
+      ]);
+  });
+}
+
+function routeFiles(root, relative) {
+  return readdirSync(path.join(root, relative), { withFileTypes: true })
+    .flatMap((entry) => {
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory())
+        return entry.name === "node_modules" ? [] : routeFiles(root, child);
+      return /^route\.(tsx?|jsx?|mjs)$/.test(entry.name)
+        ? [[child, child]]
+        : [];
+    })
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
+export function serverEntries(root = ROOT, { apps = ROUTE_APPS } = {}) {
+  return [
+    ...apiEntries(root),
+    ...LIBRARY_ENTRIES,
+    ...apps.flatMap((app) => routeFiles(root, `apps/${app}/app`)),
+  ].map(([name, file]) => ({
+    name,
+    file: path.join(root, file),
+    missing: !existsSync(path.join(root, file)),
+  }));
 }
 
 const FRAMEWORK = new Set(["next", "react", "react-dom"]);
 
-export function hostingExternals(root = ROOT) {
+const WRAPPERS = [
+  ["@payloadcms/next/withPayload", (wrapper) => wrapper.withPayload({})],
+  [
+    "@sentry/nextjs/config",
+    (wrapper) =>
+      wrapper.withSentryConfig(
+        {},
+        { telemetry: false, silent: true, sourcemaps: { disable: true } },
+      ),
+  ],
+];
+
+export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
   const listed = readFileSync(
     path.join(
       root,
@@ -75,7 +115,51 @@ export function hostingExternals(root = ROOT) {
   )
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/,(\s*\])/g, "$1");
-  return new Set([...FRAMEWORK, ...JSON.parse(listed)]);
+  const added = [];
+  for (const app of apps) {
+    const config = path.join(root, "apps", app, "next.config.ts");
+    const text = readFileSync(config, "utf8");
+    for (const [specifier, wrap] of WRAPPERS) {
+      if (!text.includes(`"${specifier}"`)) continue;
+      const wrapper = await import(
+        pathToFileURL(Bun.resolveSync(specifier, config)).href
+      );
+      added.push(...(wrap(wrapper).serverExternalPackages ?? []));
+    }
+  }
+  return new Set([...FRAMEWORK, ...JSON.parse(listed), ...added]);
+}
+
+export function hostingResolve(specifier, from) {
+  try {
+    return createRequire(path.join(from, "noop.js")).resolve(specifier);
+  } catch {
+    return Bun.resolveSync(specifier, from);
+  }
+}
+
+export function nodeBuiltins(node = "node") {
+  const run = spawnSync(
+    node,
+    ["-p", "JSON.stringify(require('node:module').builtinModules)"],
+    { encoding: "utf8", env: loaderEnvironment("") },
+  );
+  if (run.status !== 0)
+    throw new Error(`${node} did not list its built-in modules.`);
+  return new Set(JSON.parse(run.stdout));
+}
+
+function installedFile(specifier, from) {
+  const name = packageName(specifier);
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", name);
+    if (existsSync(path.join(candidate, "package.json")))
+      return Bun.resolveSync(
+        path.join(candidate, specifier.slice(name.length)),
+        from,
+      );
+    if (path.dirname(dir) === dir) return null;
+  }
 }
 
 const packageName = (specifier) =>
@@ -98,11 +182,14 @@ export function externalSpecifier(
     : resolved;
 }
 
+const RUNTIME_BUILTINS = new Set(builtinModules);
+
 export const hostingLayout = (
   externals,
   {
     platform = process.platform,
-    resolve = (specifier, from) => Bun.resolveSync(specifier, from),
+    resolve = hostingResolve,
+    builtins = RUNTIME_BUILTINS,
   } = {},
 ) => ({
   name: "packages-the-hosting-build-keeps-external",
@@ -110,10 +197,15 @@ export const hostingLayout = (
     build.onResolve({ filter: /^[^./]/ }, (args) => {
       if (args.path === "server-only")
         return { path: "node:process", external: true };
-      if (args.path.startsWith("node:") || builtinModules.includes(args.path))
+      if (args.path.startsWith("node:") || builtins.has(args.path))
         return { path: args.path, external: true };
-      if (!externals.has(packageName(args.path)) || !args.resolveDir)
-        return undefined;
+      if (!externals.has(packageName(args.path))) {
+        if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir)
+          return undefined;
+        const installed = installedFile(args.path, args.resolveDir);
+        return installed ? { path: installed } : undefined;
+      }
+      if (!args.resolveDir) return undefined;
       try {
         return {
           path: externalSpecifier(
@@ -168,45 +260,67 @@ export function loaderEnvironment(
   return {
     ...Object.fromEntries(system),
     SERVER_ENTRIES: list,
+    NODE_ENV: "test",
     SKIP_ENV_VALIDATION: "1",
     NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   };
 }
 
-export async function loadServerEntries({ node = "node" } = {}) {
-  const entries = serverEntries();
+export async function loadServerEntries({
+  node = "node",
+  root = ROOT,
+  entries = serverEntries(root),
+  externals,
+} = {}) {
+  const present = entries.filter((entry) => !entry.missing);
+  const absent = entries
+    .filter((entry) => entry.missing)
+    .map((entry) => ({
+      name: entry.name,
+      code: "MISSING_FILE",
+      message: `${path.relative(root, entry.file)} does not exist`,
+    }));
   const out = mkdtempSync(path.join(tmpdir(), "asym-server-entries-"));
   try {
     const built = await Bun.build({
-      entrypoints: entries.map((entry) => entry.file),
+      entrypoints: present.map((entry) => entry.file),
       outdir: out,
-      root: ROOT,
+      root,
       target: "node",
       format: "esm",
       splitting: true,
       conditions: ["node"],
-      plugins: [hostingLayout(hostingExternals())],
+      plugins: [
+        hostingLayout(externals ?? (await hostingExternals(root)), {
+          builtins: nodeBuiltins(node),
+        }),
+      ],
     });
     if (!built.success)
       return {
         built: false,
         loaded: [],
-        failures: built.logs.map((log) => ({
-          name: "build",
-          code: null,
-          message: String(log).slice(0, 300),
-        })),
+        failures: [
+          ...absent,
+          ...built.logs.map((log) => ({
+            name: "build",
+            code: null,
+            message: String(log).slice(0, 300),
+          })),
+        ],
       };
     const list = path.join(out, "entries.json");
     writeFileSync(
       list,
       JSON.stringify(
-        entries.map((entry) => ({
+        present.map((entry) => ({
           name: entry.name,
           out: path.join(
             out,
-            path.relative(ROOT, entry.file).replace(/\.tsx?$/, ".js"),
+            path
+              .relative(root, entry.file)
+              .replace(/\.(tsx?|jsx?|mjs)$/, ".js"),
           ),
         })),
       ),
@@ -220,7 +334,7 @@ export async function loadServerEntries({ node = "node" } = {}) {
         LOAD_EACH,
       ],
       {
-        cwd: ROOT,
+        cwd: root,
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
         env: loaderEnvironment(list),
@@ -231,6 +345,7 @@ export async function loadServerEntries({ node = "node" } = {}) {
         built: true,
         loaded: [],
         failures: [
+          ...absent,
           {
             name: "loader",
             code: child.status,
@@ -238,7 +353,12 @@ export async function loadServerEntries({ node = "node" } = {}) {
           },
         ],
       };
-    return { built: true, ...JSON.parse(child.stdout) };
+    const answer = JSON.parse(child.stdout);
+    return {
+      built: true,
+      loaded: answer.loaded,
+      failures: [...absent, ...answer.failures],
+    };
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
