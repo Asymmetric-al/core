@@ -969,8 +969,8 @@ SET search_path = ''
 AS $$
 DECLARE
   v_host text;
-  v_now timestamptz := pg_catalog.now();
-  v_fresh_after timestamptz := v_now - INTERVAL '10 minutes';
+  v_now timestamptz;
+  v_fresh_after timestamptz;
   v_domain public.site_domains;
   v_attempt public.site_domain_verification_attempts;
   v_attempt_found boolean := false;
@@ -1030,6 +1030,9 @@ BEGIN
        FOR SHARE;
     v_attempt_found := FOUND;
   END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+  v_fresh_after := v_now - INTERVAL '10 minutes';
 
   IF v_domain.activation_proved_at IS NOT NULL THEN
     RAISE EXCEPTION 'activate_site_domain: domain is already active' USING ERRCODE = '55000';
