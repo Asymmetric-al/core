@@ -3025,5 +3025,327 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(unrelatedStillLive?.status).toBe("live");
     });
+
+    it("A4: redacts withdrawn and restricted-worker release identity from unaudited reads across all five roles and gates full release reveal behind audited safety.restrict_publication", async () => {
+      const siteA4 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'A4 Site', false, 'active')",
+        [siteA4, id.TA],
+      );
+
+      const otherOrgAdminUser = randomUUID();
+      const otherOrgAdminMembership = randomUUID();
+      await db.query("insert into auth.users (id, email) values ($1, $2)", [
+        otherOrgAdminUser,
+        `a4-orgb-${otherOrgAdminUser.slice(0, 8)}@example.test`,
+      ]);
+      await db.query(
+        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active, is_tenant_admin, revoked_at)
+         values ($1, $2, $3, 'staff', 'development', true, true, null)`,
+        [otherOrgAdminMembership, otherOrgAdminUser, id.TB],
+      );
+      const orgBAdmin: Who = {
+        sub: "US",
+        headers: {
+          "x-asym-tenant": id.TB,
+          "x-asym-assignment": otherOrgAdminMembership,
+        },
+      };
+      const runAsRaw = async (
+        sub: string,
+        headers: Record<string, string>,
+        sql: string,
+      ): Promise<CallOutcome> => {
+        await db.query("begin; set local role authenticated;");
+        try {
+          await db.query(
+            `select set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true)`,
+            [
+              JSON.stringify({ sub, role: "authenticated" }),
+              JSON.stringify(headers),
+            ],
+          );
+          const res = await db.query(sql);
+          await db.query("commit");
+          return {
+            ok: true,
+            code: null,
+            message: "",
+            row: res.rows[0] as Record<string, unknown> | undefined,
+            rows: res.rows as Record<string, unknown>[],
+          };
+        } catch (error) {
+          await db.query("rollback").catch(() => undefined);
+          const err = error as { code?: string; message?: string };
+          return {
+            ok: false,
+            code: err.code ?? null,
+            message: err.message ?? String(error),
+            row: undefined,
+            rows: [],
+          };
+        }
+      };
+
+      const workerParty = randomUUID();
+      const workerId = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Hannah Mercer', 'Willow Cove', 'standard', 'manual', false)`,
+        [workerParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [workerId, id.TA, workerParty],
+      );
+
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+      const slug = `hannah-mercer-${workerId.slice(0, 8)}`;
+      const reqPub = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA4,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: slug,
+          subjectKind: "missionary",
+          missionary: workerId,
+          reach: "listed",
+        }),
+      );
+      expect(reqPub.ok, reqPub.message).toBe(true);
+      const intentId = (reqPub.row?.res as { intent_id: string }).intent_id;
+      const fulPub = await runService(
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: slug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Hannah Mercer — Give",
+            slug,
+            path: `/${slug}`,
+            blocks: [],
+          },
+          digest: sha256(`a4-pub-${pageDoc}`),
+        }),
+      );
+      expect(fulPub.ok, fulPub.message).toBe(true);
+      const releaseId = (fulPub.row?.res as { page_release_id: string })
+        .page_release_id;
+
+      const manualDoc = randomUUID();
+      const manualVer = randomUUID();
+      const manualSlug = `hannah-manual-${workerId.slice(0, 8)}`;
+      const reqManual = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA4,
+          pageDoc: manualDoc,
+          pageVersion: manualVer,
+          pageSlug: manualSlug,
+          subjectKind: "missionary",
+          missionary: workerId,
+          reach: "listed",
+        }),
+      );
+      expect(reqManual.ok, reqManual.message).toBe(true);
+      const fulManual = await runService(
+        fulfilPublishSql({
+          intentId: (reqManual.row?.res as { intent_id: string }).intent_id,
+          pageDoc: manualDoc,
+          pageVersion: manualVer,
+          pageSlug: manualSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Hannah Mercer Archive",
+            slug: manualSlug,
+            path: `/${manualSlug}`,
+            blocks: [],
+          },
+          digest: sha256(`a4-manual-${manualDoc}`),
+        }),
+      );
+      expect(fulManual.ok, fulManual.message).toBe(true);
+      const manualWithdraw = await runAs(
+        dev,
+        `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction') as res`,
+      );
+      expect(manualWithdraw.ok, manualWithdraw.message).toBe(true);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
+        [workerParty],
+      );
+
+      const publishAudit = await scalar<{ details: Record<string, unknown> }>(
+        "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
+        [id.TA, intentId],
+      );
+      expect(publishAudit?.details.path).toBeUndefined();
+      expect(JSON.stringify(publishAudit?.details ?? {})).not.toMatch(
+        /hannah|mercer/i,
+      );
+
+      for (const roleSpec of [
+        { label: "publisher", who: dev, seesMeta: true },
+        { label: "staff without safety right", who: finance, seesMeta: true },
+        {
+          label: "staff with safety right (unaudited)",
+          who: admin,
+          seesMeta: true,
+        },
+        { label: "missionary", who: missionaryA, seesMeta: false },
+      ]) {
+        const metaRead = await runAs(
+          roleSpec.who,
+          `select id, doc_kind, doc_id, doc_version_id, reach, published_at from public.site_releases where id = ${lit(releaseId)}::uuid`,
+        );
+        expect(metaRead.ok, `${roleSpec.label} metadata`).toBe(true);
+        expect(metaRead.rows, `${roleSpec.label} metadata rows`).toHaveLength(
+          roleSpec.seesMeta ? 1 : 0,
+        );
+
+        for (const secretCol of [
+          "body",
+          "path",
+          "subject_kind",
+          "ministry_assignment_id",
+          "fund_id",
+          "referenced_worker_ids",
+          "referenced_fund_ids",
+          "referenced_page_paths",
+          "screened_text",
+        ]) {
+          const secretRead = await runAs(
+            roleSpec.who,
+            `select ${secretCol} from public.site_releases where id = ${lit(releaseId)}::uuid`,
+          );
+          expect(secretRead.ok, `${roleSpec.label} ${secretCol}`).toBe(false);
+          expect(secretRead.code, `${roleSpec.label} ${secretCol}`).toBe(
+            "42501",
+          );
+        }
+
+        const intentRead = await runAs(
+          roleSpec.who,
+          `select id from public.publish_intents where id = ${lit(intentId)}::uuid`,
+        );
+        expect(intentRead.ok, `${roleSpec.label} publish_intents`).toBe(false);
+        expect(intentRead.code, `${roleSpec.label} publish_intents`).toBe(
+          "42501",
+        );
+
+        const headRead = await runAs(
+          roleSpec.who,
+          `select doc_id, status, path, withdrawal_cause, updated_at from public.site_release_heads where doc_id in (${lit(pageDoc)}::uuid, ${lit(manualDoc)}::uuid) order by doc_id`,
+        );
+        expect(headRead.ok, `${roleSpec.label} heads`).toBe(true);
+        if (roleSpec.seesMeta) {
+          expect(headRead.rows).toHaveLength(2);
+          for (const h of headRead.rows) {
+            expect(h.status).toBe("withdrawn");
+            expect(h.path).toBeNull();
+          }
+          const restrictedHead = headRead.rows.find(
+            (r) => r.doc_id === pageDoc,
+          );
+          expect(restrictedHead?.withdrawal_cause).toBe("worker_restriction");
+        } else {
+          expect(headRead.rows).toHaveLength(0);
+        }
+      }
+
+      const orgBMeta = await runAsRaw(
+        otherOrgAdminUser,
+        orgBAdmin.headers,
+        `select id from public.site_releases where id = ${lit(releaseId)}::uuid`,
+      );
+      expect(orgBMeta.ok).toBe(true);
+      expect(orgBMeta.rows).toHaveLength(0);
+      const orgBHead = await runAsRaw(
+        otherOrgAdminUser,
+        orgBAdmin.headers,
+        `select id from public.site_release_heads where doc_id = ${lit(pageDoc)}::uuid`,
+      );
+      expect(orgBHead.ok).toBe(true);
+      expect(orgBHead.rows).toHaveLength(0);
+
+      for (const denied of [
+        { label: "publisher", who: dev },
+        { label: "staff without safety right", who: finance },
+        { label: "missionary", who: missionaryA },
+      ]) {
+        const res = await runAs(
+          denied.who,
+          `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Investigating') as res`,
+        );
+        expect(res.ok, denied.label).toBe(false);
+        expect(res.code, denied.label).toBe("42501");
+      }
+
+      const orgBRevealOwn = await runAsRaw(
+        otherOrgAdminUser,
+        orgBAdmin.headers,
+        `select public.reveal_site_release(${lit(id.TB)}::uuid, ${lit(releaseId)}::uuid, 'Cross org') as res`,
+      );
+      expect(orgBRevealOwn.ok).toBe(false);
+      expect(orgBRevealOwn.code).toBe("P0002");
+      const orgBRevealA = await runAsRaw(
+        otherOrgAdminUser,
+        orgBAdmin.headers,
+        `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Cross org') as res`,
+      );
+      expect(orgBRevealA.ok).toBe(false);
+      expect(orgBRevealA.code).toBe("42501");
+
+      const blankReason = await runAs(
+        admin,
+        `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, '   ') as res`,
+      );
+      expect(blankReason.ok).toBe(false);
+      expect(blankReason.code).toBe("22023");
+
+      const revealed = await runAs(
+        admin,
+        `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Safety audit review') as res`,
+      );
+      expect(revealed.ok, revealed.message).toBe(true);
+      expect(revealed.row?.res).toMatchObject({
+        release_id: releaseId,
+        path: `/${slug}`,
+        subject_kind: "missionary",
+        ministry_assignment_id: workerId,
+        body: { title: "Hannah Mercer — Give" },
+      });
+
+      const revealAudits = await rows<{
+        user_id: string;
+        action: string;
+        resource_id: string;
+        details: Record<string, unknown>;
+      }>(
+        "select user_id, action, resource_id, details from public.audit_logs where tenant_id = $1 and action = 'site_release.revealed' and resource_id = $2",
+        [id.TA, releaseId],
+      );
+      expect(revealAudits).toHaveLength(1);
+      expect(revealAudits[0]!.user_id).toBe(id.US);
+      expect(revealAudits[0]!.details).toEqual({
+        assignment_id: id.mS,
+        reason: "Safety audit review",
+      });
+      expect(JSON.stringify(revealAudits[0]!.details)).not.toMatch(
+        /hannah|mercer|willow/i,
+      );
+    });
   },
 );
