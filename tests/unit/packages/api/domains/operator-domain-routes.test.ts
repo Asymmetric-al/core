@@ -469,4 +469,68 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       p_reason: "A1 first home without caller token",
     });
   });
+
+  it("A3: operator checkPOST answers truthfully pending when a pending attempt's challenge token is hidden from operators", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: "first.hope-missions.org",
+            sites: [],
+            domains: [],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: "www.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.www.hope-missions.org",
+                challenge_token: null,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      code: string;
+      attemptStatus?: string;
+      message: string;
+    };
+    expect(body.ok).toBe(false);
+    expect(body.attemptStatus).toBe("pending");
+    expect(body.code).toBe("CHALLENGE_PENDING_UNAVAILABLE_TO_OPERATOR");
+    expect(body.message).toMatch(/pending/i);
+    expect(body.message).not.toMatch(/no longer pending/i);
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+  });
 });

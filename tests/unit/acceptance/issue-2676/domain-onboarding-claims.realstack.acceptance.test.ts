@@ -1776,5 +1776,100 @@ describe.skipIf(!ADMIN_URL)(
             .control_observed_at,
         ).toBeTruthy();
       }));
+
+    it("A3: no operator command discloses a tenant-started challenge token or a post-home operator challenge token", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A3 open')",
+          [id.TA],
+        );
+        const tenantHost = `a3-tenant-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const started = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          true,
+        );
+        expect(started.code, started.message).toBeNull();
+        const tenantAttempt = (
+          started.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+
+        const opTouchTenant = await runAs(
+          "authenticated",
+          OP2,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${tenantAttempt.id}') as result`,
+          true,
+        );
+        expect(opTouchTenant.code, opTouchTenant.message).toBeNull();
+        const touchedPayload = opTouchTenant.rows[0]!.result as Record<
+          string,
+          unknown
+        >;
+        expect(touchedPayload.challenge_token).toBeNull();
+        expect(touchedPayload.challenge_sha256).toBeUndefined();
+
+        const opResumeTenant = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 attempt to resume tenant attempt') as result`,
+        );
+        expect(opResumeTenant.code).toBe("55000");
+
+        const opHost1 = `a3-op1-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost2 = `a3-op2-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opStart1 = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${opHost1}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 op host 1') as result`,
+          true,
+        );
+        expect(opStart1.code, opStart1.message).toBeNull();
+        const opAttempt1 = (
+          opStart1.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+        expect(opAttempt1.challenge_token).toMatch(
+          /^asym-verify=[0-9a-f]{64}$/,
+        );
+
+        const opStart2 = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${opHost2}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 op host 2') as result`,
+          true,
+        );
+        expect(opStart2.code, opStart2.message).toBeNull();
+        const opAttempt2 = (
+          opStart2.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+
+        await db.query(
+          `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
+           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+          [opHost1, id.TA, id.siteA],
+        );
+        await db.query(
+          `update public.donor_portal_hosts set primary_domain = $1 where tenant_id = $2`,
+          [opHost1, id.TA],
+        );
+
+        const opTouchAfterHome = await runAs(
+          "authenticated",
+          OP2,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${opAttempt2.id}') as result`,
+          true,
+        );
+        expect(opTouchAfterHome.code, opTouchAfterHome.message).toBeNull();
+        expect(
+          (opTouchAfterHome.rows[0]!.result as Record<string, unknown>)
+            .challenge_token,
+        ).toBeNull();
+      }));
   },
 );
