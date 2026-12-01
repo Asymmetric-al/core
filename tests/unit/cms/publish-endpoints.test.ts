@@ -382,6 +382,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(await res.json()).toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
+      latestVersionId: null,
       head: {
         id: headId,
         status: "live",

@@ -106,29 +106,53 @@ export async function readMediaCustody(
   };
 }
 
-type MissionaryLabelRow = {
+type MissionarySubjectRow = {
   id: string;
-  profile_id: string | null;
-  member_profile_id: string | null;
-  display_name: string | null;
+  public_name: string | null;
+  security_level: string | null;
+  security_level_source: string | null;
 };
 
 export async function readMissionary(
   session: CoreSession,
   missionaryId: string,
-): Promise<{ id: string; name: string } | null> {
-  const { data, error } = await session.client.rpc("crm_missionary_labels", {
-    p_tenant_id: session.tenantId,
-    p_ids: [missionaryId],
-  });
+): Promise<{
+  id: string;
+  name: string;
+  securityLevel: string | null;
+  securityLevelSource: string | null;
+} | null> {
+  const target = missionaryId.toLowerCase();
+  const { data, error } = await session.client.rpc(
+    "web_studio_missionary_subject",
+    {
+      p_tenant_id: session.tenantId,
+      p_missionary_id: target,
+    },
+  );
   if (error) throw new Error("Core could not check the missionary.");
-  const row = ((data ?? []) as MissionaryLabelRow[]).find(
-    (candidate) => candidate.id === missionaryId,
+  const row = ((data ?? []) as MissionarySubjectRow[]).find(
+    (candidate) => candidate.id.toLowerCase() === target,
   );
   if (!row) return null;
-  const name = row.member_profile_id ? row.display_name?.trim() : "";
-  return { id: row.id, name: name || "Missionary" };
+  const name = row.public_name?.trim() ?? "";
+  return {
+    id: row.id.toLowerCase(),
+    name: name || "Missionary",
+    securityLevel: row.security_level ?? null,
+    securityLevelSource: row.security_level_source ?? null,
+  };
 }
+
+type FundSubjectRow = {
+  id: string;
+  public_name: string | null;
+  public_description: string | null;
+  is_active: boolean | null;
+  missionary_id: string | null;
+  worker_security_level: string | null;
+  worker_security_level_source: string | null;
+};
 
 export async function readFund(
   session: CoreSession,
@@ -137,24 +161,47 @@ export async function readFund(
   id: string;
   name: string | null;
   description: string | null;
+  isActive: boolean;
+  missionaryId: string | null;
 } | null> {
-  const { data, error } = await session.client
-    .from("funds")
-    .select("id, name, description")
-    .is("system_purpose", null)
-    .eq("id", fundId)
-    .eq("tenant_id", session.tenantId)
-    .maybeSingle();
+  const target = fundId.toLowerCase();
+  const { data, error } = await session.client.rpc("web_studio_fund_subject", {
+    p_tenant_id: session.tenantId,
+    p_fund_id: target,
+  });
   if (error) throw new Error("Core could not check the fund.");
-  const row = data as {
-    id?: unknown;
-    name?: unknown;
-    description?: unknown;
-  } | null;
-  if (!row || row.id !== fundId) return null;
+  const row = ((data ?? []) as FundSubjectRow[]).find(
+    (candidate) => candidate.id.toLowerCase() === target,
+  );
+  if (!row) return null;
   return {
-    id: fundId,
-    name: typeof row.name === "string" ? row.name : null,
-    description: typeof row.description === "string" ? row.description : null,
+    id: row.id.toLowerCase(),
+    name: typeof row.public_name === "string" ? row.public_name : null,
+    description:
+      typeof row.public_description === "string"
+        ? row.public_description
+        : null,
+    isActive: row.is_active === true,
+    missionaryId:
+      typeof row.missionary_id === "string"
+        ? row.missionary_id.toLowerCase()
+        : null,
   };
+}
+
+export async function hasLiveSiteHead(
+  session: CoreSession,
+  docKind: "page" | "navigation",
+  docId: string,
+): Promise<"live" | "clear" | "unreadable"> {
+  const { data, error } = await session.client
+    .from("site_release_heads")
+    .select("id")
+    .eq("tenant_id", session.tenantId)
+    .eq("doc_kind", docKind)
+    .eq("doc_id", docId.toLowerCase())
+    .eq("status", "live")
+    .limit(1);
+  if (error) return "unreadable";
+  return Array.isArray(data) && data.length > 0 ? "live" : "clear";
 }

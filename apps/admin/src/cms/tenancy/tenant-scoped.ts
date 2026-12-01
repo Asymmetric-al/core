@@ -1,3 +1,6 @@
+import { APIError } from "payload";
+
+import { hasLiveSiteHead, openCoreSession } from "./core-session";
 import {
   CANONICAL_UUID,
   checkReferences,
@@ -12,6 +15,7 @@ import { isServicePortRequest } from "../ports/service-port";
 import type {
   Access,
   CollectionBeforeChangeHook,
+  CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   CollectionBeforeValidateHook,
   CollectionConfig,
@@ -170,10 +174,47 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   });
 }
 
+function guardLiveSiteHeadDelete(
+  docKind: "page" | "navigation",
+): CollectionBeforeDeleteHook {
+  return async ({ id, req }) => {
+    if (isServicePortRequest(req)) return;
+    if (!readEditingActor(req)) {
+      throw new APIError(NO_ACTOR, 403);
+    }
+    const session = await openCoreSession(req);
+    if (!session) {
+      throw new APIError(
+        "Web Studio needs your signed-in session to check whether this document is published.",
+        403,
+      );
+    }
+    const state = await hasLiveSiteHead(session, docKind, String(id));
+    if (state === "live") {
+      throw new APIError(
+        "Withdraw the live published version before deleting this document.",
+        409,
+      );
+    }
+    if (state === "unreadable") {
+      throw new APIError(
+        "Could not verify whether this document is published. Try again.",
+        503,
+      );
+    }
+  };
+}
+
 export function tenantScoped(
   config: CollectionConfig,
   options: TenantScopedOptions,
 ): CollectionConfig {
+  const liveHeadGuard =
+    config.slug === "pages"
+      ? [guardLiveSiteHeadDelete("page")]
+      : config.slug === "navigation"
+        ? [guardLiveSiteHeadDelete("navigation")]
+        : [];
   return {
     ...config,
     access: {
@@ -194,6 +235,7 @@ export function tenantScoped(
         guardReferences(options.rules),
         ...(config.hooks?.beforeChange ?? []),
       ],
+      beforeDelete: [...liveHeadGuard, ...(config.hooks?.beforeDelete ?? [])],
       afterChange: [...(config.hooks?.afterChange ?? []), logCmsChangeAudit],
       afterDelete: [...(config.hooks?.afterDelete ?? []), logCmsDeleteAudit],
     },

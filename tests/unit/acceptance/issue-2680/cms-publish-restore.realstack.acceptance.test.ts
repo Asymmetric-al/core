@@ -12,6 +12,11 @@ import {
 const SESSION_USERS = vi.hoisted(() => new Map<string, string>());
 const LIVE_HEADS = vi.hoisted(() => new Set<string>());
 
+vi.mock(
+  "@payload-config",
+  () => import("../../../../apps/admin/payload.config"),
+);
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -80,7 +85,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and live-head delete ref
     afterAll(async () => {
       SESSION_USERS.clear();
       LIVE_HEADS.clear();
-      await s?.close();
+      await s?.cleanup();
     });
 
     it("#2839 #2: restoring a published version restores as draft while published version and Core release stay unchanged", async () => {
@@ -138,7 +143,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and live-head delete ref
       expect(stillPublished.rows[0].version_title).toBe("Published Title");
 
       const latestVersion = await s.admin.query(
-        "select version__status, version_title from cms._pages_v where parent_id = $1 order by updated_at desc, id desc limit 1",
+        "select version__status, version_title from cms._pages_v where parent_id = $1 and latest = true",
         [page.id],
       );
       expect(latestVersion.rows[0].version__status).toBe("draft");
@@ -230,6 +235,59 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and live-head delete ref
         }),
       );
       expect(afterWithdrawNav.ok).toBe(true);
+    });
+
+    it("readPublishDocuments reads exact page version and nav updatedAt and refuses moved ones", async () => {
+      const page = await s.page(A, SITE_A, { title: "V1", slug: "v1-page" });
+      const nav = await s.navigation(A, SITE_A);
+      const versions1 = await s.admin.query(
+        "select id from cms._pages_v where parent_id = $1 order by updated_at desc, id desc limit 1",
+        [page.id],
+      );
+      const v1 = versions1.rows[0].id as string;
+
+      const okRead = await s.service.readPublishDocuments(s.payload as never, {
+        tenantId: A,
+        siteId: SITE_A,
+        page: { docId: page.id, versionId: v1 },
+        navigation: { docId: nav.id, updatedAt: String(nav.updatedAt) },
+      });
+      expect(okRead.ok).toBe(true);
+
+      await s.service.serviceUpdate(s.payload as never, {
+        collection: "pages",
+        id: page.id,
+        data: { title: "V2" },
+        draft: true,
+      });
+      const movedPage = await s.service.readPublishDocuments(
+        s.payload as never,
+        {
+          tenantId: A,
+          siteId: SITE_A,
+          page: { docId: page.id, versionId: v1 },
+        },
+      );
+      expect(movedPage).toEqual({ ok: false, reason: "page_version_moved" });
+
+      const movedNav = await s.service.readPublishDocuments(
+        s.payload as never,
+        {
+          tenantId: A,
+          siteId: SITE_A,
+          navigation: { docId: nav.id, updatedAt: "2020-01-01T00:00:00.000Z" },
+        },
+      );
+      expect(movedNav).toEqual({ ok: false, reason: "navigation_moved" });
+
+      await s.service.serviceDelete(s.payload as never, {
+        collection: "pages",
+        id: page.id,
+      });
+      await s.service.serviceDelete(s.payload as never, {
+        collection: "navigation",
+        id: nav.id,
+      });
     });
   });
 });
