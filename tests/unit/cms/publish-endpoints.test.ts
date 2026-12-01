@@ -176,7 +176,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       .mockResolvedValueOnce(sampleRead)
       .mockResolvedValueOnce({ ok: false, reason: "page_version_moved" });
     mocks.rpc.mockResolvedValueOnce({
-      data: { intent_id: INTENT, reach: "listed" },
+      data: { intent_id: INTENT, resolved_reach: "listed" },
       error: null,
     });
 
@@ -221,7 +221,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     };
     mocks.readPublishDocuments.mockResolvedValue(readyRead);
     mocks.rpc.mockResolvedValueOnce({
-      data: { intent_id: INTENT, reach: "listed" },
+      data: { intent_id: INTENT, resolved_reach: "listed" },
       error: null,
     });
     mocks.fulfilSitePublish.mockResolvedValueOnce({
