@@ -134,14 +134,14 @@ async function requireApp(
 }
 
 /**
- * Gives the browser Supabase client a signed-in user and profile on the
- * placeholder project, and answers its other requests empty, so no request
- * waits on a host that does not exist.
+ * Answers Core's session route with a signed-in user and profile (D-18,
+ * AL-2671 N6 PR 1: no page script reads a session or the profiles table),
+ * and the placeholder project's requests empty, so no request waits on a
+ * host that does not exist.
  */
 async function installClientIdentity(page: Page, app: PortalApp) {
   const origin = new URL(app.baseURL).origin;
   const userId = `e2e-${app.role}-user`;
-  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const user = {
     id: userId,
     aud: "authenticated",
@@ -150,26 +150,6 @@ async function installClientIdentity(page: Page, app: PortalApp) {
     app_metadata: { provider: "email", providers: ["email"] },
     user_metadata: {},
     created_at: "2026-11-11T00:00:00.000Z",
-  };
-  const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("hermetic-not-a-real-signature")
-    .join(".");
-  const session = {
-    access_token: accessToken,
-    refresh_token: "hermetic-not-a-real-refresh-token",
-    token_type: "bearer",
-    expires_in: 3600,
-    expires_at: expiresAt,
-    user,
   };
   const headers = {
     "access-control-allow-origin": origin,
@@ -183,47 +163,25 @@ async function installClientIdentity(page: Page, app: PortalApp) {
       ? route.fulfill({ status: 204, headers })
       : route.fulfill({ json: [], headers }),
   );
-  await page.route(`${SUPABASE_URL}/auth/v1/user`, (route) =>
-    route.request().method() === "OPTIONS"
-      ? route.fulfill({ status: 204, headers })
-      : route.fulfill({ json: user, headers }),
+  const profile = {
+    id: DEMO_PROFILE_ID,
+    user_id: userId,
+    tenant_id: DEMO_TENANT_ID,
+    role: app.role,
+    first_name: app.role === "donor" ? "Avery" : "Sam",
+    last_name: app.role === "donor" ? "Brooks" : "Carter",
+    email: user.email,
+  };
+  await page.route(
+    (url) => url.origin === origin && url.pathname === "/api/auth/session",
+    (route) =>
+      route.fulfill({
+        json:
+          new URL(route.request().url()).searchParams.get("profile") === "1"
+            ? { user, profile }
+            : { user },
+      }),
   );
-  await page.route("**/api/auth/session", (route) =>
-    route.fulfill({ json: { user } }),
-  );
-  await page.route(`${SUPABASE_URL}/rest/v1/profiles?*`, (route) => {
-    const request = route.request();
-    if (request.method() === "OPTIONS") {
-      return route.fulfill({ status: 204, headers });
-    }
-    const requestedUser = new URL(request.url()).searchParams.get("user_id");
-    if (requestedUser !== `eq.${userId}`) {
-      return route.fulfill({ json: [], headers });
-    }
-    return route.fulfill({
-      json: {
-        id: DEMO_PROFILE_ID,
-        user_id: userId,
-        tenant_id: DEMO_TENANT_ID,
-        role: app.role,
-        first_name: app.role === "donor" ? "Avery" : "Sam",
-        last_name: app.role === "donor" ? "Brooks" : "Carter",
-        email: user.email,
-      },
-      headers,
-    });
-  });
-  await page.context().addCookies([
-    {
-      name: "sb-example-auth-token",
-      value:
-        "base64-" + Buffer.from(JSON.stringify(session)).toString("base64url"),
-      url: `${origin}/`,
-      httpOnly: false,
-      secure: origin.startsWith("https:"),
-      sameSite: "Lax",
-    },
-  ]);
 }
 
 async function signIn(page: Page, app: PortalApp, viewport: Viewport) {

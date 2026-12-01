@@ -14,7 +14,6 @@ export type DemoAccountRole =
 
 async function installHermeticDonorClientIdentity(page: Page, origin: string) {
   const userId = "e2e-donor-user";
-  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const user = {
     id: userId,
     aud: "authenticated",
@@ -24,68 +23,24 @@ async function installHermeticDonorClientIdentity(page: Page, origin: string) {
     user_metadata: {},
     created_at: "2026-11-11T00:00:00.000Z",
   };
-  const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("hermetic-not-a-real-signature")
-    .join(".");
-  const session = {
-    access_token: accessToken,
-    refresh_token: "hermetic-not-a-real-refresh-token",
-    token_type: "bearer",
-    expires_in: 3600,
-    expires_at: expiresAt,
-    user,
+  const profile = {
+    id: DEMO_PROFILE_ID,
+    user_id: userId,
+    tenant_id: DEMO_TENANT_ID,
+    role: "donor",
   };
-  const headers = { "access-control-allow-origin": origin };
   await page.route(
-    "https://example.supabase.co/auth/v1/user",
+    (url) => url.origin === origin && url.pathname === "/api/auth/session",
     async (route) => {
       if (route.request().method() !== "GET") return route.abort();
-      await route.fulfill({ json: user, headers });
-    },
-  );
-  await page.route("**/api/auth/session", async (route) => {
-    if (route.request().method() !== "GET") return route.abort();
-    await route.fulfill({ json: { user } });
-  });
-  await page.route(
-    "https://example.supabase.co/rest/v1/profiles?*",
-    async (route) => {
-      const request = route.request();
-      const requestedUser = new URL(request.url()).searchParams.get("user_id");
-      if (request.method() !== "GET" || requestedUser !== "eq." + userId) {
-        return route.abort();
-      }
+      const withProfile =
+        new URL(route.request().url()).searchParams.get("profile") === "1";
       await route.fulfill({
-        json: {
-          id: DEMO_PROFILE_ID,
-          user_id: userId,
-          tenant_id: DEMO_TENANT_ID,
-          role: "donor",
-        },
-        headers,
+        json: withProfile ? { user, profile } : { user },
+        headers: { "cache-control": "private, no-store" },
       });
     },
   );
-  await page.context().addCookies([
-    {
-      name: "sb-example-auth-token",
-      value:
-        "base64-" + Buffer.from(JSON.stringify(session)).toString("base64url"),
-      url: origin + "/",
-      httpOnly: false,
-      secure: origin.startsWith("https:"),
-      sameSite: "Lax",
-    },
-  ]);
 }
 
 /**
