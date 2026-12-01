@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const OPERATOR = {
+  id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+  email: "owner@example.test",
+};
+
+const h = vi.hoisted(() => ({
+  challengeAndVerify: vi.fn(),
+  take: vi.fn(),
+  release: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => ({
+    auth: {
+      getUser: async () => ({ data: { user: OPERATOR }, error: null }),
+      refreshSession: vi.fn(),
+      mfa: {
+        listFactors: async () => ({ data: { all: [] }, error: null }),
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1" },
+          error: null,
+        }),
+        enroll: vi.fn(),
+        challengeAndVerify: h.challengeAndVerify,
+        unenroll: vi.fn(),
+      },
+    },
+    rpc: async (fn: string) =>
+      fn === "caller_is_platform_operator"
+        ? { data: true, error: null }
+        : { data: null, error: { code: "42883" } },
+  }),
+}));
+vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
+  takeSignInAttempt: h.take,
+  releaseSignInAttempt: h.release,
+}));
+vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
+  takeLinkIssuanceLease: vi.fn(),
+  releaseLinkIssuanceLease: vi.fn(),
+}));
+vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
+  visitorForwardingFetch: () => undefined,
+}));
+
+import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
+
+const verify = (factorId = "made-up-factor") =>
+  verifyPOST(
+    new Request("https://ops.example.test/api/operator/mfa/verify", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "198.51.100.7",
+      },
+      body: JSON.stringify({ factorId, code: "492039" }),
+    }),
+  );
+
+beforeEach(() => {
+  h.challengeAndVerify.mockReset();
+  h.take
+    .mockReset()
+    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.release.mockReset().mockResolvedValue(undefined);
+});
+
+describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt always counts", () => {
+  it.each([
+    ["an unknown factor", { code: "mfa_factor_not_found", status: 404 }],
+    ["an unmapped refusal", { code: "validation_failed", status: 422 }],
+    ["a refusal with no code", { status: 400 }],
+    ["a wrong code", { code: "mfa_verification_failed", status: 422 }],
+  ])("%s keeps the attempt spent", async (_label, error) => {
+    h.challengeAndVerify.mockResolvedValue({ error });
+    const response = await verify();
+    expect(await response.json()).toMatchObject({ ok: false });
+    expect(h.take).toHaveBeenCalledTimes(1);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a server error", { error: { status: 500 } }],
+    [
+      "an unreachable provider",
+      { error: { status: 0, name: "AuthRetryableFetchError" } },
+    ],
+  ])(
+    "%s gives the attempt back, since the provider did not judge it",
+    async (_label, answer) => {
+      h.challengeAndVerify.mockResolvedValue(answer);
+      await verify();
+      expect(h.release).toHaveBeenCalledWith(expect.anything(), {
+        cleared: false,
+      });
+    },
+  );
+
+  it("a provider that throws gives the attempt back", async () => {
+    h.challengeAndVerify.mockRejectedValue(new TypeError("fetch failed"));
+    await verify();
+    expect(h.release).toHaveBeenCalledWith(expect.anything(), {
+      cleared: false,
+    });
+  });
+
+  it("posting made-up factor ids keeps spending attempts until Core's limit answers 429", async () => {
+    h.challengeAndVerify.mockResolvedValue({
+      error: { code: "mfa_factor_not_found", status: 404 },
+    });
+    let spent = 0;
+    h.take.mockImplementation(async (key: object) =>
+      spent++ < 10 ? { ...key, window: "w-1" } : null,
+    );
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 11; attempt += 1)
+      statuses.push((await verify(`made-up-${attempt}`)).status);
+    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+});
