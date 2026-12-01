@@ -131,16 +131,16 @@ describeLinux.each(installCases)(
       expect({
         status: result.status,
         ranAptFixBroken: result.calls.includes("apt-get install -f -y"),
-        namesDpkg: result.stderr.includes("dpkg --configure -a"),
-        namesFixBroken: result.stderr.includes("apt-get install -f"),
+        reportsBothRepairStatuses: result.stderr.includes(
+          "interrupted package state repair failed (dpkg --configure -a exit 2; apt-get install -f exit 100)",
+        ),
         installCount: result.calls.filter((call) =>
           call.startsWith(`apt-get install -y ${packages}`),
         ).length,
       }).toEqual({
         status: 100,
         ranAptFixBroken: true,
-        namesDpkg: true,
-        namesFixBroken: true,
+        reportsBothRepairStatuses: true,
         installCount: 1,
       });
     });
