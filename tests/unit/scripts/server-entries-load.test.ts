@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -16,29 +15,51 @@ const ROOT = path.resolve(__dirname, "../../..");
 const GATE = path.join(ROOT, "scripts/verify/server-entries-load.mjs");
 
 type Failure = { name: string; code: string | number | null; message: string };
-type Outcome = { built: boolean; loaded: string[]; failures: Failure[] };
+type Outcome = {
+  built: boolean;
+  loaded: string[];
+  failures: Failure[];
+  wrote: string[];
+};
+
+const isText = (value: unknown): value is string => typeof value === "string";
 
 function isFailure(value: unknown): value is Failure {
-  if (typeof value !== "object" || value === null) return false;
-  const { name, code, message } = value as Record<string, unknown>;
   return (
-    typeof name === "string" &&
-    typeof message === "string" &&
-    (code === null || typeof code === "string" || typeof code === "number")
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    "code" in value &&
+    "message" in value &&
+    typeof value.name === "string" &&
+    typeof value.message === "string" &&
+    (value.code === null ||
+      typeof value.code === "string" ||
+      typeof value.code === "number")
   );
 }
 
 function outcomeOf(value: unknown): Outcome {
-  if (typeof value === "object" && value !== null) {
-    const { built, loaded, failures } = value as Record<string, unknown>;
-    if (
-      typeof built === "boolean" &&
-      Array.isArray(loaded) &&
-      loaded.every((name): name is string => typeof name === "string") &&
-      Array.isArray(failures) &&
-      failures.every(isFailure)
-    )
-      return { built, loaded, failures };
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "built" in value &&
+    "loaded" in value &&
+    "failures" in value &&
+    typeof value.built === "boolean" &&
+    Array.isArray(value.loaded) &&
+    value.loaded.every(isText) &&
+    Array.isArray(value.failures) &&
+    value.failures.every(isFailure)
+  ) {
+    const wrote =
+      "wrote" in value && Array.isArray(value.wrote) ? value.wrote : [];
+    return {
+      built: value.built,
+      loaded: value.loaded,
+      failures: value.failures,
+      wrote: wrote.filter(isText),
+    };
   }
   throw new Error(
     `the gate answered in an unexpected shape: ${JSON.stringify(value).slice(0, 300)}`,
@@ -97,6 +118,31 @@ const outcome = await loadServerEntries({
 process.stdout.write(JSON.stringify(outcome));
 `;
 
+function loadFixture(
+  root: string,
+  entries: Array<{ name: string; file: string }>,
+  externals: string[],
+): Outcome {
+  return outcomeOf(
+    inBun(LOAD_FIXTURE, {
+      FIXTURE: root,
+      ENTRIES: JSON.stringify(
+        entries.map((entry) => ({ problem: null, ...entry })),
+      ),
+      EXTERNALS: JSON.stringify(externals),
+    }),
+  );
+}
+
+const ESM_ONLY = {
+  "node_modules/esm-only-fixture/package.json": JSON.stringify({
+    name: "esm-only-fixture",
+    type: "module",
+    exports: "./index.js",
+  }),
+  "node_modules/esm-only-fixture/index.js": 'export default "esm only";\n',
+};
+
 const SUPPORT_HUB_WILDCARDS = [
   "@asym/api/admin/support-hub/reads/conversations",
   "@asym/api/admin/support-hub/reads/registry",
@@ -128,7 +174,7 @@ const POSTS_ENTRIES = [
 ];
 
 describe("AL-2671 hotfix: every server entry loads on a Node that cannot require() an ES module, as the hosting runtime", () => {
-  it("loads each route-handler entry of packages/api, the post link policy, the HTML sanitizer and SafeHtml under --no-experimental-require-module", () => {
+  it("loads each route-handler entry of packages/api, the post link policy, the HTML sanitizer, SafeHtml and every app route under --no-experimental-require-module", () => {
     const outcome = loadUnderTheFlag();
     expect(outcome.built).toBe(true);
     expect(outcome.failures).toEqual([]);
@@ -142,12 +188,16 @@ describe("AL-2671 hotfix: every server entry loads on a Node that cannot require
   }, 300_000);
 });
 
+const EXTERNALS = `
+const { hostingExternals } = await import(process.env.GATE);
+const apps = process.env.APPS ? JSON.parse(process.env.APPS) : undefined;
+const root = process.env.FIXTURE || undefined;
+process.stdout.write(JSON.stringify([...(await hostingExternals(root, apps))].sort()));
+`;
+
 describe("AL-2671 issue 2874 item 32, point 1: the gate keeps external exactly what the hosting build keeps external", () => {
   it("adds to Next's own list what withSentryConfig (all three apps) and withPayload (admin) add", () => {
-    const externals = inBun(`
-const { hostingExternals } = await import(process.env.GATE);
-process.stdout.write(JSON.stringify([...(await hostingExternals())]));
-`);
+    const externals = inBun(EXTERNALS);
     for (const name of [
       "next",
       "react",
@@ -166,36 +216,157 @@ process.stdout.write(JSON.stringify([...(await hostingExternals())]));
   }, 120_000);
 });
 
+describe("AL-2671 issue 2874 item 32 fix round R4: the external list is the production build's, whoever runs the gate", () => {
+  it("is the same list under NODE_ENV development, test and production", () => {
+    const lists = ["development", "test", "production"].map((mode) =>
+      inBun(EXTERNALS, { NODE_ENV: mode }),
+    );
+    expect(lists[0]).toEqual(lists[2]);
+    expect(lists[1]).toEqual(lists[2]);
+  }, 180_000);
+
+  it("includes what an app's own configuration lists in serverExternalPackages", () => {
+    const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/fixture/next.config.ts":
+        'const nextConfig = {\n  serverExternalPackages: ["direct-external", "@scope/direct-other"],\n};\n\nexport default nextConfig;\n',
+    });
+    const externals = inBun(EXTERNALS, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["fixture"]),
+    });
+    expect(externals).toContain("direct-external");
+    expect(externals).toContain("@scope/direct-other");
+  }, 120_000);
+});
+
+const DUAL_REQUIRES_ESM = {
+  "node_modules/dual-fixture/package.json": JSON.stringify({
+    name: "dual-fixture",
+    exports: { ".": { import: "./esm.mjs", require: "./cjs.cjs" } },
+  }),
+  "node_modules/dual-fixture/esm.mjs": 'export default "esm";\n',
+  "node_modules/dual-fixture/cjs.cjs":
+    'module.exports = require("esm-only-fixture");\n',
+  ...ESM_ONLY,
+};
+
 describe("AL-2671 issue 2874 item 32, point 2: the gate loads an external by require(), as hosting loads it", () => {
   it("fails a dual package whose CommonJS branch requires an ES module, though its ES module branch would load", () => {
     const root = fixture({
       "entry.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
-      "node_modules/dual-fixture/package.json": JSON.stringify({
-        name: "dual-fixture",
-        exports: { ".": { import: "./esm.mjs", require: "./cjs.cjs" } },
-      }),
-      "node_modules/dual-fixture/esm.mjs": 'export default "esm";\n',
-      "node_modules/dual-fixture/cjs.cjs":
-        'module.exports = require("esm-only-fixture");\n',
-      "node_modules/esm-only-fixture/package.json": JSON.stringify({
-        name: "esm-only-fixture",
-        type: "module",
-        exports: "./index.js",
-      }),
-      "node_modules/esm-only-fixture/index.js": 'export default "esm only";\n',
+      ...DUAL_REQUIRES_ESM,
     });
-    const outcome = outcomeOf(
-      inBun(LOAD_FIXTURE, {
-        FIXTURE: root,
-        ENTRIES: JSON.stringify([
-          { name: "fixture", file: path.join(root, "entry.ts") },
-        ]),
-        EXTERNALS: JSON.stringify(["dual-fixture"]),
-      }),
+    const outcome = loadFixture(
+      root,
+      [{ name: "fixture", file: path.join(root, "entry.ts") }],
+      ["dual-fixture"],
     );
     expect(outcome.loaded).toEqual([]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "fixture", code: "ERR_REQUIRE_ESM" }),
+    ]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 fix round R1: an external is the file the loader's own Node resolves for require()", () => {
+  it("fails a package whose bun and module-sync branches are clean and whose require branch requires an ES module", () => {
+    const root = fixture({
+      "entry.ts":
+        'import conditions from "conditions-fixture";\nexport default conditions;\n',
+      "node_modules/conditions-fixture/package.json": JSON.stringify({
+        name: "conditions-fixture",
+        exports: {
+          ".": {
+            bun: "./clean.cjs",
+            "module-sync": "./clean.mjs",
+            require: "./requires-esm.cjs",
+            default: "./requires-esm.cjs",
+          },
+        },
+      }),
+      "node_modules/conditions-fixture/clean.cjs":
+        'module.exports = "clean";\n',
+      "node_modules/conditions-fixture/clean.mjs": 'export default "clean";\n',
+      "node_modules/conditions-fixture/requires-esm.cjs":
+        'module.exports = require("esm-only-fixture");\n',
+      ...ESM_ONLY,
+    });
+    const outcome = loadFixture(
+      root,
+      [{ name: "conditions", file: path.join(root, "entry.ts") }],
+      ["conditions-fixture"],
+    );
+    expect(outcome.loaded).toEqual([]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({ name: "conditions", code: "ERR_REQUIRE_ESM" }),
+    ]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an external is taken from require(), as the hosting build's interop takes it", () => {
+  it("loads a named export a CommonJS module sets at run time and a default written the Babel way, in a type: module package, and still fails the dual package", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "pool.ts":
+        'import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(`Pool is ${typeof Pool}`);\nexport const pool = Pool;\n',
+      "make.ts":
+        'import Make, { helper } from "babel-fixture";\nif (Make() !== 1) throw new Error("Make is not the default");\nif (helper !== 2) throw new Error("helper is not named");\nexport const made = Make();\n',
+      "dual.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
+      "node_modules/pg-fixture/package.json": JSON.stringify({
+        name: "pg-fixture",
+        main: "./index.js",
+      }),
+      "node_modules/pg-fixture/index.js":
+        "function PG() {\n  this.Pool = function Pool() {};\n}\nmodule.exports = new PG();\n",
+      "node_modules/babel-fixture/package.json": JSON.stringify({
+        name: "babel-fixture",
+        exports: { ".": { import: "./esm.mjs", require: "./cjs.cjs" } },
+      }),
+      "node_modules/babel-fixture/esm.mjs":
+        "export default function Make() {\n  return 1;\n}\nexport const helper = 2;\n",
+      "node_modules/babel-fixture/cjs.cjs":
+        'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = function Make() {\n  return 1;\n};\nexports.helper = 2;\n',
+      ...DUAL_REQUIRES_ESM,
+    });
+    const outcome = loadFixture(
+      root,
+      [
+        { name: "pool", file: path.join(root, "pool.ts") },
+        { name: "make", file: path.join(root, "make.ts") },
+        { name: "dual", file: path.join(root, "dual.ts") },
+      ],
+      ["pg-fixture", "babel-fixture", "dual-fixture"],
+    );
+    expect(outcome.loaded).toEqual(["pool", "make"]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({ name: "dual", code: "ERR_REQUIRE_ESM" }),
+    ]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production", () => {
+  it("fails an entry that throws at load only under production, and gives an entry a placeholder made for the run where it needs one only to load", () => {
+    const root = fixture({
+      "production.ts":
+        'if (process.env.NODE_ENV === "production") throw new Error("only in production");\nexport const mode = process.env.NODE_ENV;\n',
+      "secret.ts":
+        'if (!process.env.PAYLOAD_SECRET) throw new Error("no placeholder");\nexport const ready = true;\n',
+    });
+    const outcome = loadFixture(
+      root,
+      [
+        { name: "production", file: path.join(root, "production.ts") },
+        { name: "secret", file: path.join(root, "secret.ts") },
+      ],
+      [],
+    );
+    expect(outcome.loaded).toEqual(["secret"]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({
+        name: "production",
+        message: expect.stringContaining("only in production"),
+      }),
     ]);
   }, 120_000);
 });
@@ -222,12 +393,12 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
       {
         name: "@asym/api/gone",
         file: path.join(root, "packages/api/src/gone.ts"),
-        missing: true,
+        problem: "MISSING_FILE",
       },
       {
         name: "@asym/api/here",
         file: path.join(root, "packages/api/src/here.ts"),
-        missing: false,
+        problem: null,
       },
     ]);
     const outcome = outcomeOf(
@@ -244,92 +415,99 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
   }, 120_000);
 });
 
-type Resolved = { path: string; external: boolean } | undefined;
-type ResolveArgs = { path: string; resolveDir: string; kind?: string };
+describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost without a name", () => {
+  it("fails a wildcard export that matches no file and refuses an export it cannot load as a TypeScript file, each by its name", () => {
+    const root = fixture({
+      "packages/api/package.json": JSON.stringify({
+        name: "@asym/api",
+        exports: {
+          "./empty/*": "./src/empty/*.ts",
+          "./conditional": { default: "./src/conditional.ts" },
+          "./data": "./src/data.json",
+          "./here": "./src/here.ts",
+        },
+      }),
+      "packages/api/src/empty/readme.md": "no module here\n",
+      "packages/api/src/here.ts": "export const here = 1;\n",
+    });
+    const listed = serverEntries(root, { apps: [] }).filter(
+      (entry: { name: string }) => entry.name.startsWith("@asym/api/"),
+    );
+    expect(
+      listed.map((entry: { name: string; problem: string | null }) => [
+        entry.name,
+        entry.problem,
+      ]),
+    ).toEqual([
+      ["@asym/api/empty/*", "NO_MATCH"],
+      ["@asym/api/conditional", "UNSUPPORTED_EXPORT"],
+      ["@asym/api/data", "UNSUPPORTED_EXPORT"],
+      ["@asym/api/here", null],
+    ]);
+  });
 
-function resolverOf(
-  resolved: string,
-  platform: NodeJS.Platform,
-): (args: ResolveArgs) => Resolved {
-  let onResolve: ((args: ResolveArgs) => Resolved) | undefined;
-  hostingLayout(new Set(["react", "next"]), {
-    platform,
-    resolve: () => resolved,
-  }).setup({
-    onResolve: (
-      _options: unknown,
-      callback: (args: ResolveArgs) => Resolved,
-    ) => {
-      onResolve = callback;
+  it("reads its result whatever an entry prints while it loads, and names the entry that printed", () => {
+    const root = fixture({
+      "printing.ts":
+        'console.log("{ not the result");\nprocess.stdout.write("stray\\n");\nexport const printed = true;\n',
+      "quiet.ts": "export const quiet = true;\n",
+    });
+    const outcome = loadFixture(
+      root,
+      [
+        { name: "printing", file: path.join(root, "printing.ts") },
+        { name: "quiet", file: path.join(root, "quiet.ts") },
+      ],
+      [],
+    );
+    expect(outcome.loaded).toEqual(["printing", "quiet"]);
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.wrote).toEqual(["printing"]);
+  }, 120_000);
+});
+
+type Resolved =
+  { path: string; external?: boolean; namespace?: string } | undefined;
+type ResolveArgs = { path: string; resolveDir: string; kind?: string };
+type Loaded = { contents: string; loader: string } | undefined;
+
+function layoutOf(externals: Set<string>) {
+  let resolve: ((args: ResolveArgs) => Resolved) | undefined;
+  let load: ((args: { path: string }) => Loaded) | undefined;
+  hostingLayout(externals).setup({
+    onResolve: (_options: unknown, callback: typeof resolve) => {
+      resolve = callback;
+    },
+    onLoad: (_options: unknown, callback: typeof load) => {
+      load = callback;
     },
   });
-  if (!onResolve) throw new Error("the layout registered no resolver");
-  return onResolve;
+  if (!resolve || !load)
+    throw new Error("the layout registered no resolver or loader");
+  return { resolve, load };
 }
 
-describe("AL-2671 hotfix review B1: the gate gives the same verdict on Windows as on Linux", () => {
-  it("writes an external into the bundle as a file URL, which Node's ES module loader accepts, from a Windows path and from a POSIX path", () => {
-    const windows = String.raw`C:\Users\x\node_modules\.bun\react@19.3.1\node_modules\react\index.js`;
-    const fromWindows = resolverOf(
-      windows,
-      "win32",
-    )({ path: "react", resolveDir: String.raw`C:\Users\x\core` });
-    expect(fromWindows).toEqual({
-      path: "file:///C:/Users/x/node_modules/.bun/react@19.3.1/node_modules/react/index.js",
-      external: true,
-    });
-    expect(fileURLToPath(fromWindows!.path, { windows: true })).toBe(windows);
-
-    const posix =
-      "/home/x/core/node_modules/.bun/react@19.3.1/node_modules/react/index.js";
-    const fromPosix = resolverOf(
-      posix,
-      "linux",
-    )({
-      path: "react",
-      resolveDir: "/home/x/core",
-    });
-    expect(fromPosix).toEqual({ path: `file://${posix}`, external: true });
-    expect(fileURLToPath(fromPosix!.path, { windows: false })).toBe(posix);
+describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdict on Windows as on Linux", () => {
+  it("writes no file path of an external into the bundle: the loader's Node resolves it from the importing directory, on Windows and on Linux", () => {
+    for (const [resolveDir, kind] of [
+      [String.raw`C:\Users\x\core\packages\api\src`, "require-call"],
+      [String.raw`C:\Users\x\core\packages\api\src`, "import-statement"],
+      ["/home/x/core/packages/api/src", "require-call"],
+      ["/home/x/core/packages/api/src", "dynamic-import"],
+    ]) {
+      const { resolve, load } = layoutOf(new Set(["next"]));
+      const resolved = resolve({ path: "next/constants", resolveDir, kind });
+      expect(
+        resolved?.external === true && !/^(file|node):/.test(resolved.path),
+        `${kind} from ${resolveDir}: ${JSON.stringify(resolved)}`,
+      ).toBe(false);
+      const shim = load({ path: resolved!.path });
+      expect(shim?.contents).toContain(JSON.stringify("next/constants"));
+      expect(shim?.contents).toContain(JSON.stringify(resolveDir));
+    }
   });
 
-  it("keeps the absolute path for an external a bundled require() reaches, on each platform, since require() takes no file URL", () => {
-    const windows = String.raw`C:\Users\x\node_modules\.bun\next@16.4.5\node_modules\next\constants.js`;
-    expect(
-      resolverOf(
-        windows,
-        "win32",
-      )({
-        path: "next/constants",
-        resolveDir: String.raw`C:\Users\x\core`,
-        kind: "require-call",
-      }),
-    ).toEqual({ path: windows, external: true });
-    const posix =
-      "/home/x/core/node_modules/.bun/next@16.4.5/node_modules/next/constants.js";
-    expect(
-      resolverOf(
-        posix,
-        "linux",
-      )({
-        path: "next/constants",
-        resolveDir: "/home/x/core",
-        kind: "require-call",
-      }),
-    ).toEqual({ path: posix, external: true });
-    expect(
-      resolverOf(
-        posix,
-        "linux",
-      )({
-        path: "next/constants",
-        resolveDir: "/home/x/core",
-        kind: "dynamic-import",
-      }),
-    ).toEqual({ path: `file://${posix}`, external: true });
-  });
-
-  it("starts the loader on Windows with the system variables a process needs there, and hands it no secret", () => {
+  it("starts the loader on Windows with the system variables a process needs there, and hands it no secret of its environment", () => {
     const secrets = {
       SUPABASE_SECRET_KEY: "sb_secret_fixture",
       SUPABASE_SERVICE_ROLE_KEY: "service-role-fixture",
@@ -337,6 +515,7 @@ describe("AL-2671 hotfix review B1: the gate gives the same verdict on Windows a
       GITHUB_TOKEN: "ghp_fixture",
       AWS_SECRET_ACCESS_KEY: "aws-fixture",
       DATABASE_URL: "postgresql://user:pass@db.example.test/core",
+      PAYLOAD_SECRET: "payload-secret-fixture",
     };
     const system = {
       Path: String.raw`C:\Windows\system32;C:\Program Files\nodejs`,
@@ -361,18 +540,21 @@ describe("AL-2671 hotfix review B1: the gate gives the same verdict on Windows a
     expect(upper.get("USERPROFILE")).toBe(system.USERPROFILE);
     expect(upper.get("COMSPEC")).toBe(system.ComSpec);
     expect(upper.get("SERVER_ENTRIES")).toBe("entries.json");
-    for (const [name, value] of Object.entries(secrets)) {
-      expect(upper.has(name), name).toBe(false);
+    expect(upper.get("NODE_ENV")).toBe("production");
+    for (const [name, value] of Object.entries(secrets))
       expect(Object.values(env), name).not.toContain(value);
-    }
     expect(
       Object.keys(env).filter((key) =>
         /secret|token|service_role|api_key|password|database_url/i.test(key),
       ),
-    ).toEqual([]);
+    ).toEqual(["PAYLOAD_SECRET"]);
+    expect(upper.get("PAYLOAD_SECRET")).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      loaderEnvironment("entries.json", system, "win32").PAYLOAD_SECRET,
+    ).not.toBe(upper.get("PAYLOAD_SECRET"));
   });
 
-  it("starts the loader on Linux with its path and home, and hands it no secret", () => {
+  it("starts the loader on Linux with its path and home, as production, and hands it no secret of its environment", () => {
     const env = loaderEnvironment(
       "entries.json",
       {
@@ -386,6 +568,7 @@ describe("AL-2671 hotfix review B1: the gate gives the same verdict on Windows a
       PATH: "/usr/bin",
       HOME: "/home/x",
       SERVER_ENTRIES: "entries.json",
+      NODE_ENV: "production",
     });
     expect(Object.values(env)).not.toContain("sb_secret_fixture");
     expect(Object.keys(env)).not.toContain("SUPABASE_SECRET_KEY");
