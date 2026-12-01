@@ -2318,6 +2318,7 @@ describe.skipIf(!ADMIN_URL)(
             [stagedGiftId],
           )
         ).rows[0]!.updated_at as string;
+        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -2344,6 +2345,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await Promise.allSettled([s1.end(), s2.end()]);
         await role(db, null);
+        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query(
           "DELETE FROM public.contribution_refund_attempts WHERE tenant_id = $1",
           [fx.A.tenant],
