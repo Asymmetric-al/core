@@ -846,8 +846,8 @@ DECLARE
   v_names TEXT[];
   v_fields TEXT[];
 BEGIN
-  IF p_tenant_id IS DISTINCT FROM tenant_guard.current_tenant_id() THEN
-    RAISE EXCEPTION 'tenant_guard: tenant scope mismatch' USING ERRCODE = '42501';
+  IF p_tenant_id IS NULL THEN
+    RETURN '{}'::TEXT[];
   END IF;
 
   v_names := private.withheld_folded_names_for_parties(p_tenant_id, NULL);
