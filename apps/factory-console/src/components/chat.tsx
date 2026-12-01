@@ -1291,10 +1291,7 @@ function Composer({
           )}
           Send to Samson
         </Button>
-        <p
-          role="status"
-          className="min-h-12 w-full text-xs text-muted-foreground sm:min-h-8"
-        >
+        <p className="min-h-12 w-full text-xs text-muted-foreground sm:min-h-8">
           {blockedReason}
         </p>
       </div>

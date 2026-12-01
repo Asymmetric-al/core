@@ -190,8 +190,10 @@ function Counts({
         Issue counts
       </h2>
       {loading && !factory ? (
-        <div role="status" className="flex flex-col gap-2">
-          <span className="sr-only">Loading issue counts…</span>
+        <div className="flex flex-col gap-2">
+          <span role="status" className="sr-only">
+            Loading issue counts…
+          </span>
           <CountCards issues={null} />
           <Skeleton aria-hidden="true" className="h-4 w-40 max-w-full" />
         </div>

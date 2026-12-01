@@ -82,13 +82,16 @@ function serve(
 }
 
 function mount(fixture: Fixture) {
+  const identity = {
+    instance: fixture.auth.storeId,
+    operator: fixture.auth.owner,
+    codebase: fixture.auth.codebaseId,
+  };
   return render(
     <Console
-      scope={consoleScope({
-        instance: fixture.auth.storeId,
-        operator: fixture.auth.owner,
-        codebase: fixture.auth.codebaseId,
-      })}
+      scope={consoleScope(identity)}
+      identity={identity}
+      fixtureLabel={null}
     />,
   );
 }
@@ -631,7 +634,11 @@ describe("Console says when there is nothing to show (empty-state-present)", () 
     expect(
       screen.getByText("Last observation:", { exact: false }).textContent,
     ).toBe("Last observation: none yet");
-    expect(screen.getByText("Private owner lane")).toBeTruthy();
+    expect(
+      screen.getByText(
+        `${fixture.auth.owner} · ${fixture.auth.codebaseId} · instance ${fixture.auth.storeId}`,
+      ),
+    ).toBeTruthy();
 
     // Every section of every always-mounted view says what was not read,
     // instead of rendering an empty table or nothing.
@@ -719,10 +726,16 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
 
     // The flagged <nav> elements are pagers: two buttons and a range, always
     // rendered, wrapping instead of collapsing on a narrow screen.
-    for (const [tab, label, older, newer] of [
-      ["Checks & reviews", "Checks and reviews pages", "Older", "Newer"],
-      ["History & decisions", "History pages", "Older", "Newer"],
-      ["Agents & runs", "Run pages", "Next runs", "Previous runs"],
+    for (const [tab, label, older, newer, mobileLayout] of [
+      [
+        "Checks & reviews",
+        "Checks and reviews pages",
+        "Older",
+        "Newer",
+        "grid-cols-2",
+      ],
+      ["History & decisions", "History pages", "Older", "Newer", "grid-cols-2"],
+      ["Agents & runs", "Run pages", "Next runs", "Previous runs", "flex-wrap"],
     ] as const) {
       const panel = await openTab(tab);
       const pager = await within(panel).findByRole(
@@ -733,7 +746,7 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
       expect(within(pager).getByRole("button", { name: older })).toBeTruthy();
       expect(within(pager).getByRole("button", { name: newer })).toBeTruthy();
       expect(pager.querySelector("a")).toBeNull();
-      expect(pager.classList.contains("flex-wrap")).toBe(true);
+      expect(pager.classList.contains(mobileLayout)).toBe(true);
       for (
         let element: Element | null = pager;
         element && element !== panel;
