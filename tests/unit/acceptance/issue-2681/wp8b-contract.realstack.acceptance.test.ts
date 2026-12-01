@@ -1,9 +1,14 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  checkMigrationOrder,
+  listSourceMigrations,
+} from "../../../../scripts/release/migration-heads.mjs";
 import { inTx, role } from "./wp8a-p2r1a-harness";
 import { person } from "./wp8a-rest1-harness";
 import {
@@ -32,6 +37,14 @@ const catchUp = () => {
   const s = source();
   return s.slice(
     s.indexOf("-- catch-up: begin\n") + "-- catch-up: begin\n".length,
+    s.indexOf("-- catch-up: end"),
+  );
+};
+
+const throughCatchUp = () => {
+  const s = source();
+  return s.slice(
+    s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     s.indexOf("-- catch-up: end"),
   );
 };
@@ -192,6 +205,63 @@ describe.skipIf(!ADMIN_URL)(
                   (SELECT count(*)::int FROM pg_catalog.pg_constraint WHERE conname = 'donation_saga_outbox_donation_same_tenant_fk') AS donation_keys`,
         )
       ).rows[0];
+    }
+
+    async function tried(pid: number) {
+      for (let i = 0; i < 200; i += 1) {
+        const r = (
+          await db.query(
+            "SELECT wait_event, cardinality(pg_catalog.pg_blocking_pids(pid)) AS blockers FROM pg_catalog.pg_stat_activity WHERE pid = $1",
+            [pid],
+          )
+        ).rows[0] as
+          { wait_event: string | null; blockers: number } | undefined;
+        if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return false;
+    }
+
+    async function liveFirst(
+      s1: pg.Client,
+      s2: pg.Client,
+      first: [string, unknown[]],
+      second: [string, unknown[]],
+    ) {
+      await s1.query("BEGIN");
+      await s1.query("SET LOCAL statement_timeout = '20s'");
+      await s1.query(first[0], first[1]);
+      await s2.query("BEGIN");
+      await s2.query("SET LOCAL statement_timeout = '30s'");
+      const pid2 = await pidOf(s2);
+      const migrating = launch(s2, body());
+      const attempted = await tried(pid2);
+      const live = await launch(s1, second[0], second[1]);
+      await s1.query(live.ok ? "COMMIT" : "ROLLBACK");
+      const result = await migrating;
+      await s2.query("ROLLBACK");
+      expect(attempted).toBe(true);
+      expect(live.ok ? "ok" : `${live.code} ${live.message}`).toBe("ok");
+      expect(
+        result.ok ? "applied" : `${result.code} ${result.message}`,
+      ).toMatch(
+        /^(42P07 relation "wp8b_contract_down" already exists|55P03 wp8b_contract_busy)/,
+      );
+    }
+
+    type SessionWorld = Parameters<Parameters<typeof twoSessions>[2]>;
+    async function committedGift(fx: SessionWorld[2], hosts: SessionWorld[3]) {
+      await db.query("BEGIN");
+      const g = begun(
+        await begin(db, {
+          host: hosts.site,
+          lines: [{ fund: fx.A.fund, amount: 1000 }],
+          contact: guestContact(),
+        }),
+      );
+      await role(db, null);
+      await db.query("COMMIT");
+      return g;
     }
 
     async function donorOf(side: Side) {
@@ -725,44 +795,212 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ mode: "O" }]);
       }));
 
-    it("fix round R3, two sessions: the migration takes the outbox before donations, the writers' order; a writer that holds an outbox row and then writes its intake finishes first, and neither side is ended as a deadlock", () =>
+    it("addendum C1, two sessions, the payment paths' order: a live writer holds an outbox row, the Up starts, the writer then writes its intake and commits; the Up never waits holding a lock, and completes after it or stops having changed nothing", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
-        await db.query("BEGIN");
-        const g = begun(
-          await begin(db, {
-            host: hosts.site,
-            lines: [{ fund: fx.A.fund, amount: 1000 }],
-            contact: guestContact(),
-          }),
+        const g = await committedGift(fx, hosts);
+        await liveFirst(
+          s1,
+          s2,
+          [
+            "SELECT 1 FROM public.donation_saga_outbox WHERE id = $1 FOR NO KEY UPDATE",
+            [g.operation_id],
+          ],
+          [
+            "UPDATE public.donations SET updated_at = updated_at WHERE id = $1",
+            [g.donation_id],
+          ],
         );
+      }));
+
+    it("addendum C1, two sessions, a guest checkout's order (20261201000100:1722,1766): a live writer writes donations, the Up starts, the writer then takes the outbox and commits", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        const g = await committedGift(fx, hosts);
+        await liveFirst(
+          s1,
+          s2,
+          [
+            "UPDATE public.donations SET updated_at = updated_at WHERE id = $1",
+            [g.donation_id],
+          ],
+          [
+            "SELECT 1 FROM public.donation_saga_outbox WHERE id = $1 FOR NO KEY UPDATE",
+            [g.operation_id],
+          ],
+        );
+      }));
+
+    it("addendum C1, two sessions, a signed-in checkout's order (20261201000200:737,753): a live reader of donors, the Up starts, the reader then reads the outbox and commits", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        await liveFirst(
+          s1,
+          s2,
+          [
+            "SELECT count(*) FROM public.donors WHERE tenant_id = $1",
+            [fx.A.tenant],
+          ],
+          [
+            "SELECT count(*) FROM public.donation_saga_outbox WHERE tenant_id = $1",
+            [fx.A.tenant],
+          ],
+        );
+      }));
+
+    it("addendum C1, two sessions, a staff relink's order (20261130051200:666,734): a live reader of staging, the Up starts, the relink then writes donations and commits", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        const g = await committedGift(fx, hosts);
+        await liveFirst(
+          s1,
+          s2,
+          [
+            "SELECT count(*) FROM public.staged_gifts WHERE tenant_id = $1",
+            [fx.A.tenant],
+          ],
+          [
+            "UPDATE public.donations SET updated_at = updated_at WHERE id = $1",
+            [g.donation_id],
+          ],
+        );
+      }));
+
+    it("addendum C4, two sessions: no link is written beside the catch-up; a link another session is writing to the same Party is waited for, and the catch-up then skips that Party", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        await db.query("BEGIN");
+        const candidate = await person(db, fx.A, { donorProfile: true });
+        const other = await person(db, fx.A);
         await role(db, null);
         await db.query("COMMIT");
-
         await s1.query("BEGIN");
+        await s1.query("SET LOCAL statement_timeout = '20s'");
         await s1.query(
-          "SELECT 1 FROM public.donation_saga_outbox WHERE id = $1 FOR NO KEY UPDATE",
-          [g.operation_id],
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+          [fx.A.tenant, other.user, candidate.party],
         );
         await s2.query("BEGIN");
+        await s2.query("SET LOCAL statement_timeout = '30s'");
         const pid2 = await pidOf(s2);
-        const migrating = launch(s2, body());
-        const waited = await blockedBy(db, pid2);
-        const intake = await launch(
-          s1,
-          "UPDATE public.donations SET updated_at = updated_at WHERE id = $1",
-          [g.donation_id],
-        );
-        await s1.query(intake.ok ? "COMMIT" : "ROLLBACK");
-        const result = await migrating;
+        const catching = launch(s2, throughCatchUp());
+        const attempted = await tried(pid2);
+        await s1.query("COMMIT");
+        const ran = await catching;
+        const logins = ran.ok
+          ? (
+              await s2.query(
+                "SELECT user_id FROM public.account_links WHERE tenant_id = $1 AND party_id = $2 ORDER BY user_id",
+                [fx.A.tenant, candidate.party],
+              )
+            ).rows.map((r) => r.user_id as string)
+          : [];
         await s2.query("ROLLBACK");
-        expect(waited).toBe(true);
-        expect(intake.ok ? "ok" : `${intake.code} ${intake.message}`).toBe(
-          "ok",
-        );
-        expect(
-          result.ok ? "applied" : `${result.code} ${result.message}`,
-        ).toMatch(/^42P07 relation "wp8b_contract_down" already exists/);
+        expect(ran.ok ? "ran" : `${ran.code} ${ran.message}`).toBe("ran");
+        expect(attempted).toBe(true);
+        expect(logins).toEqual([other.user]);
       }));
+
+    it("addendum C3: a legacy saga outbox row is history: no runtime role moves it to another gift or changes its donor, organization or any column, deletes or truncates it (23514, even holding the grants); postgres still may; deleting its gift still removes it", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        const gift = await legacyGift(w.A, "completed", 90);
+        const other = await legacyGift(w.A, "completed", 90);
+        const donor = await donorOf(w.A);
+        const otherDonor = await donorOf(w.A);
+        await legacyOutbox(w.A, gift, donor, "completed");
+        await role(db, null);
+        const row = (
+          await db.query(
+            "SELECT id FROM public.donation_saga_outbox WHERE donation_id = $1",
+            [gift],
+          )
+        ).rows[0].id as string;
+        await db.query(
+          "GRANT SELECT, UPDATE, DELETE, TRUNCATE ON public.donation_saga_outbox TO service_role",
+        );
+        await db.query(
+          "GRANT SELECT, DELETE ON public.donations TO service_role",
+        );
+        for (const r of (
+          await db.query(
+            "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
+          )
+        ).rows as Array<{ t: string }>)
+          await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
+        for (const [sql, params] of [
+          [
+            "UPDATE public.donation_saga_outbox SET donation_id = $2 WHERE id = $1",
+            [row, other],
+          ],
+          [
+            "UPDATE public.donation_saga_outbox SET donor_id = $2 WHERE id = $1",
+            [row, otherDonor],
+          ],
+          [
+            "UPDATE public.donation_saga_outbox SET tenant_id = $2 WHERE id = $1",
+            [row, w.B.tenant],
+          ],
+          [
+            "UPDATE public.donation_saga_outbox SET last_error_message = 'note' WHERE id = $1",
+            [row],
+          ],
+          ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
+          ["TRUNCATE public.donation_saga_outbox CASCADE", []],
+        ] as Array<[string, unknown[]]>)
+          expect(await as("service_role", sql, params), sql).toMatch(
+            /^23514 donation_saga_outbox_legacy_frozen/,
+          );
+        expect(
+          await as(
+            null,
+            "UPDATE public.donation_saga_outbox SET last_error_message = 'owner note' WHERE id = $1",
+            [row],
+          ),
+        ).toBe("ok");
+        expect(
+          await as(
+            "service_role",
+            "DELETE FROM public.donations WHERE id = $1",
+            [gift],
+          ),
+        ).toBe("ok");
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
+              [row],
+            )
+          ).rows[0].n,
+        ).toBe(0);
+      }));
+
+    it("addendum C2: run as written with plain psql, a Down that cannot go on ends psql with a non-zero status, and nothing after the error runs", async () => {
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "LOCK TABLE public.donation_saga_outbox IN ACCESS SHARE MODE",
+        );
+        const run = spawnSync(
+          process.env.PSQL_BIN?.trim() || "psql",
+          [ADMIN_URL, "-X", "-f", DOWN_FILE],
+          { encoding: "utf8", timeout: 120_000 },
+        );
+        expect(run.error).toBeUndefined();
+        expect(run.status).not.toBe(0);
+        expect(run.stderr).toMatch(/wp8b_contract_down_busy/);
+        expect(run.stdout).not.toMatch(/pg_notify|COMMIT|ROLLBACK/);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+      }
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = 'public.stripe_raw_events'::regclass",
+          )
+        ).rows[0].n,
+      ).toBe(1);
+    }, 180_000);
 
     it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up, the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", () =>
       inTx(db, async () => {
@@ -821,7 +1059,9 @@ describe.skipIf(!ADMIN_URL)(
                       (pg_catalog.to_regprocedure('private.stripe_raw_events_sealed()') IS NOT NULL) AS seal,
                       (pg_catalog.to_regclass('private.wp8b_contract_down') IS NOT NULL) AS record,
                       (pg_catalog.to_regclass('public.donations_tenant_id_id_key') IS NOT NULL) AS donation_index,
-                      (SELECT count(*)::int FROM pg_catalog.pg_constraint WHERE conname = 'donation_saga_outbox_donation_same_tenant_fk') AS donation_keys`,
+                      (SELECT count(*)::int FROM pg_catalog.pg_constraint WHERE conname = 'donation_saga_outbox_donation_same_tenant_fk') AS donation_keys,
+                      (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.donation_saga_outbox'::regclass AND tgname LIKE 'donation_saga_outbox_legacy_%') AS legacy_triggers,
+                      (pg_catalog.to_regprocedure('private.donation_saga_outbox_legacy_frozen()') IS NOT NULL) AS legacy_freeze`,
             )
           ).rows[0];
         const postState = async () => ({
@@ -911,6 +1151,10 @@ describe.skipIf(!ADMIN_URL)(
           return;
         }
 
+        if (ledger)
+          await db.query(
+            "INSERT INTO supabase_migrations.schema_migrations (version) SELECT '20261201030000' WHERE NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261201030000')",
+          );
         await db.query(downBody());
 
         for (const row of [...of("function"), ...of("replaced")]) {
@@ -939,7 +1183,24 @@ describe.skipIf(!ADMIN_URL)(
           record: false,
           donation_index: false,
           donation_keys: 0,
+          legacy_triggers: 0,
+          legacy_freeze: false,
         });
+        if (ledger) {
+          const applied = (
+            await db.query(
+              "SELECT version FROM supabase_migrations.schema_migrations",
+            )
+          ).rows.map((r) => r.version as string);
+          expect(applied).not.toContain("20261201030000");
+          const order = checkMigrationOrder({
+            ledger: "supabase",
+            source: listSourceMigrations({ root: process.cwd() }).supabase,
+            applied,
+          });
+          expect(order.ok, order.reason).toBe(true);
+          expect(order.pending).toContain("20261201030000");
+        }
 
         await db.query(body());
         expect(await postState()).toEqual(before);

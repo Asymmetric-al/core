@@ -27,7 +27,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
   it("the migration exists under its ruled date and carries Locks, a Recovery check and a Down that points at its rollback file (fix round R4)", () => {
     expect(existsSync(FILE)).toBe(true);
     const h = header();
-    expect(h).toMatch(/-- Locks,/);
+    expect(h).toMatch(/-- Locks\./);
     expect(h).toMatch(/-- Recovery\./);
     expect(h).toContain(
       "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed'",
@@ -55,7 +55,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     };
     const order = [
       at("SET LOCAL lock_timeout = '5s';"),
-      at("LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE;"),
+      at(
+        "LOCK TABLE public.donation_saga_outbox IN ACCESS EXCLUSIVE MODE NOWAIT;",
+      ),
       at("DO $gates$"),
       at("-- catch-up: begin"),
       at("CREATE TABLE private.wp8b_contract_down"),
@@ -71,30 +73,70 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     expect(b.match(/^BEGIN;$/gm)).toHaveLength(1);
   });
 
-  it("fix round R3: every table is locked first, once, in the writers' order (the outbox before donations), in the strongest mode the file needs, and no LOCK follows the gates", () => {
+  it("addendum C1: the Up never waits for a lock while it holds one: every table at once, each NOWAIT, all given back and tried again when one is held, at most 40 times, then 55P03 having changed nothing; the tables whose rows it locks are EXCLUSIVE", () => {
     const b = body();
     const locks = [
-      ...b.matchAll(/^LOCK TABLE (\S+) IN ([A-Z ]+) MODE;$/gm),
+      ...b.matchAll(/^ +LOCK TABLE (\S+) IN ([A-Z ]+) MODE NOWAIT;$/gm),
     ].map((m) => `${m[1]} ${m[2]}`);
     expect(locks).toEqual([
       "public.donation_saga_outbox ACCESS EXCLUSIVE",
       "public.donations SHARE ROW EXCLUSIVE",
       "public.staged_gifts ACCESS EXCLUSIVE",
       "public.donors ACCESS EXCLUSIVE",
-      "public.account_links ROW EXCLUSIVE",
+      "public.account_links EXCLUSIVE",
       "public.audit_logs ROW EXCLUSIVE",
       "public.stripe_raw_events SHARE ROW EXCLUSIVE",
-      "public.tenants ROW SHARE",
-      "public.parties ROW SHARE",
+      "public.tenants EXCLUSIVE",
+      "public.parties EXCLUSIVE",
       "public.missionaries ACCESS SHARE",
       "public.profiles ACCESS SHARE",
-      "auth.users ROW SHARE",
+      "auth.users EXCLUSIVE",
     ]);
-    expect(b.lastIndexOf("\nLOCK TABLE ")).toBeLessThan(
-      b.indexOf("DO $gates$"),
-    );
+    expect(b.match(/LOCK TABLE/g)).toHaveLength(locks.length);
+    const block = b.slice(b.indexOf("DO $locks$"), b.indexOf("$locks$;"));
+    for (const part of [
+      "EXCEPTION WHEN lock_not_available THEN",
+      "IF v_try >= 40 THEN",
+      "RAISE EXCEPTION 'wp8b_contract_busy'",
+      "ERRCODE = '55P03'",
+      "pg_catalog.pg_sleep(",
+    ])
+      expect(block, part).toContain(part);
+    expect(b.indexOf("$locks$;")).toBeLessThan(b.indexOf("DO $gates$"));
     expect(header()).toContain(
-      "public.donation_saga_outbox (ACCESS EXCLUSIVE), public.donations (SHARE ROW EXCLUSIVE)",
+      "this file never waits for a lock while it holds one",
+    );
+    expect(header()).not.toContain("writers' order");
+  });
+
+  it("addendum C1 and C2: the Down follows the same lock rule, locks the ledger before it reads it, stops psql on any error, and deletes its version from the ledger in the same transaction", () => {
+    const down = readFileSync(DOWN, "utf8");
+    expect(down.split("\n")[0]).toBe("\\set ON_ERROR_STOP on");
+    const b = down.slice(down.indexOf("\nBEGIN;\n"));
+    const locks = [
+      ...b.matchAll(/^ +LOCK TABLE (\S+) IN ([A-Z ]+) MODE NOWAIT;$/gm),
+    ].map((m) => `${m[1]} ${m[2]}`);
+    expect(locks).toEqual([
+      "public.donation_saga_outbox ACCESS EXCLUSIVE",
+      "public.donations ACCESS EXCLUSIVE",
+      "public.staged_gifts ACCESS EXCLUSIVE",
+      "public.donors ACCESS EXCLUSIVE",
+      "public.stripe_raw_events ACCESS EXCLUSIVE",
+    ]);
+    expect(b).not.toMatch(/^LOCK TABLE/m);
+    const ledgerLock = b.indexOf(
+      "LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE NOWAIT",
+    );
+    expect(ledgerLock).toBeGreaterThan(-1);
+    expect(ledgerLock).toBeLessThan(
+      b.indexOf("FROM supabase_migrations.schema_migrations WHERE version >"),
+    );
+    expect(b).toContain("RAISE EXCEPTION 'wp8b_contract_down_busy'");
+    expect(b).toContain(
+      "DELETE FROM supabase_migrations.schema_migrations WHERE version = ''20261201030000''",
+    );
+    expect(b.indexOf("DELETE FROM supabase_migrations")).toBeLessThan(
+      b.lastIndexOf("\nCOMMIT;"),
     );
   });
 
