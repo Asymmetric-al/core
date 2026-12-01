@@ -732,7 +732,11 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
         ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
         { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
         (line: string) => logs.push(line),
-        { request: stagedAnswers(500) as unknown as typeof fetch, routes },
+        {
+          request: stagedAnswers(500) as unknown as typeof fetch,
+          routes,
+          checkoutCommit: () => sha,
+        },
       ),
     ).rejects.toThrow(
       /donor: the route probe found .*\/api\/posts answered HTTP 500 with an empty body/,
@@ -741,7 +745,11 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
       ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
       {},
       (line: string) => logs.push(line),
-      { request: stagedAnswers(405) as unknown as typeof fetch, routes },
+      {
+        request: stagedAnswers(405) as unknown as typeof fetch,
+        routes,
+        checkoutCommit: () => sha,
+      },
     );
     expect(logs).toContain("donor: route probe passed (2 routes).");
   });
@@ -863,7 +871,12 @@ describe("AL-2671 route probe fix round: the release job", () => {
       ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
       { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
       (line: string) => logs.push(line),
-      { request: request as unknown as typeof fetch, routes, sleep: noSleep },
+      {
+        request: request as unknown as typeof fetch,
+        routes,
+        sleep: noSleep,
+        checkoutCommit: () => sha,
+      },
     );
     const calls = request.mock.calls.map(([input, init]) => ({
       url: new URL(String(input)),
@@ -910,6 +923,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
         }) as unknown as typeof fetch,
         routes,
         sleep: noSleep,
+        checkoutCommit: () => sha,
       },
     );
     expect(logs.some((line) => line.includes("passed"))).toBe(false);
@@ -936,5 +950,119 @@ describe("AL-2671 route probe fix round: the release job", () => {
       }),
     ).rejects.toThrow(/only over https/);
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2671 route probe bot fixes: a probe that found no route has not passed, and by hand it asks the commit the deployment serves (T1, T3)", () => {
+  const OTHER = "b".repeat(40);
+  const routes = (app: string) => [
+    { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
+  ];
+  const unread = () => {
+    throw new Error("the route probe could not read apps/admin/app (ENOENT)");
+  };
+
+  function serving(commit: string) {
+    return vi.fn(async (input: URL | string, _init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/api/health/migrations"))
+        return {
+          status: 200,
+          json: async () =>
+            healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
+        } as Response;
+      return new Response(null, { status: 401 });
+    });
+  }
+
+  const askedRoutes = (request: ReturnType<typeof serving>) =>
+    request.mock.calls.filter(
+      ([input]) => !String(input).includes("/api/health/migrations"),
+    );
+
+  it.each([
+    [
+      "an empty route list",
+      () => [],
+      /^admin: the route probe found no route handlers to ask, so it proved nothing; not promoted\. See docs\/ops\/release-job\.md, If the route probe stops a promotion\.$/,
+    ],
+    [
+      "a route list it could not read",
+      unread,
+      /^admin: the route probe could not read apps\/admin\/app \(ENOENT\); not promoted\. See docs\/ops\/release-job\.md, If the route probe stops a promotion\.$/,
+    ],
+  ])(
+    "stops the release on %s, before anything is staged or promoted (T1)",
+    async (_label, list, reason) => {
+      const { call, calls } = fakeVercel();
+      const request = serving(sha);
+      await expect(
+        deployRelease({
+          apps: ["admin"],
+          sha,
+          projectRef: ref,
+          env: {},
+          call,
+          request: request as unknown as typeof fetch,
+          routes: list,
+          sleep: noSleep,
+          log: silent,
+        }),
+      ).rejects.toThrow(reason);
+      expect(calls).toEqual([]);
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "an empty route list",
+      () => [],
+      /^donor: the route probe found no route handlers to ask, so it proved nothing\. Nothing was asked\.$/,
+    ],
+    [
+      "a route list it could not read",
+      unread,
+      /^donor: the route probe could not read apps\/admin\/app \(ENOENT\)\. Nothing was asked\.$/,
+    ],
+  ])(
+    "by hand, stops on %s and asks no route (T1)",
+    async (_label, list, reason) => {
+      const request = serving(sha);
+      await expect(
+        runCli(
+          ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+          {},
+          silent,
+          {
+            request: request as unknown as typeof fetch,
+            routes: list,
+            sleep: noSleep,
+            checkoutCommit: () => sha,
+          },
+        ),
+      ).rejects.toThrow(reason);
+      expect(askedRoutes(request)).toEqual([]);
+    },
+  );
+
+  it("by hand, stops naming both commits when the deployment serves another commit than the checkout, and asks no route (T3)", async () => {
+    const request = serving(OTHER);
+    await expect(
+      runCli(
+        ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
+        {},
+        silent,
+        {
+          request: request as unknown as typeof fetch,
+          routes,
+          sleep: noSleep,
+          checkoutCommit: () => sha,
+        },
+      ),
+    ).rejects.toThrow(
+      `donor: the deployment serves ${OTHER}, but this checkout is at ${sha}; run the probe from a checkout at the deployment's commit. Nothing was asked.`,
+    );
+    expect(askedRoutes(request)).toEqual([]);
   });
 });

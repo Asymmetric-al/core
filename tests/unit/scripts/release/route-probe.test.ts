@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -510,4 +511,57 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       },
     ]);
   });
+});
+
+describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the probe, naming the directory (T1)", () => {
+  const roots: string[] = [];
+  const fresh = () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "route-probe-unread-"));
+    roots.push(root);
+    return root;
+  };
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  it("stops when the app's directory is missing", () => {
+    expect(() => releaseRoutes("admin", { root: fresh() })).toThrow(
+      /could not read apps\/admin\/app \(ENOENT\)/,
+    );
+  });
+
+  it("stops when the app's route tree is a file", () => {
+    const root = fresh();
+    mkdirSync(path.join(root, "apps/donor"), { recursive: true });
+    writeFileSync(path.join(root, "apps/donor/app"), "");
+    expect(() => releaseRoutes("donor", { root })).toThrow(
+      /could not read apps\/donor\/app \(ENOTDIR\)/,
+    );
+  });
+
+  it("answers no route, and no error, for a directory it read that holds no handler", () => {
+    const root = fresh();
+    mkdirSync(path.join(root, "apps/missionary/app/(group)"), {
+      recursive: true,
+    });
+    writeFileSync(path.join(root, "apps/missionary/app/(group)/page.tsx"), "");
+    expect(releaseRoutes("missionary", { root })).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "stops when a subdirectory cannot be read",
+    () => {
+      const root = fresh();
+      const locked = path.join(root, "apps/admin/app/api/locked");
+      mkdirSync(locked, { recursive: true });
+      chmodSync(locked, 0o000);
+      try {
+        expect(() => releaseRoutes("admin", { root })).toThrow(
+          /could not read apps\/admin\/app\/api\/locked \(EACCES\)/,
+        );
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    },
+  );
 });
