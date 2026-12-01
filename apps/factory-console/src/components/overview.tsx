@@ -8,6 +8,7 @@ import {
 } from "@asym/ui/components/shadcn/collapsible";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -123,6 +124,30 @@ const COUNTS: { label: string; status: IssueSummary["status"] }[] = [
   { label: "Not admitted (queued)", status: "queued" },
 ];
 
+function CountCards({ issues }: { issues: readonly IssueSummary[] | null }) {
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {COUNTS.map(({ label, status }) => (
+        <li
+          key={status}
+          className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3"
+        >
+          <span className="break-words text-xs text-muted-foreground">
+            {label}
+          </span>
+          {issues ? (
+            <span className="text-2xl font-semibold tabular-nums">
+              {issues.filter((issue) => issue.status === status).length}
+            </span>
+          ) : (
+            <Skeleton aria-hidden="true" className="h-8 w-8" />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Counts({
   factory,
   loading,
@@ -139,31 +164,22 @@ function Counts({
       <h2 id={headingId} className="sr-only">
         Issue counts
       </h2>
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => (
-          <>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {COUNTS.map(({ label, status }) => (
-                <li
-                  key={status}
-                  className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3"
-                >
-                  <span className="break-words text-xs text-muted-foreground">
-                    {label}
-                  </span>
-                  <span className="text-2xl font-semibold tabular-nums">
-                    {
-                      data.issues.filter((issue) => issue.status === status)
-                        .length
-                    }
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Observed what="Counts" at={observedAt} />
-          </>
-        )}
-      </Section>
+      {loading && !factory ? (
+        <div role="status" className="flex flex-col gap-2">
+          <span className="sr-only">Loading issue counts…</span>
+          <CountCards issues={null} />
+          <Skeleton aria-hidden="true" className="h-4 w-40 max-w-full" />
+        </div>
+      ) : (
+        <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+          {(data, observedAt) => (
+            <>
+              <CountCards issues={data.issues} />
+              <Observed what="Counts" at={observedAt} />
+            </>
+          )}
+        </Section>
+      )}
     </section>
   );
 }
