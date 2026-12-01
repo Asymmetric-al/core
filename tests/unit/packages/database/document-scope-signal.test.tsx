@@ -117,10 +117,15 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     },
   );
 
-  it("a sign-in by another session between the server's render and hydration retires the page: the cookie no longer carries the server's signal", async () => {
+  it("a sign-in by another session between the server's render and hydration retires the page: the cookie no longer carries the server's signal (D-18, addendum 1, A4: at once, before any return to the tab)", async () => {
     signalFor(SIGNAL_B);
-    const mod = await renderPage();
-    returnToTab();
+    vi.resetModules();
+    const mod = await import("../../../../packages/database/document-scope");
+    render(
+      <mod.DocumentScopeProvider scope={SCOPE}>
+        <p>rows of the first organization</p>
+      </mod.DocumentScopeProvider>,
+    );
     expect(mod.getDocumentScope()).toBeNull();
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });

@@ -93,14 +93,24 @@ function sent(call: number): Headers {
     .headers as Headers;
 }
 
-async function renderCarePage(
+const NO_SESSION_SCOPE = { ...SCOPE, sessionSignal: null };
+
+function renderCareScope(
   mod: Awaited<ReturnType<typeof load>>,
-): Promise<void> {
+  scope: typeof SCOPE | typeof NO_SESSION_SCOPE = SCOPE,
+): void {
   render(
-    <mod.DocumentScopeProvider scope={SCOPE}>
+    <mod.DocumentScopeProvider scope={scope}>
       <p>care rows of the first organization</p>
     </mod.DocumentScopeProvider>,
   );
+}
+
+async function renderCarePage(
+  mod: Awaited<ReturnType<typeof load>>,
+  scope: typeof SCOPE | typeof NO_SESSION_SCOPE = SCOPE,
+): Promise<void> {
+  renderCareScope(mod, scope);
   expect(screen.getByText("care rows of the first organization")).toBeTruthy();
 }
 
@@ -170,10 +180,10 @@ describe("a change of signed-in person", () => {
   });
 
   it.each([PERSON_A, PERSON_B])(
-    "a signal absent at hydration is the baseline, so a later sign-in in another tab retires the scope (D-18, AL-2671 N6 PR 1: the signal has no unreadable form; later %s)",
+    "a page rendered with no session signal (an identity with no session cookie) has none as its baseline, so a later sign-in in another tab retires the scope (D-18, AL-2671 N6 PR 1: the signal has no unreadable form; addendum 1, A4: the baseline is the server's signal; later %s)",
     async (later) => {
       const mod = await load();
-      await renderCarePage(mod);
+      await renderCarePage(mod, NO_SESSION_SCOPE);
 
       signInBrowserAs(later);
       act(() => {
@@ -252,12 +262,12 @@ describe("a change of signed-in person", () => {
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for)", async () => {
+  it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for; addendum 1, A4: the page gives way at once)", async () => {
     // The page was rendered on the server for person A; by the time it
     // hydrates, the browser's session is person B's.
     signInBrowserAs(PERSON_B);
     const mod = await load();
-    await renderCarePage(mod);
+    renderCareScope(mod);
 
     let response: Response | undefined;
     await act(async () => {
@@ -284,10 +294,10 @@ describe("a change of signed-in person", () => {
     expect(sent(0).has("x-asym-assignment")).toBe(false);
   });
 
-  it("keeps the scope of an identity the browser cannot see (no session cookie when it loaded)", async () => {
+  it("keeps the scope of an identity the browser cannot see (no session cookie when it loaded; D-18, addendum 1, A4: the server rendered no signal for it)", async () => {
     signInBrowserAs(null);
     const mod = await load();
-    await renderCarePage(mod);
+    await renderCarePage(mod, NO_SESSION_SCOPE);
 
     await mod.ownApiFetch("/api/admin/member-care/dashboard");
     act(() => {

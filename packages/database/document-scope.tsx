@@ -200,18 +200,15 @@ function sessionChanged(): boolean {
 
 /**
  * The session a scope's document is judged against: the signal the server
- * read for the session it rendered for (`sessionSignal`), whenever the
- * browser can see a session, so a sign-in between the server's render and
- * hydration is a change too (JR1); and what the browser saw otherwise (no
- * signal, as for the E2E bypass's identity, or a scope that names none).
+ * read for the session it rendered for (`sessionSignal`), so a sign-out or
+ * another sign-in between the server's render and hydration is a change too
+ * (JR1); what the browser saw only for a scope that names none.
  */
 function sessionBaseline(
   scope: DocumentScope,
   seen: string | null | undefined,
 ): string | null | undefined {
-  if (scope.sessionSignal === undefined || typeof seen !== "string")
-    return seen;
-  return scope.sessionSignal;
+  return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
 }
 
 /**
@@ -389,6 +386,9 @@ export function DocumentScopeProvider({
   // Tell readers above this provider (retained drafts) the scope is fixed.
   useLayoutEffect(() => {
     if (fixed) fixedScopeListeners.forEach((listener) => listener());
+  }, [fixed]);
+  useEffect(() => {
+    if (fixed) checkSessionPerson();
   }, [fixed]);
   // Leaving the segment softly loads the new address as a document (BR1),
   // through the bounded reload (JB2).
