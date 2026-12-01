@@ -1,4 +1,9 @@
 import {
+  answerDomainProbe,
+  DOMAIN_PROBE_HEADER,
+  DOMAIN_PROBE_PATH,
+} from "@asym/auth/domain-probe";
+import {
   admitExemptRequest,
   admitFromFront,
   asStampedRequest,
@@ -81,6 +86,19 @@ export async function proxy(request: NextRequest) {
     exempt: STAFF_EXEMPT_PATHS,
     readOnlyPrefixes: STAFF_READ_ONLY_EXEMPT_PREFIXES,
   });
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+    if (admission.kind !== "stamped") return frontNotFound();
+    return answerDomainProbe({
+      method: request.method,
+      host: new URL(admission.origin).host,
+      target: "admin",
+      header: request.headers.get(DOMAIN_PROBE_HEADER),
+      keys: {
+        key: process.env.FRONT_STAMP_KEY,
+        previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+      },
+    });
+  }
   if (admission.kind === "refused") return frontRefusal();
   if (admission.kind === "exempt") {
     return admitExemptRequest(request, admission.pathname, "staff");

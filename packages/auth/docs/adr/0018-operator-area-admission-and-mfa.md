@@ -52,18 +52,23 @@ path of the tenant flow, and no application code called
    escape, only the ASCII escapes are decoded, so a bad escape under
    `/operator/` still counts as the area.
 
-4. **The order, refusals first, then the session.**
+4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
-     address whose inner path is the area answers `404`; a front header
-     answers `404`; a host that is not an operations address answers `404`,
-     or `403` (`frontRefusal()`) with `CORE_SERVE_UNDER_PATHS=1`; any method
-     other than `GET` and `HEAD` answers `404`. Each `404` is
-     `frontNotFound()`: empty, `cache-control: no-store`, nothing else.
+     address whose inner path is the area or `/api/operator/*` answers `404`;
+     a front header answers `404`; a host that is not an operations address
+     answers `404`, or `403` (`frontRefusal()`) with `CORE_SERVE_UNDER_PATHS=1`;
+     on `/operator` any method other than `GET` and `HEAD` answers `404`; on
+     `/api/operator/*` any method other than `GET`, `HEAD`, and `POST` answers
+     `404`, and `POST` must pass `admitApiMutation` (same-origin + JSON media
+     type). Each `404` is `frontNotFound()`: empty, `cache-control: no-store`,
+     nothing else.
    - Missing Supabase configuration answers `503`, empty and `no-store`, with
      one log line naming no value.
-   - The session, read as the middleware reads it. No user: `307` to
-     `<basePath>/login?next=%2Foperator` on the request's own origin, marked
-     `private, no-store, no-transform, max-age=0`.
+   - The session, read as the middleware reads it. No user on `/operator`:
+     `307` to `<basePath>/login?next=%2Foperator` on the request's own origin,
+     marked `private, no-store, no-transform, max-age=0`. No user on
+     `/api/operator/*`: `401` JSON (`UNAUTHENTICATED`) marked with the area's
+     no-store and `no-referrer` headers.
    - `caller_is_platform_operator()` on that session: `false` answers the same
      `404`; an error, a non-boolean or a thrown read answers `503` (the code
      only is logged); `true` admits.
@@ -164,11 +169,15 @@ path of the tenant flow, and no application code called
     (`tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts`, T5
     row 5).
 
-13. **With `CORE_SERVE_UNDER_PATHS=1` (ruling Q2; N3 rest, pull request 2),**
-    the area's rule holds: a stamped request to `/operator` (the front's
-    `/admin/operator` on an organization's name) answers `404`, and an
-    unstamped request on an unlisted host answers `403`. On an operations
-    address an operator signs in unstamped. `admitOperationsSignIn`
+13. **With `CORE_SERVE_UNDER_PATHS=1` (ruling Q2; N3 rest, pull request 2; amended in N5 PR 1, AL-2676),**
+    the area's rule holds: a stamped request to `/operator` or `/api/operator/*`
+    (the front's `/admin/operator` or `/admin/api/operator/*` on an
+    organization's name) answers `404`, and an unstamped request on an unlisted
+    host answers `403`. On an operations address an operator signs in unstamped
+    and calls `/api/operator/*` unstamped through `admitOperatorArea`, where
+    each route independently checks `isOperationsAddress`, refreshes no tenant
+    headers (`withOperatorOperation` passes `null` scope), and verifies AAL2
+    via `platform_operator_session()`. `admitOperationsSignIn`
     (`operator-area.ts`), which the admin proxy runs after `admitOperatorArea`
     and before the front's admission, passes `GET` and `HEAD` `/login`, `GET`
     and `HEAD` `/auth/callback`, and `POST /api/auth/signout` (through
@@ -186,13 +195,17 @@ path of the tenant flow, and no application code called
     use today, and sign-in there keeps its `next`. The assistant runtime's
     operator actions are unchanged by this decision.
 
-14. **The history with no organization (WP2c rest, AL-2675).** In the area's
+14. **The history with no organization (WP2c rest, AL-2675; amended in N5 PR 1, AL-2676).** In the area's
     confirmed state only, the page reads `public.platform_eve_history`
     through `readPlatformHistory` in `operator-mfa.ts`, on the browser's
     session client as `confirmOperatorSession` reads the operator session,
-    and adds no `/api` route: a route there would lie outside
-    `admitOperatorArea` and the operations-address rule. A refusal (`42501`)
-    shows as refused and any other failure as failed, never as an empty
+    and adds no `/api` route for history. Server-side operator actions that
+    require server-side orchestration (such as domain onboarding under
+    `/api/operator/domains/*`) live under `OPERATOR_API_ROOT` (`/api/operator`)
+    so they are governed directly by `admitOperatorArea`, the operations-address
+    rule, `admitApiMutation`, stripped `x-asym-*` headers, `no-store`/`no-referrer`
+    headers, and tenant-free AAL2 `withOperatorOperation` handlers. A refusal (`42501`)
+    on history shows as refused and any other failure as failed, never as an empty
     history, and a row that carries an organization fails the whole read.
 
 ## Proofs

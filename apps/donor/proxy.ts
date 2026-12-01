@@ -1,4 +1,9 @@
 import {
+  answerDomainProbe,
+  DOMAIN_PROBE_HEADER,
+  DOMAIN_PROBE_PATH,
+} from "@asym/auth/domain-probe";
+import {
   frontNotFound,
   routeToDashboard,
   withoutFrontHeaders,
@@ -80,6 +85,18 @@ export async function proxy(request: NextRequest) {
   }
   const routed = await routeToDashboard(request, process.env);
   if (routed) return routed;
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+    return answerDomainProbe({
+      method: request.method,
+      host: request.headers.get("host"),
+      target: "front",
+      header: request.headers.get(DOMAIN_PROBE_HEADER),
+      keys: {
+        key: process.env.FRONT_STAMP_KEY_ADMIN,
+        previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+      },
+    });
+  }
 
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: true });
   const resolved = resolveDonorPath(request.nextUrl.pathname);
