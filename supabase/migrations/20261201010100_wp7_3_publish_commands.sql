@@ -1,0 +1,1573 @@
+-- AL-2680 (WP7 pull request 3, "Publish"): path normalization, worker safety
+-- check, live-use media delete predicate, parties restriction withdrawal
+-- trigger, Web Studio missionary/fund subject projections, and tenant_guard
+-- publish / reach-default / withdraw / contain / delete_media_asset commands.
+--
+-- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
+--   - SHARE ROW EXCLUSIVE on public.parties (CREATE TRIGGER parties_withdraw_site_releases)
+--   - ACCESS SHARE on referenced tables (public.funds, public.media_uses,
+--     public.ministry_profile_revisions, public.missionaries, public.parties,
+--     public.posts, public.site_release_heads)
+--   - Object locks on new functions and replaced tenant_guard.delete_media_asset
+--
+-- Recovery. Re-running fails at the first CREATE FUNCTION (42723) with no
+-- partial change. This file has committed when this read-only check returns
+-- true (false before it, never an error):
+-- Check begins
+--   SELECT to_regprocedure('public.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text)') IS NOT NULL
+--      AND to_regprocedure('public.fulfil_site_publish(uuid,uuid,uuid,text,jsonb,uuid[],uuid[],uuid[],uuid,timestamp with time zone,jsonb,text)') IS NOT NULL
+--      AND to_regprocedure('public.withdraw_site_release(uuid,uuid,text,uuid,text,text)') IS NOT NULL
+--      AND to_regprocedure('public.contain_media_asset(uuid,uuid,text)') IS NOT NULL
+--      AND to_regprocedure('public.set_publication_reach_default(uuid,text,text)') IS NOT NULL
+--      AND to_regprocedure('public.web_studio_missionary_subject(uuid,uuid)') IS NOT NULL
+--      AND to_regprocedure('public.web_studio_fund_subject(uuid,uuid)') IS NOT NULL
+--      AND EXISTS (
+--        SELECT 1 FROM pg_trigger
+--         WHERE tgrelid = 'public.parties'::regclass
+--           AND tgname = 'parties_withdraw_site_releases'
+--           AND NOT tgisinternal
+--      ) AS committed;
+-- Check ends
+--
+-- Down (one transaction; run before 20261201010000's Down):
+-- Down begins
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   DROP FUNCTION public.contain_media_asset(UUID, UUID, TEXT);
+--   DROP FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
+--   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT);
+--   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT);
+--   DROP FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT);
+--   DROP FUNCTION public.web_studio_fund_subject(UUID, UUID);
+--   DROP FUNCTION public.web_studio_missionary_subject(UUID, UUID);
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+--   SET LOCAL ROLE tenant_guard;
+--   DROP FUNCTION tenant_guard.contain_media_asset(UUID, UUID, TEXT);
+--   DROP FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT);
+--   DROP FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.set_publication_reach_default(UUID, TEXT, TEXT);
+--   CREATE OR REPLACE FUNCTION tenant_guard.delete_media_asset(
+--     p_tenant_id UUID,
+--     p_asset_id UUID
+--   )
+--   RETURNS JSONB
+--   LANGUAGE plpgsql
+--   VOLATILE
+--   SECURITY DEFINER
+--   SET search_path = ''
+--   AS $$
+--   DECLARE
+--     v_ctx tenant_guard.command_context;
+--     v_tenant_status TEXT;
+--     v_member_user_id UUID;
+--     v_member_tenant_id UUID;
+--     v_member_active BOOLEAN;
+--     v_member_revoked_at TIMESTAMPTZ;
+--     v_member_found BOOLEAN;
+--     v_asset_found BOOLEAN;
+--     v_now TIMESTAMPTZ;
+--     v_purge_after TIMESTAMPTZ;
+--     v_existing_id UUID;
+--     v_existing_status TEXT;
+--     v_existing_deleted_at TIMESTAMPTZ;
+--     v_existing_purge_after TIMESTAMPTZ;
+--   BEGIN
+--     v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.edit');
+--     IF p_asset_id IS NULL THEN
+--       RAISE EXCEPTION 'media_delete: asset id is required' USING ERRCODE = '22004';
+--     END IF;
+--     v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+--     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+--       INTO v_member_user_id, v_member_tenant_id, v_member_active, v_member_revoked_at
+--       FROM authz.memberships AS m
+--      WHERE m.id = v_ctx.assignment_id
+--        AND m.tenant_id = v_ctx.tenant_id
+--        FOR SHARE;
+--     v_member_found := FOUND;
+--     SELECT a.id, a.status, a.deleted_at, a.purge_after
+--       INTO v_existing_id, v_existing_status, v_existing_deleted_at, v_existing_purge_after
+--       FROM public.media_assets AS a
+--      WHERE a.id = p_asset_id
+--        AND a.tenant_id = v_ctx.tenant_id
+--        AND NOT EXISTS (
+--          SELECT 1 FROM public.ministry_media_uploads AS upload
+--           WHERE upload.tenant_id = a.tenant_id AND upload.asset_id = a.id
+--        )
+--        FOR UPDATE;
+--     v_asset_found := FOUND;
+--     IF v_tenant_status IS DISTINCT FROM 'active' THEN
+--       RAISE EXCEPTION 'tenant_guard: tenant is not active' USING ERRCODE = '42501';
+--     END IF;
+--     IF NOT v_member_found
+--        OR v_member_user_id IS DISTINCT FROM v_ctx.actor_id
+--        OR v_member_tenant_id IS DISTINCT FROM v_ctx.tenant_id
+--        OR NOT COALESCE(v_member_active, false)
+--        OR v_member_revoked_at IS NOT NULL THEN
+--       RAISE EXCEPTION 'tenant_guard: the selected assignment is not a live assignment of the caller in this tenant'
+--         USING ERRCODE = '42501';
+--     END IF;
+--     IF NOT ('web_studio.edit' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) THEN
+--       RAISE EXCEPTION 'tenant_guard: the selected assignment does not hold the capability this command requires'
+--         USING ERRCODE = '42501';
+--     END IF;
+--     IF NOT v_asset_found THEN
+--       RAISE EXCEPTION 'media_delete: media asset not found' USING ERRCODE = 'P0002';
+--     END IF;
+--     IF v_existing_status = 'deleted' THEN
+--       RETURN pg_catalog.jsonb_build_object(
+--         'asset_id', v_existing_id,
+--         'tenant_id', v_ctx.tenant_id,
+--         'status', 'deleted',
+--         'deleted_at', v_existing_deleted_at,
+--         'purge_after', v_existing_purge_after,
+--         'already_deleted', true
+--       );
+--     END IF;
+--     v_now := pg_catalog.now();
+--     v_purge_after := v_now + INTERVAL '35 days';
+--     UPDATE public.media_assets AS a
+--        SET status = 'deleted',
+--            deleted_at = v_now,
+--            purge_after = v_purge_after,
+--            updated_at = v_now
+--      WHERE a.id = p_asset_id
+--        AND a.tenant_id = v_ctx.tenant_id;
+--     RETURN pg_catalog.jsonb_build_object(
+--       'asset_id', p_asset_id,
+--       'tenant_id', v_ctx.tenant_id,
+--       'status', 'deleted',
+--       'deleted_at', v_now,
+--       'purge_after', v_purge_after,
+--       'already_deleted', false
+--     );
+--   END;
+--   $$;
+--   RESET ROLE;
+--   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+--   DROP TRIGGER parties_withdraw_site_releases ON public.parties;
+--   DROP FUNCTION private.withdraw_restricted_site_releases();
+--   DROP FUNCTION private.media_asset_has_live_use(UUID, UUID);
+--   DROP FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT);
+--   DROP FUNCTION private.normalize_site_page_path(TEXT);
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
+-- Down ends
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION private.normalize_site_page_path(p_slug TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_segments TEXT[];
+  v_seg TEXT;
+  v_first TEXT;
+  v_deeper BOOLEAN;
+BEGIN
+  IF p_slug IS NULL
+     OR p_slug = ''
+     OR pg_catalog.octet_length(p_slug) > 200 THEN
+    RETURN NULL;
+  END IF;
+  IF p_slug = 'home' THEN
+    RETURN '/' COLLATE "C";
+  END IF;
+  IF pg_catalog.left(p_slug, 1) = '/' OR pg_catalog.right(p_slug, 1) = '/' THEN
+    RETURN NULL;
+  END IF;
+  v_segments := pg_catalog.string_to_array(p_slug, '/');
+  IF pg_catalog.cardinality(v_segments) < 1 OR pg_catalog.cardinality(v_segments) > 10 THEN
+    RETURN NULL;
+  END IF;
+  FOREACH v_seg IN ARRAY v_segments LOOP
+    IF v_seg IS NULL
+       OR pg_catalog.char_length(v_seg) < 1
+       OR pg_catalog.char_length(v_seg) > 80
+       OR (v_seg COLLATE "C") !~ '^[a-z0-9]+(-[a-z0-9]+)*$' THEN
+      RETURN NULL;
+    END IF;
+  END LOOP;
+  v_first := v_segments[1];
+  v_deeper := pg_catalog.cardinality(v_segments) > 1;
+  IF v_first = ANY (ARRAY[
+       '_next', 'admin', 'api', 'auth', 'checkout', 'cookies',
+       'donor-dashboard', 'forgot-password', 'help', 'home', 'invite',
+       'lang', 'login', 'maplibre', 'missionary', 'no-access',
+       'privacy', 'register', 'sign', 'terms', 'web-studio'
+     ])
+     OR (v_first = 'give' AND v_deeper) THEN
+    RETURN NULL;
+  END IF;
+  RETURN ('/' || p_slug) COLLATE "C";
+END;
+$$;
+ALTER FUNCTION private.normalize_site_page_path(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.normalize_site_page_path(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.normalize_site_page_path(TEXT) TO tenant_guard;
+
+CREATE FUNCTION private.check_publish_worker_safety(
+  p_tenant_id UUID,
+  p_worker_ids UUID[],
+  p_fund_ids UUID[],
+  p_reach TEXT
+)
+RETURNS UUID[]
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_clean_funds UUID[];
+  v_found_funds BIGINT;
+  v_fund_workers UUID[];
+  v_all_workers UUID[];
+  v_found_workers BIGINT;
+  v_party RECORD;
+BEGIN
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT f_id ORDER BY f_id), '{}'::UUID[])
+    INTO v_clean_funds
+    FROM pg_catalog.unnest(COALESCE(p_fund_ids, '{}'::UUID[])) AS u(f_id)
+   WHERE f_id IS NOT NULL;
+
+  IF pg_catalog.cardinality(v_clean_funds) > 0 THEN
+    SELECT pg_catalog.count(*),
+           COALESCE(pg_catalog.array_agg(DISTINCT f.missionary_id) FILTER (WHERE f.missionary_id IS NOT NULL), '{}'::UUID[])
+      INTO v_found_funds, v_fund_workers
+      FROM (
+        SELECT f0.id, f0.missionary_id
+          FROM public.funds AS f0
+         WHERE f0.tenant_id = p_tenant_id
+           AND f0.id = ANY (v_clean_funds)
+           AND f0.system_purpose IS NULL
+         ORDER BY f0.id
+           FOR SHARE
+      ) AS f;
+    IF v_found_funds <> pg_catalog.cardinality(v_clean_funds) THEN
+      RAISE EXCEPTION 'Referenced fund is not available in this organization'
+        USING ERRCODE = '42501', HINT = 'fund_unavailable';
+    END IF;
+  ELSE
+    v_fund_workers := '{}'::UUID[];
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT w_id ORDER BY w_id), '{}'::UUID[])
+    INTO v_all_workers
+    FROM pg_catalog.unnest(COALESCE(p_worker_ids, '{}'::UUID[]) || v_fund_workers) AS u(w_id)
+   WHERE w_id IS NOT NULL;
+
+  IF pg_catalog.cardinality(v_all_workers) = 0 THEN
+    RETURN '{}'::UUID[];
+  END IF;
+
+  SELECT pg_catalog.count(*)
+    INTO v_found_workers
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = ANY (v_all_workers);
+  IF v_found_workers <> pg_catalog.cardinality(v_all_workers) THEN
+    RAISE EXCEPTION 'Referenced missionary is not available in this organization'
+      USING ERRCODE = '42501', HINT = 'worker_unavailable';
+  END IF;
+
+  FOR v_party IN
+    SELECT p.id, p.security_level, p.security_level_source, p.do_not_publish
+      FROM public.parties AS p
+     WHERE p.tenant_id = p_tenant_id
+       AND p.id IN (
+         SELECT m.party_id
+           FROM public.missionaries AS m
+          WHERE m.tenant_id = p_tenant_id
+            AND m.id = ANY (v_all_workers)
+            AND m.party_id IS NOT NULL
+       )
+     ORDER BY p.id
+       FOR SHARE
+  LOOP
+    IF v_party.do_not_publish IS TRUE THEN
+      RAISE EXCEPTION 'Cannot publish a worker marked do not publish'
+        USING ERRCODE = '42501', HINT = 'worker_do_not_publish';
+    END IF;
+    IF v_party.security_level_source = 'unreviewed_default' THEN
+      RAISE EXCEPTION 'Confirm or change the worker security level before publishing'
+        USING ERRCODE = '42501', HINT = 'worker_unreviewed_security_level';
+    END IF;
+    IF p_reach = 'listed' AND v_party.security_level IN ('restricted', 'high_risk') THEN
+      RAISE EXCEPTION 'Restricted and high-risk workers cannot be published as listed'
+        USING ERRCODE = '42501', HINT = 'worker_listed_restricted';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.missionaries AS m
+     WHERE m.tenant_id = p_tenant_id
+       AND m.id = ANY (v_all_workers)
+       AND m.party_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Referenced missionary has no safety record'
+      USING ERRCODE = '42501', HINT = 'worker_no_party';
+  END IF;
+
+  RETURN v_all_workers;
+END;
+$$;
+ALTER FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT) TO tenant_guard;
+
+CREATE FUNCTION private.media_asset_has_live_use(p_tenant_id UUID, p_asset_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.media_uses AS u
+     WHERE u.tenant_id = p_tenant_id
+       AND u.asset_id = p_asset_id
+       AND (
+         (u.post_id IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM public.posts AS p
+            WHERE p.tenant_id = u.tenant_id
+              AND p.id = u.post_id
+              AND p.status = 'published'
+              AND p.review_state = 'approved'
+              AND p.content_version = u.content_version
+         ))
+         OR (u.profile_revision_id IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM public.ministry_profile_revisions AS r
+            WHERE r.tenant_id = u.tenant_id
+              AND r.id = u.profile_revision_id
+              AND r.review_state = 'approved'
+              AND NOT r.safety_withdrawn
+         ))
+         OR (u.release_id IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM public.site_release_heads AS h
+            WHERE h.tenant_id = u.tenant_id
+              AND h.release_id = u.release_id
+              AND h.status = 'live'
+         ))
+       )
+  );
+$$;
+ALTER FUNCTION private.media_asset_has_live_use(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.media_asset_has_live_use(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.media_asset_has_live_use(UUID, UUID) TO tenant_guard;
+
+CREATE FUNCTION private.withdraw_restricted_site_releases()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_workers UUID[];
+BEGIN
+  SELECT COALESCE(pg_catalog.array_agg(m.id), '{}'::UUID[])
+    INTO v_workers
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = NEW.tenant_id
+     AND m.party_id = NEW.id;
+  IF pg_catalog.cardinality(v_workers) = 0 THEN
+    RETURN NULL;
+  END IF;
+  UPDATE public.site_release_heads AS h
+     SET status = 'withdrawn',
+         release_id = NULL,
+         head_revision = h.head_revision + 1,
+         updated_at = pg_catalog.now()
+    FROM public.site_releases AS r
+   WHERE h.tenant_id = NEW.tenant_id
+     AND h.status = 'live'
+     AND r.tenant_id = h.tenant_id
+     AND r.id = h.release_id
+     AND (
+       r.ministry_assignment_id = ANY (v_workers)
+       OR r.referenced_worker_ids && v_workers
+       OR (r.fund_id IS NOT NULL AND EXISTS (
+         SELECT 1
+           FROM public.funds AS f
+          WHERE f.tenant_id = r.tenant_id
+            AND f.id = r.fund_id
+            AND f.missionary_id = ANY (v_workers)
+       ))
+     );
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_restricted_site_releases() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_restricted_site_releases() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER parties_withdraw_site_releases
+  AFTER UPDATE OF security_level, do_not_publish ON public.parties
+  FOR EACH ROW
+  WHEN (
+    (NEW.security_level = 'restricted' AND OLD.security_level NOT IN ('restricted', 'high_risk'))
+    OR (NEW.security_level = 'high_risk' AND OLD.security_level IS DISTINCT FROM 'high_risk')
+    OR (NEW.do_not_publish IS TRUE AND OLD.do_not_publish IS NOT TRUE)
+  )
+  EXECUTE FUNCTION private.withdraw_restricted_site_releases();
+
+CREATE FUNCTION public.web_studio_missionary_subject(
+  p_tenant_id UUID,
+  p_missionary_id UUID
+)
+RETURNS TABLE (
+  id UUID,
+  public_name TEXT,
+  security_level TEXT,
+  security_level_source TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT m.id,
+         private.worker_published_name(m.tenant_id, m.id) AS public_name,
+         p.security_level,
+         p.security_level_source
+    FROM public.missionaries AS m
+    JOIN public.parties AS p
+      ON p.tenant_id = m.tenant_id
+     AND p.id = m.party_id
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = p_missionary_id
+     AND p.do_not_publish IS FALSE
+     AND p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit');
+$$;
+ALTER FUNCTION public.web_studio_missionary_subject(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_missionary_subject(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_missionary_subject(UUID, UUID) TO authenticated;
+
+CREATE FUNCTION public.web_studio_fund_subject(
+  p_tenant_id UUID,
+  p_fund_id UUID
+)
+RETURNS TABLE (
+  id UUID,
+  public_name TEXT,
+  public_description TEXT,
+  is_active BOOLEAN,
+  missionary_id UUID,
+  worker_security_level TEXT,
+  worker_security_level_source TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT f.id,
+         CASE
+           WHEN f.missionary_id IS NOT NULL
+                AND p.security_level IN ('restricted', 'high_risk')
+             THEN COALESCE(private.worker_published_name(f.tenant_id, f.missionary_id), 'Project')
+           ELSE f.name
+         END AS public_name,
+         CASE
+           WHEN f.missionary_id IS NOT NULL
+                AND p.security_level IN ('restricted', 'high_risk')
+             THEN NULL
+           ELSE f.description
+         END AS public_description,
+         f.is_active,
+         f.missionary_id,
+         p.security_level AS worker_security_level,
+         p.security_level_source AS worker_security_level_source
+    FROM public.funds AS f
+    LEFT JOIN public.missionaries AS m
+      ON m.tenant_id = f.tenant_id
+     AND m.id = f.missionary_id
+    LEFT JOIN public.parties AS p
+      ON p.tenant_id = m.tenant_id
+     AND p.id = m.party_id
+   WHERE f.tenant_id = p_tenant_id
+     AND f.id = p_fund_id
+     AND f.system_purpose IS NULL
+     AND (f.missionary_id IS NULL OR (p.id IS NOT NULL AND p.do_not_publish IS FALSE))
+     AND p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit');
+$$;
+ALTER FUNCTION public.web_studio_fund_subject(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_fund_subject(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_fund_subject(UUID, UUID) TO authenticated;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE FUNCTION tenant_guard.set_publication_reach_default(
+  p_tenant_id UUID,
+  p_default_reach TEXT,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_reason TEXT;
+  v_now TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'safety.restrict_publication');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'safety.restrict_publication');
+  IF p_default_reach IS NULL OR p_default_reach NOT IN ('listed', 'link_only') THEN
+    RAISE EXCEPTION 'Unknown default reach' USING ERRCODE = '22023';
+  END IF;
+  v_reason := private.normalize_safety_text(p_reason);
+  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'A reason of at most 500 characters is required' USING ERRCODE = '22023';
+  END IF;
+  v_now := pg_catalog.now();
+  INSERT INTO public.publication_reach_defaults (
+    tenant_id, default_reach, reason, set_by, set_by_assignment_id, set_at
+  )
+  VALUES (
+    v_ctx.tenant_id, p_default_reach, v_reason, v_ctx.actor_id, v_ctx.assignment_id, v_now
+  )
+  ON CONFLICT (tenant_id) DO UPDATE
+    SET default_reach = EXCLUDED.default_reach,
+        reason = EXCLUDED.reason,
+        set_by = EXCLUDED.set_by,
+        set_by_assignment_id = EXCLUDED.set_by_assignment_id,
+        set_at = EXCLUDED.set_at;
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'publication_reach_default.set',
+    'tenant',
+    v_ctx.tenant_id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'default_reach', p_default_reach,
+      'reason', v_reason
+    )
+  );
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', v_ctx.tenant_id,
+    'default_reach', p_default_reach,
+    'set_at', v_now
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.set_publication_reach_default(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.set_publication_reach_default(UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION tenant_guard.request_site_publish(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_page_doc_id UUID,
+  p_page_version_id UUID,
+  p_page_slug TEXT,
+  p_subject_kind TEXT,
+  p_ministry_assignment_id UUID,
+  p_fund_id UUID,
+  p_referenced_worker_ids UUID[],
+  p_referenced_fund_ids UUID[],
+  p_navigation_doc_id UUID,
+  p_navigation_updated_at TIMESTAMPTZ,
+  p_reach TEXT,
+  p_locale TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_site_status TEXT;
+  v_locale TEXT;
+  v_org_default TEXT;
+  v_resolved_reach TEXT;
+  v_path TEXT;
+  v_worker_ids UUID[];
+  v_fund_ids UUID[];
+  v_checked_workers UUID[];
+  v_expected_page_rev BIGINT;
+  v_expected_nav_rev BIGINT;
+  v_intent_id UUID;
+  v_expires_at TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.publish');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'web_studio.publish');
+
+  IF p_site_id IS NULL THEN
+    RAISE EXCEPTION 'Site is required' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT s.status
+    INTO v_site_status
+    FROM public.sites AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.id = p_site_id
+     FOR SHARE;
+  IF NOT FOUND OR v_site_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Site is missing, foreign, or inactive'
+      USING ERRCODE = '42501', HINT = 'site_unavailable';
+  END IF;
+
+  IF (p_page_doc_id IS NULL) <> (p_page_version_id IS NULL) THEN
+    RAISE EXCEPTION 'Page document and version must be paired' USING ERRCODE = '22023';
+  END IF;
+  IF (p_navigation_doc_id IS NULL) <> (p_navigation_updated_at IS NULL) THEN
+    RAISE EXCEPTION 'Navigation document and updatedAt must be paired' USING ERRCODE = '22023';
+  END IF;
+  IF p_page_doc_id IS NULL AND p_navigation_doc_id IS NULL THEN
+    RAISE EXCEPTION 'Publish set must include a page, navigation, or both' USING ERRCODE = '22023';
+  END IF;
+
+  v_locale := COALESCE(NULLIF(pg_catalog.btrim(p_locale), ''), 'en');
+  IF (v_locale COLLATE "C") !~ '^[a-z]{2}(-[a-z0-9]{2,8})*$' THEN
+    RAISE EXCEPTION 'Invalid locale' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_reach IS NOT NULL AND p_reach NOT IN ('listed', 'link_only') THEN
+    RAISE EXCEPTION 'Unknown reach' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_page_doc_id IS NOT NULL THEN
+    IF p_reach IS NULL THEN
+      SELECT d.default_reach
+        INTO v_org_default
+        FROM public.publication_reach_defaults AS d
+       WHERE d.tenant_id = v_ctx.tenant_id;
+      IF v_org_default IS NULL THEN
+        RAISE EXCEPTION 'Choose a reach or set an organization default reach first'
+          USING ERRCODE = '22023', HINT = 'reach_required';
+      END IF;
+      v_resolved_reach := v_org_default;
+    ELSE
+      v_resolved_reach := p_reach;
+    END IF;
+
+    v_path := private.normalize_site_page_path(p_page_slug);
+    IF v_path IS NULL THEN
+      RAISE EXCEPTION 'Page address is invalid or reserved'
+        USING ERRCODE = '22023', HINT = 'invalid_page_path';
+    END IF;
+
+    IF p_subject_kind IS NULL OR p_subject_kind NOT IN ('standard', 'missionary', 'project') THEN
+      RAISE EXCEPTION 'Unknown page family' USING ERRCODE = '22023';
+    END IF;
+    IF (p_subject_kind = 'missionary' AND (p_ministry_assignment_id IS NULL OR p_fund_id IS NOT NULL))
+       OR (p_subject_kind = 'project' AND (p_fund_id IS NULL OR p_ministry_assignment_id IS NOT NULL))
+       OR (p_subject_kind = 'standard' AND (p_ministry_assignment_id IS NOT NULL OR p_fund_id IS NOT NULL)) THEN
+      RAISE EXCEPTION 'Page subject does not match its family' USING ERRCODE = '22023';
+    END IF;
+
+    v_worker_ids := COALESCE(p_referenced_worker_ids, '{}'::UUID[]);
+    IF p_ministry_assignment_id IS NOT NULL THEN
+      v_worker_ids := v_worker_ids || p_ministry_assignment_id;
+    END IF;
+    v_fund_ids := COALESCE(p_referenced_fund_ids, '{}'::UUID[]);
+    IF p_fund_id IS NOT NULL THEN
+      v_fund_ids := v_fund_ids || p_fund_id;
+    END IF;
+
+    v_checked_workers := private.check_publish_worker_safety(
+      v_ctx.tenant_id,
+      v_worker_ids,
+      v_fund_ids,
+      v_resolved_reach
+    );
+
+    SELECT COALESCE(
+      (SELECT h.head_revision
+         FROM public.site_release_heads AS h
+        WHERE h.tenant_id = v_ctx.tenant_id
+          AND h.site_id = p_site_id
+          AND h.doc_kind = 'page'
+          AND h.doc_id = p_page_doc_id
+          AND h.locale = v_locale),
+      0
+    ) INTO v_expected_page_rev;
+  ELSE
+    v_resolved_reach := COALESCE(p_reach, 'listed');
+    v_path := NULL;
+    v_checked_workers := '{}'::UUID[];
+    v_fund_ids := '{}'::UUID[];
+    v_expected_page_rev := NULL;
+  END IF;
+
+  IF p_navigation_doc_id IS NOT NULL THEN
+    SELECT COALESCE(
+      (SELECT h.head_revision
+         FROM public.site_release_heads AS h
+        WHERE h.tenant_id = v_ctx.tenant_id
+          AND h.site_id = p_site_id
+          AND h.doc_kind = 'navigation'
+          AND h.doc_id = p_navigation_doc_id
+          AND h.locale = v_locale),
+      0
+    ) INTO v_expected_nav_rev;
+  ELSE
+    v_expected_nav_rev := NULL;
+  END IF;
+
+  v_expires_at := pg_catalog.now() + INTERVAL '5 minutes';
+
+  INSERT INTO public.publish_intents (
+    tenant_id, site_id, requested_by, assignment_id,
+    requested_reach, resolved_reach, locale,
+    page_doc_id, page_version_id, page_path, expected_page_head_revision,
+    subject_kind, ministry_assignment_id, fund_id,
+    referenced_worker_ids, referenced_fund_ids,
+    navigation_doc_id, navigation_updated_at, expected_nav_head_revision,
+    expires_at
+  )
+  VALUES (
+    v_ctx.tenant_id, p_site_id, v_ctx.actor_id, v_ctx.assignment_id,
+    p_reach, v_resolved_reach, v_locale,
+    p_page_doc_id, p_page_version_id, v_path, v_expected_page_rev,
+    CASE WHEN p_page_doc_id IS NOT NULL THEN p_subject_kind ELSE NULL END,
+    CASE WHEN p_page_doc_id IS NOT NULL THEN p_ministry_assignment_id ELSE NULL END,
+    CASE WHEN p_page_doc_id IS NOT NULL THEN p_fund_id ELSE NULL END,
+    v_checked_workers, v_fund_ids,
+    p_navigation_doc_id, p_navigation_updated_at, v_expected_nav_rev,
+    v_expires_at
+  )
+  RETURNING id INTO v_intent_id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'intent_id', v_intent_id,
+    'tenant_id', v_ctx.tenant_id,
+    'site_id', p_site_id,
+    'resolved_reach', v_resolved_reach,
+    'locale', v_locale,
+    'page_path', v_path,
+    'expires_at', v_expires_at
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION tenant_guard.fulfil_site_publish(
+  p_tenant_id UUID,
+  p_intent_id UUID,
+  p_page_doc_id UUID,
+  p_page_version_id UUID,
+  p_page_slug TEXT,
+  p_page_body JSONB,
+  p_page_media_asset_ids UUID[],
+  p_page_referenced_worker_ids UUID[],
+  p_page_referenced_fund_ids UUID[],
+  p_navigation_doc_id UUID,
+  p_navigation_updated_at TIMESTAMPTZ,
+  p_navigation_body JSONB,
+  p_content_digest TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant_status TEXT;
+  v_intent_peek RECORD;
+  v_member RECORD;
+  v_site_status TEXT;
+  v_intent public.publish_intents%ROWTYPE;
+  v_org_default TEXT;
+  v_reach TEXT;
+  v_path TEXT;
+  v_worker_ids UUID[];
+  v_fund_ids UUID[];
+  v_checked_workers UUID[];
+  v_clean_media UUID[];
+  v_ready_media BIGINT;
+  v_now TIMESTAMPTZ;
+  v_nav_release_id UUID;
+  v_page_release_id UUID;
+  v_head RECORD;
+  v_nav_rev BIGINT;
+  v_page_rev BIGINT;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF p_intent_id IS NULL THEN
+    RAISE EXCEPTION 'Publish intent is required' USING ERRCODE = '22004';
+  END IF;
+  IF p_content_digest IS NULL OR (p_content_digest COLLATE "C") !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'Valid SHA-256 content digest is required' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT i.site_id, i.assignment_id, i.requested_by
+    INTO v_intent_peek
+    FROM public.publish_intents AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.id = p_intent_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Publish intent not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_member
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = p_tenant_id
+     AND m.id = v_intent_peek.assignment_id
+     FOR SHARE;
+
+  SELECT s.status
+    INTO v_site_status
+    FROM public.sites AS s
+   WHERE s.tenant_id = p_tenant_id
+     AND s.id = v_intent_peek.site_id
+     FOR SHARE;
+
+  IF v_tenant_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'tenant_guard: tenant is not active' USING ERRCODE = '42501';
+  END IF;
+  IF v_member.user_id IS DISTINCT FROM v_intent_peek.requested_by
+     OR v_member.tenant_id IS DISTINCT FROM p_tenant_id
+     OR v_member.is_active IS NOT TRUE
+     OR v_member.revoked_at IS NOT NULL
+     OR NOT ('web_studio.publish' = ANY (authz.assignment_capabilities(v_intent_peek.assignment_id))) THEN
+    RAISE EXCEPTION 'tenant_guard: publishing assignment is no longer live or authorized'
+      USING ERRCODE = '42501';
+  END IF;
+  IF v_site_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Site is not active' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT *
+    INTO v_intent
+    FROM public.publish_intents AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.id = p_intent_id
+     FOR UPDATE;
+
+  IF v_intent.page_doc_id IS DISTINCT FROM p_page_doc_id
+     OR v_intent.page_version_id IS DISTINCT FROM p_page_version_id
+     OR v_intent.navigation_doc_id IS DISTINCT FROM p_navigation_doc_id
+     OR v_intent.navigation_updated_at IS DISTINCT FROM p_navigation_updated_at THEN
+    RAISE EXCEPTION 'Publish payload does not match intent pairs'
+      USING ERRCODE = '22023', HINT = 'intent_pair_mismatch';
+  END IF;
+
+  IF v_intent.status = 'fulfilled' THEN
+    IF v_intent.fulfil_digest = p_content_digest THEN
+      SELECT
+        pg_catalog.max(r.id::TEXT) FILTER (WHERE r.doc_kind = 'page')::UUID,
+        pg_catalog.max(r.id::TEXT) FILTER (WHERE r.doc_kind = 'navigation')::UUID
+        INTO v_page_release_id, v_nav_release_id
+        FROM public.site_releases AS r
+       WHERE r.tenant_id = p_tenant_id
+         AND r.intent_id = p_intent_id;
+      RETURN pg_catalog.jsonb_build_object(
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'intent_id', p_intent_id,
+        'site_id', v_intent.site_id,
+        'page_release_id', v_page_release_id,
+        'navigation_release_id', v_nav_release_id,
+        'reach', v_intent.resolved_reach,
+        'path', v_intent.page_path,
+        'already_fulfilled', true
+      );
+    END IF;
+    RAISE EXCEPTION 'Publish intent was already fulfilled with different content'
+      USING ERRCODE = '22023', HINT = 'intent_already_fulfilled';
+  END IF;
+
+  v_now := pg_catalog.now();
+  IF v_intent.expires_at <= v_now THEN
+    RAISE EXCEPTION 'Publish intent has expired'
+      USING ERRCODE = '22023', HINT = 'intent_expired';
+  END IF;
+
+  IF v_intent.page_doc_id IS NOT NULL THEN
+    IF v_intent.requested_reach IS NULL THEN
+      SELECT d.default_reach
+        INTO v_org_default
+        FROM public.publication_reach_defaults AS d
+       WHERE d.tenant_id = p_tenant_id;
+      IF v_org_default IS NULL THEN
+        RAISE EXCEPTION 'Organization default reach is required'
+          USING ERRCODE = '22023', HINT = 'reach_required';
+      END IF;
+      v_reach := v_org_default;
+    ELSE
+      v_reach := v_intent.requested_reach;
+    END IF;
+
+    v_path := private.normalize_site_page_path(p_page_slug);
+    IF v_path IS NULL OR v_path IS DISTINCT FROM v_intent.page_path THEN
+      RAISE EXCEPTION 'Page address is invalid, altered, or reserved'
+        USING ERRCODE = '22023', HINT = 'invalid_page_path';
+    END IF;
+
+    IF p_page_body IS NULL OR pg_catalog.jsonb_typeof(p_page_body) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'Serialized page body is required' USING ERRCODE = '22023';
+    END IF;
+
+    v_worker_ids := COALESCE(v_intent.referenced_worker_ids, '{}'::UUID[])
+      || COALESCE(p_page_referenced_worker_ids, '{}'::UUID[]);
+    IF v_intent.ministry_assignment_id IS NOT NULL THEN
+      v_worker_ids := v_worker_ids || v_intent.ministry_assignment_id;
+    END IF;
+    v_fund_ids := COALESCE(v_intent.referenced_fund_ids, '{}'::UUID[])
+      || COALESCE(p_page_referenced_fund_ids, '{}'::UUID[]);
+    IF v_intent.fund_id IS NOT NULL THEN
+      v_fund_ids := v_fund_ids || v_intent.fund_id;
+    END IF;
+
+    v_checked_workers := private.check_publish_worker_safety(
+      p_tenant_id,
+      v_worker_ids,
+      v_fund_ids,
+      v_reach
+    );
+
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT a_id ORDER BY a_id), '{}'::UUID[])
+      INTO v_clean_media
+      FROM pg_catalog.unnest(COALESCE(p_page_media_asset_ids, '{}'::UUID[])) AS u(a_id)
+     WHERE a_id IS NOT NULL;
+
+    IF pg_catalog.cardinality(v_clean_media) > 0 THEN
+      SELECT pg_catalog.count(*)
+        INTO v_ready_media
+        FROM (
+          SELECT a.id
+            FROM public.media_assets AS a
+           WHERE a.tenant_id = p_tenant_id
+             AND a.id = ANY (v_clean_media)
+             AND a.status = 'ready'
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM public.ministry_media_uploads AS u
+                WHERE u.tenant_id = a.tenant_id
+                  AND u.asset_id = a.id
+             )
+           ORDER BY a.id
+             FOR SHARE
+        ) AS checked_media;
+      IF v_ready_media <> pg_catalog.cardinality(v_clean_media) THEN
+        RAISE EXCEPTION 'Referenced media asset is missing, foreign, or unavailable'
+          USING ERRCODE = '42501', HINT = 'media_asset_unavailable';
+      END IF;
+    END IF;
+  ELSE
+    v_reach := v_intent.resolved_reach;
+    v_path := NULL;
+    v_checked_workers := '{}'::UUID[];
+    v_clean_media := '{}'::UUID[];
+  END IF;
+
+  IF v_intent.navigation_doc_id IS NOT NULL THEN
+    IF p_navigation_body IS NULL OR pg_catalog.jsonb_typeof(p_navigation_body) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'Serialized navigation body is required' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  UPDATE public.publish_intents
+     SET status = 'fulfilled',
+         fulfilled_at = v_now,
+         fulfil_digest = p_content_digest
+   WHERE tenant_id = p_tenant_id
+     AND id = p_intent_id;
+
+  IF v_intent.navigation_doc_id IS NOT NULL THEN
+    INSERT INTO public.site_releases (
+      tenant_id, site_id, intent_id, doc_kind, doc_id,
+      doc_version_id, doc_updated_at, locale, path,
+      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids,
+      reach, content_digest, body,
+      published_by, published_by_assignment_id, published_at
+    )
+    VALUES (
+      p_tenant_id, v_intent.site_id, p_intent_id, 'navigation', v_intent.navigation_doc_id,
+      NULL, v_intent.navigation_updated_at, v_intent.locale, NULL,
+      NULL, NULL, NULL, '{}'::UUID[],
+      'listed', p_content_digest, p_navigation_body,
+      v_intent.requested_by, v_intent.assignment_id, v_now
+    )
+    RETURNING id INTO v_nav_release_id;
+
+    SELECT h.id, h.head_revision
+      INTO v_head
+      FROM public.site_release_heads AS h
+     WHERE h.tenant_id = p_tenant_id
+       AND h.site_id = v_intent.site_id
+       AND h.doc_kind = 'navigation'
+       AND h.doc_id = v_intent.navigation_doc_id
+       AND h.locale = v_intent.locale
+       FOR UPDATE;
+    IF FOUND THEN
+      IF v_head.head_revision IS DISTINCT FROM v_intent.expected_nav_head_revision THEN
+        RAISE EXCEPTION 'Navigation head changed while publishing'
+          USING ERRCODE = '40001', HINT = 'head_cas_conflict';
+      END IF;
+      UPDATE public.site_release_heads
+         SET release_id = v_nav_release_id,
+             status = 'live',
+             head_revision = head_revision + 1,
+             updated_at = v_now
+       WHERE id = v_head.id
+      RETURNING head_revision INTO v_nav_rev;
+    ELSE
+      IF v_intent.expected_nav_head_revision <> 0 THEN
+        RAISE EXCEPTION 'Navigation head changed while publishing'
+          USING ERRCODE = '40001', HINT = 'head_cas_conflict';
+      END IF;
+      INSERT INTO public.site_release_heads (
+        tenant_id, site_id, doc_kind, doc_id, locale, path,
+        release_id, status, head_revision, updated_at
+      )
+      VALUES (
+        p_tenant_id, v_intent.site_id, 'navigation', v_intent.navigation_doc_id, v_intent.locale, NULL,
+        v_nav_release_id, 'live', 1, v_now
+      )
+      RETURNING head_revision INTO v_nav_rev;
+    END IF;
+  END IF;
+
+  IF v_intent.page_doc_id IS NOT NULL THEN
+    INSERT INTO public.site_releases (
+      tenant_id, site_id, intent_id, doc_kind, doc_id,
+      doc_version_id, doc_updated_at, locale, path,
+      subject_kind, ministry_assignment_id, fund_id, referenced_worker_ids,
+      reach, content_digest, body,
+      published_by, published_by_assignment_id, published_at
+    )
+    VALUES (
+      p_tenant_id, v_intent.site_id, p_intent_id, 'page', v_intent.page_doc_id,
+      v_intent.page_version_id, NULL, v_intent.locale, v_path,
+      v_intent.subject_kind, v_intent.ministry_assignment_id, v_intent.fund_id, v_checked_workers,
+      v_reach, p_content_digest, p_page_body,
+      v_intent.requested_by, v_intent.assignment_id, v_now
+    )
+    RETURNING id INTO v_page_release_id;
+
+    IF pg_catalog.cardinality(v_clean_media) > 0 THEN
+      INSERT INTO public.media_uses (tenant_id, asset_id, release_id, created_by)
+      SELECT p_tenant_id, u.a_id, v_page_release_id, v_intent.requested_by
+        FROM pg_catalog.unnest(v_clean_media) AS u(a_id);
+    END IF;
+
+    SELECT h.id, h.head_revision
+      INTO v_head
+      FROM public.site_release_heads AS h
+     WHERE h.tenant_id = p_tenant_id
+       AND h.site_id = v_intent.site_id
+       AND h.doc_kind = 'page'
+       AND h.doc_id = v_intent.page_doc_id
+       AND h.locale = v_intent.locale
+       FOR UPDATE;
+    IF FOUND THEN
+      IF v_head.head_revision IS DISTINCT FROM v_intent.expected_page_head_revision THEN
+        RAISE EXCEPTION 'Page head changed while publishing'
+          USING ERRCODE = '40001', HINT = 'head_cas_conflict';
+      END IF;
+      UPDATE public.site_release_heads
+         SET path = v_path,
+             release_id = v_page_release_id,
+             status = 'live',
+             head_revision = head_revision + 1,
+             updated_at = v_now
+       WHERE id = v_head.id
+      RETURNING head_revision INTO v_page_rev;
+    ELSE
+      IF v_intent.expected_page_head_revision <> 0 THEN
+        RAISE EXCEPTION 'Page head changed while publishing'
+          USING ERRCODE = '40001', HINT = 'head_cas_conflict';
+      END IF;
+      INSERT INTO public.site_release_heads (
+        tenant_id, site_id, doc_kind, doc_id, locale, path,
+        release_id, status, head_revision, updated_at
+      )
+      VALUES (
+        p_tenant_id, v_intent.site_id, 'page', v_intent.page_doc_id, v_intent.locale, v_path,
+        v_page_release_id, 'live', 1, v_now
+      )
+      RETURNING head_revision INTO v_page_rev;
+    END IF;
+  END IF;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    p_tenant_id,
+    v_intent.requested_by,
+    'site_release.published',
+    'site',
+    v_intent.site_id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_intent.assignment_id,
+      'intent_id', p_intent_id,
+      'page_release_id', v_page_release_id,
+      'navigation_release_id', v_nav_release_id,
+      'reach', v_reach,
+      'locale', v_intent.locale,
+      'path', v_path
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', tenant_guard.current_tenant_id(),
+    'intent_id', p_intent_id,
+    'site_id', v_intent.site_id,
+    'page_release_id', v_page_release_id,
+    'navigation_release_id', v_nav_release_id,
+    'page_head_revision', v_page_rev,
+    'navigation_head_revision', v_nav_rev,
+    'reach', v_reach,
+    'path', v_path,
+    'already_fulfilled', false
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.fulfil_site_publish(UUID, UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT) TO service_role;
+
+CREATE FUNCTION tenant_guard.withdraw_site_release(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_doc_kind TEXT,
+  p_doc_id UUID,
+  p_locale TEXT,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_reason TEXT;
+  v_locale TEXT;
+  v_head RECORD;
+  v_now TIMESTAMPTZ;
+  v_new_rev BIGINT;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.publish');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'web_studio.publish');
+
+  IF p_site_id IS NULL OR p_doc_id IS NULL OR p_doc_kind NOT IN ('page', 'navigation') THEN
+    RAISE EXCEPTION 'Site, document kind, and document ID are required' USING ERRCODE = '22023';
+  END IF;
+  v_reason := private.normalize_safety_text(p_reason);
+  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'A reason of at most 500 characters is required' USING ERRCODE = '22023';
+  END IF;
+  v_locale := COALESCE(NULLIF(pg_catalog.btrim(p_locale), ''), 'en');
+
+  PERFORM 1
+    FROM public.sites AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.id = p_site_id
+     FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Site not found in this organization' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT h.id, h.status, h.release_id, h.head_revision
+    INTO v_head
+    FROM public.site_release_heads AS h
+   WHERE h.tenant_id = v_ctx.tenant_id
+     AND h.site_id = p_site_id
+     AND h.doc_kind = p_doc_kind
+     AND h.doc_id = p_doc_id
+     AND h.locale = v_locale
+     FOR UPDATE;
+  IF NOT FOUND OR v_head.status IS DISTINCT FROM 'live' THEN
+    RAISE EXCEPTION 'No live release to withdraw' USING ERRCODE = 'P0002';
+  END IF;
+
+  v_now := pg_catalog.now();
+  UPDATE public.site_release_heads
+     SET status = 'withdrawn',
+         release_id = NULL,
+         head_revision = head_revision + 1,
+         updated_at = v_now
+   WHERE id = v_head.id
+  RETURNING head_revision INTO v_new_rev;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'site_release.withdrawn',
+    'site_release_head',
+    v_head.id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'site_id', p_site_id,
+      'doc_kind', p_doc_kind,
+      'doc_id', p_doc_id,
+      'locale', v_locale,
+      'withdrawn_release_id', v_head.release_id,
+      'head_revision', v_new_rev,
+      'reason', v_reason
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'head_id', v_head.id,
+    'withdrawn_release_id', v_head.release_id,
+    'head_revision', v_new_rev,
+    'status', 'withdrawn'
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION tenant_guard.contain_media_asset(
+  p_tenant_id UUID,
+  p_asset_id UUID,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_reason TEXT;
+  v_asset RECORD;
+  v_now TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.publish');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'web_studio.publish');
+
+  IF p_asset_id IS NULL THEN
+    RAISE EXCEPTION 'Asset ID is required' USING ERRCODE = '22004';
+  END IF;
+  v_reason := private.normalize_safety_text(p_reason);
+  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'A reason of at most 500 characters is required' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT a.id, a.status
+    INTO v_asset
+    FROM public.media_assets AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.id = p_asset_id
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Media asset not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_asset.status IS DISTINCT FROM 'ready' THEN
+    RAISE EXCEPTION 'Only a ready media asset can be contained' USING ERRCODE = '22023';
+  END IF;
+
+  v_now := pg_catalog.now();
+  UPDATE public.media_assets
+     SET status = 'contained',
+         updated_at = v_now
+   WHERE tenant_id = v_ctx.tenant_id
+     AND id = p_asset_id;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'media_asset.contained',
+    'media_asset',
+    p_asset_id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'reason', v_reason,
+      'contained_at', v_now
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'asset_id', p_asset_id,
+    'tenant_id', v_ctx.tenant_id,
+    'status', 'contained',
+    'contained_at', v_now
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.contain_media_asset(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.contain_media_asset(UUID, UUID, TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION tenant_guard.delete_media_asset(
+  p_tenant_id UUID,
+  p_asset_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_tenant_status TEXT;
+  v_member_user_id UUID;
+  v_member_tenant_id UUID;
+  v_member_active BOOLEAN;
+  v_member_revoked_at TIMESTAMPTZ;
+  v_member_found BOOLEAN;
+  v_asset_found BOOLEAN;
+  v_now TIMESTAMPTZ;
+  v_purge_after TIMESTAMPTZ;
+  v_existing_id UUID;
+  v_existing_status TEXT;
+  v_existing_deleted_at TIMESTAMPTZ;
+  v_existing_purge_after TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.edit');
+
+  IF p_asset_id IS NULL THEN
+    RAISE EXCEPTION 'media_delete: asset id is required'
+      USING ERRCODE = '22004';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_member_user_id, v_member_tenant_id, v_member_active, v_member_revoked_at
+    FROM authz.memberships AS m
+   WHERE m.id = v_ctx.assignment_id
+     AND m.tenant_id = v_ctx.tenant_id
+     FOR SHARE;
+  v_member_found := FOUND;
+
+  SELECT a.id, a.status, a.deleted_at, a.purge_after
+    INTO v_existing_id, v_existing_status, v_existing_deleted_at, v_existing_purge_after
+    FROM public.media_assets AS a
+   WHERE a.id = p_asset_id
+     AND a.tenant_id = v_ctx.tenant_id
+     AND NOT EXISTS (
+       SELECT 1 FROM public.ministry_media_uploads AS upload
+        WHERE upload.tenant_id = a.tenant_id AND upload.asset_id = a.id
+     )
+     FOR UPDATE;
+  v_asset_found := FOUND;
+
+  IF v_tenant_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'tenant_guard: tenant is not active'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT v_member_found
+     OR v_member_user_id IS DISTINCT FROM v_ctx.actor_id
+     OR v_member_tenant_id IS DISTINCT FROM v_ctx.tenant_id
+     OR NOT COALESCE(v_member_active, false)
+     OR v_member_revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'tenant_guard: the selected assignment is not a live assignment of the caller in this tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT ('web_studio.edit' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) THEN
+    RAISE EXCEPTION 'tenant_guard: the selected assignment does not hold the capability this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT v_asset_found THEN
+    RAISE EXCEPTION 'media_delete: media asset not found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_existing_status = 'deleted' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'asset_id', v_existing_id,
+      'tenant_id', v_ctx.tenant_id,
+      'status', 'deleted',
+      'deleted_at', v_existing_deleted_at,
+      'purge_after', v_existing_purge_after,
+      'already_deleted', true
+    );
+  END IF;
+
+  IF private.media_asset_has_live_use(v_ctx.tenant_id, p_asset_id) THEN
+    RAISE EXCEPTION 'media_delete: media asset is in live use'
+      USING ERRCODE = '55006', HINT = 'media_in_live_use';
+  END IF;
+
+  v_now := pg_catalog.now();
+  v_purge_after := v_now + INTERVAL '35 days';
+
+  UPDATE public.media_assets AS a
+     SET status = 'deleted',
+         deleted_at = v_now,
+         purge_after = v_purge_after,
+         updated_at = v_now
+   WHERE a.id = p_asset_id
+     AND a.tenant_id = v_ctx.tenant_id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'asset_id', p_asset_id,
+    'tenant_id', v_ctx.tenant_id,
+    'status', 'deleted',
+    'deleted_at', v_now,
+    'purge_after', v_purge_after,
+    'already_deleted', false
+  );
+END;
+$$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.set_publication_reach_default(
+  p_tenant_id UUID,
+  p_default_reach TEXT,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.set_publication_reach_default(p_tenant_id, p_default_reach, p_reason);
+$$;
+ALTER FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION public.request_site_publish(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_page_doc_id UUID,
+  p_page_version_id UUID,
+  p_page_slug TEXT,
+  p_subject_kind TEXT,
+  p_ministry_assignment_id UUID,
+  p_fund_id UUID,
+  p_referenced_worker_ids UUID[],
+  p_referenced_fund_ids UUID[],
+  p_navigation_doc_id UUID,
+  p_navigation_updated_at TIMESTAMPTZ,
+  p_reach TEXT,
+  p_locale TEXT
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.request_site_publish(
+    p_tenant_id, p_site_id, p_page_doc_id, p_page_version_id, p_page_slug,
+    p_subject_kind, p_ministry_assignment_id, p_fund_id,
+    p_referenced_worker_ids, p_referenced_fund_ids,
+    p_navigation_doc_id, p_navigation_updated_at, p_reach, p_locale
+  );
+$$;
+ALTER FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION public.fulfil_site_publish(
+  p_intent_id UUID,
+  p_page_doc_id UUID,
+  p_page_version_id UUID,
+  p_page_slug TEXT,
+  p_page_body JSONB,
+  p_page_media_asset_ids UUID[],
+  p_page_referenced_worker_ids UUID[],
+  p_page_referenced_fund_ids UUID[],
+  p_navigation_doc_id UUID,
+  p_navigation_updated_at TIMESTAMPTZ,
+  p_navigation_body JSONB,
+  p_content_digest TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_intent_org UUID;
+BEGIN
+  SELECT intent.tenant_id
+    INTO v_intent_org
+    FROM public.publish_intents AS intent
+   WHERE intent.id = p_intent_id;
+  IF v_intent_org IS NULL THEN
+    RAISE EXCEPTION 'Publish intent not found' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN tenant_guard.fulfil_site_publish(
+    v_intent_org,
+    p_intent_id,
+    p_page_doc_id,
+    p_page_version_id,
+    p_page_slug,
+    p_page_body,
+    p_page_media_asset_ids,
+    p_page_referenced_worker_ids,
+    p_page_referenced_fund_ids,
+    p_navigation_doc_id,
+    p_navigation_updated_at,
+    p_navigation_body,
+    p_content_digest
+  );
+END;
+$$;
+ALTER FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT) TO service_role;
+
+CREATE FUNCTION public.withdraw_site_release(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_doc_kind TEXT,
+  p_doc_id UUID,
+  p_locale TEXT,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.withdraw_site_release(
+    p_tenant_id, p_site_id, p_doc_kind, p_doc_id, p_locale, p_reason
+  );
+$$;
+ALTER FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT) TO authenticated;
+
+CREATE FUNCTION public.contain_media_asset(
+  p_tenant_id UUID,
+  p_asset_id UUID,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.contain_media_asset(p_tenant_id, p_asset_id, p_reason);
+$$;
+ALTER FUNCTION public.contain_media_asset(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.contain_media_asset(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.contain_media_asset(UUID, UUID, TEXT) TO authenticated;
+
+COMMIT;
+SELECT pg_notify('pgrst', 'reload schema');

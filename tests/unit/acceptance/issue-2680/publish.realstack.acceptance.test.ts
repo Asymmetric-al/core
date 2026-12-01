@@ -236,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         `insert into public.sites (id, tenant_id, name, is_default, status) values
-           ($1, $4, 'Primary Site', true, 'active'),
+           ($1, $4, 'Primary Site', false, 'active'),
            ($2, $4, 'Inactive Site', false, 'inactive'),
            ($3, $5, 'Other Org Site', true, 'active')`,
         [siteA, siteAInactive, siteB, id.TA, id.TB],
@@ -1181,12 +1181,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(staffReadContained.ok).toBe(true);
       expect(staffReadContained.row).toBeUndefined();
 
+      const signedInTenantContained = await runAs(
+        dev,
+        `select * from public.resolve_signed_in_media_tenant(${lit(assetContain)}::uuid)`,
+      );
+      expect(signedInTenantContained.ok).toBe(true);
+      expect(signedInTenantContained.row).toBeUndefined();
+
       const signedInReadContained = await runAs(
         dev,
-        `select * from public.resolve_signed_in_media_access(${lit(id.TA)}::uuid, ${lit(assetContain)}::uuid)`,
+        `select public.resolve_signed_in_media_access(${lit(assetContain)}::uuid) as allowed`,
       );
       expect(signedInReadContained.ok).toBe(true);
-      expect(signedInReadContained.row).toBeUndefined();
+      expect(signedInReadContained.row?.allowed).toBe(false);
 
       const pageStillLive = await scalar<string>(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",

@@ -191,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query(
-          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Race Site', true, 'active')",
+          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Race Site', false, 'active')",
           [f.site, f.tenant],
         );
         await admin.query(
@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
             label: "lost web_studio.publish",
             slug: "race-lost-cap",
             mutateSql:
-              "update authz.memberships set staff_role = 'finance' where id = $1",
+              "update authz.memberships set staff_role = 'member_care' where id = $1",
             mutateArg: f.devAssignment,
           },
         ];
