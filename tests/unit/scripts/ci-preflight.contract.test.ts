@@ -676,7 +676,7 @@ describe("preflight arguments and output", () => {
     );
   });
 
-  it("closes the fast profile by saying that required CI runs the whole suites, and sends nobody to the full profile", () => {
+  it("closes the fast profile by saying what required CI runs that it left out, and sends nobody to the full profile", () => {
     const text = completionLines({
       profile: "fast",
       ran: 6,
@@ -684,9 +684,11 @@ describe("preflight arguments and output", () => {
       seconds: 19,
     }).join("\n");
     expect(text).not.toMatch(/run the full preflight/);
+    expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /Required CI runs the unit, acceptance and build stages on every pull request/,
+      /the whole unit and acceptance suites, skills:verify and verify:eslint on every pull request/,
     );
+    expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");
   });
 
