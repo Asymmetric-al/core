@@ -5,15 +5,11 @@ const USER = {
   email: "ada@example.test",
 };
 const PROFILE = { user_id: USER.id, first_name: "Ada" };
-const SCOPE = {
-  tenantId: "11111111-1111-4111-8111-111111111111",
-  assignmentId: "22222222-2222-4222-8222-222222222222",
-};
 
 const h = vi.hoisted(() => ({
   user: null as unknown,
+  clientScopes: [] as unknown[],
   context: vi.fn(),
-  scopeOf: vi.fn(),
   sessionClient: vi.fn(),
   eq: vi.fn(),
   select: vi.fn(),
@@ -21,15 +17,19 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: h.user }, error: null }),
-    },
-  }),
+  createClient: async (scope: unknown) => {
+    h.clientScopes.push(scope);
+    return {
+      auth: {
+        getUser: async () => ({ data: { user: h.user }, error: null }),
+      },
+      from: h.from,
+    };
+  },
 }));
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.context,
-  requestScopeOf: h.scopeOf,
+  requestScopeOf: () => null,
 }));
 vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: h.sessionClient,
@@ -39,33 +39,42 @@ import { GET } from "../../../packages/api/src/auth/session";
 
 beforeEach(() => {
   h.user = USER;
+  h.clientScopes = [];
   h.context.mockReset().mockResolvedValue({
     isAuthenticated: true,
     userId: USER.id,
   });
-  h.scopeOf.mockReset().mockReturnValue(SCOPE);
   h.eq.mockReset().mockReturnValue({
     maybeSingle: async () => ({ data: PROFILE, error: null }),
   });
   h.select.mockReset().mockReturnValue({ eq: h.eq });
   h.from.mockReset().mockReturnValue({ select: h.select });
-  h.sessionClient.mockReset().mockResolvedValue({ from: h.from });
+  h.sessionClient.mockReset();
 });
 
 const ask = (query = "") =>
   GET(new Request(`http://localhost:3000/api/auth/session${query}`));
 
 describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile", () => {
-  it("answers the person and the profile, read on the request's own session under the resolved scope, never cached", async () => {
+  it("answers the person and the profile, the own row read on the session that verified the person, with no tenant scope, never cached", async () => {
     const response = await ask("?profile=1");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ user: USER, profile: PROFILE });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
-    expect(h.sessionClient).toHaveBeenCalledWith(expect.any(Request), SCOPE);
+    expect(h.clientScopes).toEqual([null]);
+    expect(h.sessionClient).not.toHaveBeenCalled();
     expect(h.from).toHaveBeenCalledWith("profiles");
     expect(h.eq).toHaveBeenCalledWith("user_id", USER.id);
+  });
+
+  it("answers the own profile to a stale tab whose scope the resolver refuses, so its page still sends its reads and shows their refusal", async () => {
+    h.context.mockRejectedValue(new Error("ambiguous scope"));
+    expect(await (await ask("?profile=1")).json()).toEqual({
+      user: USER,
+      profile: PROFILE,
+    });
   });
 
   it("reads no profile unless asked, and none for a signed-out request", async () => {
@@ -75,7 +84,7 @@ describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile
       user: null,
       profile: null,
     });
-    expect(h.sessionClient).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
   });
 
   it("answers no profile, and still the person, when the profile read fails", async () => {
