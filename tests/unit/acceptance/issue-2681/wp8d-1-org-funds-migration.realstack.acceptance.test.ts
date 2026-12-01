@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
+import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -31,6 +32,10 @@ const M2_PATH = path.resolve(
 const ROLLBACK_PATH = path.resolve(
   MIG_DIR,
   "rollback_20261203010100_wp8d_1_org_funds.sql",
+);
+const CMS_BASELINE_PATH = path.resolve(
+  process.cwd(),
+  "apps/admin/src/migrations/20261125_120829_clean_baseline.ts",
 );
 
 function baseDeriveFundType(fund: {
@@ -1118,25 +1123,89 @@ describe.skipIf(!ADMIN_URL)(
   },
 );
 
-describe("AL-2681 WP8d PR 1 (A7 + A5): standalone rollback script is executable SQL in one transaction with no placeholders and names Web Studio draft residue", () => {
-  it("ships rollback_20261203010100_wp8d_1_org_funds.sql with no \\lines placeholder, single BEGIN/COMMIT, ACCESS EXCLUSIVE funds lock, and Web Studio query", () => {
+describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script and migrations have NOWAIT locks, ON_ERROR_STOP, ledger deletion, and valid CMS residue query columns", () => {
+  it("ships rollback_20261203010100_wp8d_1_org_funds.sql with ON_ERROR_STOP, NOWAIT locks, no \\lines placeholder, single BEGIN/COMMIT, and Web Studio query columns matching the pinned CMS baseline migration", () => {
     expect(existsSync(ROLLBACK_PATH)).toBe(true);
     const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
+    expect(rollbackSql).toMatch(/^\\set\s+ON_ERROR_STOP\s+on\b/m);
     expect(rollbackSql).not.toMatch(/\\lines\b/);
     expect(rollbackSql.match(/^\s*BEGIN;\s*$/gim) ?? []).toHaveLength(1);
     expect(rollbackSql.match(/^\s*COMMIT;\s*$/gim) ?? []).toHaveLength(1);
     expect(rollbackSql).toMatch(
-      /LOCK\s+TABLE\s+public\.funds\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE/i,
+      /LOCK\s+TABLE\s+public\.funds\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
     );
     expect(rollbackSql).toContain("cms.pages");
     expect(rollbackSql).toContain("cms._pages_v");
-    for (const filePath of [M1_PATH, M2_PATH]) {
-      const text = readFileSync(filePath, "utf8");
-      expect(text, path.basename(filePath)).not.toMatch(/\\lines\b/);
-      expect(text, path.basename(filePath)).toContain(
+    expect(rollbackSql).toContain("schema_migrations");
+
+    const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf8");
+    const extractCmsTableCols = (table: string) => {
+      const m = new RegExp(
+        `CREATE TABLE "cms"\\."${table}" \\(([\\s\\S]*?)\\);`,
+      ).exec(cmsSql);
+      expect(m, `cms.${table} DDL found`).toBeTruthy();
+      return new Set(
+        [...m![1]!.matchAll(/^\s+"([a-z0-9_]+)"\s+/gm)].map((c) => c[1]!),
+      );
+    };
+    const cmsPagesCols = extractCmsTableCols("pages");
+    const cmsPagesVCols = extractCmsTableCols("_pages_v");
+
+    const checkCmsQueryColumns = (label: string, text: string) => {
+      const pCols = [...text.matchAll(/\bp\.([a-z0-9_]+)\b/g)].map(
+        (m) => m[1]!,
+      );
+      const vCols = [...text.matchAll(/\bv\.([a-z0-9_]+)\b/g)].map(
+        (m) => m[1]!,
+      );
+      expect(
+        pCols.length,
+        `${label} references cms.pages columns`,
+      ).toBeGreaterThan(0);
+      expect(
+        vCols.length,
+        `${label} references cms._pages_v columns`,
+      ).toBeGreaterThan(0);
+      for (const col of pCols) {
+        expect(
+          cmsPagesCols.has(col),
+          `${label}: cms.pages.${col} exists in clean baseline`,
+        ).toBe(true);
+      }
+      for (const col of vCols) {
+        expect(
+          cmsPagesVCols.has(col),
+          `${label}: cms._pages_v.${col} exists in clean baseline`,
+        ).toBe(true);
+      }
+    };
+
+    const m1Sql = readFileSync(M1_PATH, "utf8");
+    const m2Sql = readFileSync(M2_PATH, "utf8");
+    const cmsSectionOf = (src: string) => {
+      const idx = src.indexOf("SELECT 'cms.pages'");
+      expect(idx).toBeGreaterThan(-1);
+      return src.slice(idx, src.indexOf(";", idx));
+    };
+    checkCmsQueryColumns("M1", cmsSectionOf(m1Sql));
+    checkCmsQueryColumns("rollback", cmsSectionOf(rollbackSql));
+
+    for (const [name, text] of [
+      ["M1", m1Sql],
+      ["M2", m2Sql],
+    ] as const) {
+      expect(text, name).not.toMatch(/\\lines\b/);
+      expect(text, name).toContain(
         "rollback_20261203010100_wp8d_1_org_funds.sql",
       );
+      expect(text, `${name} takes NOWAIT locks`).toMatch(/\bNOWAIT\b/);
+      expect(text, `${name} handles lock_not_available`).toContain(
+        "lock_not_available",
+      );
+      expect(text, `${name} reports 55P03 when busy`).toContain("55P03");
     }
+    expect(rollbackSql).toContain("lock_not_available");
+    expect(rollbackSql).toContain("55P03");
   });
 });
 
@@ -1238,22 +1307,27 @@ describe.skipIf(!ADMIN_URL)(
         const snapshotFunctions = async () => {
           const out: Record<
             string,
-            { definition: string; owner: string; acl: string | null }
+            { definition: string; owner: string; acl: string[] }
           > = {};
           for (const sig of replacedSigs) {
             const row = (
               await client.query(
-                `SELECT pg_get_functiondef(p.oid) AS definition,
-                        pg_get_userbyid(p.proowner) AS owner,
-                        p.proacl::text AS acl
-                   FROM pg_proc AS p
-                  WHERE p.oid = to_regprocedure($1)`,
+                `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
+                        pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                        ARRAY(
+                          SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                                 || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                            FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
+                           ORDER BY 1
+                        ) AS acl
+                   FROM pg_catalog.pg_proc AS p
+                  WHERE p.oid = pg_catalog.to_regprocedure($1)`,
                 [sig],
               )
             ).rows[0] as {
               definition: string;
               owner: string;
-              acl: string | null;
+              acl: string[];
             };
             expect(row, `function exists: ${sig}`).toBeTruthy();
             out[sig] = row;
@@ -1264,18 +1338,31 @@ describe.skipIf(!ADMIN_URL)(
         const snapshotFundsAcl = async () => {
           const tableAcl = (
             await client.query(
-              "SELECT relacl::text AS acl FROM pg_class WHERE oid = 'public.funds'::regclass",
+              `SELECT ARRAY(
+                        SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                               || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                          FROM pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x
+                         ORDER BY 1
+                      ) AS acl
+                 FROM pg_catalog.pg_class AS c
+                WHERE c.oid = 'public.funds'::regclass`,
             )
-          ).rows[0].acl as string | null;
+          ).rows[0].acl as string[];
           const colAcls = (
             await client.query(
-              `SELECT attname, attacl::text AS acl
-                 FROM pg_attribute
-                WHERE attrelid = 'public.funds'::regclass
-                  AND attnum > 0 AND NOT attisdropped AND attacl IS NOT NULL
-                ORDER BY attname`,
+              `SELECT a.attname,
+                      ARRAY(
+                        SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                               || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                          FROM pg_catalog.aclexplode(a.attacl) AS x
+                         ORDER BY 1
+                      ) AS acl
+                 FROM pg_catalog.pg_attribute AS a
+                WHERE a.attrelid = 'public.funds'::regclass
+                  AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+                ORDER BY a.attname`,
             )
-          ).rows as Array<{ attname: string; acl: string }>;
+          ).rows as Array<{ attname: string; acl: string[] }>;
           return { tableAcl, colAcls };
         };
 
@@ -1286,6 +1373,14 @@ describe.skipIf(!ADMIN_URL)(
           downUrl,
           wp8dPair.map((f) => path.join(MIG_DIR, f)),
         );
+
+        const allVersions = allMigrations.map((f) => f.slice(0, 14));
+        for (const v of allVersions) {
+          await client.query(
+            "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING",
+            [v],
+          );
+        }
 
         const fx = await seedTwoTenants(client);
         const hosts = await admitHosts(client, fx.A);
@@ -1298,6 +1393,12 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           )
         ).rows[0].id as string;
+
+        await client.query(
+          `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
+           VALUES ($1::uuid, 'tenant_provisioned', 'tenant', $1::text, '{"fund_id":"00000000-0000-4000-8000-000000000000"}'::jsonb)`,
+          [fx.A.tenant],
+        );
 
         const expectRollbackRefused = async (
           label: string,
@@ -1315,13 +1416,19 @@ describe.skipIf(!ADMIN_URL)(
                 "-q",
                 "-v",
                 "ON_ERROR_STOP=1",
+                "-v",
+                "VERBOSITY=verbose",
                 "-f",
                 ROLLBACK_PATH,
               ],
               { encoding: "utf8", timeout: 120_000 },
             );
+            const output = res.stderr || res.stdout;
             expect(res.status, label).not.toBe(0);
-            expect(res.stderr || res.stdout, label).toMatch(pattern);
+            expect(output, `${label} SQLSTATE 55000`).toMatch(
+              /ERROR:\s+55000:/,
+            );
+            expect(output, label).toMatch(pattern);
             const stillPresent = (
               await client.query(
                 "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
@@ -1448,7 +1555,44 @@ describe.skipIf(!ADMIN_URL)(
           /later migration/i,
         );
 
+        let probeProvisionedAuditId = "";
+        await expectRollbackRefused(
+          "B2: tenant_provisioned audit row referencing starter fund",
+          async () => {
+            probeProvisionedAuditId = (
+              await client.query(
+                `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
+                 VALUES ($1::uuid, 'tenant_provisioned', 'tenant', $1::text, jsonb_build_object('starter_fund_id', $2::text))
+                 RETURNING id`,
+                [fx.A.tenant, starterId],
+              )
+            ).rows[0].id as string;
+          },
+          async () => {
+            await client.query("DELETE FROM public.audit_logs WHERE id = $1", [
+              probeProvisionedAuditId,
+            ]);
+          },
+          /tenant_provisioned audit row\(s\) reference a starter organization-level fund/i,
+        );
+
         runBatch(downUrl, [ROLLBACK_PATH]);
+
+        const appliedAfterDown = (
+          await client.query(
+            "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
+          )
+        ).rows.map((r: { version: string }) => r.version);
+        const orderAfterDown = checkMigrationOrder({
+          ledger: "supabase",
+          source: allVersions,
+          applied: appliedAfterDown,
+        });
+        expect(orderAfterDown.ok).toBe(true);
+        expect(orderAfterDown.pending).toEqual([
+          "20261203010000",
+          "20261203010100",
+        ]);
 
         const downTableGone = (
           await client.query(
@@ -1537,6 +1681,198 @@ describe.skipIf(!ADMIN_URL)(
         expect(reappliedStarter).toBe(2);
       } finally {
         await client.end();
+      }
+    }, 180_000);
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8d PR 1 (D1): neither M2 nor rollback ever waits for a lock while holding one a live writer needs (real stack, two sessions)",
+  () => {
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+    const d1DbName = `wp8d_d1_${suffix}`;
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const bootstrapFile = path.resolve(
+      process.cwd(),
+      "scripts/sql/supabase-compat-bootstrap.sql",
+    );
+    const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+    const dbUrlFor = (name: string) => {
+      const parsed = new URL(ADMIN_URL);
+      parsed.pathname = `/${name}`;
+      return parsed.href;
+    };
+    const runBatch = (
+      targetUrl: string,
+      files: string[],
+      singleTransaction = false,
+    ) => {
+      if (files.length === 0) return;
+      const args = [
+        targetUrl,
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        ...(singleTransaction ? ["--single-transaction"] : []),
+      ];
+      for (const filePath of files) {
+        args.push("-f", filePath);
+      }
+      const res = spawnSync(psqlBin, args, {
+        encoding: "utf8",
+        timeout: 180_000,
+      });
+      if (res.status !== 0) {
+        throw new Error(
+          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
+        );
+      }
+    };
+    const runMigrations = (targetUrl: string, files: string[]) => {
+      const foundationIdx = files.findIndex((f) =>
+        f.endsWith("/20260214090000_foundation_1_schema.sql"),
+      );
+      if (foundationIdx < 0) {
+        runBatch(targetUrl, files);
+        return;
+      }
+      runBatch(targetUrl, files.slice(0, foundationIdx));
+      runBatch(targetUrl, [files[foundationIdx]!], true);
+      runBatch(targetUrl, files.slice(foundationIdx + 1));
+    };
+    const spawnPsqlFile = (targetUrl: string, filePath: string) => {
+      const child = spawn(
+        psqlBin,
+        [
+          targetUrl,
+          "-X",
+          "-q",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-v",
+          "VERBOSITY=verbose",
+          "-f",
+          filePath,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d: Buffer) => {
+        stdout += d.toString("utf8");
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf8");
+      });
+      const done = new Promise<{
+        code: number | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve) => {
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
+      });
+      return { child, done };
+    };
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    beforeAll(() => admin.connect());
+    afterAll(async () => {
+      await admin
+        .query(`DROP DATABASE IF EXISTS ${d1DbName} WITH (FORCE)`)
+        .catch(() => {});
+      await admin.end();
+    });
+
+    it("D1(b) M2 vs staff tax-ID edit and D1(a) Down vs guest checkout: live writer always completes without deadlock, and migration/Down finishes cleanly after it", async () => {
+      const allMigrations = readdirSync(MIG_DIR)
+        .filter((f) => /^\d{14}_.+\.sql$/.test(f))
+        .sort();
+      const wp8dIdx = allMigrations.findIndex((f) =>
+        f.startsWith("20261203010000_"),
+      );
+      const beforeWp8d = allMigrations.slice(0, wp8dIdx);
+
+      await admin.query(`CREATE DATABASE ${d1DbName}`);
+      const d1Url = dbUrlFor(d1DbName);
+      runMigrations(d1Url, [
+        bootstrapFile,
+        ...beforeWp8d.map((f) => path.join(MIG_DIR, f)),
+        M1_PATH,
+      ]);
+
+      const live = new pg.Client({ connectionString: d1Url });
+      await live.connect();
+      try {
+        const tenantId = randomUUID();
+        const entityId = randomUUID();
+        await live.query(
+          "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, 'D1 Org', $2)",
+          [tenantId, `d1-org-${suffix}`],
+        );
+        await live.query(
+          `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+           VALUES ($1::uuid, $2::uuid, 'D1 Entity', 'US', 'usd', 'D1 Entity Inc.')`,
+          [entityId, tenantId],
+        );
+
+        await live.query("BEGIN");
+        await live.query(
+          "SELECT id FROM public.legal_entities WHERE id = $1::uuid FOR UPDATE",
+          [entityId],
+        );
+        const m2Proc = spawnPsqlFile(d1Url, M2_PATH);
+        await sleep(700);
+        await live.query(
+          "UPDATE public.legal_entities SET tax_id = '12-3456789' WHERE id = $1::uuid",
+          [entityId],
+        );
+        await live.query("COMMIT");
+
+        const m2Res = await m2Proc.done;
+        expect(
+          m2Res.stderr,
+          "D1(b) M2 never deadlocks with staff tax-ID edit",
+        ).not.toMatch(/40P01|deadlock/i);
+        expect(m2Res.code, `D1(b) M2 stderr=${m2Res.stderr}`).toBe(0);
+
+        const entityAfterM2 = (
+          await live.query(
+            `SELECT le.tax_id,
+                    (SELECT count(*)::int FROM public.funds AS f
+                      WHERE f.tenant_id = le.tenant_id AND f.legal_entity_id = le.id AND f.fund_kind = 'organization') AS starters
+               FROM public.legal_entities AS le WHERE le.id = $1::uuid`,
+            [entityId],
+          )
+        ).rows[0] as { tax_id: string; starters: number };
+        expect(entityAfterM2).toEqual({ tax_id: "12-3456789", starters: 1 });
+
+        await live.query("BEGIN");
+        await live.query("LOCK TABLE public.donations IN ROW EXCLUSIVE MODE");
+        const downProc = spawnPsqlFile(d1Url, ROLLBACK_PATH);
+        await sleep(700);
+        await live.query(
+          "LOCK TABLE public.donation_saga_outbox IN ROW EXCLUSIVE MODE",
+        );
+        await live.query("COMMIT");
+
+        const downRes = await downProc.done;
+        expect(
+          downRes.stderr,
+          "D1(a) Down never deadlocks with guest checkout",
+        ).not.toMatch(/40P01|deadlock/i);
+        expect(downRes.code, `D1(a) Down stderr=${downRes.stderr}`).toBe(0);
+
+        const downTableGone = (
+          await live.query(
+            "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+          )
+        ).rows[0].t;
+        expect(downTableGone).toBeNull();
+      } finally {
+        await live.query("ROLLBACK").catch(() => {});
+        await live.end();
       }
     }, 180_000);
   },
