@@ -1,0 +1,548 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  feeFund,
+  inTx,
+  missionary,
+  outcomeOf,
+  role,
+  seedTwoTenants,
+  staff,
+  uniqueEmail,
+  type Side,
+  type Staff,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const R1_MESSAGE =
+  "This fund has received a gift. Close this fund and open another to use a different restriction class.";
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8d PR 1: governed organization-level fund commands, shortcuts, reasons, and authority isolation (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function memberOf(
+      side: Side,
+      memberRole: "missionary" | "donor",
+    ): Promise<Staff> {
+      await role(db, null);
+      const user = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, uniqueEmail(memberRole)],
+      );
+      const assignment = (
+        await db.query(
+          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active, is_tenant_admin)
+           VALUES ($1, $2, $3, true, false) RETURNING id`,
+          [user, side.tenant, memberRole],
+        )
+      ).rows[0].id as string;
+      return { user, assignment, tenant: side.tenant };
+    }
+
+    async function ungrantedOperator(tenant: string): Promise<Staff> {
+      await role(db, null);
+      const user = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, uniqueEmail("operator")],
+      );
+      await db.query(
+        `INSERT INTO authz.platform_operators (user_id, added_by, reason)
+         VALUES ($1, 'wp8d-test', 'Ungranted operator check')`,
+        [user],
+      );
+      return { user, assignment: randomUUID(), tenant };
+    }
+
+    async function createOrgFund(
+      caller: Staff,
+      tenantId: string,
+      entityId: string | null,
+      name: string,
+      restrictionClass: string | null = "unrestricted",
+      visibility: string | null = "hidden",
+      publicNote: string | null = null,
+    ) {
+      return asCaller(
+        db,
+        caller,
+        "SELECT public.create_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+        [tenantId, entityId, name, restrictionClass, visibility, publicNote],
+      );
+    }
+
+    it("tenant_admin creates unrestricted and purpose_restricted org funds, edits pre-gift, refuses post-gift restriction_class edit with R1 text, and audits every write", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+        const feeA = await feeFund(db, fx.A);
+
+        const createdUnrestricted = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "  General Ministry Fund  ",
+            null,
+            null,
+            "  Supports core ministry operations.  ",
+          ),
+        );
+        expect(createdUnrestricted).toMatchObject({
+          tenant_id: fx.A.tenant,
+          legal_entity_id: fx.A.entity,
+          name: "General Ministry Fund",
+          fund_kind: "organization",
+          public_visibility: "hidden",
+          restriction_class: "unrestricted",
+          public_note: "Supports core ministry operations.",
+          is_active: true,
+          shortcut_rank: null,
+        });
+
+        const createdRestricted = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "Disaster Response Fund",
+            "purpose_restricted",
+            "listed",
+            "Emergency relief for field teams.",
+          ),
+        );
+        expect(createdRestricted).toMatchObject({
+          restriction_class: "purpose_restricted",
+          public_visibility: "listed",
+          fund_kind: "organization",
+        });
+
+        const fundId = createdUnrestricted.id as string;
+        const editedPreGift = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              fundId,
+              "Renamed Ministry Fund",
+              "Updated public note",
+              "purpose_restricted",
+            ],
+          ),
+        );
+        expect(editedPreGift).toMatchObject({
+          id: fundId,
+          name: "Renamed Ministry Fund",
+          public_note: "Updated public note",
+          restriction_class: "purpose_restricted",
+        });
+
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.donations
+             (tenant_id, legal_entity_id, fund_id, amount, currency, status)
+           VALUES ($1, $2, $3, 5000, 'usd', 'completed')`,
+          [fx.A.tenant, fx.A.entity, fundId],
+        );
+
+        const refusedEdit = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
+          [
+            fx.A.tenant,
+            fundId,
+            "Renamed Ministry Fund",
+            "Updated public note",
+            "unrestricted",
+          ],
+        );
+        expect(refusedEdit.ok).toBe(false);
+        expect(refusedEdit.code).toBe("23514");
+        expect(refusedEdit.message).toBe(R1_MESSAGE);
+
+        const sameClassEdit = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              fundId,
+              "Renamed Again After Gift",
+              "Still same restriction class",
+              "purpose_restricted",
+            ],
+          ),
+        );
+        expect(sameClassEdit).toMatchObject({
+          name: "Renamed Again After Gift",
+          restriction_class: "purpose_restricted",
+        });
+
+        const nonOrgRefusal = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, fx.A.fund, "Should Fail", null, "purpose_restricted"],
+        );
+        expect(nonOrgRefusal.ok).toBe(false);
+        expect(nonOrgRefusal.code).toBe("23514");
+
+        const feeRefusal = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
+          [fx.A.tenant, feeA, "Fee Hack", null, "purpose_restricted"],
+        );
+        expect(feeRefusal.ok).toBe(false);
+        expect(feeRefusal.code).toBe("23514");
+
+        await role(db, null);
+        const audits = (
+          await db.query(
+            `SELECT action, resource_id, details FROM public.audit_logs
+              WHERE tenant_id = $1 AND resource_id = $2
+              ORDER BY created_at`,
+            [fx.A.tenant, fundId],
+          )
+        ).rows;
+        expect(audits.map((a) => a.action)).toEqual([
+          "organization_fund_created",
+          "organization_fund_updated",
+          "organization_fund_updated",
+        ]);
+
+        let entityChangeCode = "";
+        await db.query("SAVEPOINT entity_lock");
+        try {
+          await db.query(
+            "UPDATE public.funds SET legal_entity_id = $2 WHERE id = $1",
+            [fundId, fx.A.otherEntity],
+          );
+        } catch (error) {
+          entityChangeCode = (error as { code?: string }).code ?? "";
+        } finally {
+          await db.query("ROLLBACK TO SAVEPOINT entity_lock");
+        }
+        expect(entityChangeCode).toBe("23503");
+
+        let deleteHistoryCode = "";
+        await db.query("SAVEPOINT delete_history");
+        try {
+          await db.query("DELETE FROM public.funds WHERE id = $1", [fundId]);
+        } catch (error) {
+          deleteHistoryCode = (error as { code?: string }).code ?? "";
+        } finally {
+          await db.query("ROLLBACK TO SAVEPOINT delete_history");
+        }
+        expect(deleteHistoryCode).toBe("23503");
+      }));
+
+    it("saves 2 of 5 pins, 0 pins, 6 pins, refuses 7th pin, rejects Rule 13 blank/NBSP/zero-width/bidi/control reasons, and drops pin atomically on close in the same audit row", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+
+        const ids: string[] = [];
+        for (let i = 1; i <= 7; i += 1) {
+          const created = outcomeOf(
+            await createOrgFund(
+              adminA,
+              fx.A.tenant,
+              fx.A.entity,
+              `Org Fund ${i}`,
+              "unrestricted",
+              "listed",
+              null,
+            ),
+          );
+          ids.push(created.id as string);
+        }
+
+        const twoOfFive = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, [ids[2], ids[0]]],
+          ),
+        );
+        expect(twoOfFive).toMatchObject({
+          count: 2,
+          shortcut_fund_ids: [ids[2], ids[0]],
+        });
+
+        const zeroPins = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, []],
+          ),
+        );
+        expect(zeroPins).toMatchObject({ count: 0, shortcut_fund_ids: [] });
+
+        const sevenRefused = await asCaller(
+          db,
+          adminA,
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, ids],
+        );
+        expect(sevenRefused.ok).toBe(false);
+        expect(sevenRefused.code).toBe("23514");
+
+        const sixPins = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, ids.slice(0, 6)],
+          ),
+        );
+        expect(sixPins).toMatchObject({
+          count: 6,
+          shortcut_fund_ids: ids.slice(0, 6),
+        });
+
+        const seventhPinRefused = await asCaller(
+          db,
+          adminA,
+          "SELECT public.pin_organization_fund($1, $2) AS r",
+          [fx.A.tenant, ids[6]],
+        );
+        expect(seventhPinRefused.ok).toBe(false);
+        expect(seventhPinRefused.code).toBe("23514");
+
+        const badTexts = [
+          null,
+          "",
+          "   ",
+          "\u00A0\u2000\u3000\uFEFF",
+          "\u200B\u200C\u200D\u2060",
+          "ab",
+          "a\u200Bb",
+          "Valid\u0007Reason",
+          "Valid\u202EReason",
+          "Valid\u2066Reason",
+          "Valid\u061CReason",
+          "Line\nBreak",
+        ];
+        for (const bad of badTexts) {
+          const hideBad = await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', $3) AS r",
+            [fx.A.tenant, ids[0], bad],
+          );
+          expect(hideBad.ok, `hide:${JSON.stringify(bad)}`).toBe(false);
+          expect(hideBad.code, `hide:${JSON.stringify(bad)}`).toBe("22023");
+
+          const closeBad = await asCaller(
+            db,
+            adminA,
+            "SELECT public.close_organization_fund($1, $2, $3) AS r",
+            [fx.A.tenant, ids[1], bad],
+          );
+          expect(closeBad.ok, `close:${JSON.stringify(bad)}`).toBe(false);
+          expect(closeBad.code, `close:${JSON.stringify(bad)}`).toBe("22023");
+        }
+
+        const hiddenOk = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', $3) AS r",
+            [fx.A.tenant, ids[0], "  Temporarily paused for board review  "],
+          ),
+        );
+        expect(hiddenOk).toMatchObject({ public_visibility: "hidden" });
+
+        const closedPinned = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.close_organization_fund($1, $2, $3) AS r",
+            [fx.A.tenant, ids[1], "Initiative completed in 2026"],
+          ),
+        );
+        expect(closedPinned).toMatchObject({
+          id: ids[1],
+          is_active: false,
+          shortcut_rank: null,
+          pin_removed: true,
+          remaining_shortcut_fund_ids: [ids[0], ids[2], ids[3], ids[4], ids[5]],
+        });
+
+        await role(db, null);
+        const remaining = (
+          await db.query(
+            `SELECT id, shortcut_rank FROM public.funds
+              WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
+              ORDER BY shortcut_rank ASC`,
+            [fx.A.tenant],
+          )
+        ).rows;
+        expect(remaining).toEqual([
+          { id: ids[0], shortcut_rank: 1 },
+          { id: ids[2], shortcut_rank: 2 },
+          { id: ids[3], shortcut_rank: 3 },
+          { id: ids[4], shortcut_rank: 4 },
+          { id: ids[5], shortcut_rank: 5 },
+        ]);
+
+        const closeAudits = (
+          await db.query(
+            `SELECT action, details FROM public.audit_logs
+              WHERE tenant_id = $1 AND resource_id = $2 AND action = 'organization_fund_closed'`,
+            [fx.A.tenant, ids[1]],
+          )
+        ).rows;
+        expect(closeAudits).toHaveLength(1);
+        expect(closeAudits[0]!.details).toMatchObject({
+          fund_id: ids[1],
+          reason: "Initiative completed in 2026",
+          pin_removed: true,
+          previous_shortcut_rank: 2,
+          remaining_shortcut_fund_ids: [ids[0], ids[2], ids[3], ids[4], ids[5]],
+        });
+
+        const pinClosedRefused = await asCaller(
+          db,
+          adminA,
+          "SELECT public.pin_organization_fund($1, $2) AS r",
+          [fx.A.tenant, ids[1]],
+        );
+        expect(pinClosedRefused.ok).toBe(false);
+        expect(pinClosedRefused.code).toBe("23514");
+      }));
+
+    it("refuses staff:finance, missionary, donor, org B admin, and ungranted platform operator on commands, direct writes, and forbidden reads", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+        const financeA = await staff(db, fx.A, "finance");
+        const missionaryA = await memberOf(fx.A, "missionary");
+        const donorA = await memberOf(fx.A, "donor");
+        const adminB = await staff(db, fx.B, "admin");
+        const operatorNoMembership = await ungrantedOperator(fx.A.tenant);
+
+        const orgFund = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "Org A General",
+            "unrestricted",
+            "listed",
+            null,
+          ),
+        );
+        const fundA = orgFund.id as string;
+
+        const commandCalls: Array<[string, unknown[]]> = [
+          [
+            "SELECT public.create_organization_fund($1, $2, 'Unauthorized', 'unrestricted', 'hidden', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ],
+          [
+            "SELECT public.update_organization_fund($1, $2, 'Hijack', NULL, 'unrestricted') AS r",
+            [fx.A.tenant, fundA],
+          ],
+          [
+            "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Unauthorized hide') AS r",
+            [fx.A.tenant, fundA],
+          ],
+          [
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, [fundA]],
+          ],
+          [
+            "SELECT public.pin_organization_fund($1, $2) AS r",
+            [fx.A.tenant, fundA],
+          ],
+          [
+            "SELECT public.close_organization_fund($1, $2, 'Unauthorized close') AS r",
+            [fx.A.tenant, fundA],
+          ],
+        ];
+
+        for (const [label, caller] of [
+          ["staff:finance", financeA],
+          ["missionary", missionaryA],
+          ["donor", donorA],
+          ["org B admin with org A tenant", adminB],
+          ["ungranted platform operator", operatorNoMembership],
+        ] as Array<[string, Staff]>) {
+          for (const [sql, params] of commandCalls) {
+            const res = await asCaller(db, caller, sql, params);
+            expect(res.ok, `${label} -> ${sql}`).toBe(false);
+            expect(res.code, `${label} -> ${sql}`).toBe("42501");
+          }
+        }
+
+        const crossFundWithOwnTenant = await asCaller(
+          db,
+          adminB,
+          "SELECT public.update_organization_fund($1, $2, 'Cross', NULL, 'unrestricted') AS r",
+          [fx.B.tenant, fundA],
+        );
+        expect(crossFundWithOwnTenant.ok).toBe(false);
+        expect(crossFundWithOwnTenant.code).toBe("P0002");
+
+        for (const [label, caller] of [
+          ["missionary", missionaryA],
+          ["donor", donorA],
+          ["org B admin", adminB],
+          ["ungranted platform operator", operatorNoMembership],
+        ] as Array<[string, Staff]>) {
+          const readA = await asCaller(
+            db,
+            caller,
+            "SELECT id FROM public.funds WHERE id = $1",
+            [fundA],
+          );
+          expect(readA.ok, label).toBe(true);
+          expect(readA.rows, label).toEqual([]);
+        }
+
+        const financeReadA = await asCaller(
+          db,
+          financeA,
+          "SELECT id FROM public.funds WHERE id = $1",
+          [fundA],
+        );
+        expect(financeReadA.ok).toBe(true);
+        expect(financeReadA.rows).toEqual([{ id: fundA }]);
+
+        for (const directSql of [
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind) VALUES ('${fx.A.tenant}', '${fx.A.entity}', 'Direct', 'organization')`,
+          `UPDATE public.funds SET name = 'Direct' WHERE id = '${fundA}'`,
+          `DELETE FROM public.funds WHERE id = '${fundA}'`,
+        ]) {
+          const writeRes = await asCaller(db, adminA, directSql);
+          expect(writeRes.ok, directSql).toBe(false);
+          expect(writeRes.code, directSql).toBe("42501");
+        }
+
+        await missionary(db, fx.A);
+      }));
+  },
+);
