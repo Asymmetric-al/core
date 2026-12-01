@@ -9,6 +9,7 @@ import {
 import {
   MAX_PROBE_BODY_BYTES,
   createDefaultProbeTransportPort,
+  createManualAttachmentReadbackPort,
   isPublicIpAddress,
   type ProbeHttpsRequestFn,
   type ProbeLookupFn,
@@ -382,5 +383,12 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       status: 302,
       digest: null,
     });
+  });
+
+  it("R6(b): default manual attachment readback port never fabricates a hosting provider projectId", async () => {
+    const readback = createManualAttachmentReadbackPort();
+    const answer = await readback.readAttachment("hope-missions.org", "donor");
+    expect(answer).toEqual({ kind: "manual_operator_record" });
+    expect("projectId" in answer).toBe(false);
   });
 });

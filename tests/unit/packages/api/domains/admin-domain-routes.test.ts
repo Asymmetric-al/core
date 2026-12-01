@@ -763,4 +763,113 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(h.workerClaim).not.toHaveBeenCalled();
   });
+
+  it("R6: records claim and proofs at the database clock (observedAt: null) and bases proof 3 on the operator's attachment without a fabricated projectId", async () => {
+    const token = `asym-verify=${"c".repeat(64)}`;
+    const opUserId = "00000000-0000-4000-9000-0000000000f9";
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: null,
+            domains: [
+              {
+                host: "attached.hope-missions.org",
+                generation: 45,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                attached_by: opUserId,
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: "pending.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.pending.hope-missions.org",
+                challenge_token: token,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      if (fn === "touch_domain_verification_check") {
+        return { data: { id: ATTEMPT_A }, error: null };
+      }
+      return { data: null, error: null };
+    });
+    h.session.mockResolvedValue({ rpc });
+    dnsResolveTxt.mockResolvedValue([token]);
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    readAttachment.mockResolvedValue({
+      kind: "manual_operator_record" as const,
+    });
+    h.workerClaim.mockResolvedValue({
+      claimed: true,
+      tenant_id: TENANT_A,
+      domain: { host: "pending.hope-missions.org", state: "claimed" },
+    });
+    h.workerRecordProof.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "attached.hope-missions.org", state: "ready" },
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+
+    const claimRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+    );
+    expect(claimRes.status).toBe(200);
+    expect(h.workerClaim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attemptId: ATTEMPT_A,
+        observedAt: null,
+      }),
+    );
+
+    const proofRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "attached.hope-missions.org" }),
+    );
+    expect(proofRes.status).toBe(200);
+    expect(h.workerRecordProof).toHaveBeenCalledTimes(3);
+    for (const call of h.workerRecordProof.mock.calls) {
+      expect(call[0].observedAt).toBeNull();
+    }
+    const routingCall = h.workerRecordProof.mock.calls.find(
+      (call) => call[0].proofStep === "routing",
+    );
+    expect(routingCall?.[0].evidence).toEqual({
+      attachmentSource: "operator_recorded",
+      attachedBy: opUserId,
+      attachedAt: "2026-12-01T00:01:00Z",
+      aCount: 1,
+      aaaaCount: 0,
+      cnameCount: 0,
+    });
+    expect("projectId" in (routingCall?.[0].evidence ?? {})).toBe(false);
+  });
 });
