@@ -288,24 +288,15 @@ describe.skipIf(!ADMIN_URL)(
               ),
           ],
           [
-            "an outbox row whose donor has no organization",
+            "an outbox row whose donor is in no organization (its donor id names no donor; a donor row without one cannot exist, donors_party_requires_tenant)",
             /outbox rows with another or no organization's donor: 1;/,
-            async () => {
-              const gift = await legacyGift(w.A, "completed", 90);
-              const party = randomUUID();
-              const orphan = randomUUID();
-              await replica(async () => {
-                await db.query(
-                  "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Orphan Party')",
-                  [party, w.A.tenant],
-                );
-                await db.query(
-                  "INSERT INTO public.donors (id, tenant_id, party_id, name) VALUES ($1, NULL, $2, 'Orphan Donor')",
-                  [orphan, party],
-                );
-              });
-              await legacyOutbox(w.A, gift, orphan, "completed");
-            },
+            async () =>
+              legacyOutbox(
+                w.A,
+                await legacyGift(w.A, "completed", 90),
+                randomUUID(),
+                "completed",
+              ),
           ],
           [
             "an outbox row of one organization naming another organization's gift",

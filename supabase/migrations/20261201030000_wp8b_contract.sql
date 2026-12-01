@@ -7,12 +7,12 @@
 -- 1. Count gates (ruling 1, option A). Before any change, refuse 55000 with
 --    counts only (never an id; nothing is deleted or guessed) when any of
 --    these is not zero: legacy_saga outbox rows not completed; raw events
---    received, processing or failed; legacy_header intakes pending or
---    processing that were created or updated within the last 30 days
---    (older ones stay as they are); staged gifts whose donor belongs to
+--    received, processing, failed or dead-lettered; legacy_header intakes
+--    pending or processing that were created or updated within the last 30
+--    days (older ones stay as they are); staged gifts whose donor belongs to
 --    another organization; outbox rows whose donor belongs to another
---    organization or to none; outbox rows, in any state, whose gift belongs
---    to another organization.
+--    organization or to none (a donor id with no donor row); outbox rows, in
+--    any state, whose gift belongs to another organization.
 -- 2. The catch-up of account links (#2835 gate 3), the SQL between the
 --    catch-up markers of 20261126200000, run verbatim once more: a login whose donor or worker rows name exactly
 --    one Party in an organization, and that is not deleted, is linked to it;
@@ -143,7 +143,7 @@ BEGIN
   SELECT pg_catalog.count(*)
     INTO v_raw
     FROM public.stripe_raw_events AS e
-   WHERE e.processing_status IN ('received', 'processing', 'failed');
+   WHERE e.processing_status IN ('received', 'processing', 'failed', 'dead_letter');
 
   SELECT pg_catalog.count(*)
     INTO v_legacy
@@ -162,10 +162,10 @@ BEGIN
   SELECT pg_catalog.count(*)
     INTO v_outbox_donor
     FROM public.donation_saga_outbox AS o
-    JOIN public.donors AS d
+    LEFT JOIN public.donors AS d
       ON d.id = o.donor_id
-   WHERE d.tenant_id IS NULL
-      OR d.tenant_id IS DISTINCT FROM o.tenant_id;
+   WHERE o.donor_id IS NOT NULL
+     AND d.tenant_id IS DISTINCT FROM o.tenant_id;
 
   SELECT pg_catalog.count(*)
     INTO v_outbox_donation
@@ -178,7 +178,7 @@ BEGIN
     RAISE EXCEPTION 'wp8b_contract_not_drained'
       USING ERRCODE = '55000',
             DETAIL = pg_catalog.format(
-              'legacy saga outbox rows not completed: %s; raw events received, processing or failed: %s; '
+              'legacy saga outbox rows not completed: %s; raw events received, processing, failed or dead-lettered: %s; '
               'legacy intakes pending or processing within 30 days: %s; staged gifts with another organization''s donor: %s; '
               'outbox rows with another or no organization''s donor: %s; outbox rows naming another organization''s gift: %s.',
               v_outbox, v_raw, v_legacy, v_staged, v_outbox_donor, v_outbox_donation
