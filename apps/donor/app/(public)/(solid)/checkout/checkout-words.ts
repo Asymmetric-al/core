@@ -40,6 +40,8 @@ export const CHECKOUT_WORDS = {
   notStoredAttempt:
     "We couldn't save your gift in this browser, so this attempt took no payment. Allow this site to store data, then try again.",
   checkingPayment: "Checking your earlier payment…",
+  earlierConfirming:
+    "We're still confirming an earlier payment for this gift, so this page took no new payment. Check again in a few minutes, or check your card or bank statement.",
   earlierUnconfirmed:
     "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
   openElsewhere:
@@ -71,7 +73,66 @@ export const CHECKOUT_WORDS = {
     "Choose a missionary or project to give to, then come back to give.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
   toFund: "Your gift goes to a fund of this ministry.",
+  repeatTitle: "About your earlier gift",
+  repeatStopped: "This page didn't take another payment.",
 } as const;
+
+export type RepeatPrompt = {
+  state: "paid" | "processing" | "unavailable";
+  priorAmountCents?: number;
+  minutesAgo?: number;
+  amountCents: number;
+};
+
+export function repeatAge(minutes: number): string {
+  if (minutes < 1) return "just now";
+  if (minutes < 2) return "about a minute ago";
+  return `about ${Math.floor(minutes)} minutes ago`;
+}
+
+function printable(text: string): string {
+  return Array.from(text)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127 && (code < 128 || code >= 160);
+    })
+    .join("")
+    .trim();
+}
+
+export function repeatRecipient(
+  kind: "fund" | "missionary",
+  name: string | null,
+): string {
+  const shown = name ? printable(name) : "";
+  if (shown) return shown;
+  return kind === "missionary" ? "this missionary" : "this fund";
+}
+
+export function repeatPromptWords(
+  prompt: RepeatPrompt,
+  recipient: string,
+  money: (cents: number) => string,
+): { text: string; confirm: string; stop: string } {
+  const gift = money(prompt.amountCents);
+  if (prompt.state === "unavailable")
+    return {
+      text: `We couldn't check your earlier payment. This page hasn't taken another payment. Continue with this ${gift} gift or stop here.`,
+      confirm: `Continue with this ${gift} gift`,
+      stop: "Stop here",
+    };
+  const earlier = money(prompt.priorAmountCents ?? 0);
+  const when = repeatAge(prompt.minutesAgo ?? 0);
+  const said =
+    prompt.state === "paid"
+      ? `We received a ${earlier} gift to ${recipient} ${when}.`
+      : `A ${earlier} gift to ${recipient} from ${when} is still processing.`;
+  return {
+    text: `${said} This page hasn't taken another payment. Would you like to give ${gift} again?`,
+    confirm: `Give ${gift} again`,
+    stop: "Don't give again",
+  };
+}
 
 export function recipientLine(
   kind: "fund" | "missionary",
@@ -126,6 +187,7 @@ const DETAIL_REFUSALS = new Set([
 const ABOUT_THIS_ATTEMPT = new Set([
   "gift_already_completed",
   "gift_closed",
+  "payment_unconfirmed",
   "idempotency_key_reused",
 ]);
 
@@ -227,6 +289,7 @@ export function intakeRefusalWords(
     return CHECKOUT_WORDS.actorRefused;
   if (error === "idempotency_key_reused") return CHECKOUT_WORDS.keyReused;
   if (error === "gift_closed") return CHECKOUT_WORDS.giftClosed;
+  if (error === "payment_unconfirmed") return CHECKOUT_WORDS.earlierConfirming;
   if (error === "gift_already_completed") return CHECKOUT_WORDS.alreadyReceived;
   if (
     error === "amount_out_of_range" &&

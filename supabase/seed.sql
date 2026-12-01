@@ -542,6 +542,9 @@ $seed$;
 -- ---------------------------------------------------------------------------
 INSERT INTO public.legal_entities(id,tenant_id,name,country_code,currency,legal_name)
 SELECT md5(id::text||':legal')::uuid,id,name,'US','usd',name FROM public.tenants;
+UPDATE public.legal_entities
+   SET tax_id = '00-0000001'
+ WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,system_purpose)
 SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover','fee_cover' FROM public.legal_entities;
 INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'no_approval_required' FROM public.tenants;

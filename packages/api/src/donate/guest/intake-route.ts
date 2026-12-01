@@ -2,20 +2,28 @@ import { lookUpVerifiedNameSurfaces } from "@asym/auth/verified-name";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { serverEnv } from "@asym/env";
+import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
 import {
   createGuestIntakeHandler,
+  type GuestIntakeCommand,
   type GuestIntakeRpc,
 } from "./intake-handler";
 import {
   paymentClientSecret,
+  paymentStateFor,
   sendFirstPayment,
 } from "../../workflows/functions/money-schedule";
 
 export const POST = createGuestIntakeHandler({
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
+  testingChallengeAllowed: () =>
+    !isProtectedDeployment({
+      VERCEL_ENV: process.env.VERCEL_ENV,
+      VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
+    }),
   rpc: () => {
     const { client, error } = getAdminClient();
     if (error || !client) return null;
@@ -23,7 +31,7 @@ export const POST = createGuestIntakeHandler({
       const { data, error: rpcError } = await (
         client as unknown as {
           rpc: (
-            name: "take_intake_attempt" | "begin_line_gift",
+            name: GuestIntakeCommand,
             params: Record<string, unknown>,
           ) => Promise<{
             data: unknown;
@@ -54,4 +62,5 @@ export const POST = createGuestIntakeHandler({
   },
   sendFirst: sendFirstPayment,
   clientSecret: paymentClientSecret,
+  readPayment: (input) => paymentStateFor(input),
 });

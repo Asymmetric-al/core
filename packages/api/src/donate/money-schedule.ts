@@ -31,10 +31,30 @@ export type AccountReader = {
   retrieve(accountId: string): Promise<unknown>;
 };
 
+export type ProviderPayment = {
+  id: string;
+  object: "payment_intent";
+  status: string;
+  amount: number | null;
+  amount_received: number | null;
+  currency: string;
+  livemode: boolean;
+  created: number | null;
+  paid_at?: number | null;
+};
+
+export type PaymentReader = {
+  list(
+    accountId: string,
+    page: { startingAfter?: string; createdGte: number },
+  ): Promise<{ payments: ProviderPayment[]; hasMore: boolean }>;
+};
+
 export type MoneyScheduleDeps = {
   rpc: MoneyScheduleRpc;
   paymentAdapter: () => PaymentProviderAdapter;
   accountReader: () => AccountReader;
+  paymentReader?: () => PaymentReader;
   runOperation?: typeof runProviderOperation;
   limit?: number;
   budgetMs?: number;
@@ -57,6 +77,7 @@ const CLOSED_ACCOUNT_EVENT = "v2.core.account.closed";
 const DEFAULT_LIMIT = 25;
 const DEFAULT_BUDGET_MS = 45_000;
 export const ACCOUNT_READ_DEADLINE_MS = 10_000;
+export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -82,6 +103,23 @@ function dueRows(data: unknown): Due[] | null {
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+export type ProviderReadFailure = "access_lost" | "read_failed";
+
+export function classifyProviderReadFailure(
+  error: unknown,
+): ProviderReadFailure {
+  if (!isRecord(error)) return "read_failed";
+  const raw = isRecord(error.raw) ? error.raw : {};
+  const status = error.statusCode ?? raw.statusCode;
+  const code = error.code ?? raw.code;
+  return status === 403 && code === "account_invalid"
+    ? "access_lost"
+    : "read_failed";
+}
+
+const OPERATION_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const REFUSED_CLAIMS = new Set(["organization_inactive", "binding_inactive"]);
 
@@ -153,6 +191,61 @@ export async function runMoneySchedule(
   const rows = due;
   let reader: AccountReader | null = null;
   const accountReader = () => (reader ??= deps.accountReader());
+  let payments: PaymentReader | null = null;
+  const paymentReader = deps.paymentReader
+    ? () => (payments ??= deps.paymentReader!())
+    : null;
+
+  async function compareAccountPayments(
+    accountRow: string,
+    account: string,
+    reconciled: unknown,
+  ): Promise<boolean> {
+    if (!paymentReader) return true;
+    let cursor =
+      isRecord(reconciled) && typeof reconciled.payments_cursor === "string"
+        ? reconciled.payments_cursor
+        : null;
+    const createdGte =
+      Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
+    let first = true;
+    while (first || withinBudget(readerReserve)) {
+      first = false;
+      let page: Awaited<ReturnType<PaymentReader["list"]>>;
+      const listedAt = Date.now() / 1000;
+      try {
+        page = await paymentReader().list(account, {
+          ...(cursor ? { startingAfter: cursor } : {}),
+          createdGte,
+        });
+      } catch (error) {
+        if (classifyProviderReadFailure(error) !== "access_lost") throw error;
+        const flagged = await deps.rpc("reconcile_payment_account", {
+          p_account_id: accountRow,
+          p_snapshot: { id: account, livemode: false, access_lost: true },
+        });
+        return !flagged.error;
+      }
+      const last = page.payments.at(-1)?.id ?? null;
+      const complete = !page.hasMore || last === null;
+      const compared = await deps.rpc("compare_provider_payments", {
+        p_account_id: accountRow,
+        p_page: {
+          payments: page.payments,
+          complete,
+          next_cursor: complete ? null : last,
+          listed_at: listedAt,
+        },
+      });
+      if (compared.error)
+        throw new Error(
+          `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
+        );
+      if (complete) return true;
+      cursor = last;
+    }
+    return true;
+  }
 
   async function part(
     name: MoneySchedulePart,
@@ -193,7 +286,8 @@ export async function runMoneySchedule(
         else result.failures += 1;
       } catch (error) {
         result.failures += 1;
-        result.error = message(error);
+        if (!result.error?.startsWith("comparison_refused"))
+          result.error = message(error);
       }
     }
     return result;
@@ -204,13 +298,16 @@ export async function runMoneySchedule(
     apply: (attempt: number) => Promise<{
       error: { code?: string; message: string } | null;
     }>,
-  ): Promise<boolean> {
+  ): Promise<StepResult> {
     const claim = await deps.rpc("claim_provider_event", {
       p_event_id: row.id,
       p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
     });
     if (claim.error || !isRecord(claim.data)) return false;
-    if (claim.data.claimed !== true) return true;
+    if (claim.data.claimed !== true) {
+      if (claim.data.outcome === "unknown_anchor") return false;
+      return claim.data.terminal === true ? true : "deferred";
+    }
     const attempt = Number(claim.data.attempt);
     const applied = await apply(attempt);
     if (!applied.error) return true;
@@ -228,6 +325,24 @@ export async function runMoneySchedule(
 
   let adapter: PaymentProviderAdapter | null = null;
   const parts: PartResult[] = [];
+
+  async function sendQueuedCancel(applied: unknown) {
+    const operationId = isRecord(applied) ? applied.cancel_operation_id : null;
+    if (typeof operationId !== "string" || !OPERATION_ID.test(operationId))
+      return;
+    if (!withinBudget(MIN_CALLER_BUDGET_MS)) return;
+    try {
+      adapter ??= deps.paymentAdapter();
+      await runOperation({
+        rpc: deps.rpc as unknown as ProviderOperationRpc,
+        adapter,
+        operationId,
+        budgetMs: budget - (clock() - started),
+      });
+    } catch {
+      return;
+    }
+  }
 
   parts.push(
     await part(
@@ -268,19 +383,27 @@ export async function runMoneySchedule(
       ["payment_event", "account_event"],
       async (row) => {
         if (row.kind === "payment_event")
-          return settleEvent(row, (attempt) =>
-            deps.rpc(
+          return settleEvent(row, async (attempt) => {
+            const applied = await deps.rpc(
               isDeferredEventType(row.detail ?? "")
                 ? "defer_payment_event"
                 : "apply_payment_outcome",
               { p_event_id: row.id, p_attempt: attempt },
-            ),
-          );
+            );
+            if (!applied.error) await sendQueuedCancel(applied.data);
+            return applied;
+          });
         const [type = "", account = ""] = (row.detail ?? "").split("|");
+        let eventReader: AccountReader | null = null;
+        try {
+          eventReader = accountReader();
+        } catch (error) {
+          if (type !== CLOSED_ACCOUNT_EVENT) throw error;
+        }
         return settleEvent(row, async (attempt) => {
           let snapshot: unknown = null;
           try {
-            snapshot = await accountReader().retrieve(account);
+            snapshot = eventReader ? await eventReader.retrieve(account) : null;
           } catch (error) {
             if (type !== CLOSED_ACCOUNT_EVENT)
               return {
@@ -309,17 +432,32 @@ export async function runMoneySchedule(
       async (row) => {
         let snapshot: unknown;
         let readFailed = false;
+        let accessLost = false;
         try {
           snapshot = await accountReader().retrieve(row.detail ?? "");
-        } catch {
-          readFailed = true;
-          snapshot = { id: row.detail, livemode: false, read_failed: true };
+        } catch (error) {
+          if (classifyProviderReadFailure(error) === "access_lost") {
+            accessLost = true;
+            snapshot = { id: row.detail, livemode: false, access_lost: true };
+          } else {
+            readFailed = true;
+            snapshot = { id: row.detail, livemode: false, read_failed: true };
+          }
         }
+        if (
+          !readFailed &&
+          !accessLost &&
+          paymentReader &&
+          !withinBudget(readerReserve)
+        )
+          return "deferred";
         const res = await deps.rpc("reconcile_payment_account", {
           p_account_id: row.id,
           p_snapshot: snapshot,
         });
-        return !res.error && !readFailed;
+        if (res.error || readFailed) return false;
+        if (accessLost) return true;
+        return compareAccountPayments(row.id, row.detail ?? "", res.data);
       },
       undefined,
       () => readerReserve,

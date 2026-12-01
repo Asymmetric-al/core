@@ -130,8 +130,7 @@ export async function deployHostedPreview({
         remoteUrl: "https://github.com/Asymmetric-al/core",
       },
       // Omitted target means Preview. Confirm null target in the provider readback.
-      // Only admin needs the larger machine qualified by its observed 8 GiB OOM.
-      ...(app === "admin" ? { buildMachine: "turbo" } : {}),
+      // Inherit each Vercel project's configured build machine (admin uses fixed Enhanced).
       ...(customEnvironment
         ? { customEnvironmentSlugOrId: customEnvironment }
         : {}),

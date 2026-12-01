@@ -925,3 +925,56 @@ CMS_BASE_URL="https://admin.asymmetric.al"
     expect(blockedText).toContain("Overall: BLOCKED (admin)");
   });
 });
+
+describe("AL-2681 WP8c fix round R1: the production readiness check names both Turnstile variables", () => {
+  const ready = (envValues: Record<string, string>) =>
+    summarizeProjectReadiness({
+      project,
+      envValues: {
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        STRIPE_SECRET_KEY: "sk_test_hidden",
+        ...envValues,
+      },
+      deployments: [
+        {
+          url: "donor.example.vercel.app",
+          state: "READY",
+          target: "production",
+          createdAt: 123,
+          commitSha: "abc123",
+          commitRef: "main",
+        },
+      ],
+      commit: "abc123",
+      health: { url: project.healthUrl, status: 200 },
+      productionBranch: "main",
+      productionGitDeployments: false,
+    });
+
+  it("a published testing secret or site key blocks readiness, naming the variable and never its value", () => {
+    for (const [key, value] of [
+      ["TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA"],
+      ["NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA"],
+    ] as const) {
+      const report = ready({ [key]: value });
+      expect(report.ready).toBe(false);
+      expect(report.invalidEnv).toEqual([
+        expect.objectContaining({
+          key,
+          reason: expect.stringMatching(/testing/),
+        }),
+      ]);
+      expect(JSON.stringify(report)).not.toContain(value);
+    }
+  });
+
+  it("real keys, or none (giving off), leave readiness to the other checks", () => {
+    expect(
+      ready({
+        TURNSTILE_SECRET_KEY: "0x4AAAAAAArealsecret",
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAArealsite",
+      }).ready,
+    ).toBe(true);
+    expect(ready({}).ready).toBe(true);
+  });
+});

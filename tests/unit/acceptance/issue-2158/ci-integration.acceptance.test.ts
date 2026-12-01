@@ -59,8 +59,8 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   migrate: 50,
   smoke: 10,
   "test-e2e-smoke": 25,
-  // D-18: #2734 took 23m16s on GitHub; the 35-minute job cap supersedes the local replay.
-  "test-e2e": 35,
+  // D-18 / #2874 item 36: normal runs take 24-29m; the 45-minute job cap leaves headroom for slower hosted runners.
+  "test-e2e": 45,
   "instant-nav": 25,
 };
 

@@ -960,6 +960,77 @@ address. `public.login_link_epoch` reads a login's link epoch for
 `service_role`: the request route reads it before its password check, and
 `public.issue_address_change` issues nothing once that epoch has moved.
 
+## Functions added by AL-2681 (WP8b PR 2a, posting core)
+
+| Function                                                                            | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_auto_posting_enabled(uuid, boolean, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_auto_posting_enabled(uuid, boolean, text)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.staged_gift_is_legacy(uuid, uuid)`                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.worker_public_name_in_tenant(uuid, uuid)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.refuse_posted_fact_mutation()` (trigger)                                   | INVOKER  | `postgres` (owner)                      |
+| `private.posted_gifts_insert_guard()` (trigger)                                     | DEFINER  | `postgres` (owner)                      |
+| `private.posted_gift_lines_balance_check()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+| `private.receipt_sequence_monotonic()` (trigger)                                    | INVOKER  | `postgres` (owner)                      |
+| `private.gift_receipt_facts_insert_guard()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+
+Migrations `20261130051000`–`20261130051300` revoke `PUBLIC`, `anon`, `authenticated`
+and `service_role` by name before granting. Every new human command opens with
+`tenant_guard.begin_human_command`, requires `READ COMMITTED`, re-checks the locked
+assignment, and writes SHA-256 digest-only `crm_command_logs` rows.
+
+## Functions added or changed by AL-2681 (WP8c, pull request 1)
+
+| Function                                                    | Security | EXECUTE grantees (exact)               |
+| ----------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.compare_provider_payments(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.compare_provider_payments(uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261201000000_wp8c1_payment_comparison_and_drift.sql` adds the comparison:
+the guard function enters the account's organization first, locks the account,
+refuses a live account or payment (`22023 live_mode_refused`) and a malformed
+page, and stores at most one open reconciliation case and one task for each
+PaymentIntent and kind; it writes no money row. The wrapper answers
+`unknown_anchor` for an account it cannot find. The migration also replaces
+`tenant_guard.reconcile_payment_account` (an access-lost reading is drift; it
+answers the account's payments cursor) and `20261201000100_wp8c1_fourth_decline.sql`
+replaces `tenant_guard.money_apply_payment_event` and, as its owner,
+`tenant_guard.begin_line_gift` (a replay answers `unconfirmed` rather than
+`closed` while a closed gift's PaymentIntent may still be paid), each with its
+owner, security and grantees unchanged.
+
+## Functions added or changed by AL-2681 (issue 2857 item 61, the repeat-gift check)
+
+| Function                                                                                                                     | Security | EXECUTE grantees (exact)               |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.is_own_line_gift(uuid, uuid, uuid, uuid)`                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb)`                                           | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.begin_checked_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261201000200_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
+takes its organization from the verified host as `public.begin_line_gift` does
+and refuses `42501 host_not_admitted` without one; each guard function enters
+that organization first and runs only at READ COMMITTED. Both commands use
+`private.is_own_line_gift` as the one rule for the login's own gift: its one
+linked donor's, or one whose sealed contact row names this login as its actor.
+The check refuses terms that could not be given before it writes anything,
+reads only the login's own gifts and stores at most one pause row per key in
+`public.signed_in_repeat_checks` (forced row security, the guard's isolation
+policy, no API grant); the checked intake verifies the decision against that
+row and begins the gift through the unchanged `tenant_guard.begin_line_gift`.
+`public.purge_intake_attempts` is replaced with its owner, security and
+grantees unchanged; it also removes expired pause rows.
+
 ## Functions changed by AL-2681 (WP8b pull request 1, the contract)
 
 | Function                                       | Security | EXECUTE grantees (exact) |

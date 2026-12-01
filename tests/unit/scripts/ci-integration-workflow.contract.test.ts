@@ -405,8 +405,8 @@ describe("ci-integration workflow contract", () => {
 
   it("bounds the AL-2675 steps by their measured times, inside the job's limit", () => {
     const testE2e = jobBlock(workflow, "test-e2e");
-    // D-18: #2734 took 23m16s on GitHub; leave headroom without extending any step.
-    expect(testE2e).toMatch(/^ {4}timeout-minutes: 35$/m);
+    // D-18 / #2874 item 36: normal runs take 24-29m; 45m leaves headroom for slower runners without extending any step.
+    expect(testE2e).toMatch(/^ {4}timeout-minutes: 45$/m);
     const stepBlock = (name: string) => {
       const start = testE2e.indexOf(`      - name: ${name}\n`);
       expect(start).toBeGreaterThanOrEqual(0);

@@ -68,6 +68,8 @@ export const OTHER_COMPOSITE = [
   "donor_activities_donor_same_tenant_fk",
   "missionary_tasks_donor_id_fkey",
   "external_identifiers_donor_same_tenant_fk",
+  "posted_gifts_donor_same_tenant_fk",
+  "gift_receipt_facts_donor_same_tenant_fk",
   "staged_gifts_donor_id_fkey",
   "donation_saga_outbox_donor_id_fkey",
 ];

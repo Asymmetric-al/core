@@ -59,6 +59,8 @@ function intake(
   const calls: Call[] = [];
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
+    if (fn === "check_signed_in_repeat_gift")
+      return { data: { state: "clear" }, error: null };
     if (fn === "take_intake_attempt")
       return (
         over.attempt ?? {
@@ -100,7 +102,9 @@ function intake(
 }
 
 const beginArgs = (calls: Call[]) =>
-  calls.find((c) => c.fn === "begin_line_gift")?.args;
+  calls.find(
+    (c) => c.fn === "begin_line_gift" || c.fn === "begin_checked_line_gift",
+  )?.args;
 
 describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the intake", () => {
   it("a signed-in account-area gift passes its source Site to the command", async () => {
@@ -336,6 +340,7 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: "1x0000000000000000000000000000000AA",
+          expectedHost: "give.example.test",
           fetchImpl,
         }),
       ).toEqual({ ok: false, reason: "unavailable" });

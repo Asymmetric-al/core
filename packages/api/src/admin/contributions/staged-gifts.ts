@@ -3,8 +3,10 @@ import { z } from "zod";
 
 import { sendStagedGiftReceipt } from "../../giving/receipts";
 import {
+  LINE_BASED_READY_TO_POST_MESSAGE,
   approveStagedGiftForFinance,
   canTransitionStagedGift,
+  isLineBasedReadyToPostConstraintError,
   loadStagedGiftById,
   rejectRetiredCrmPostingRetry,
   type StagedGiftRow,
@@ -372,6 +374,12 @@ export const PATCH = withPlatformOperation(
 
       // Every check runs before the first write, so a refused edit changes
       // nothing (NV-03).
+      if (
+        body.status === "ready_to_post" &&
+        gift.intakeFormat === "line_based"
+      ) {
+        throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
+      }
       assertEditableStagedGift(gift, body.status);
       if (body.allocations) {
         const total = body.allocations.reduce(
@@ -424,6 +432,9 @@ export const PATCH = withPlatformOperation(
         .select("*")
         .maybeSingle();
       if (updated.error) {
+        if (isLineBasedReadyToPostConstraintError(updated.error)) {
+          throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
+        }
         throw new Error(updated.error.message);
       }
       if (!updated.data) {

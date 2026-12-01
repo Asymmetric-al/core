@@ -720,3 +720,79 @@ describe("legacy receipt resend checks the staged gift's state", () => {
     },
   );
 });
+
+describe("R4: legacy approve and PATCH ready_to_post refuse line-based gifts with 409", () => {
+  it("answers 409 with a posting message on legacy approve for a line-based gift and keeps legacy_header working", async () => {
+    resetDatabase(giftRow({ intake_format: "line_based" }));
+    const refused = await routes.POST_APPROVE();
+    expect(refused.status).toBe(409);
+    const refusedBody = (await refused.json()) as { error: string };
+    expect(refusedBody.error).toMatch(/approved through posting/i);
+    expect(writes).toEqual([]);
+
+    resetDatabase(giftRow({ intake_format: "legacy_header" }));
+    const ok = await routes.POST_APPROVE();
+    expect(ok.status).toBe(200);
+  });
+
+  it("answers 409 with a posting message on legacy PATCH ready_to_post for a line-based gift and keeps legacy_header working", async () => {
+    resetDatabase(giftRow({ intake_format: "line_based" }));
+    const refused = await routes.PATCH({ status: "ready_to_post" });
+    expect(refused.status).toBe(409);
+    const refusedBody = (await refused.json()) as { error: string };
+    expect(refusedBody.error).toMatch(/approved through posting/i);
+    expect(writes).toEqual([]);
+
+    resetDatabase(giftRow({ intake_format: "legacy_header" }));
+    const ok = await routes.PATCH({ status: "ready_to_post" });
+    expect(ok.status).toBe(200);
+  });
+
+  it("maps a database 23514 staged_gifts_line_based_no_ready_to_post error to 409 instead of 500", async () => {
+    resetDatabase(giftRow());
+    const dbErrorClient = {
+      ...client,
+      from: (table: string) => {
+        const inner = query(table);
+        if (table !== "staged_gifts") return inner;
+        return {
+          ...inner,
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                eq: () => ({
+                  select: () => ({
+                    maybeSingle: async () => ({
+                      data: null,
+                      error: {
+                        code: "23514",
+                        message:
+                          'new row for relation "staged_gifts" violates check constraint "staged_gifts_line_based_no_ready_to_post"',
+                      },
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      },
+    };
+    seams.getAdminClient.mockReturnValue({
+      client: dbErrorClient,
+      error: null,
+    });
+
+    const approveRes = await routes.POST_APPROVE();
+    expect(approveRes.status).toBe(409);
+    expect(((await approveRes.json()) as { error: string }).error).toMatch(
+      /approved through posting/i,
+    );
+
+    const patchRes = await routes.PATCH({ status: "ready_to_post" });
+    expect(patchRes.status).toBe(409);
+    expect(((await patchRes.json()) as { error: string }).error).toMatch(
+      /approved through posting/i,
+    );
+  });
+});

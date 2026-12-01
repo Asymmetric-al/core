@@ -6,6 +6,8 @@ import {
   sendOneOperation,
   type AccountReader,
   type MoneyScheduleRpc,
+  type PaymentReader,
+  type ProviderPayment,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
 import { createStripeClient } from "../../stripe/client";
@@ -28,6 +30,63 @@ export function accountReaderFor(secretKey: string): AccountReader {
   };
 }
 
+type PaymentIntentLister = {
+  paymentIntents: {
+    list(
+      params: Record<string, unknown>,
+      options: { stripeAccount: string },
+    ): Promise<{ data: Array<Record<string, unknown>>; has_more?: boolean }>;
+  };
+};
+
+function chargeTime(charge: unknown): number | null {
+  if (typeof charge !== "object" || charge === null) return null;
+  const created = (charge as { created?: unknown }).created;
+  return typeof created === "number" ? created : null;
+}
+
+function asListed(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function providerPayment(intent: Record<string, unknown>): ProviderPayment {
+  return {
+    id: String(intent.id),
+    object: intent.object as ProviderPayment["object"],
+    status: intent.status as ProviderPayment["status"],
+    amount: asListed(intent.amount),
+    amount_received: asListed(intent.amount_received),
+    currency: String(intent.currency),
+    livemode: intent.livemode as boolean,
+    created: asListed(intent.created),
+    paid_at: chargeTime(intent.latest_charge),
+  };
+}
+
+export function paymentReaderFor(secretKey: string): PaymentReader {
+  const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
+    timeout: ACCOUNT_READ_DEADLINE_MS,
+    maxNetworkRetries: 0,
+  }) as unknown as PaymentIntentLister;
+  return {
+    list: async (accountId, page) => {
+      const listed = await stripe.paymentIntents.list(
+        {
+          limit: 100,
+          ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
+          created: { gte: page.createdGte },
+          expand: ["data.latest_charge"],
+        },
+        { stripeAccount: accountId },
+      );
+      return {
+        payments: listed.data.map(providerPayment),
+        hasMore: listed.has_more === true,
+      };
+    },
+  };
+}
+
 const testKey = () =>
   assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? "");
 
@@ -45,11 +104,40 @@ async function runWithAdminClient() {
   return runMoneySchedule({
     ...scheduleRuntime(),
     accountReader: () => accountReaderFor(testKey()),
+    paymentReader: () => paymentReaderFor(testKey()),
   });
 }
 
 export async function sendFirstPayment(operationId: string) {
   return sendOneOperation(scheduleRuntime(), operationId);
+}
+
+export async function sendCancelPayment(operationId: string) {
+  await sendOneOperation(scheduleRuntime(), operationId);
+}
+
+export const REPEAT_READ_DEADLINE_MS = 5_000;
+
+export async function paymentStateFor(
+  input: { account: string; paymentIntentId: string },
+  secretKey: string = serverEnv.STRIPE_SECRET_KEY ?? "",
+) {
+  const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
+    timeout: REPEAT_READ_DEADLINE_MS,
+    maxNetworkRetries: 0,
+  });
+  const intent = await stripe.paymentIntents.retrieve(
+    input.paymentIntentId,
+    undefined,
+    { stripeAccount: input.account },
+  );
+  return {
+    id: intent.id,
+    status: intent.status,
+    amount: intent.amount,
+    currency: intent.currency,
+    livemode: intent.livemode,
+  };
 }
 
 export async function paymentClientSecret(input: {
@@ -72,7 +160,14 @@ export async function moneyScheduleHandler(
   _context: { step: unknown },
   run: () => Promise<unknown> = runWithAdminClient,
 ) {
-  return run();
+  const result = await run();
+  const parts =
+    typeof result === "object" && result !== null && "parts" in result
+      ? (result as { parts: Array<{ error?: string }> }).parts
+      : [];
+  const refused = parts.find((p) => p.error?.startsWith("comparison_refused"));
+  if (refused?.error) throw new Error(refused.error);
+  return result;
 }
 
 export const moneySchedule = inngest.createFunction(
