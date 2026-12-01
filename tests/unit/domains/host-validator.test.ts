@@ -328,4 +328,53 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       expect(over.code).toBe("INVALID_HOST");
     }
   });
+
+  it("G1: refuses every host exempted by isLegacyPlatformHost while allowing custom 127.example.org", async () => {
+    const { isLegacyPlatformHost } =
+      await import("../../../packages/auth/verified-name");
+    const env = {
+      OPERATIONS_NAMES: "ops-custom.example.org",
+      VERCEL_URL: "preview-123.custom-vercel.org",
+      VERCEL_BRANCH_URL: "https://branch-456.custom-vercel.org",
+      VERCEL_PROJECT_PRODUCTION_URL: "prod-core.custom-core.org",
+    };
+
+    const exemptCandidates = [
+      "127.0.0.1",
+      "0.0.0.0",
+      "::1",
+      "localhost",
+      "demo.localhost",
+      "asymmetric.al",
+      "app.asymmetric.al",
+      "asymmetrical.org",
+      "app.asymmetrical.org",
+      "vercel.app",
+      "core.vercel.app",
+      "app.test",
+      "app.example",
+      "app.invalid",
+      "app.local",
+      "app.internal",
+      "in-addr.arpa",
+      "ops-custom.example.org",
+      "preview-123.custom-vercel.org",
+      "branch-456.custom-vercel.org",
+      "prod-core.custom-core.org",
+    ];
+
+    for (const host of exemptCandidates) {
+      expect(isLegacyPlatformHost(host, env), `exempt: ${host}`).toBe(true);
+      expect(
+        validateDomainHostForOnboarding(host, env).ok,
+        `onboarding must refuse exempt host ${host}`,
+      ).toBe(false);
+    }
+
+    expect(isLegacyPlatformHost("127.example.org", env)).toBe(false);
+    expect(validateDomainHostForOnboarding("127.example.org", env)).toEqual({
+      ok: true,
+      host: "127.example.org",
+    });
+  });
 });
