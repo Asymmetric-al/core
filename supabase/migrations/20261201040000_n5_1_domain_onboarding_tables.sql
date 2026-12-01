@@ -1,0 +1,214 @@
+-- AL-2676, N5 pull request 1 (with WP3a-1b-2; OpenSpec adopt-tenant-owned-domains
+-- task 7.1; ADR-0196; ADR-0193): domain onboarding verification attempts,
+-- additive proof evidence, owner-managed reserved hosts, and the claim_attempt_id
+-- link on public.site_domains.
+--   public.site_domain_verification_attempts   tenant-private 7-day TXT challenges
+--                                              (zero global lock before proof);
+--   public.site_domain_proof_evidence          append-only ordered evidence rows
+--                                              bound to (tenant_id, host, generation);
+--   private.reserved_domain_hosts              owner-written operations/reserved hosts;
+--   public.site_domains.claim_attempt_id       nullable link to the winning attempt
+--                                              (seed .localhost fixtures stay NULL).
+-- Only postgres owns and writes site_domains and its identity sequence; existing
+-- SELECT grants stay unchanged and no write grant is added to any API or guard role.
+--
+-- Locks, all held to COMMIT:
+--   - ALTER TABLE public.site_domains takes ACCESS EXCLUSIVE briefly to add the
+--     nullable claim_attempt_id column, UNIQUE (tenant_id, host, generation), and
+--     the FK to site_domain_verification_attempts; site_domains holds few rows.
+--   - Creating the new FKs takes SHARE ROW EXCLUSIVE on public.tenants,
+--     public.sites, and auth.users until COMMIT; the new tables hold no rows.
+--   - Field-policy inserts take ROW EXCLUSIVE on public.field_policies.
+-- SET LOCAL lock_timeout = '5s' stops the migration rather than queue callers.
+--
+-- Recovery: nothing here is written to run twice; a second run stops on the
+-- first CREATE TABLE (42P07) and rolls back cleanly. This file has committed
+-- when this read-only check is true:
+--   SELECT to_regclass('public.site_domain_verification_attempts') IS NOT NULL
+--      AND to_regclass('public.site_domain_proof_evidence') IS NOT NULL
+--      AND to_regclass('private.reserved_domain_hosts') IS NOT NULL
+--      AND EXISTS (
+--        SELECT 1 FROM information_schema.columns
+--         WHERE table_schema = 'public' AND table_name = 'site_domains'
+--           AND column_name = 'claim_attempt_id'
+--      );
+--
+-- Down (additive; revert while nothing depends on it), in one transaction:
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   DROP TABLE public.site_domain_proof_evidence;
+--   ALTER TABLE public.site_domains DROP CONSTRAINT site_domains_claim_attempt_fk;
+--   DROP INDEX public.site_domains_claim_attempt_unique;
+--   ALTER TABLE public.site_domains DROP COLUMN claim_attempt_id;
+--   ALTER TABLE public.site_domains DROP CONSTRAINT site_domains_tenant_host_generation_key;
+--   DROP TABLE public.site_domain_verification_attempts;
+--   DROP TABLE private.reserved_domain_hosts;
+--   DELETE FROM public.field_policies
+--    WHERE record_type IN ('site_domain_verification_attempts', 'site_domain_proof_evidence')
+--       OR (record_type = 'site_domains' AND field_key = 'claim_attempt_id');
+--   NOTIFY pgrst, 'reload schema';
+--   COMMIT;
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE public.site_domain_verification_attempts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  environment text NOT NULL CHECK (environment IN ('production', 'preview', 'development', 'local')),
+  host text COLLATE "C" NOT NULL CHECK (
+    octet_length(host) <= 253 AND
+    host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+  ),
+  site_id uuid,
+  surfaces text[] NOT NULL CHECK (
+    array_ndims(surfaces) = 1 AND
+    cardinality(surfaces) >= 1 AND
+    surfaces <@ ARRAY['website','donor_account','staff','missionary']::text[] AND
+    cardinality(array_positions(surfaces,'website')) <= 1 AND
+    cardinality(array_positions(surfaces,'donor_account')) <= 1 AND
+    cardinality(array_positions(surfaces,'staff')) <= 1 AND
+    cardinality(array_positions(surfaces,'missionary')) <= 1
+  ),
+  expected_project text NOT NULL DEFAULT 'donor' CHECK (expected_project IN ('donor','admin','missionary')),
+  challenge_record_name text COLLATE "C" NOT NULL CHECK (challenge_record_name = '_asym-verify.' || host),
+  challenge_token text CHECK (challenge_token IS NULL OR challenge_token ~ '^asym-verify=[0-9a-f]{64}$'),
+  challenge_sha256 bytea NOT NULL CHECK (octet_length(challenge_sha256) = 32),
+  attempt_status text NOT NULL DEFAULT 'pending' CHECK (attempt_status IN ('pending', 'claimed', 'cancelled', 'superseded', 'expired')),
+  started_by_kind text NOT NULL CHECK (started_by_kind IN ('human', 'operator')),
+  started_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  started_assignment_id uuid,
+  last_checked_by_kind text CHECK (last_checked_by_kind IS NULL OR last_checked_by_kind IN ('human', 'operator')),
+  last_checked_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  last_checked_assignment_id uuid,
+  last_checked_at timestamptz,
+  expires_at timestamptz NOT NULL,
+  consumed_at timestamptz,
+  cancelled_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  CONSTRAINT site_domain_attempts_website_site CHECK ((site_id IS NOT NULL) = ('website' = ANY (surfaces))),
+  CONSTRAINT site_domain_attempts_pending_token CHECK (attempt_status <> 'pending' OR challenge_token IS NOT NULL),
+  CONSTRAINT site_domain_attempts_claimed_time CHECK ((attempt_status = 'claimed') = (consumed_at IS NOT NULL)),
+  CONSTRAINT site_domain_attempts_cancelled_time CHECK ((attempt_status = 'cancelled') = (cancelled_at IS NOT NULL)),
+  CONSTRAINT site_domain_attempts_expiry_after_create CHECK (expires_at > created_at),
+  CONSTRAINT site_domain_attempts_starter_assignment CHECK ((started_by_kind = 'human') = (started_assignment_id IS NOT NULL)),
+  CONSTRAINT site_domain_attempts_checker_assignment CHECK (
+    (last_checked_by_kind IS NULL AND last_checked_assignment_id IS NULL)
+    OR (last_checked_by_kind = 'human' AND last_checked_assignment_id IS NOT NULL)
+    OR (last_checked_by_kind = 'operator' AND last_checked_assignment_id IS NULL)
+  ),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, site_id) REFERENCES public.sites(tenant_id, id) ON DELETE RESTRICT
+);
+
+CREATE UNIQUE INDEX site_domain_attempts_one_pending_per_tenant_host
+  ON public.site_domain_verification_attempts (tenant_id, environment, host)
+  WHERE attempt_status = 'pending';
+
+CREATE INDEX site_domain_attempts_tenant_created_idx
+  ON public.site_domain_verification_attempts (tenant_id, created_at DESC);
+
+ALTER TABLE public.site_domains
+  ADD CONSTRAINT site_domains_tenant_host_generation_key UNIQUE (tenant_id, host, generation),
+  ADD COLUMN claim_attempt_id uuid;
+
+ALTER TABLE public.site_domains
+  ADD CONSTRAINT site_domains_claim_attempt_fk
+  FOREIGN KEY (tenant_id, claim_attempt_id)
+  REFERENCES public.site_domain_verification_attempts (tenant_id, id)
+  ON DELETE RESTRICT;
+
+CREATE UNIQUE INDEX site_domains_claim_attempt_unique
+  ON public.site_domains (claim_attempt_id)
+  WHERE claim_attempt_id IS NOT NULL;
+
+CREATE TABLE public.site_domain_proof_evidence (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  host text COLLATE "C" NOT NULL,
+  generation bigint NOT NULL,
+  proof_step text NOT NULL CHECK (proof_step IN ('control', 'attachment', 'routing', 'https', 'sign_in_ready', 'activation')),
+  observed_at timestamptz NOT NULL,
+  observed_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  evidence jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (pg_catalog.jsonb_typeof(evidence) = 'object'),
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  FOREIGN KEY (tenant_id, host, generation)
+    REFERENCES public.site_domains (tenant_id, host, generation)
+    ON DELETE RESTRICT
+);
+
+CREATE INDEX site_domain_proof_evidence_tenant_host_gen_idx
+  ON public.site_domain_proof_evidence (tenant_id, host, generation, observed_at DESC);
+
+CREATE TABLE private.reserved_domain_hosts (
+  host text COLLATE "C" PRIMARY KEY CHECK (
+    octet_length(host) <= 253 AND
+    host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+  ),
+  reason text NOT NULL CHECK (pg_catalog.btrim(reason) <> ''),
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
+);
+ALTER TABLE private.reserved_domain_hosts OWNER TO postgres;
+ALTER TABLE private.reserved_domain_hosts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.reserved_domain_hosts FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.reserved_domain_hosts
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+ALTER TABLE public.site_domain_verification_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_domain_verification_attempts FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.site_domain_proof_evidence ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_domain_proof_evidence FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.site_domain_verification_attempts, public.site_domain_proof_evidence
+  FROM PUBLIC, anon, authenticated, service_role;
+
+GRANT SELECT ON public.site_domain_verification_attempts, public.site_domain_proof_evidence TO tenant_guard;
+GRANT SELECT (id, tenant_id) ON public.site_domain_verification_attempts TO service_role;
+GRANT INSERT (
+  tenant_id, environment, host, site_id, surfaces, expected_project,
+  challenge_record_name, challenge_token, challenge_sha256, attempt_status,
+  started_by_kind, started_by, started_assignment_id,
+  last_checked_by_kind, last_checked_by, last_checked_assignment_id, last_checked_at,
+  expires_at
+) ON public.site_domain_verification_attempts TO tenant_guard;
+GRANT UPDATE (
+  attempt_status, challenge_token,
+  last_checked_by_kind, last_checked_by, last_checked_assignment_id, last_checked_at,
+  consumed_at, cancelled_at, updated_at
+) ON public.site_domain_verification_attempts TO tenant_guard;
+
+CREATE POLICY tenant_guard_isolation ON public.site_domain_verification_attempts
+  FOR ALL TO tenant_guard
+  USING (tenant_id = tenant_guard.current_tenant_id())
+  WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
+
+CREATE POLICY tenant_guard_isolation ON public.site_domain_proof_evidence
+  FOR ALL TO tenant_guard
+  USING (tenant_id = tenant_guard.current_tenant_id())
+  WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
+
+INSERT INTO public.field_policies (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT fields.record_type, key, surface,
+       surface = 'mission_control',
+       false, false, fields.category::public.field_sensitivity_category
+FROM (VALUES
+  ('site_domains', 'internal', ARRAY['claim_attempt_id']),
+  ('site_domain_verification_attempts', 'internal', ARRAY[
+    'id', 'tenant_id', 'environment', 'host', 'expected_project', 'attempt_status',
+    'started_by_kind', 'started_by', 'started_assignment_id',
+    'last_checked_by_kind', 'last_checked_by', 'last_checked_assignment_id', 'last_checked_at',
+    'expires_at', 'created_at', 'updated_at'
+  ]),
+  ('site_domain_verification_attempts', 'public', ARRAY['site_id', 'surfaces']),
+  ('site_domain_verification_attempts', 'security', ARRAY[
+    'challenge_record_name', 'challenge_token', 'challenge_sha256', 'consumed_at', 'cancelled_at'
+  ]),
+  ('site_domain_proof_evidence', 'internal', ARRAY['id', 'tenant_id', 'host', 'proof_step', 'created_at']),
+  ('site_domain_proof_evidence', 'public', ARRAY['generation']),
+  ('site_domain_proof_evidence', 'security', ARRAY['observed_at', 'observed_by', 'evidence'])
+) AS fields(record_type, category, keys)
+CROSS JOIN LATERAL unnest(fields.keys) AS key
+CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surface;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

@@ -84,6 +84,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const result = await db.query(sql);
         await db.query("reset role");
+        await db.query("select set_config('app.current_tenant_id', '', true)");
         if (keep) await db.query("release savepoint n5_call");
         else await db.query("rollback to savepoint n5_call");
         return {
@@ -275,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(claimCancelled.code).toBe("55000");
 
         await db.query(
-          "update public.site_domain_verification_attempts set expires_at = created_at + interval '1 second', created_at = now() - interval '8 days' where id = $1",
+          "update public.site_domain_verification_attempts set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = $1",
           [resB.attempt.id],
         );
         const claimExpired = await runAs(
