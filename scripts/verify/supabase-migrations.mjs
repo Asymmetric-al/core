@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
 import {
+  POSTED_IMMUTABILITY_SCAN_LIMIT,
+  buildPostedImmutabilityProbe,
   formatTenantRlsCatalogSummary,
   runTenantRlsCatalogGate,
 } from "./tenant-rls-catalog.mjs";
@@ -152,5 +154,12 @@ if (!catalogGate.ok) {
   process.exit(1);
 }
 console.log(formatTenantRlsCatalogSummary(catalogGate));
+console.log(POSTED_IMMUTABILITY_SCAN_LIMIT);
+
+runPsql(
+  "verify owner cannot mutate or truncate posted tables in origin or replica mode",
+  ["-v", "ON_ERROR_STOP=1"],
+  buildPostedImmutabilityProbe(),
+);
 
 console.log(`Verified ${migrationFiles.length} forward Supabase migrations.`);

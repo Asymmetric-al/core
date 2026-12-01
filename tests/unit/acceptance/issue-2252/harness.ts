@@ -67,6 +67,8 @@ export const OTHER_COMPOSITE = [
   "donor_activities_donor_same_tenant_fk",
   "missionary_tasks_donor_id_fkey",
   "external_identifiers_donor_same_tenant_fk",
+  "posted_gifts_donor_same_tenant_fk",
+  "gift_receipt_facts_donor_same_tenant_fk",
 ];
 
 /** Spec §2 In 3, verbatim: the read-only operator preflight query. */

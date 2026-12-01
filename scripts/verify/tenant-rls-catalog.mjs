@@ -25,7 +25,7 @@
 // policy (the end state of 20261117034926, widened to views and columns);
 // service_role holds CREATE on no schema of the chain (issue 2841). Run by
 // supabase-migrations.mjs after the census; #516 reuses it. See tenant-guard.md.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -133,6 +133,42 @@ const WRITE_COMMANDS = ["INSERT", "UPDATE", "DELETE"];
  * reviewed pin, and none of them may be published.
  */
 export const PARENT_SCOPED_TABLES = [];
+export const POSTED_IMMUTABLE_TABLES = Object.freeze([
+  "posted_gifts",
+  "posted_gift_lines",
+  "posted_gift_entries",
+  "gift_receipt_facts",
+]);
+export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
+  Object.freeze({
+    table: "contribution_refund_attempts",
+    closedByMigration:
+      "20261130051200_wp8b_2a_review_relink_approve_commands.sql",
+    closedMarkerSql:
+      "to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null",
+  }),
+]);
+export const POSTED_IMMUTABILITY_FUNCTION =
+  "private.refuse_posted_fact_mutation()";
+export const POSTED_IMMUTABILITY_FUNCTION_FILE =
+  "20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql";
+export const POSTED_IMMUTABILITY_FUNCTION_BODY = `BEGIN
+  RAISE EXCEPTION 'posted_fact_immutable'
+    USING ERRCODE = '23514',
+          DETAIL = pg_catalog.format(
+            '%s is refused on immutable table %I.%I.',
+            TG_OP,
+            TG_TABLE_SCHEMA,
+            TG_TABLE_NAME
+          );
+END;`;
+export const POSTED_IMMUTABILITY_SCAN_LIMIT =
+  "Posted immutability limit: what no layer can see is a migration that changes posted rows and leaves the catalog as it found it, by any spelling (dynamic SQL / EXECUTE, or a disable and re-enable around a row change that the static scan misses); checking forward migrations for that is the one thing a migration reviewer must look for.";
+
+const normalizePostedBody = (body) =>
+  String(body ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
@@ -268,6 +304,70 @@ with recursive policy_fn_reach(root_oid, oid) as (
   join pg_proc q on q.oid <> rp.oid
   join pg_namespace qn on qn.oid = q.pronamespace
   where ${CALL_MATCH}
+),
+posted_identities as (
+  select c.oid,
+         n.nspname as schema,
+         c.relname as table_name,
+         case
+           when (n.nspname = 'public' and c.relname = 'posted_gifts')
+             or (
+               exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'source_occurrence_key')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posting_kind')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'receipt_eligibility')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posted_by_mode')
+             )
+             or exists (
+               select 1 from pg_constraint con
+               where con.conrelid = c.oid and con.conname = 'posted_gifts_source_occurrence_unique'
+             )
+             then 'posted_gifts'
+           when (n.nspname = 'public' and c.relname = 'posted_gift_lines')
+             or (
+               exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posted_gift_id')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'line_number')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'is_fee_cover')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'fund_id')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'missionary_id')
+             )
+             or exists (
+               select 1 from pg_constraint con
+               where con.conrelid = c.oid and con.conname = 'posted_gift_lines_gift_line_number_key'
+             )
+             then 'posted_gift_lines'
+           when (n.nspname = 'public' and c.relname = 'posted_gift_entries')
+             or (
+               exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posted_gift_id')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posted_gift_line_id')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'entry_kind')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'amount_delta_cents')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'source_key')
+             )
+             or exists (
+               select 1 from pg_constraint con
+               where con.conrelid = c.oid and con.conname = 'posted_gift_entries_source_unique'
+             )
+             then 'posted_gift_entries'
+           when (n.nspname = 'public' and c.relname = 'gift_receipt_facts')
+             or (
+               exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'posted_gift_id')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'receipt_number')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'facts_version')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'fact_reason')
+               and exists (select 1 from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = 'lines_snapshot')
+             )
+             or exists (
+               select 1 from pg_constraint con
+               where con.conrelid = c.oid and con.conname = 'gift_receipt_facts_gift_version_key'
+             )
+             then 'gift_receipt_facts'
+         end as canonical
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+   where c.relkind in ('r', 'p')
+     and c.relpersistence <> 't'
+     and n.nspname not in ('pg_catalog', 'information_schema')
+     and n.nspname not like 'pg_%'
 )
 select jsonb_build_object(
   'tenant_keys', coalesce((select jsonb_agg(jsonb_build_object('table', n.nspname || '.' || r.relname, 'keyed', exists (
@@ -475,7 +575,119 @@ select jsonb_build_object(
       'body', (f.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(f.oid), '')))
       order by f.oid::regprocedure::text)
     from pg_proc f
-    where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb)
+    where f.oid in (select distinct oid from policy_fn_reach)), '[]'::jsonb),
+  'retired_rls_exceptions_open', coalesce((
+    select jsonb_agg(r.table_name order by r.table_name)
+    from (values
+      ${RETIRED_RLS_EXCEPTIONS.map((e) => `('${e.table}', ${e.closedMarkerSql})`).join(",\n      ")}
+    ) as r(table_name, is_closed)
+    where not r.is_closed), '[]'::jsonb),
+  'posted_tables', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'canonical', pi.canonical,
+      'schema', pi.schema,
+      'table', pi.table_name,
+      'oid', pi.oid::bigint)
+      order by pi.canonical, pi.schema, pi.table_name)
+    from posted_identities pi
+    where pi.canonical is not null), '[]'::jsonb),
+  'posted_immutability_expected', coalesce((
+    select jsonb_agg(t.name order by t.ord)
+    from (values
+      (1, 'posted_gifts'),
+      (2, 'posted_gift_lines'),
+      (3, 'posted_gift_entries'),
+      (4, 'gift_receipt_facts')
+    ) as t(ord, name)
+    where (
+      t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
+      and (
+        to_regprocedure('private.refuse_posted_fact_mutation()') is not null
+        or to_regprocedure('private.posted_gifts_insert_guard()') is not null
+        or to_regprocedure('private.posted_gift_lines_balance_check()') is not null
+        or to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null
+        or exists (select 1 from posted_identities pi where pi.canonical is not null)
+      )
+    ) or (
+      t.name = 'gift_receipt_facts'
+      and (
+        to_regclass('public.legal_entity_receipt_sequences') is not null
+        or to_regprocedure('private.gift_receipt_facts_insert_guard()') is not null
+        or to_regprocedure('public.set_legal_entity_tax_id(uuid,uuid,text,text)') is not null
+        or to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null
+        or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
+      )
+    )), '[]'::jsonb),
+  'posted_triggers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'table', pi.table_name,
+      'table_schema', pi.schema,
+      'table_oid', pi.oid::bigint,
+      'trigger', t.tgname,
+      'enabled', t.tgenabled::text,
+      'timing', case
+        when (t.tgtype & 2) <> 0 then 'BEFORE'
+        when (t.tgtype & 64) <> 0 then 'INSTEAD OF'
+        else 'AFTER'
+      end,
+      'level', case when (t.tgtype & 1) <> 0 then 'ROW' else 'STATEMENT' end,
+      'events', array_remove(array[
+        case when (t.tgtype & 8) <> 0 then 'DELETE' end,
+        case when (t.tgtype & 4) <> 0 then 'INSERT' end,
+        case when (t.tgtype & 32) <> 0 then 'TRUNCATE' end,
+        case when (t.tgtype & 16) <> 0 then 'UPDATE' end
+      ], null),
+      'columns', coalesce((
+        select array_agg(a.attname::text order by u.ord)
+        from unnest(t.tgattr::int2[]) with ordinality as u(attnum, ord)
+        join pg_attribute a on a.attrelid = pi.oid and a.attnum = u.attnum
+      ), array[]::text[]),
+      'has_when', (t.tgqual is not null),
+      'deferrable', t.tgdeferrable,
+      'definition', pg_get_triggerdef(t.oid),
+      'function', format('%I.%I(%s)', tfn.nspname, tf.proname, pg_get_function_identity_arguments(tf.oid)),
+      'function_owner', pr.rolname,
+      'function_language', pl.lanname,
+      'function_search_path', (select substr(cfg, 13) from unnest(tf.proconfig) cfg where cfg like 'search_path=%' limit 1),
+      'function_body', (tf.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(tf.oid), '')))
+      order by pi.schema, pi.table_name, t.tgname)
+    from pg_trigger t
+    join posted_identities pi on pi.oid = t.tgrelid
+    join pg_proc tf on tf.oid = t.tgfoid
+    join pg_namespace tfn on tfn.oid = tf.pronamespace
+    join pg_roles pr on pr.oid = tf.proowner
+    join pg_language pl on pl.oid = tf.prolang
+    where pi.canonical is not null
+      and not t.tgisinternal), '[]'::jsonb),
+  'posted_mutation_grants', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'table', g.relname,
+      'column', g.attname,
+      'grantee', g.grantee,
+      'privilege', g.privilege)
+      order by g.relname, g.attname nulls first, g.grantee, g.privilege)
+    from (
+      select pi.canonical as relname, null::text as attname,
+             case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee,
+             a.privilege_type as privilege
+        from posted_identities pi
+        join pg_class c on c.oid = pi.oid
+        cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+       where pi.canonical is not null
+         and a.grantee <> c.relowner
+         and a.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+      union all
+      select pi.canonical as relname, att.attname::text,
+             case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end,
+             a.privilege_type
+        from posted_identities pi
+        join pg_class c on c.oid = pi.oid
+        join pg_attribute att on att.attrelid = c.oid and att.attnum > 0 and not att.attisdropped
+        cross join lateral aclexplode(att.attacl) a
+       where pi.canonical is not null
+         and a.grantee <> c.relowner
+         and a.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+    ) g), '[]'::jsonb)
 )::text;`;
 
 /**
@@ -1054,13 +1266,24 @@ export function evaluateTenantRlsCatalog(
       edge.table,
       `${edge.constraint} must restrict tenant deletion`,
     );
+  const retiredKnown = new Set(RETIRED_RLS_EXCEPTIONS.map((e) => e.table));
+  const retiredOpen = new Set(
+    (snapshot.retired_rls_exceptions_open ?? []).filter((name) =>
+      retiredKnown.has(name),
+    ),
+  );
   const tenant = snapshot.tables.filter((t) => t.tenant);
   for (const t of tenant) {
     if (!t.rls)
       fail("RLS_DISABLED", t.table, "row level security is not enabled");
     if (!t.force)
       fail("FORCE_MISSING", t.table, "row level security is not forced");
-    if (Number(t.policies) === 0 && usable && !listed.has(t.table))
+    if (
+      Number(t.policies) === 0 &&
+      usable &&
+      !listed.has(t.table) &&
+      !retiredOpen.has(t.table)
+    )
       fail(
         "NO_POLICY_UNLISTED",
         t.table,
@@ -1700,6 +1923,180 @@ export function evaluateTenantRlsCatalog(
           : "a table that reaches its tenant through a parent is in a publication: a subscription would need a read policy that ignores the active tenant (plan 5.2; council R3)",
       );
 
+  const postedTablesList = Array.isArray(snapshot.posted_tables)
+    ? snapshot.posted_tables
+    : POSTED_IMMUTABLE_TABLES.filter((name) => tables.has(name)).map(
+        (name) => ({
+          canonical: name,
+          schema: "public",
+          table: name,
+          oid: null,
+        }),
+      );
+  const postedTablesByCanonical = new Map();
+  for (const pt of postedTablesList) {
+    const list = postedTablesByCanonical.get(pt.canonical) ?? [];
+    list.push(pt);
+    postedTablesByCanonical.set(pt.canonical, list);
+  }
+  const expectedPostedTables = new Set(
+    Array.isArray(snapshot.posted_immutability_expected)
+      ? snapshot.posted_immutability_expected
+      : POSTED_IMMUTABLE_TABLES.filter((name) => tables.has(name)),
+  );
+  for (const pt of postedTablesList) {
+    if (POSTED_IMMUTABLE_TABLES.includes(pt.canonical)) {
+      expectedPostedTables.add(pt.canonical);
+    }
+  }
+  const postedTriggers = snapshot.posted_triggers ?? [];
+  const pinnedBody = normalizePostedBody(POSTED_IMMUTABILITY_FUNCTION_BODY);
+  const triggerFunctionOk = (tr) =>
+    tr.function === POSTED_IMMUTABILITY_FUNCTION &&
+    tr.function_owner === "postgres" &&
+    tr.function_language === "plpgsql" &&
+    tr.function_search_path === '""' &&
+    normalizePostedBody(tr.function_body) === pinnedBody;
+  const normalizedEvents = (tr) => {
+    if (Array.isArray(tr.events)) {
+      return [...tr.events].map((e) => String(e).toUpperCase()).sort();
+    }
+    const def = String(tr.definition ?? "");
+    const out = [];
+    if (/\bDELETE\b/i.test(def)) out.push("DELETE");
+    if (/\bINSERT\b/i.test(def)) out.push("INSERT");
+    if (/\bTRUNCATE\b/i.test(def)) out.push("TRUNCATE");
+    if (/\bUPDATE\b/i.test(def)) out.push("UPDATE");
+    return out.sort();
+  };
+  const triggerColumns = (tr) =>
+    Array.isArray(tr.columns) ? tr.columns.map(String) : [];
+  const triggerHasWhen = (tr) =>
+    typeof tr.has_when === "boolean"
+      ? tr.has_when
+      : /\bWHEN\s*\(/i.test(String(tr.definition ?? ""));
+  const triggerTiming = (tr) =>
+    typeof tr.timing === "string"
+      ? tr.timing.toUpperCase()
+      : /\bBEFORE\b/i.test(String(tr.definition ?? ""))
+        ? "BEFORE"
+        : /\bINSTEAD\s+OF\b/i.test(String(tr.definition ?? ""))
+          ? "INSTEAD OF"
+          : "AFTER";
+  const triggerLevel = (tr) =>
+    typeof tr.level === "string"
+      ? tr.level.toUpperCase()
+      : /\bFOR\s+EACH\s+ROW\b/i.test(String(tr.definition ?? ""))
+        ? "ROW"
+        : "STATEMENT";
+  const triggerDeferrable = (tr) => Boolean(tr.deferrable);
+  const exactMutateShape = (tr) => {
+    const ev = normalizedEvents(tr);
+    return (
+      triggerTiming(tr) === "BEFORE" &&
+      triggerLevel(tr) === "ROW" &&
+      ev.length === 2 &&
+      ev[0] === "DELETE" &&
+      ev[1] === "UPDATE" &&
+      triggerColumns(tr).length === 0 &&
+      !triggerHasWhen(tr) &&
+      !triggerDeferrable(tr) &&
+      !/\bUPDATE\s+OF\b/i.test(String(tr.definition ?? "")) &&
+      !/\bWHEN\s*\(/i.test(String(tr.definition ?? ""))
+    );
+  };
+  const exactTruncateShape = (tr) => {
+    const ev = normalizedEvents(tr);
+    return (
+      triggerTiming(tr) === "BEFORE" &&
+      triggerLevel(tr) === "STATEMENT" &&
+      ev.length === 1 &&
+      ev[0] === "TRUNCATE" &&
+      triggerColumns(tr).length === 0 &&
+      !triggerHasWhen(tr) &&
+      !triggerDeferrable(tr) &&
+      !/\bWHEN\s*\(/i.test(String(tr.definition ?? ""))
+    );
+  };
+  for (const name of POSTED_IMMUTABLE_TABLES) {
+    if (!expectedPostedTables.has(name)) continue;
+    const matchedEntries = postedTablesByCanonical.get(name) ?? [];
+    for (const entry of matchedEntries) {
+      if (entry.schema !== "public" || entry.table !== name) {
+        fail(
+          "POSTED_IMMUTABILITY_TABLE_MOVED",
+          name,
+          `posted immutable table ${name} was renamed or moved to ${entry.schema}.${entry.table}`,
+        );
+      }
+    }
+    const canonicalEntry = matchedEntries.find(
+      (entry) => entry.schema === "public" && entry.table === name,
+    );
+    if (!canonicalEntry || !tables.has(name)) {
+      fail(
+        "POSTED_IMMUTABILITY_TABLE_MISSING",
+        name,
+        `posted immutable table public.${name} is missing`,
+      );
+      continue;
+    }
+    const list = postedTriggers.filter((t) =>
+      canonicalEntry.oid != null && t.table_oid != null
+        ? t.table_oid === canonicalEntry.oid
+        : t.table === name && (t.table_schema ?? "public") === "public",
+    );
+    const mutate =
+      list.find((t) => t.trigger === `${name}_no_mutate`) ??
+      list.find((t) => {
+        const ev = normalizedEvents(t);
+        return (
+          (ev.includes("UPDATE") || ev.includes("DELETE")) &&
+          !ev.includes("TRUNCATE")
+        );
+      });
+    const trunc =
+      list.find((t) => t.trigger === `${name}_no_truncate`) ??
+      list.find((t) => normalizedEvents(t).includes("TRUNCATE"));
+    if (!mutate || !trunc) {
+      fail(
+        "POSTED_IMMUTABILITY_TRIGGER_MISSING",
+        name,
+        "posted immutable table must have BEFORE UPDATE OR DELETE FOR EACH ROW and BEFORE TRUNCATE FOR EACH STATEMENT triggers enabled ALWAYS",
+      );
+      continue;
+    }
+    if (!exactMutateShape(mutate) || !exactTruncateShape(trunc)) {
+      fail(
+        "POSTED_IMMUTABILITY_TRIGGER_NARROWED",
+        name,
+        `posted immutable table triggers must match the exact pinned shape (BEFORE UPDATE OR DELETE FOR EACH ROW and BEFORE TRUNCATE FOR EACH STATEMENT, no column list, no WHEN clause, non-deferrable)`,
+      );
+    }
+    if (mutate.enabled !== "A" || trunc.enabled !== "A") {
+      fail(
+        "POSTED_IMMUTABILITY_TRIGGER_NOT_ALWAYS",
+        name,
+        "posted immutable table triggers must have tgenabled = 'A' (ENABLE ALWAYS)",
+      );
+    }
+    if (!triggerFunctionOk(mutate) || !triggerFunctionOk(trunc)) {
+      fail(
+        "POSTED_IMMUTABILITY_FUNCTION_CHANGED",
+        name,
+        `posted immutable table triggers must call ${POSTED_IMMUTABILITY_FUNCTION} owned by postgres with empty search_path and the pinned refusal body`,
+      );
+    }
+  }
+  for (const g of snapshot.posted_mutation_grants ?? []) {
+    const on = g.column ? ` on column ${g.column}` : "";
+    fail(
+      "POSTED_MUTATION_GRANT",
+      g.table,
+      `${g.grantee} holds ${g.privilege}${on}: posted immutable tables grant no UPDATE, DELETE or TRUNCATE`,
+    );
+  }
+
   const counts = {
     tenantPolicies,
     policyExceptions: policyExceptions.listed.size,
@@ -1753,6 +2150,11 @@ function assertSnapshotShape(snapshot) {
     "every_policy",
     "policy_functions",
     "anchor_functions",
+    "retired_rls_exceptions_open",
+    "posted_tables",
+    "posted_immutability_expected",
+    "posted_triggers",
+    "posted_mutation_grants",
   ];
   if (!lists.every((k) => Array.isArray(snapshot?.[k])))
     throw new Error(
@@ -1831,6 +2233,483 @@ function assertSnapshotShape(snapshot) {
   for (const f of snapshot.policy_functions)
     if (![f?.function, f?.body].every(isText))
       throw incomplete("function a policy calls", f);
+  if (!snapshot.retired_rls_exceptions_open.every(isText))
+    throw incomplete("retired RLS exception", {
+      relation: "retired_rls_exceptions_open",
+    });
+  for (const pt of snapshot.posted_tables)
+    if (
+      ![pt?.canonical, pt?.schema, pt?.table].every(isText) ||
+      typeof pt?.oid !== "number"
+    )
+      throw incomplete("posted table", { relation: pt?.canonical });
+  if (!snapshot.posted_immutability_expected.every(isText))
+    throw incomplete("posted expected table", {
+      relation: "posted_immutability_expected",
+    });
+  for (const t of snapshot.posted_triggers)
+    if (
+      ![
+        t?.table,
+        t?.table_schema,
+        t?.trigger,
+        t?.enabled,
+        t?.timing,
+        t?.level,
+        t?.definition,
+        t?.function,
+        t?.function_owner,
+        t?.function_language,
+        t?.function_body,
+      ].every(isText) ||
+      typeof t?.table_oid !== "number" ||
+      !Array.isArray(t?.events) ||
+      !t.events.every(isText) ||
+      !Array.isArray(t?.columns) ||
+      !t.columns.every(isText) ||
+      !isBool(t?.has_when) ||
+      !isBool(t?.deferrable) ||
+      !textOrNull(t?.function_search_path)
+    )
+      throw incomplete("posted trigger", { relation: t?.table });
+  for (const g of snapshot.posted_mutation_grants)
+    if (
+      ![g?.table, g?.grantee, g?.privilege].every(isText) ||
+      !(g.column === null || isText(g.column))
+    )
+      throw incomplete("posted mutation grant", { relation: g?.table });
+}
+
+const POSTED_TABLE_PATTERN = POSTED_IMMUTABLE_TABLES.join("|");
+const ALTER_POSTED_TABLE_RE = new RegExp(
+  `\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
+  "i",
+);
+const ALTER_DISABLES_TRIGGER_RE =
+  /\b(?:DISABLE\s+TRIGGER|ENABLE\s+(?:REPLICA\s+)?TRIGGER)\b/i;
+const ALTER_REWRITES_COLUMN_TYPE_RE =
+  /\bALTER\s+(?:COLUMN\s+)?(?:"[^"]+"|[a-z_][a-z0-9_$]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i;
+const ALTER_STRUCTURAL_EVASION_RE =
+  /\b(?:RENAME\b|SET\s+SCHEMA\b)|(?:^|,)\s*DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?(?!(?:CONSTRAINT|DEFAULT|NOT\s+NULL|EXPRESSION|IDENTITY)\b)(?:"[^"]+"|[a-z_][a-z0-9_$]*)/i;
+const DROP_TABLE_STMT_RE = /^\s*DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+)$/i;
+const POSTED_TABLE_REF_RE = new RegExp(
+  `(?:^|[\\s,(])(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?(?=$|[\\s,);])`,
+  "i",
+);
+const DROP_POSTED_TRIGGER_RE = new RegExp(
+  `\\bDROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?[\\s\\S]+?\\bON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
+  "i",
+);
+const REPLACE_POSTED_TRIGGER_RE = new RegExp(
+  `\\bCREATE\\s+OR\\s+REPLACE\\s+TRIGGER\\b[\\s\\S]+?\\bON\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${POSTED_TABLE_PATTERN})"?\\b`,
+  "i",
+);
+const REFUSE_POSTED_FN_MUTATION_RE =
+  /\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:"?private"?\s*\.\s*)?"?refuse_posted_fact_mutation"?\b/i;
+const REPLICATION_ROLE_RE =
+  /\b(?:SET\s+(?:LOCAL\s+|SESSION\s+)?"?session_replication_role"?\b|set_config\s*\(\s*'session_replication_role')/i;
+
+function decodeUnicodeEscapeBody(raw, escapeChar) {
+  let out = "";
+  for (let i = 0; i < raw.length;) {
+    if (raw[i] === escapeChar) {
+      if (raw[i + 1] === escapeChar) {
+        out += escapeChar;
+        i += 2;
+        continue;
+      }
+      if (
+        raw[i + 1] === "+" &&
+        /^[0-9a-fA-F]{6}$/.test(raw.slice(i + 2, i + 8))
+      ) {
+        out += String.fromCodePoint(parseInt(raw.slice(i + 2, i + 8), 16));
+        i += 8;
+        continue;
+      }
+      if (/^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) {
+        out += String.fromCharCode(parseInt(raw.slice(i + 1, i + 5), 16));
+        i += 5;
+        continue;
+      }
+    }
+    out += raw[i];
+    i += 1;
+  }
+  return out;
+}
+
+function decodeUnicodeSql(sql) {
+  const IDENT = /[A-Za-z0-9_$]/;
+  const DOLLAR = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/y;
+  let out = "";
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    DOLLAR.lastIndex = i;
+    const dollar =
+      ch === "$" && !IDENT.test(sql[i - 1] ?? "") ? DOLLAR.exec(sql) : null;
+    if (dollar) {
+      const close = sql.indexOf(dollar[0], i + dollar[0].length);
+      const end = close < 0 ? sql.length : close + dollar[0].length;
+      out += sql.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (
+      (ch === "u" || ch === "U") &&
+      sql[i + 1] === "&" &&
+      (sql[i + 2] === '"' || sql[i + 2] === "'") &&
+      !IDENT.test(sql[i - 1] ?? "")
+    ) {
+      const q = sql[i + 2];
+      let j = i + 3;
+      let raw = "";
+      while (j < sql.length) {
+        if (sql[j] === q && sql[j + 1] === q) {
+          raw += q;
+          j += 2;
+        } else if (sql[j] === q) {
+          j += 1;
+          break;
+        } else {
+          raw += sql[j];
+          j += 1;
+        }
+      }
+      let escapeChar = "\\";
+      const uescapeMatch = /^\s*UESCAPE\s*'([^'])'/i.exec(sql.slice(j));
+      if (uescapeMatch) {
+        escapeChar = uescapeMatch[1];
+        j += uescapeMatch[0].length;
+      }
+      const decoded = decodeUnicodeEscapeBody(raw, escapeChar);
+      out += `${q}${decoded.replaceAll(q, q + q)}${q}`;
+      i = j;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const escapes =
+        ch === "'" &&
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !IDENT.test(sql[i - 2] ?? "");
+      let j = i + 1;
+      while (j < sql.length) {
+        if (escapes && sql[j] === "\\") j += 2;
+        else if (sql[j] === ch && sql[j + 1] === ch) j += 2;
+        else if (sql[j] === ch) {
+          j += 1;
+          break;
+        } else j += 1;
+      }
+      out += sql.slice(i, j);
+      i = j;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function splitSqlStatements(sql) {
+  const IDENT = /[A-Za-z0-9_$]/;
+  const statements = [];
+  let start = 0;
+  let i = 0;
+  let quote = null;
+  let backslashEscapes = false;
+  let dollarTag = null;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (dollarTag) {
+      if (sql.startsWith(dollarTag, i)) {
+        i += dollarTag.length;
+        dollarTag = null;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (backslashEscapes && ch === "\\") {
+        i += 2;
+      } else if (ch === quote) {
+        if (sql[i + 1] === quote) {
+          i += 2;
+        } else {
+          quote = null;
+          backslashEscapes = false;
+          i += 1;
+        }
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      backslashEscapes =
+        ch === "'" &&
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !IDENT.test(sql[i - 2] ?? "");
+      i += 1;
+      continue;
+    }
+    if (ch === "$" && !IDENT.test(sql[i - 1] ?? "")) {
+      const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+      if (m) {
+        dollarTag = m[0];
+        i += dollarTag.length;
+        continue;
+      }
+    }
+    if (ch === ";") {
+      const part = sql.slice(start, i).trim();
+      if (part) statements.push(part);
+      start = i + 1;
+    }
+    i += 1;
+  }
+  const tail = sql.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+export function evaluatePostedMigrationSources(files) {
+  const failures = [];
+  for (const { file, sql } of files ?? []) {
+    const decoded = decodeUnicodeSql(stripComments(String(sql ?? "")));
+    const statements = splitSqlStatements(decoded);
+    let disablesTrigger = false;
+    let rewritesTable = false;
+    let altersStructure = false;
+    let redefinesFn = false;
+    let setsReplicationRole = REPLICATION_ROLE_RE.test(decoded);
+
+    for (const stmt of statements) {
+      const blanked = stripComments(stmt, { blankStrings: true });
+      const alterMatch = ALTER_POSTED_TABLE_RE.exec(blanked);
+      if (alterMatch) {
+        const rest = blanked.slice(alterMatch.index + alterMatch[0].length);
+        if (ALTER_DISABLES_TRIGGER_RE.test(rest)) disablesTrigger = true;
+        if (ALTER_REWRITES_COLUMN_TYPE_RE.test(rest)) rewritesTable = true;
+        if (ALTER_STRUCTURAL_EVASION_RE.test(rest)) altersStructure = true;
+      }
+      const dropTableMatch = DROP_TABLE_STMT_RE.exec(blanked);
+      if (dropTableMatch && POSTED_TABLE_REF_RE.test(dropTableMatch[1])) {
+        altersStructure = true;
+      }
+      if (
+        DROP_POSTED_TRIGGER_RE.test(blanked) ||
+        REPLACE_POSTED_TRIGGER_RE.test(blanked)
+      ) {
+        disablesTrigger = true;
+      }
+      if (
+        file !== POSTED_IMMUTABILITY_FUNCTION_FILE &&
+        REFUSE_POSTED_FN_MUTATION_RE.test(blanked)
+      ) {
+        redefinesFn = true;
+      }
+    }
+
+    if (disablesTrigger) {
+      failures.push({
+        code: "MIGRATION_DISABLES_POSTED_IMMUTABILITY",
+        table: file,
+        detail: `migration ${file} disables, downgrades, replaces or drops an immutability trigger on a posted table. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (rewritesTable) {
+      failures.push({
+        code: "MIGRATION_REWRITES_POSTED_TABLE",
+        table: file,
+        detail: `migration ${file} rewrites a posted table via ALTER COLUMN ... TYPE, which bypasses row triggers. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (altersStructure) {
+      failures.push({
+        code: "MIGRATION_ALTERS_POSTED_TABLE_STRUCTURE",
+        table: file,
+        detail: `migration ${file} runs DROP TABLE, RENAME, SET SCHEMA or DROP COLUMN on a posted immutable table. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (redefinesFn) {
+      failures.push({
+        code: "MIGRATION_REDEFINES_POSTED_IMMUTABILITY_FUNCTION",
+        table: file,
+        detail: `migration ${file} creates, alters or drops ${POSTED_IMMUTABILITY_FUNCTION} outside ${POSTED_IMMUTABILITY_FUNCTION_FILE}. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+    if (setsReplicationRole) {
+      failures.push({
+        code: "MIGRATION_SETS_REPLICATION_ROLE",
+        table: file,
+        detail: `migration ${file} sets session_replication_role. ${POSTED_IMMUTABILITY_SCAN_LIMIT}`,
+      });
+    }
+  }
+  return failures;
+}
+
+export function buildPostedImmutabilityProbe() {
+  return `BEGIN;
+DO $probe$
+DECLARE
+  v_tenant_id UUID;
+  v_entity_id UUID;
+  v_fund_id UUID;
+  v_donor_id UUID;
+  v_gift_id UUID;
+  v_line_id UUID;
+  v_entry_id UUID;
+  v_fact_id UUID;
+  v_mode TEXT;
+  v_tbl TEXT;
+  v_row_id UUID;
+  v_col TEXT;
+  v_col_count INTEGER;
+  v_refused BOOLEAN;
+  v_msg TEXT;
+BEGIN
+  SET CONSTRAINTS ALL DEFERRED;
+
+  INSERT INTO public.tenants (name, slug)
+  VALUES ('Posted Immutability Probe', 'posted-immutability-probe-' || pg_catalog.gen_random_uuid()::TEXT)
+  RETURNING id INTO v_tenant_id;
+
+  INSERT INTO public.legal_entities (tenant_id, name, legal_name, country_code, currency, tax_id)
+  VALUES (v_tenant_id, 'Probe Entity', 'Probe Legal Entity', 'US', 'usd', '12-3456789')
+  RETURNING id INTO v_entity_id;
+
+  INSERT INTO public.funds (tenant_id, legal_entity_id, name)
+  VALUES (v_tenant_id, v_entity_id, 'Probe Fund')
+  RETURNING id INTO v_fund_id;
+
+  INSERT INTO public.donors (tenant_id, party_id, name)
+  VALUES (
+    v_tenant_id,
+    public.donor_party_for_insert(v_tenant_id, NULL, 'Probe Donor', NULL),
+    'Probe Donor'
+  )
+  RETURNING id INTO v_donor_id;
+
+  INSERT INTO public.posted_gifts (
+    tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+    amount, currency, gift_date, receipt_eligibility, posted_by_mode
+  )
+  VALUES (
+    v_tenant_id, 'immutability_probe:' || v_tenant_id::TEXT, 'manual', v_donor_id, v_entity_id,
+    100, 'usd', CURRENT_DATE, 'eligible', 'human'
+  )
+  RETURNING id INTO v_gift_id;
+
+  INSERT INTO public.posted_gift_lines (
+    tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount
+  )
+  VALUES (v_tenant_id, v_gift_id, v_entity_id, 'usd', 1, v_fund_id, false, 100)
+  RETURNING id INTO v_line_id;
+
+  INSERT INTO public.posted_gift_entries (
+    tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+    entry_kind, amount_delta_cents, source_key
+  )
+  VALUES (
+    v_tenant_id, v_gift_id, v_line_id, v_entity_id, 'usd',
+    'correction_delta', 50, 'probe:' || v_tenant_id::TEXT
+  )
+  RETURNING id INTO v_entry_id;
+
+  INSERT INTO public.gift_receipt_facts (
+    tenant_id, posted_gift_id, legal_entity_id, donor_id,
+    receipt_number, facts_version, fact_reason,
+    donor_legal_name, issuer_legal_name, issuer_country_code, issuer_tax_id,
+    currency, gift_date, total_amount_cents, tax_deductible_amount_cents, lines_snapshot
+  )
+  VALUES (
+    v_tenant_id, v_gift_id, v_entity_id, v_donor_id,
+    1, 1, 'initial',
+    'Probe Donor', 'Probe Legal Entity', 'US', '12-3456789',
+    'usd', CURRENT_DATE, 100, 100, '[{"line_number":1,"amount":100}]'::jsonb
+  )
+  RETURNING id INTO v_fact_id;
+
+  SET CONSTRAINTS ALL IMMEDIATE;
+
+  FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
+    PERFORM pg_catalog.set_config('session_replication_role', v_mode, true);
+
+    FOR v_tbl, v_row_id IN
+      SELECT t.tbl, t.row_id
+        FROM (VALUES
+          ('posted_gifts', v_gift_id),
+          ('posted_gift_lines', v_line_id),
+          ('posted_gift_entries', v_entry_id),
+          ('gift_receipt_facts', v_fact_id)
+        ) AS t(tbl, row_id)
+    LOOP
+      v_col_count := 0;
+      FOR v_col IN
+        SELECT a.attname
+          FROM pg_catalog.pg_attribute AS a
+         WHERE a.attrelid = pg_catalog.format('public.%I', v_tbl)::regclass
+           AND a.attnum > 0
+           AND NOT a.attisdropped
+           AND a.attgenerated = ''
+         ORDER BY a.attnum
+      LOOP
+        v_col_count := v_col_count + 1;
+        v_refused := false;
+        BEGIN
+          EXECUTE pg_catalog.format(
+            'UPDATE public.%I SET %I = %I WHERE id = $1',
+            v_tbl,
+            v_col,
+            v_col
+          ) USING v_row_id;
+        EXCEPTION WHEN check_violation THEN
+          v_msg := SQLERRM;
+          v_refused := (v_msg = 'posted_fact_immutable');
+        END;
+        IF NOT v_refused THEN
+          RAISE EXCEPTION 'owner UPDATE on public.%.% was not refused in % mode', v_tbl, v_col, v_mode;
+        END IF;
+      END LOOP;
+
+      IF v_col_count = 0 THEN
+        RAISE EXCEPTION 'posted immutability probe found zero columns on public.%', v_tbl;
+      END IF;
+
+      v_refused := false;
+      BEGIN
+        EXECUTE pg_catalog.format('DELETE FROM public.%I WHERE id = $1', v_tbl)
+          USING v_row_id;
+      EXCEPTION WHEN check_violation THEN
+        v_msg := SQLERRM;
+        v_refused := (v_msg = 'posted_fact_immutable');
+      END;
+      IF NOT v_refused THEN
+        RAISE EXCEPTION 'owner DELETE on public.% was not refused in % mode', v_tbl, v_mode;
+      END IF;
+
+      v_refused := false;
+      BEGIN
+        EXECUTE pg_catalog.format('TRUNCATE TABLE public.%I CASCADE', v_tbl);
+      EXCEPTION WHEN check_violation THEN
+        v_msg := SQLERRM;
+        v_refused := (v_msg = 'posted_fact_immutable');
+      END;
+      IF NOT v_refused THEN
+        RAISE EXCEPTION 'owner TRUNCATE on public.% was not refused in % mode', v_tbl, v_mode;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('session_replication_role', 'origin', true);
+END
+$probe$;
+ROLLBACK;
+`;
 }
 
 /**
@@ -1862,10 +2741,33 @@ export function runTenantRlsCatalogGate({
     );
   }
   assertSnapshotShape(snapshot);
-  return evaluateTenantRlsCatalog(
+  const result = evaluateTenantRlsCatalog(
     snapshot,
     exceptions,
     anonAllowlist,
     policyExceptions,
   );
+  const migrationsDir = path.join(root, "supabase", "migrations");
+  if (existsSync(migrationsDir)) {
+    const migrationFiles = readdirSync(migrationsDir)
+      .filter((fileName) => /^\d{14}_.+\.sql$/.test(fileName))
+      .sort()
+      .map((file) => ({
+        file,
+        sql: readFileSync(path.join(migrationsDir, file), "utf8"),
+      }));
+    const migrationFailures = evaluatePostedMigrationSources(migrationFiles);
+    if (migrationFailures.length > 0) {
+      result.failures.push(...migrationFailures);
+      result.ok = false;
+    }
+  } else if (result.ok) {
+    result.failures.push({
+      code: "MIGRATIONS_DIR_MISSING",
+      table: "supabase/migrations",
+      detail: `migrations directory missing at ${migrationsDir}`,
+    });
+    result.ok = false;
+  }
+  return result;
 }

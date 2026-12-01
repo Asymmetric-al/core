@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
       }));
 
-  it(`C5/C6: the evaluator passes: 7 spine FKs, 24 FKs into donors = 7 spine + 12 follow-ups + 5 other composite (#2255's 2, AL-2678's 3); ${AL2678_D18}`, () =>
+  it(`C5/C6: the evaluator passes: 7 spine FKs, 26 FKs into donors = 7 spine + 12 follow-ups + 7 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2); ${AL2678_D18}`, () =>
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);
@@ -305,7 +305,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect(into).toEqual(
         [...SPINE.map(([, n]) => n), ...FOLLOW_UPS, ...OTHER_COMPOSITE].sort(),
       );
-      expect(into).toHaveLength(24);
+      expect(into).toHaveLength(26);
       for (const n of OTHER_COMPOSITE) {
         const x = r.find((y) => y.name === n)!;
         expect([x.cols, x.refCols, x.validated], n).toEqual([
