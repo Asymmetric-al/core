@@ -404,4 +404,94 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
+
+  it("R6: equal-timestamp adjustments let at most one correction mail via claim_correction_receipt_snapshot RPC", async () => {
+    const state = freshState(true);
+    const sameTs = "2026-06-01T10:00:00.000000+00:00";
+    const seedClient = makeSessionClient(state, {
+      timestamps: [sameTs, sameTs],
+    });
+
+    await applyContributionCorrection({
+      supabaseAdmin: seedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "defer", deferReason: "Hold first" },
+      },
+      reason: "first equal-ts",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-eq-1",
+    });
+
+    await applyContributionCorrection({
+      supabaseAdmin: seedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 18_000,
+        receiptDelivery: { choice: "defer", deferReason: "Hold second" },
+      },
+      reason: "second equal-ts",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-eq-2",
+    });
+
+    const rpcCalls: string[] = [];
+    const base = stub(state);
+    const trackedClient = {
+      from: (table: string) =>
+        (base as unknown as { from: (t: string) => unknown }).from(table),
+      rpc: (fn: string, args: unknown) => {
+        rpcCalls.push(fn);
+        return (
+          base as unknown as {
+            rpc?: (name: string, params: unknown) => unknown;
+          }
+        ).rpc?.(fn, args);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    const firstReplay = await applyContributionCorrection({
+      supabaseAdmin: trackedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+      reason: "first equal-ts",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-eq-1",
+    });
+
+    const secondReplay = await applyContributionCorrection({
+      supabaseAdmin: trackedClient,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 18_000, receiptDelivery: { choice: "email" } },
+      reason: "second equal-ts",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-eq-2",
+    });
+
+    expect(rpcCalls).toContain("claim_correction_receipt_snapshot");
+    const statuses = [
+      firstReplay.receiptOutcome?.status,
+      secondReplay.receiptOutcome?.status,
+    ].sort();
+    expect(statuses).toEqual(["emailed", "superseded"]);
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(state.snapshots).toHaveLength(1);
+  });
 });

@@ -1381,3 +1381,339 @@ describe.skipIf(!ADMIN_URL)(
     }
   },
 );
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b PR 2b R6: two-session receipt claim concurrency under donations FOR UPDATE (real stack, both orders)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    async function withTwoSessions<T>(
+      fn: (
+        s1: pg.Client,
+        s2: pg.Client,
+        fx: Fixture,
+        donationId: string,
+      ) => Promise<T>,
+    ): Promise<T> {
+      const fx = await seedTwoTenants(db);
+      const donorId = await existingDonor(db, fx.A, {
+        name: "R6 Receipt Donor",
+        email: uniqueEmail("r6-donor"),
+      });
+      const donationId = randomUUID();
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.donations
+           (id, tenant_id, donor_id, fund_id, amount, currency, status, gift_date, intake_format)
+         VALUES ($1, $2, $3, $4, 25000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
+        [donationId, fx.A.tenant, donorId, fx.A.fund],
+      );
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([s1.connect(), s2.connect()]);
+      try {
+        return await fn(s1, s2, fx, donationId);
+      } finally {
+        await Promise.allSettled([
+          s1.query("ROLLBACK").catch(() => undefined),
+          s2.query("ROLLBACK").catch(() => undefined),
+        ]);
+        await Promise.allSettled([s1.end(), s2.end()]);
+        await role(db, null);
+        await db.query(
+          "DELETE FROM public.email_send_logs WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await db.query(
+          "DELETE FROM public.contribution_receipt_snapshots WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await db.query(
+          "DELETE FROM public.contribution_adjustments WHERE tenant_id = $1",
+          [fx.A.tenant],
+        );
+        await db.query("DELETE FROM public.donations WHERE tenant_id = $1", [
+          fx.A.tenant,
+        ]);
+        await removeTwoTenants(db, fx);
+      }
+    }
+
+    type ClaimRow = {
+      outcome: string;
+      snapshot_id: string | null;
+      last_send_status: string | null;
+      is_superseded: boolean;
+    };
+
+    async function beginServiceTx(client: pg.Client) {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE service_role");
+    }
+
+    async function claimInTx(
+      client: pg.Client,
+      tenantId: string,
+      donationId: string,
+      adjustmentId: string,
+      kind: "email" | "pdf",
+      allowResend = true,
+    ): Promise<ClaimRow> {
+      const res = await client.query(
+        `SELECT outcome, snapshot_id, last_send_status, is_superseded
+           FROM public.claim_correction_receipt_snapshot($1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb, $6::boolean, 300000)`,
+        [
+          tenantId,
+          donationId,
+          adjustmentId,
+          kind,
+          JSON.stringify({ version: 1, adjustmentId }),
+          allowResend,
+        ],
+      );
+      return res.rows[0] as ClaimRow;
+    }
+
+    for (const order of ["s1_first", "s2_first"] as const) {
+      it(`ordered adjustments (${order}): older adjustment is superseded and only newer adjustment proceeds`, () =>
+        withTwoSessions(async (s1, s2, fx, donationId) => {
+          const adjOlder = randomUUID();
+          const adjNewer = randomUUID();
+          await db.query(
+            `INSERT INTO public.contribution_adjustments
+               (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at)
+             VALUES
+               ($1, $3, $4, 'amount_correction', 'applied', '{"amount":20000}'::jsonb, 'first', 'contribution_hub', '2026-06-01T10:00:00.000100+00:00'::timestamptz),
+               ($2, $3, $4, 'amount_correction', 'applied', '{"amount":18000}'::jsonb, 'second', 'contribution_hub', '2026-06-01T10:00:00.000200+00:00'::timestamptz)`,
+            [adjOlder, adjNewer, fx.A.tenant, donationId],
+          );
+
+          const [leader, follower, leaderAdj, followerAdj] =
+            order === "s1_first"
+              ? [s1, s2, adjOlder, adjNewer]
+              : [s2, s1, adjNewer, adjOlder];
+          const followerPid = await pidOf(follower);
+
+          await beginServiceTx(leader);
+          const leaderRes = await claimInTx(
+            leader,
+            fx.A.tenant,
+            donationId,
+            leaderAdj,
+            "email",
+          );
+
+          await beginServiceTx(follower);
+          const followerPromise = claimInTx(
+            follower,
+            fx.A.tenant,
+            donationId,
+            followerAdj,
+            "email",
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followerRes = await followerPromise;
+          await follower.query("COMMIT");
+
+          expect(waited).toBe(true);
+          const olderRes = order === "s1_first" ? leaderRes : followerRes;
+          const newerRes = order === "s1_first" ? followerRes : leaderRes;
+          expect(olderRes).toMatchObject({
+            outcome: "superseded",
+            snapshot_id: null,
+          });
+          expect(newerRes.outcome).toBe("proceed");
+          expect(newerRes.snapshot_id).toBeTruthy();
+
+          const snaps = (
+            await db.query(
+              "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
+              [fx.A.tenant, donationId],
+            )
+          ).rows as Array<{ adjustment_id: string }>;
+          expect(snaps).toEqual([{ adjustment_id: adjNewer }]);
+        }));
+
+      it(`equal-timestamp adjustments (${order}): strict (created_at, id) tie-break lets exactly one proceed`, () =>
+        withTwoSessions(async (s1, s2, fx, donationId) => {
+          const [adjLow, adjHigh] = [randomUUID(), randomUUID()].sort() as [
+            string,
+            string,
+          ];
+          await db.query(
+            `INSERT INTO public.contribution_adjustments
+               (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at)
+             VALUES
+               ($1, $3, $4, 'amount_correction', 'applied', '{"amount":20000}'::jsonb, 'tie-low', 'contribution_hub', '2026-06-01T10:00:00.000000+00:00'::timestamptz),
+               ($2, $3, $4, 'amount_correction', 'applied', '{"amount":18000}'::jsonb, 'tie-high', 'contribution_hub', '2026-06-01T10:00:00.000000+00:00'::timestamptz)`,
+            [adjLow, adjHigh, fx.A.tenant, donationId],
+          );
+
+          const [leader, follower, leaderAdj, followerAdj] =
+            order === "s1_first"
+              ? [s1, s2, adjLow, adjHigh]
+              : [s2, s1, adjHigh, adjLow];
+          const followerPid = await pidOf(follower);
+
+          await beginServiceTx(leader);
+          const leaderRes = await claimInTx(
+            leader,
+            fx.A.tenant,
+            donationId,
+            leaderAdj,
+            "email",
+          );
+
+          await beginServiceTx(follower);
+          const followerPromise = claimInTx(
+            follower,
+            fx.A.tenant,
+            donationId,
+            followerAdj,
+            "email",
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followerRes = await followerPromise;
+          await follower.query("COMMIT");
+
+          expect(waited).toBe(true);
+          const lowRes = order === "s1_first" ? leaderRes : followerRes;
+          const highRes = order === "s1_first" ? followerRes : leaderRes;
+          expect(lowRes).toMatchObject({
+            outcome: "superseded",
+            snapshot_id: null,
+          });
+          expect(highRes.outcome).toBe("proceed");
+          expect(highRes.snapshot_id).toBeTruthy();
+
+          const snaps = (
+            await db.query(
+              "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
+              [fx.A.tenant, donationId],
+            )
+          ).rows as Array<{ adjustment_id: string }>;
+          expect(snaps).toEqual([{ adjustment_id: adjHigh }]);
+        }));
+
+      it(`same-adjustment concurrent send (${order}): one proceeds and the competing session sees existing_in_flight`, () =>
+        withTwoSessions(async (s1, s2, fx, donationId) => {
+          const adjId = randomUUID();
+          await db.query(
+            `INSERT INTO public.contribution_adjustments
+               (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+             VALUES
+               ($1, $2, $3, 'amount_correction', 'applied', '{"amount":20000}'::jsonb, 'same-adj', 'contribution_hub')`,
+            [adjId, fx.A.tenant, donationId],
+          );
+
+          const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const followerPid = await pidOf(follower);
+
+          await beginServiceTx(leader);
+          const leaderRes = await claimInTx(
+            leader,
+            fx.A.tenant,
+            donationId,
+            adjId,
+            "email",
+          );
+
+          await beginServiceTx(follower);
+          const followerPromise = claimInTx(
+            follower,
+            fx.A.tenant,
+            donationId,
+            adjId,
+            "email",
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followerRes = await followerPromise;
+          await follower.query("COMMIT");
+
+          expect(waited).toBe(true);
+          expect(leaderRes.outcome).toBe("proceed");
+          expect(followerRes.outcome).toBe("existing_in_flight");
+          expect(followerRes.snapshot_id).toBe(leaderRes.snapshot_id);
+        }));
+
+      it(`same-adjustment concurrent retry after failed send (${order}): exactly one retries and the other sees existing_in_flight`, () =>
+        withTwoSessions(async (s1, s2, fx, donationId) => {
+          const adjId = randomUUID();
+          const snapId = randomUUID();
+          await db.query(
+            `INSERT INTO public.contribution_adjustments
+               (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+             VALUES
+               ($1, $2, $3, 'amount_correction', 'applied', '{"amount":20000}'::jsonb, 'retry-adj', 'contribution_hub')`,
+            [adjId, fx.A.tenant, donationId],
+          );
+          await db.query(
+            `INSERT INTO public.contribution_receipt_snapshots
+               (id, tenant_id, donation_id, adjustment_id, kind, content, created_at)
+             VALUES
+               ($1, $2, $3, $4, 'email', '{"version":1}'::jsonb, now() - interval '10 minutes')`,
+            [snapId, fx.A.tenant, donationId, adjId],
+          );
+          await db.query(
+            `INSERT INTO public.email_send_logs
+               (tenant_id, idempotency_key, correlation_id, status, metadata, requested_at)
+             VALUES
+               ($1, $2, $3, 'failed', jsonb_build_object('receiptSnapshotId', $4::text), now() - interval '9 minutes')`,
+            [fx.A.tenant, `fail-${snapId}`, `corr-${snapId}`, snapId],
+          );
+
+          const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const followerPid = await pidOf(follower);
+
+          await beginServiceTx(leader);
+          const leaderRes = await claimInTx(
+            leader,
+            fx.A.tenant,
+            donationId,
+            adjId,
+            "email",
+            true,
+          );
+
+          await beginServiceTx(follower);
+          const followerPromise = claimInTx(
+            follower,
+            fx.A.tenant,
+            donationId,
+            adjId,
+            "email",
+            true,
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followerRes = await followerPromise;
+          await follower.query("COMMIT");
+
+          expect(waited).toBe(true);
+          expect(leaderRes).toMatchObject({
+            outcome: "proceed",
+            snapshot_id: snapId,
+          });
+          expect(followerRes).toMatchObject({
+            outcome: "existing_in_flight",
+            snapshot_id: snapId,
+          });
+        }));
+    }
+  },
+);
