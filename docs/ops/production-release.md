@@ -37,69 +37,55 @@ plan by avoiding debug loops on the production branch.
 unless the repo is in a release-ready state:
 
 - current branch is `develop` or `production`
-- the remote reads from and pushes to `Asymmetric-al/core` on github.com: the
-  address Git really uses after its own rewriting, by HTTPS, or by SSH only
-  when the SSH client itself says that it connects to github.com
 - working tree is clean
-- no open issue carries the `release-blocker` label (checked at the start,
-  again right before the push, and a third time by the push's hook; see
-  [Release blockers](#release-blockers))
+- no open issue carries the `release-blocker` label (checked before the
+  preflight and again right before the push; see [Release blockers](#release-blockers))
 - deployment discipline verifier passes
-- GitHub's six required checks are green on the exact commit, read early from
-  the own runs of the one open pull request into `production`, with no
-  unfinished, failed or cancelled check of those names from GitHub Actions on
-  the commit (`bun run verify:release-required-checks -- --commit <sha>`;
-  details in [docs/ci.md](../ci.md#production-release-guard))
-- the full local profile passes: the command runs
-  `bun run ci:preflight -- --full` itself, once, with every app compiled
-- the checkout is still at that commit, and clean, when the profile has ended
-- the release commit is already reachable from the fetched `develop` branch,
-  is not what `production` already has, and is a fast-forward of it
-- deployment impact is summarized before the push
-- the push names the commit that was checked, never `HEAD`
+- full local `ci:preflight` passes
+- `HEAD` did not move while those gates ran, and the index and the tracked
+  files are the commit's when they have ended
+- release HEAD is already reachable from the fetched `develop` branch
+- deployment impact is summarized before pushing the commit the gates ran on
+  to `origin/production`, by its name
 
 The command sets an internal release env var so the pre-push hook can tell a
 checked production release apart from an accidental direct push.
 
-**Who runs the gate (AL-2671).** The command does, once, before any push, on
-the commit it then pushes: with the repository's hooks, without them and with
-`HUSKY=0`. Until 2 December 2026 the push it made ran the same profile a
-second time in the pre-push hook, so a release ran it twice.
-
-**What the hook skips, and when.** For the command's own push, and for no
-other, the hook skips that second run. It does so only when the push updates
-`production` and nothing else, carries the release marker and reason, and the
-command's proof holds: a file the command writes after its profile has passed,
-in a fresh directory that only the releaser can enter, which names the commit,
-the time and the process that wrote it. The hook accepts it for exactly the
-commit being pushed, within fifteen minutes, while that process is still
-running, and removes it when it does, so a stale or a copied proof fits no
-other commit and no second push. Then the hook reads the required checks
-again, compares them with the command's first reading, and reads the release
-blockers. In every other case the hook behaves exactly as it did before: an
-ordinary push, a direct push to `production` and the emergency push are
-unchanged.
+**One full profile per release (AL-2671).** The command runs the full local
+profile itself, once, as it always did. Until 2 December 2026 the push it made
+ran the same profile a second time in the pre-push hook. For the command's own
+push, and for no other, the hook now skips that second run. It does so only
+when the push updates `production` and nothing else, carries the release
+marker and reason, and the command's proof holds: a file the command writes
+after its profile has passed, in a fresh directory that only the releasing
+person can enter, which names the commit, the time, the process that wrote it
+and the remote it pushes to. The hook accepts it for exactly the commit and
+the remote of the push being made, within fifteen minutes, while that process
+is still running, and removes it when it does. A stale or a copied proof fits
+no other commit, no other remote and no second push. In every other case the
+hook behaves exactly as it did before: an ordinary push, a direct push to
+`production`, a push to a mirror and the emergency push are unchanged.
 
 What this proof is and is not: it tells the hook that the command already ran
 the full profile on this commit; a person who forges it skips only the hook's
 duplicate run, as `--no-verify` would, and GitHub's own protection of
 `production` still requires the six checks.
 
-**What the read of the required checks is.** GitHub's protection evaluates the
-six required checks itself at the moment of the push. The command's read
-exists to refuse early and clearly, and it refuses whenever it cannot be sure
-which runs are the pull request's own.
+**The gate ran on the commit.** The command compares Git's own record of the
+moves of `HEAD` before its gates and after them, and refuses when `HEAD` moved
+at any moment in between, even if it is back. What this does not see is a
+tracked file that was edited and restored by hand while the gates ran: the
+release checkout is the releasing person's alone for the length of the gate.
 
-Run the command on a local branch named `develop` (or `production`) that sits
-exactly at the commit to release; it refuses any other branch name. Open
-exactly one pull request into `production` from the release branch.
+**The six required checks are GitHub's to require.** The command reads none of
+them. GitHub's protection of `production` evaluates them on the commit at the
+push and refuses a commit that is not green. Read them on the release pull
+request's own runs before you start the command
+([the release job runbook](./release-job.md), step 4).
 
-What stays open after the hook's last read: a `release-blocker` label applied,
-a required check re-run or the pull request closed in the seconds between that
-read and GitHub receiving the push is not seen locally. GitHub still enforces
-the six required checks at the push. It does not enforce the label: a label
-applied that late does not stop that release. Without the repository's hooks
-there is no read at the push; the command's own reads are then the last ones.
+What stays open: a `release-blocker` label applied after the last read and
+before GitHub receives the push does not stop that release, since GitHub does
+not enforce the label.
 
 ## Guardrails
 
@@ -123,29 +109,28 @@ release to production until this is closed". Apply the label to the issue to
 block releases; close the issue or remove the label to lift the block. Pull
 requests and closed issues carrying the label are ignored.
 
-`bun run release:production` checks for blockers right after the branch and
-clean-worktree checks (before the other gates) and again right before the
-push. Its full profile takes about twenty minutes and runs between those two
-reads, so a label applied while it ran still stops the release. For the
-command's own push the pre-push hook reads the label a third time, last of
-all; a label applied after that read does not stop that release. A label
-answer that is not the label, an issue row that lacks its state or its
-pull-request field, a state other than open or closed and a pull-request
-field that is not an object are refused like an API error, never read as "not
-open". An empty list is read as "none open": the two commands issue 2277
-accepted print nothing for none, and its acceptance tests pin that. When
+`bun run release:production` checks for blockers twice: right after the branch
+and clean-worktree checks (before the slow gates), and again right before the
+push, so a label applied during the preflight still stops the release. For the
+command's own push the pre-push hook, when it has skipped its profile, reads
+them a third time. When
 blockers exist it prints each issue's number, title and URL and exits non-zero
 without pushing. The logic lives in `scripts/release/release-blockers.mjs`.
 
 The check fails closed. It refuses the release when it cannot prove there are
 zero blockers: `gh` missing or not authenticated, a network, API or pagination
-error, a timeout, unparseable output, or a missing `release-blocker` label.
+error, a timeout, unparseable output, or a missing `release-blocker` label. It
+asks github.com, whatever host the environment names. A label answer that is
+not the label, an issue row that lacks its state or its pull-request field, a
+state other than open or closed and a pull-request field that is not an object
+are refused like an API error, never read as "not open". An empty list is read
+as "none open": the two commands issue 2277 accepted print nothing for none,
+and its acceptance tests pin that.
 
 - **Auth:** the check uses your existing `gh` CLI login. Run `gh auth status`
   before releasing. The repo holds no token and the script never reads one.
 - **Dry runs:** `--dry-run` is gated the same way and refuses while a blocker is
-  open. It reads the required checks and runs the full profile too, and it
-  makes no push of any kind.
+  open.
 - **No override:** there is no override flag or variable. The only way past a
   blocker is to close the issue or remove the label, both visible in the issue
   timeline.
