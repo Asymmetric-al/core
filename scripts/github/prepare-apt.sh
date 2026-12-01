@@ -227,7 +227,7 @@ extract_ubuntu_uris_from_file() {
   base_name=$(basename "$file")
   awk -v format="$format" -v base_name="$base_name" '
     function is_ubuntu_file_name(name) {
-      return (name == "sources.list" || name ~ /^ubuntu([^/]*)\.(list|sources)$/)
+      return (name == "sources.list" || name == "ubuntu.sources" || name == "ubuntu.list")
     }
     function is_ubuntu_uri(uri) {
       return (uri ~ /^https?:\/\/([^\/@]+@)?([A-Za-z0-9-]+\.)*ubuntu\.com(:[0-9]+)?(\/|$)/ || uri ~ /^https?:\/\/[^\/]+\/ubuntu-ports(\/|$)/)
