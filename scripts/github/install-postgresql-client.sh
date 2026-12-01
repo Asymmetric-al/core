@@ -15,12 +15,12 @@ monotonic_seconds() {
   local uptime_secs=""
   if [ ! -r "$APT_MONOTONIC_CLOCK_FILE" ]; then
     echo "Cannot read monotonic clock file: ${APT_MONOTONIC_CLOCK_FILE}" >&2
-    exit 1
+    return 1
   fi
   IFS='. ' read -r uptime_secs _ <"$APT_MONOTONIC_CLOCK_FILE" || true
   if ! [[ "$uptime_secs" =~ ^[0-9]+$ ]] || [ "${#uptime_secs}" -gt 10 ]; then
     echo "Invalid monotonic clock reading from ${APT_MONOTONIC_CLOCK_FILE}" >&2
-    exit 1
+    return 1
   fi
   printf '%s\n' "$uptime_secs"
 }
@@ -36,7 +36,8 @@ trap 'rm -f "$install_stdout" "$install_stderr"' EXIT
 install_stdout=$(mktemp)
 install_stderr=$(mktemp)
 
-APT_STEP_DEADLINE_SECONDS=$(($(monotonic_seconds) + APT_STEP_TIMEOUT_SECONDS))
+start_now=$(monotonic_seconds)
+APT_STEP_DEADLINE_SECONDS=$((start_now + APT_STEP_TIMEOUT_SECONDS))
 export APT_STEP_DEADLINE_SECONDS APT_STEP_TIMEOUT_SECONDS APT_MONOTONIC_CLOCK_FILE
 
 APT_PRESERVE_ACTIVE_SOURCE=0 bash scripts/github/prepare-apt.sh
@@ -63,11 +64,15 @@ active_apt_source() {
 
 attempt_timeout=""
 budget_exhausted=0
+clock_error=0
 last_install_status=0
 
 resolve_install_timeout() {
   local now remaining max_attempt
-  now=$(monotonic_seconds)
+  if ! now=$(monotonic_seconds); then
+    clock_error=1
+    return 1
+  fi
   remaining=$((APT_STEP_DEADLINE_SECONDS - now))
   max_attempt=$((remaining - 10))
   if [ "$max_attempt" -lt 1 ]; then
@@ -84,6 +89,10 @@ resolve_install_timeout() {
 
 bounded_apt_install() {
   if ! resolve_install_timeout; then
+    if [ "$clock_error" -eq 1 ]; then
+      last_install_status=1
+      return 1
+    fi
     last_install_status=124
     return 124
   fi
@@ -103,10 +112,16 @@ bounded_apt_install() {
 
 if ! bounded_apt_install; then
   first_status=$last_install_status
+  if [ "$clock_error" -eq 1 ]; then
+    exit 1
+  fi
   if [ "$budget_exhausted" -eq 1 ]; then
     exit "$first_status"
   fi
-  remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+  if ! now=$(monotonic_seconds); then
+    exit 1
+  fi
+  remaining=$((APT_STEP_DEADLINE_SECONDS - now))
   if [ "$remaining" -le 15 ]; then
     echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted using $(active_apt_source) (exit ${first_status})" >&2
     exit "$first_status"
@@ -119,26 +134,36 @@ if ! bounded_apt_install; then
     need_repair=1
   fi
 
+  dpkg_repair_status=0
   if [ "$need_repair" -eq 1 ]; then
     if ! resolve_install_timeout; then
+      if [ "$clock_error" -eq 1 ]; then
+        exit 1
+      fi
       exit 124
     fi
-    repair_status=0
     if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
-      repair_status=0
+      dpkg_repair_status=0
     else
-      repair_status=$?
+      dpkg_repair_status=$?
     fi
-    if [ "$repair_status" -ne 0 ]; then
-      echo "apt-get install (postgresql-client) stopped: interrupted package state repair (dpkg --configure -a) failed (exit ${repair_status})" >&2
-      exit "$repair_status"
+    if ! now=$(monotonic_seconds); then
+      exit 1
     fi
-    remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+    remaining=$((APT_STEP_DEADLINE_SECONDS - now))
     if [ "$remaining" -le 15 ]; then
+      if [ "$dpkg_repair_status" -ne 0 ]; then
+        echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted after interrupted package state repair (dpkg --configure -a exit ${dpkg_repair_status}) using $(active_apt_source)" >&2
+        exit "$dpkg_repair_status"
+      fi
       echo "apt-get install (postgresql-client) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS}s) exhausted after package repair using $(active_apt_source) (exit ${first_status})" >&2
       exit "$first_status"
     fi
-    echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); repaired interrupted package state (dpkg --configure -a), refreshing apt index and retrying once"
+    if [ "$dpkg_repair_status" -ne 0 ]; then
+      echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); dpkg --configure -a exited ${dpkg_repair_status}, refreshing apt index and attempting apt-get install -f before retrying once"
+    else
+      echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); repaired interrupted package state (dpkg --configure -a), refreshing apt index and retrying once"
+    fi
   else
     echo "apt-get install (postgresql-client) failed or timed out after ${APT_GET_INSTALL_TIMEOUT_SECONDS}s using $(active_apt_source); refreshing apt index and retrying once"
   fi
@@ -150,6 +175,9 @@ if ! bounded_apt_install; then
 
   if [ "$need_repair" -eq 1 ]; then
     if ! resolve_install_timeout; then
+      if [ "$clock_error" -eq 1 ]; then
+        exit 1
+      fi
       exit 124
     fi
     repair_status=0
@@ -159,13 +187,20 @@ if ! bounded_apt_install; then
       repair_status=$?
     fi
     if [ "$repair_status" -ne 0 ]; then
-      echo "apt-get install (postgresql-client) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+      if [ "$dpkg_repair_status" -ne 0 ]; then
+        echo "apt-get install (postgresql-client) stopped: interrupted package state repair failed (dpkg --configure -a exit ${dpkg_repair_status}; apt-get install -f exit ${repair_status}) using $(active_apt_source)" >&2
+      else
+        echo "apt-get install (postgresql-client) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+      fi
       exit "$repair_status"
     fi
   fi
 
   if ! bounded_apt_install; then
     second_status=$last_install_status
+    if [ "$clock_error" -eq 1 ]; then
+      exit 1
+    fi
     if [ "$budget_exhausted" -eq 0 ]; then
       echo "apt-get install (postgresql-client) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
     fi
