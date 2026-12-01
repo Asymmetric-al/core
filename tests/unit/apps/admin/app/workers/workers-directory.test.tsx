@@ -177,6 +177,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       name: "Unreviewed workers",
     });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(
+      within(table)
+        .getByRole("link", { name: "Worker aaaa" })
+        .getAttribute("href"),
+    ).toBe(`/workers/${A}?review=unreviewed`);
     const nav = screen.getByRole("navigation", { name: "Filter workers" });
     expect(
       within(nav)
@@ -202,6 +207,37 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         "No worker's security level is waiting for review.",
       ),
     ).toBeTruthy();
+  });
+
+  it("keeps each worker's name, review state, alias and login available on a narrow screen", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    }));
+    fetchMock.mockResolvedValue(
+      reply(200, {
+        workers: [
+          worker(A, {
+            securityLevelSource: "unreviewed_default",
+            publicAlias: "ทีมภาคเหนือ",
+            hasLogin: true,
+          }),
+        ],
+      }),
+    );
+    show();
+    expect(await screen.findByPlaceholderText("Search workers")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Worker aaaa" }).getAttribute("href"),
+    ).toBe(`/workers/${A}`);
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+    expect(screen.getByText(/ทีมภาคเหนือ/)).toBeTruthy();
+    expect(screen.getByText(/Linked/)).toBeTruthy();
   });
 
   it("says when there are no workers, shows nothing but a skeleton while loading, and on a failed read offers Try again", async () => {

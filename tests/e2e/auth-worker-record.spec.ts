@@ -205,7 +205,14 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(row.getByText("Security level unreviewed")).toBeVisible();
     await expectAccessible(page, PAGE_CONTENT);
     await row.getByRole("link", { name: workerName }).click();
-    await expect(page).toHaveURL(new RegExp(`/${DEMO}/workers/${workerId}$`));
+    await expect(page).toHaveURL(
+      (address) =>
+        address.pathname === `/${DEMO}/workers/${workerId}` &&
+        address.searchParams.get("review") === "unreviewed",
+    );
+    await expect(
+      page.getByRole("link", { name: "Unreviewed workers", exact: true }),
+    ).toHaveAttribute("href", `/${DEMO}/workers?review=unreviewed`);
     await expect(
       page.getByRole("heading", { level: 1, name: workerName }),
     ).toBeVisible();
