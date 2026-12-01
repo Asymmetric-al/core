@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "@supabase/supabase-js";
 
+const signalOf = (person: string) => `session-of-${person}`;
+
 const { clearQueryClientMock, getQueryClientMock } = vi.hoisted(() => ({
   clearQueryClientMock: vi.fn(),
   getQueryClientMock: vi.fn(),
@@ -44,9 +46,7 @@ async function flushPromises() {
 async function setSignal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
   if (userId === null) return;
-  const { sessionSignalOf } =
-    await import("../../../packages/database/session-cookie");
-  document.cookie = `asym-session=${sessionSignalOf(userId)}; path=/`;
+  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
 
 function returnToTab() {

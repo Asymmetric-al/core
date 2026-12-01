@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+const signalOf = (person: string) => `session-of-${person}`;
 
 /**
  * Check of the fix lists, JR1: once a Web Studio document's scope is retired
@@ -42,7 +42,7 @@ const SCOPE = {
 const SIGNAL = "asym-session";
 
 function signInBrowserAs(userId: string) {
-  document.cookie = `${SIGNAL}=${sessionSignalOf(userId)}; path=/`;
+  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
 const sent: string[] = [];

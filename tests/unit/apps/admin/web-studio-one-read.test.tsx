@@ -2,7 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+const signalOf = (person: string) => `session-of-${person}`;
 
 /**
  * Last read of the first release, L1: Web Studio's document fetch decides
@@ -76,7 +76,7 @@ afterAll(() => {
 it("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
-  reads.queue.push(sessionSignalOf(PERSON_A));
+  reads.queue.push(signalOf(PERSON_A));
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -91,10 +91,10 @@ it("a session that changes between two cookie reads never sends a REST call with
   );
 
   reads.queue.push(
-    sessionSignalOf(PERSON_A),
-    sessionSignalOf(PERSON_B),
-    sessionSignalOf(PERSON_B),
-    sessionSignalOf(PERSON_B),
+    signalOf(PERSON_A),
+    signalOf(PERSON_B),
+    signalOf(PERSON_B),
+    signalOf(PERSON_B),
   );
   await window.fetch("/web-studio/api/pages/7?draft=true", {
     method: "PATCH",

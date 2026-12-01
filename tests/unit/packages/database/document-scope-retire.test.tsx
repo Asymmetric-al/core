@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+const signalOf = (person: string) => `session-of-${person}`;
 
 /**
  * Plan 5.2: "a refused assignment or a change of signed-in user reloads
@@ -38,6 +38,7 @@ const SCOPE = {
   tenantId: TENANT,
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: `/${TENANT}`,
+  sessionSignal: signalOf("00000000-0000-4000-8000-0000000000a1"),
 };
 const PERSON_A = SCOPE.userId;
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
@@ -48,7 +49,7 @@ const SIGNAL = "asym-session";
 function signInBrowserAs(userId: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
   if (userId === null) return;
-  document.cookie = `${SIGNAL}=${sessionSignalOf(userId)}; path=/`;
+  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
 async function load() {
@@ -251,7 +252,7 @@ describe("a change of signed-in person", () => {
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("a person who changed before the page hydrated: the first request is never sent", async () => {
+  it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for)", async () => {
     // The page was rendered on the server for person A; by the time it
     // hydrates, the browser's session is person B's.
     signInBrowserAs(PERSON_B);

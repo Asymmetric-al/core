@@ -9,6 +9,7 @@ import {
 import {
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
+  sessionSignalOfCookies,
   type SessionCookiePolicy,
 } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
@@ -86,6 +87,12 @@ export async function createClient(
 
 export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
   return sessionCookiePolicyForHeaders(await headers());
+}
+
+export async function readSessionSignal(): Promise<string | null> {
+  const policy = await requestSessionCookiePolicy();
+  if (!policy) return null;
+  return sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
 
 export function createAnonymousClient(

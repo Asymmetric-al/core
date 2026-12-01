@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const signalOf = (person: string) => `session-of-${person}`;
+
 const h = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
   createBrowserClient: vi.fn(() => {
@@ -27,9 +29,7 @@ const PROFILE_B = { user_id: PERSON_B.id, first_name: "Bea" };
 async function signal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
   if (userId === null) return;
-  const { sessionSignalOf } =
-    await import("../../../packages/database/session-cookie");
-  document.cookie = `asym-session=${sessionSignalOf(userId)}; path=/`;
+  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
 
 function answer(person: typeof PERSON_A | null, profile: unknown) {

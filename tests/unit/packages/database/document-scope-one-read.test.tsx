@@ -2,7 +2,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { sessionSignalOf } from "../../../../packages/database/session-cookie";
+const signalOf = (person: string) => `session-of-${person}`;
 
 /**
  * Last read of the first release, L1: one decision per send. A wrapper that
@@ -82,7 +82,7 @@ async function load() {
 
 async function renderScopedPage(mod: Awaited<ReturnType<typeof load>>) {
   // The page fixes its scope while person A is signed in.
-  reads.queue.push(sessionSignalOf(PERSON_A));
+  reads.queue.push(signalOf(PERSON_A));
   render(
     <mod.DocumentScopeProvider scope={SCOPE}>
       <p>care rows</p>
@@ -111,10 +111,10 @@ describe("one decision per send", () => {
 
     // The first read sees person A, any later one person B.
     reads.queue.push(
-      sessionSignalOf(PERSON_A),
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
+      signalOf(PERSON_A),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
     );
     await act(async () => {
       await mod.ownApiFetch("/api/donor/settings", {
@@ -135,10 +135,10 @@ describe("one decision per send", () => {
     const supabase = mod.createBrowserClient();
 
     reads.queue.push(
-      sessionSignalOf(PERSON_A),
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
+      signalOf(PERSON_A),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
     );
     await act(async () => {
       await supabase
@@ -162,9 +162,9 @@ describe("one decision per send", () => {
     await renderScopedPage(mod);
 
     reads.queue.push(
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
-      sessionSignalOf(PERSON_B),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
+      signalOf(PERSON_B),
     );
     let response: Response | undefined;
     await act(async () => {
