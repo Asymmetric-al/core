@@ -43,8 +43,9 @@ export const PrincipalLinks: CollectionConfig = {
     afterLogout: [clearWebStudioTenantOnLogout],
     afterMe: [
       ({ req, response }) => {
-        if (response?.user && typeof response.user === "object") {
-          (response.user as Record<string, unknown>).canPublish =
+        const res = response as { user?: unknown } | null | undefined;
+        if (res?.user && typeof res.user === "object") {
+          (res.user as Record<string, unknown>).canPublish =
             canPublishWebStudio(readCmsActor(req));
         }
         return response;
