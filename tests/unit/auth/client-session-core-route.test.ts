@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 3 (check correction 2): `useAuth`'s person and
- * profile come from Core's session route, and its auth state only from that
- * route and the tab signal. No page script makes the provider's browser
- * client to read a session, a profile or to sign out.
- */
-
 const h = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
   createBrowserClient: vi.fn(() => {

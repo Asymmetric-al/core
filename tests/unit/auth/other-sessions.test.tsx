@@ -4,12 +4,6 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 3: "Sign out other devices" asks a Core route,
- * which ends the other sessions on the server with the request's own
- * session. The page makes no provider client.
- */
-
 const ROOT = path.resolve(__dirname, "../../..");
 
 const h = vi.hoisted(() => ({

@@ -4,14 +4,6 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 3 and ruling Q1: no page script reads a
- * session, a token or a profile through the provider. The only browser
- * clients left are the two screens that write a PKCE verifier and the four
- * unused modules plus the public map's collection that pull request 3 and
- * WP7 retire.
- */
-
 const ROOT = path.resolve(__dirname, "../../..");
 
 const sources = execFileSync(

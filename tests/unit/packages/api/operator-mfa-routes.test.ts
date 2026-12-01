@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 4 (check correction 1, ruling 6): the operator
- * area's second factor and its history run on Core's server, on the
- * request's own session, with the level re-read there on every call. The
- * TOTP secret, URI and code are never logged; challenge and verification
- * are one provider call under Core's own limit on the visitor's address.
- */
-
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const URI = `otpauth://totp/Asym%20operations:owner?secret=${SECRET}`;
 const CODE = "492039";

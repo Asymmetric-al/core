@@ -3,12 +3,6 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 4: the operator screens reach the second
- * factor and the history only through `/api/operator/*`; the provider logic
- * in `operator-mfa.ts` is the server's and takes the client it is given.
- */
-
 const ROOT = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
 

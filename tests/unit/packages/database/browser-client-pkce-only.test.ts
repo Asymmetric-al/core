@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 3 and ruling Q1: the browser's own data client
- * takes the session cookie's name from the one module and writes only the
- * PKCE verifier. A session the provider hands it (a project with
- * confirmation off returns one from sign-up) never reaches `document.cookie`.
- */
-
 const ENV_REF = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(
   ".",
 )[0];

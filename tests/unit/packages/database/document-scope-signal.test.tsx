@@ -2,12 +2,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 5: a page script can no longer read the session
- * cookie, so a tab learns of a sign-in or sign-out in another tab from the
- * opaque tab signal the server sets and clears with it.
- */
-
 const reloadDocument = vi.hoisted(() => vi.fn());
 vi.mock(
   "../../../../packages/database/document-reload",

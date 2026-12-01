@@ -12,14 +12,6 @@ import {
 } from "./helpers/auth-mail";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
-/**
- * AL-2671 N6 pull request 1, control 1: the session cookie a page script
- * cannot read, the tab signal that replaces it in the page, the profile and
- * auth state from Core's route, and the browser's own data client writing
- * only a PKCE verifier. Loopback HTTP, so the cookie keeps its plain name and
- * no Secure; the unit suite proves the HTTPS name and attributes.
- */
-
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
 
 const SURFACES: Record<
@@ -83,7 +75,7 @@ function surfaceOf(name: string) {
   return surface;
 }
 
-test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only, the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
+test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only (on loopback HTTP, so without Secure or __Host-, which the unit suite proves over HTTPS), the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
   page,
   baseURL,
 }, testInfo) => {

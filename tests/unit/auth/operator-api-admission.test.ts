@@ -1,14 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 4 (check correction 1, ruling 6): the operator
- * area's second factor and history move behind `/api/operator/*`, admitted by
- * `admitOperatorArea` on the operations names alone: stamped requests and
- * other hosts refused, writes through `admitApiMutation`, a signed-out
- * request answered 401 rather than sent to sign-in, never cached.
- */
-
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   operator: true,

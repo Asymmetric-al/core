@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * AL-2671 N6 PR 1, invariant 3 (check correction 2): the profile `useAuth`
- * shows is read on the server, on the request's own session under the scope
- * the resolver selected, and answered by Core's session route.
- */
-
 const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "ada@example.test",
