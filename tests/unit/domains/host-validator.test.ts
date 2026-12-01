@@ -27,11 +27,11 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     });
 
     const maxLabel = "a".repeat(63);
-    const maxHost = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(56)}.org`;
+    const maxHost = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(57)}.org`;
     expect(Buffer.byteLength(maxHost, "utf8")).toBe(253);
     expect(normalizeDomainHost(maxHost)).toEqual({ ok: true, host: maxHost });
 
-    const tooLong = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(57)}.org`;
+    const tooLong = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(58)}.org`;
     expect(Buffer.byteLength(tooLong, "utf8")).toBe(254);
 
     for (const bad of [
