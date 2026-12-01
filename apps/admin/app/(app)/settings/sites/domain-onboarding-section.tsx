@@ -127,9 +127,9 @@ function ProofChecklist({ domain }: { domain: DomainView }) {
     <div className="flex flex-wrap gap-1.5">
       {items.map((item) => (
         <Badge key={item.label} variant={item.done ? "secondary" : "outline"}>
-          {item.label}
+          <span aria-hidden="true">{item.label}</span>
           <span className="sr-only">
-            : {item.done ? "recorded" : "not recorded"}
+            {item.label}: {item.done ? "recorded" : "not recorded"}
           </span>
         </Badge>
       ))}
