@@ -511,6 +511,185 @@ REVOKE ALL ON FUNCTION public.admin_contributions_summary(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_contributions_summary(UUID) TO service_role;
 
+CREATE FUNCTION public.crm_donors_list(p_tenant_id UUID)
+RETURNS TABLE (
+  tenant_id UUID,
+  id UUID,
+  profile_id UUID,
+  missionary_id UUID,
+  name TEXT,
+  email TEXT,
+  phone TEXT,
+  avatar_url TEXT,
+  location TEXT,
+  type TEXT,
+  status TEXT,
+  total_given BIGINT,
+  last_gift_date TIMESTAMPTZ,
+  tags TEXT[],
+  organization TEXT,
+  title TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  ministry_assignment_id UUID
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $fn$
+  WITH posted_totals AS (
+    SELECT v.donor_id,
+           COALESCE(pg_catalog.sum(GREATEST(0::BIGINT, v.effective_amount_cents)), 0)::BIGINT AS posted_cents
+      FROM public.posted_gift_effective_lines_for_staff() AS v
+     GROUP BY v.donor_id
+  )
+  SELECT d.tenant_id,
+         d.id,
+         d.profile_id,
+         d.missionary_id,
+         d.name,
+         d.email,
+         d.phone,
+         d.avatar_url,
+         d.location,
+         d.type,
+         d.status,
+         (COALESCE(d.total_given, 0)::BIGINT + COALESCE(p.posted_cents, 0)::BIGINT)::BIGINT AS total_given,
+         d.last_gift_date,
+         d.tags,
+         d.organization,
+         d.title,
+         d.notes,
+         d.created_at,
+         d.updated_at,
+         d.ministry_assignment_id
+    FROM public.donors AS d
+    LEFT JOIN posted_totals AS p
+      ON p.donor_id = d.id
+   WHERE d.tenant_id = p_tenant_id
+     AND d.tenant_id = (SELECT authz.current_tenant_id())
+     AND (SELECT authz.assignment_is('staff'));
+$fn$;
+
+ALTER FUNCTION public.crm_donors_list(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.crm_donors_list(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.crm_donors_list(UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.search_crm_donors(p_tenant_id UUID, p_term TEXT)
+RETURNS TABLE (
+  tenant_id UUID,
+  id UUID,
+  profile_id UUID,
+  missionary_id UUID,
+  name TEXT,
+  email TEXT,
+  phone TEXT,
+  avatar_url TEXT,
+  location TEXT,
+  type TEXT,
+  status TEXT,
+  total_given BIGINT,
+  last_gift_date TIMESTAMPTZ,
+  tags TEXT[],
+  organization TEXT,
+  title TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  ministry_assignment_id UUID
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+BEGIN ATOMIC
+  SELECT d.tenant_id, d.id, d.profile_id, d.missionary_id, d.name,
+         d.email, d.phone, d.avatar_url, d.location, d.type,
+         d.status, d.total_given, d.last_gift_date, d.tags, d.organization,
+         d.title, d.notes, d.created_at, d.updated_at, d.ministry_assignment_id
+    FROM public.crm_donors_list(p_tenant_id) AS d
+   WHERE pg_catalog.lower(d.name) LIKE '%' || pg_catalog.lower(p_term) || '%'
+      OR pg_catalog.lower(d.email) LIKE '%' || pg_catalog.lower(p_term) || '%'
+      OR pg_catalog.lower(d.organization) LIKE '%' || pg_catalog.lower(p_term) || '%'
+      OR pg_catalog.lower(d.phone) LIKE '%' || pg_catalog.lower(p_term) || '%';
+END;
+
+ALTER FUNCTION public.search_crm_donors(UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.search_crm_donors(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.search_crm_donors(UUID, TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.crm_donor_text_page(
+  p_tenant_id UUID,
+  p_column TEXT,
+  p_descending BOOLEAN,
+  p_limit INTEGER
+)
+RETURNS SETOF public.donors
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $fn$
+DECLARE
+  sort_direction TEXT := CASE WHEN p_descending THEN 'DESC' ELSE 'ASC' END;
+BEGIN
+  IF p_column IS NULL OR p_column NOT IN ('name', 'type', 'status')
+     OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 101 THEN
+    RAISE EXCEPTION 'Invalid CRM page order or limit' USING ERRCODE = '22023';
+  END IF;
+  IF p_tenant_id IS DISTINCT FROM (SELECT authz.current_tenant_id())
+     OR NOT COALESCE((SELECT authz.assignment_is('staff')), false) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY EXECUTE pg_catalog.format($page$
+    WITH scoped AS NOT MATERIALIZED (
+      SELECT d.* FROM public.donors AS d WHERE d.tenant_id = $1
+    ), oversized AS MATERIALIZED (
+      SELECT * FROM scoped
+       WHERE GREATEST(pg_catalog.octet_length(name), pg_catalog.octet_length(type), pg_catalog.octet_length(status), 0) > 1536
+    ), top_rows AS (
+      SELECT candidates.* FROM (
+        (SELECT * FROM scoped
+          WHERE GREATEST(pg_catalog.octet_length(name), pg_catalog.octet_length(type), pg_catalog.octet_length(status), 0) <= 1536
+          ORDER BY %1$I %2$s NULLS LAST, id %2$s LIMIT $2)
+        UNION ALL
+        (SELECT * FROM oversized
+          ORDER BY %1$I %2$s NULLS LAST, id %2$s LIMIT $2)
+      ) AS candidates
+      ORDER BY %1$I %2$s NULLS LAST, id %2$s LIMIT $2
+    ), listed AS (
+      SELECT l.id, l.total_given
+        FROM public.crm_donors_list($1) AS l
+       WHERE l.id IN (SELECT id FROM top_rows)
+    )
+    SELECT (pg_catalog.jsonb_populate_record(
+             d,
+             pg_catalog.jsonb_build_object(
+               'total_given',
+               COALESCE(l.total_given, d.total_given)
+             )
+           )).*
+      FROM top_rows AS t
+      JOIN public.donors AS d
+        ON d.id = t.id
+       AND d.tenant_id = $1
+      LEFT JOIN listed AS l
+        ON l.id = d.id
+     ORDER BY d.%1$I %2$s NULLS LAST, d.id %2$s
+  $page$, p_column, sort_direction) USING p_tenant_id, p_limit;
+END;
+$fn$;
+
+ALTER FUNCTION public.crm_donor_text_page(UUID, TEXT, BOOLEAN, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.crm_donor_text_page(UUID, TEXT, BOOLEAN, INTEGER)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.crm_donor_text_page(UUID, TEXT, BOOLEAN, INTEGER) TO authenticated;
+
 COMMIT;
 
 SELECT pg_notify('pgrst', 'reload schema');

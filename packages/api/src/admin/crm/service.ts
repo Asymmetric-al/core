@@ -152,7 +152,9 @@ async function fetchFilteredDonorRows(
       p_tenant_id: tenantId,
     });
   } else {
-    donors = sessionClient.from("donors");
+    donors = sessionClient.rpc("crm_donors_list", {
+      p_tenant_id: tenantId,
+    });
   }
   let query = donors
     .select(
