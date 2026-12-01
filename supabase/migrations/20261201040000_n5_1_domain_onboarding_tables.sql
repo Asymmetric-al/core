@@ -143,6 +143,7 @@ CREATE TABLE public.site_domain_proof_evidence (
   host text COLLATE "C" NOT NULL,
   generation bigint NOT NULL,
   proof_step text NOT NULL CHECK (proof_step IN ('control', 'attachment', 'routing', 'https', 'sign_in_ready', 'activation')),
+  passed boolean NOT NULL DEFAULT true,
   observed_at timestamptz NOT NULL,
   observed_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   evidence jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (pg_catalog.jsonb_typeof(evidence) = 'object'),
@@ -307,7 +308,7 @@ FROM (VALUES
   ('site_domain_verification_attempts', 'security', ARRAY[
     'challenge_record_name', 'challenge_token', 'challenge_sha256', 'consumed_at', 'cancelled_at'
   ]),
-  ('site_domain_proof_evidence', 'internal', ARRAY['id', 'tenant_id', 'host', 'proof_step', 'created_at']),
+  ('site_domain_proof_evidence', 'internal', ARRAY['id', 'tenant_id', 'host', 'proof_step', 'passed', 'created_at']),
   ('site_domain_proof_evidence', 'public', ARRAY['generation']),
   ('site_domain_proof_evidence', 'security', ARRAY['observed_at', 'observed_by', 'evidence'])
 ) AS fields(record_type, category, keys)

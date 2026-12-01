@@ -22,7 +22,6 @@ const h = vi.hoisted(() => ({
   captureError: vi.fn(),
   auditLog: vi.fn(),
   workerClaim: vi.fn(),
-  workerRecordProof: vi.fn(),
   workerRecordCheck: vi.fn(),
 }));
 
@@ -49,7 +48,6 @@ vi.mock(
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
-  recordDomainProof: h.workerRecordProof,
   recordDomainCheck: h.workerRecordCheck,
 }));
 
@@ -132,7 +130,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
     h.auth.mockResolvedValue(makeAuth(true));
     h.workerClaim.mockReset();
-    h.workerRecordProof.mockReset();
+    h.workerRecordCheck.mockReset();
     h.captureError.mockReset();
 
     dnsResolveTxt = vi.fn(async () => []);
@@ -386,12 +384,17 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(secondTxtBody.hostingProviderVerification?.label).toBe(
       "Verify with the hosting provider",
     );
-    expect(h.workerRecordProof).not.toHaveBeenCalled();
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
 
     readAttachment.mockResolvedValue({
       kind: "attached",
       projectId: EXPECTED_PROJECT_IDS.donor,
       verificationTxt: null,
+    });
+    h.workerRecordCheck.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "apex.hope-missions.org", state: "claimed" },
     });
     fetchSignedProbe.mockImplementation(async ({ url }: { url: string }) => {
       if (url.endsWith(DOMAIN_PROBE_PATH)) {
@@ -410,7 +413,15 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     };
     expect(partialBody.ok).toBe(false);
     expect(partialBody.missingProof).toBe("https");
-    expect(h.workerRecordProof).not.toHaveBeenCalled();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        observations: [
+          expect.objectContaining({ proofStep: "routing", passed: true }),
+          expect.objectContaining({ proofStep: "https", passed: false }),
+        ],
+      }),
+    );
   });
 
   it("checks apex and www separately and records proofs 3-5 in order only when all pass", async () => {
@@ -467,7 +478,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       projectId: EXPECTED_PROJECT_IDS.donor,
       verificationTxt: null,
     });
-    h.workerRecordProof.mockResolvedValue({
+    h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
       domain: { host: "hope-missions.org", state: "ready" },
@@ -478,20 +489,30 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       post("/api/admin/domains/check", { host: "www.hope-missions.org" }),
     );
     expect((await wwwRes.json()).ok).toBe(false);
-    expect(h.workerRecordProof).not.toHaveBeenCalled();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        generation: 31,
+        observations: [
+          expect.objectContaining({ proofStep: "routing", passed: false }),
+        ],
+      }),
+    );
 
+    h.workerRecordCheck.mockClear();
     const apexRes = await handlers.checkPOST(
       post("/api/admin/domains/check", { host: "hope-missions.org" }),
     );
     expect((await apexRes.json()).ok).toBe(true);
-    expect(h.workerRecordProof.mock.calls.map((c) => c[0].proofStep)).toEqual([
-      "routing",
-      "https",
-      "sign_in_ready",
-    ]);
-    for (const call of h.workerRecordProof.mock.calls) {
-      expect(call[0].generation).toBe(30);
-    }
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck.mock.calls[0]![0]).toMatchObject({
+      generation: 30,
+      observations: [
+        expect.objectContaining({ proofStep: "routing", passed: true }),
+        expect.objectContaining({ proofStep: "https", passed: true }),
+        expect.objectContaining({ proofStep: "sign_in_ready", passed: true }),
+      ],
+    });
   });
 
   it("refuses activation when tenant mail sender is not ready (no Asym fallback), and activates once checks and mail pass", async () => {
@@ -550,7 +571,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       projectId: EXPECTED_PROJECT_IDS.donor,
       verificationTxt: null,
     });
-    h.workerRecordProof.mockResolvedValue({
+    h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
       domain: { host: "hope-missions.org", state: "ready" },
@@ -564,7 +585,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(noMail.status).toBe(409);
     expect((await noMail.json()).code).toBe("MAIL_SENDER_NOT_READY");
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
-    expect(h.workerRecordProof).not.toHaveBeenCalled();
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
 
     isTenantMailReady.mockResolvedValue(true);
     const okRes = await handlers.activatePOST(
@@ -710,7 +731,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     readAttachment.mockResolvedValue({
       kind: "manual_operator_record" as const,
     });
-    h.workerRecordProof.mockResolvedValue({
+    h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
       domain: { host: "hope-missions.org", state: "ready" },
@@ -843,7 +864,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       tenant_id: TENANT_A,
       domain: { host: "pending.hope-missions.org", state: "claimed" },
     });
-    h.workerRecordProof.mockResolvedValue({
+    h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
       domain: { host: "attached.hope-missions.org", state: "ready" },
@@ -866,14 +887,21 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       post("/api/admin/domains/check", { host: "attached.hope-missions.org" }),
     );
     expect(proofRes.status).toBe(200);
-    expect(h.workerRecordProof).toHaveBeenCalledTimes(3);
-    for (const call of h.workerRecordProof.mock.calls) {
-      expect(call[0].observedAt).toBeNull();
-    }
-    const routingCall = h.workerRecordProof.mock.calls.find(
-      (call) => call[0].proofStep === "routing",
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
+      observedAt: null;
+      observations: Array<{
+        proofStep: string;
+        passed: boolean;
+        evidence: Record<string, unknown>;
+      }>;
+    };
+    expect(checkArg.observedAt).toBeNull();
+    const routingObs = checkArg.observations.find(
+      (obs) => obs.proofStep === "routing",
     );
-    expect(routingCall?.[0].evidence).toEqual({
+    expect(routingObs?.passed).toBe(true);
+    expect(routingObs?.evidence).toEqual({
       attachmentSource: "operator_recorded",
       attachedBy: opUserId,
       attachedAt: "2026-12-01T00:01:00Z",
@@ -881,7 +909,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       aaaaCount: 0,
       cnameCount: 0,
     });
-    expect("projectId" in (routingCall?.[0].evidence ?? {})).toBe(false);
+    expect("projectId" in (routingObs?.evidence ?? {})).toBe(false);
   });
 
   it("A1: addPOST calls start_domain_verification without supplying a challenge token or digest", async () => {

@@ -32,7 +32,13 @@ export type ClaimVerifiedDomainAnswer =
       tenant_id: string;
     };
 
-export interface RecordDomainProofAnswer {
+export interface DomainCheckObservationInput {
+  proofStep: "control" | "routing" | "https" | "sign_in_ready";
+  passed: boolean;
+  evidence: Record<string, unknown>;
+}
+
+export interface RecordDomainCheckAnswer {
   recorded: boolean;
   tenant_id: string;
   domain: Record<string, unknown>;
@@ -76,36 +82,38 @@ export async function claimVerifiedDomain(
   return data as ClaimVerifiedDomainAnswer;
 }
 
-export async function recordDomainProof(
+export async function recordDomainCheck(
   input: {
     generation: number;
-    proofStep: "routing" | "https" | "sign_in_ready";
     observedAt: string | null;
     observedByKind: "human" | "operator";
     observedBy: string;
     observedAssignmentId: string | null;
-    evidence: Record<string, unknown>;
+    observations: readonly DomainCheckObservationInput[];
   },
   client?: DomainWorkerRpcClient,
-): Promise<RecordDomainProofAnswer> {
+): Promise<RecordDomainCheckAnswer> {
   const admin = resolveAdmin(client);
-  const { data, error } = await admin.rpc("record_domain_proof", {
+  const { data, error } = await admin.rpc("record_domain_check", {
     p_generation: input.generation,
-    p_proof_step: input.proofStep,
     p_observed_at: input.observedAt,
     p_observed_by_kind: input.observedByKind,
     p_observed_by: input.observedBy,
     p_observed_assignment_id: input.observedAssignmentId,
-    p_evidence: input.evidence,
+    p_observations: input.observations.map((obs) => ({
+      proof_step: obs.proofStep,
+      passed: obs.passed,
+      evidence: obs.evidence,
+    })),
   });
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
-      error.message ?? "Domain proof write failed.",
+      error.message ?? "Domain check write failed.",
     );
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new DomainWorkerCommandError(null, "Invalid proof answer.");
+    throw new DomainWorkerCommandError(null, "Invalid check answer.");
   }
-  return data as RecordDomainProofAnswer;
+  return data as RecordDomainCheckAnswer;
 }

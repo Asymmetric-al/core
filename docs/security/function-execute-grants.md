@@ -1033,44 +1033,44 @@ grantees unchanged; it also removes expired pause rows.
 
 ## Functions added by AL-2676 (N5 pull request 1, domain onboarding and proofs)
 
-| Function                                                                                     | Security | EXECUTE grantees (exact)                |
-| -------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `public.start_domain_verification(uuid, text, uuid, text[], text)`                           | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.cancel_domain_verification(uuid, uuid)`                                              | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.touch_domain_verification_check(uuid, uuid)`                                         | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.read_tenant_domain_onboarding(uuid)`                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.activate_domain(uuid, text)`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.start_first_domain_verification(uuid, text, uuid, text[], text, text)`               | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.touch_operator_domain_verification_check(uuid, uuid)`                                | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.record_domain_attachment(uuid, text, text)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.designate_first_home(uuid, text, text)`                                              | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.read_operator_domain_onboarding(uuid)`                                               | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.claim_verified_domain(uuid, timestamptz, jsonb)`                                     | INVOKER  | `postgres` (owner), `service_role`      |
-| `public.record_domain_proof(bigint, text, timestamptz, text, uuid, uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`      |
-| `tenant_guard.start_domain_verification(uuid, text, uuid, text[], text)`                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.cancel_domain_verification(uuid, uuid)`                                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.touch_domain_verification_check(uuid, uuid)`                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.read_tenant_domain_onboarding(uuid)`                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.activate_domain(uuid, text)`                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb)`                         | DEFINER  | `tenant_guard` (owner), `service_role`  |
-| `tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
-| `platform.start_first_domain_verification(uuid, text, uuid, text[], text, text)`             | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.touch_operator_domain_verification_check(uuid, uuid)`                              | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.record_domain_attachment(uuid, text, text)`                                        | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.designate_first_home(uuid, text, text)`                                            | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.read_operator_domain_onboarding(uuid)`                                             | DEFINER  | `postgres` (owner), `authenticated`     |
-| `private.validate_domain_host(text)`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.is_reserved_domain_host(text)`                                                      | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.is_domain_onboarding_enabled(uuid)`                                                 | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.claim_site_domain(uuid, uuid, timestamptz, jsonb)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.record_site_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.activate_site_domain(uuid, text, uuid, uuid)`                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| Function                                                                               | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.start_domain_verification(uuid, text, uuid, text[], text)`                     | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.cancel_domain_verification(uuid, uuid)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.touch_domain_verification_check(uuid, uuid)`                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_tenant_domain_onboarding(uuid)`                                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.activate_domain(uuid, text)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.start_first_domain_verification(uuid, text, uuid, text[], text, text)`         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.touch_operator_domain_verification_check(uuid, uuid)`                          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.record_domain_attachment(uuid, text, text)`                                    | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.designate_first_home(uuid, text, text)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_operator_domain_onboarding(uuid)`                                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.claim_verified_domain(uuid, timestamptz, jsonb)`                               | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.record_domain_check(bigint, timestamptz, text, uuid, uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`      |
+| `tenant_guard.start_domain_verification(uuid, text, uuid, text[], text)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.cancel_domain_verification(uuid, uuid)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.touch_domain_verification_check(uuid, uuid)`                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_tenant_domain_onboarding(uuid)`                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.activate_domain(uuid, text)`                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb)`                   | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `platform.start_first_domain_verification(uuid, text, uuid, text[], text, text)`       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.touch_operator_domain_verification_check(uuid, uuid)`                        | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.record_domain_attachment(uuid, text, text)`                                  | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.designate_first_home(uuid, text, text)`                                      | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.read_operator_domain_onboarding(uuid)`                                       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `private.validate_domain_host(text)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_reserved_domain_host(text)`                                                | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_domain_onboarding_enabled(uuid)`                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.claim_site_domain(uuid, uuid, timestamptz, jsonb)`                            | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.record_site_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.activate_site_domain(uuid, text, uuid, uuid)`                                 | DEFINER  | `postgres` (owner), `tenant_guard`      |
 
 Migrations `20261201040000` and `20261201040100` revoke `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting. `public.site_domains`
 and `public.site_domains_generation_seq` keep owner-only writes and zero new
 write grants; the worker wrappers `public.claim_verified_domain` and
-`public.record_domain_proof` take no host or tenant argument and anchor
+`public.record_domain_check` take no host or tenant argument and anchor
 `tenant_id` from `public.site_domain_verification_attempts` (`service_role`
 column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 `service_role` column `SELECT (generation, tenant_id)`).

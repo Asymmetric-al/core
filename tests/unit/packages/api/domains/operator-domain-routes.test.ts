@@ -15,7 +15,7 @@ const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 const h = vi.hoisted(() => ({
   sessionClient: vi.fn(),
   workerClaim: vi.fn(),
-  workerRecordProof: vi.fn(),
+  workerRecordCheck: vi.fn(),
 }));
 
 vi.mock(
@@ -28,7 +28,7 @@ vi.mock(
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
-  recordDomainProof: h.workerRecordProof,
+  recordDomainCheck: h.workerRecordCheck,
 }));
 
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
@@ -82,7 +82,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     h.workerClaim.mockReset();
-    h.workerRecordProof.mockReset();
+    h.workerRecordCheck.mockReset();
 
     dnsResolveTxt = vi.fn(async () => []);
     dnsResolveAddress = vi.fn(async () => ({
@@ -275,7 +275,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       },
       rpc,
     });
-    h.workerRecordProof.mockResolvedValue({
+    h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
       domain: { host: "first.hope-missions.org", state: "ready" },

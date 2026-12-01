@@ -10,7 +10,8 @@ import { hasValidStampKey } from "@asym/auth/front-stamp";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
 import {
   claimVerifiedDomain,
-  recordDomainProof,
+  recordDomainCheck,
+  type DomainCheckObservationInput,
   type DomainWorkerRpcClient,
 } from "../identity/domains";
 
@@ -273,12 +274,78 @@ export async function verifyAndRecordLiveProofs(input: {
     }
   }
 
+  const persistObservations = async (
+    observations: readonly DomainCheckObservationInput[],
+    failedStep: "control" | "routing" | "https" | "sign_in_ready",
+  ): Promise<
+    | { ok: true; domain: Record<string, unknown> }
+    | { ok: false; outcome: DomainCheckOutcome }
+  > => {
+    try {
+      const payload = {
+        generation: domain.generation,
+        observedAt: null,
+        observedByKind: actor.kind,
+        observedBy: actor.userId,
+        observedAssignmentId: actor.assignmentId,
+        observations,
+      };
+      const recorded = input.workerClient
+        ? await recordDomainCheck(payload, input.workerClient)
+        : await recordDomainCheck(payload);
+      if (!recorded.recorded) {
+        return {
+          ok: false,
+          outcome: {
+            ok: false,
+            status: 409,
+            code: "PROOF_RECORD_FAILED",
+            missingProof: failedStep,
+            message: "Proof verification could not be recorded.",
+            staffLoginChecked: false,
+          },
+        };
+      }
+      return { ok: true, domain: recorded.domain };
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code ?? "")
+          : "";
+      return {
+        ok: false,
+        outcome: {
+          ok: false,
+          status: code === "42501" ? 403 : 409,
+          code: code === "42501" ? "FORBIDDEN" : "PROOF_RECORD_FAILED",
+          missingProof: failedStep,
+          message: "Proof verification could not be recorded.",
+          staffLoginChecked: false,
+        },
+      };
+    }
+  };
+
+  const observations: DomainCheckObservationInput[] = [];
+
   const dnsAddresses = await ports.dns.resolveAddress(domain.host);
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
     dnsAddresses.aaaa.length > 0 ||
     dnsAddresses.cname.length > 0;
   if (!hasDnsPointing) {
+    observations.push({
+      proofStep: "routing",
+      passed: false,
+      evidence: {
+        code: "DNS_NOT_POINTING",
+        aCount: 0,
+        aaaaCount: 0,
+        cnameCount: 0,
+      },
+    });
+    const saved = await persistObservations(observations, "routing");
+    if (!saved.ok) return saved.outcome;
     return {
       ok: false,
       status: 200,
@@ -288,6 +355,29 @@ export async function verifyAndRecordLiveProofs(input: {
       staffLoginChecked: false,
     };
   }
+
+  const routingEvidence: Record<string, unknown> =
+    attachment.kind === "manual_operator_record"
+      ? {
+          attachmentSource: "operator_recorded",
+          attachedBy: domain.attached_by ?? null,
+          attachedAt: domain.attached_at,
+          aCount: dnsAddresses.a.length,
+          aaaaCount: dnsAddresses.aaaa.length,
+          cnameCount: dnsAddresses.cname.length,
+        }
+      : {
+          attachmentSource: "provider_readback",
+          projectId: attachment.projectId,
+          aCount: dnsAddresses.a.length,
+          aaaaCount: dnsAddresses.aaaa.length,
+          cnameCount: dnsAddresses.cname.length,
+        };
+  observations.push({
+    proofStep: "routing",
+    passed: true,
+    evidence: routingEvidence,
+  });
 
   const frontKey = resolveProbeKey(env, "front");
   const adminKey = resolveProbeKey(env, "admin");
@@ -321,17 +411,38 @@ export async function verifyAndRecordLiveProofs(input: {
     frontAnswer.status !== 200 ||
     frontAnswer.digest !== frontProbe.expectedDigest
   ) {
+    const reason = !frontAnswer.ok
+      ? frontAnswer.reason
+      : "HTTPS certificate and front routing probe did not verify yet.";
+    observations.push({
+      proofStep: "https",
+      passed: false,
+      evidence: {
+        code: "HTTPS_PROOF_MISSING",
+        probePath: DOMAIN_PROBE_PATH,
+        reason,
+      },
+    });
+    const saved = await persistObservations(observations, "https");
+    if (!saved.ok) return saved.outcome;
     return {
       ok: false,
       status: 200,
       code: "HTTPS_PROOF_MISSING",
       missingProof: "https",
-      message: !frontAnswer.ok
-        ? frontAnswer.reason
-        : "HTTPS certificate and front routing probe did not verify yet.",
+      message: reason,
       staffLoginChecked: false,
     };
   }
+  observations.push({
+    proofStep: "https",
+    passed: true,
+    evidence: {
+      tlsValid: true,
+      tlsHostMatched: true,
+      probePath: DOMAIN_PROBE_PATH,
+    },
+  });
 
   const adminProbe = await signDomainProbe({
     host: domain.host,
@@ -352,14 +463,26 @@ export async function verifyAndRecordLiveProofs(input: {
     adminAnswer.status !== 200 ||
     adminAnswer.digest !== adminProbe.expectedDigest
   ) {
+    const reason = !adminAnswer.ok
+      ? adminAnswer.reason
+      : "Sign-in route probe did not verify yet.";
+    observations.push({
+      proofStep: "sign_in_ready",
+      passed: false,
+      evidence: {
+        code: "SIGN_IN_READY_PROOF_MISSING",
+        probePath: ADMIN_DOMAIN_PROBE_PATH,
+        reason,
+      },
+    });
+    const saved = await persistObservations(observations, "sign_in_ready");
+    if (!saved.ok) return saved.outcome;
     return {
       ok: false,
       status: 200,
       code: "SIGN_IN_READY_PROOF_MISSING",
       missingProof: "sign_in_ready",
-      message: !adminAnswer.ok
-        ? adminAnswer.reason
-        : "Sign-in route probe did not verify yet.",
+      message: reason,
       staffLoginChecked: false,
     };
   }
@@ -371,6 +494,17 @@ export async function verifyAndRecordLiveProofs(input: {
       host: domain.host,
     });
     if (!loginAnswer.ok) {
+      observations.push({
+        proofStep: "sign_in_ready",
+        passed: false,
+        evidence: {
+          code: "STAFF_LOGIN_UNAVAILABLE",
+          probePath: ADMIN_DOMAIN_PROBE_PATH,
+          staffLoginStatus: loginAnswer.status,
+        },
+      });
+      const saved = await persistObservations(observations, "sign_in_ready");
+      if (!saved.ok) return saved.outcome;
       return {
         ok: false,
         status: 200,
@@ -383,95 +517,22 @@ export async function verifyAndRecordLiveProofs(input: {
     staffLoginChecked = true;
   }
 
-  const routingEvidence: Record<string, unknown> =
-    attachment.kind === "manual_operator_record"
-      ? {
-          attachmentSource: "operator_recorded",
-          attachedBy: domain.attached_by ?? null,
-          attachedAt: domain.attached_at,
-          aCount: dnsAddresses.a.length,
-          aaaaCount: dnsAddresses.aaaa.length,
-          cnameCount: dnsAddresses.cname.length,
-        }
-      : {
-          attachmentSource: "provider_readback",
-          projectId: attachment.projectId,
-          aCount: dnsAddresses.a.length,
-          aaaaCount: dnsAddresses.aaaa.length,
-          cnameCount: dnsAddresses.cname.length,
-        };
+  observations.push({
+    proofStep: "sign_in_ready",
+    passed: true,
+    evidence: {
+      probePath: ADMIN_DOMAIN_PROBE_PATH,
+      staffLoginChecked,
+    },
+  });
 
-  const steps: Array<{
-    step: "routing" | "https" | "sign_in_ready";
-    evidence: Record<string, unknown>;
-  }> = [
-    {
-      step: "routing",
-      evidence: routingEvidence,
-    },
-    {
-      step: "https",
-      evidence: {
-        tlsValid: true,
-        tlsHostMatched: true,
-        probePath: DOMAIN_PROBE_PATH,
-      },
-    },
-    {
-      step: "sign_in_ready",
-      evidence: {
-        probePath: ADMIN_DOMAIN_PROBE_PATH,
-        staffLoginChecked,
-      },
-    },
-  ];
-
-  let latestDomain: Record<string, unknown> = domain;
-  for (const item of steps) {
-    try {
-      const payload = {
-        generation: domain.generation,
-        proofStep: item.step,
-        observedAt: null,
-        observedByKind: actor.kind,
-        observedBy: actor.userId,
-        observedAssignmentId: actor.assignmentId,
-        evidence: item.evidence,
-      } as const;
-      const recorded = input.workerClient
-        ? await recordDomainProof(payload, input.workerClient)
-        : await recordDomainProof(payload);
-      if (!recorded.recorded) {
-        return {
-          ok: false,
-          status: 409,
-          code: "PROOF_RECORD_FAILED",
-          missingProof: item.step,
-          message: "Proof verification could not be recorded.",
-          staffLoginChecked,
-        };
-      }
-      latestDomain = recorded.domain;
-    } catch (error) {
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? String((error as { code?: unknown }).code ?? "")
-          : "";
-      return {
-        ok: false,
-        status: code === "42501" ? 403 : 409,
-        code: code === "42501" ? "FORBIDDEN" : "PROOF_RECORD_FAILED",
-        missingProof: item.step,
-        message: "Proof verification could not be recorded.",
-        staffLoginChecked,
-      };
-    }
-  }
+  const saved = await persistObservations(observations, "sign_in_ready");
+  if (!saved.ok) return saved.outcome;
 
   return {
     ok: true,
     phase: "ready",
-    domain: latestDomain,
+    domain: saved.domain,
     staffLoginChecked,
   };
 }

@@ -4142,6 +4142,16 @@
         "public": "---",
         "export": "---"
       },
+      "passed": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "observed_at": {
         "type": "timestamp with time zone",
         "nullable": false,

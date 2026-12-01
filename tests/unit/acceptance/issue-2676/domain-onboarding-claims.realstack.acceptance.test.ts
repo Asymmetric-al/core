@@ -437,9 +437,9 @@ describe.skipIf(!ADMIN_URL)(
           const proofCall = await runAs(
             role,
             role === "authenticated" ? ADM : {},
-            `select public.record_domain_proof(1, 'routing', now(), 'human', '${id.UADM}', '${id.mAdm}', '{}'::jsonb)`,
+            `select public.record_domain_check(1, now(), 'human', '${id.UADM}', '${id.mAdm}', '[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
           );
-          expect(proofCall.code, `${role} record_domain_proof`).toBe("42501");
+          expect(proofCall.code, `${role} record_domain_check`).toBe("42501");
         }
 
         const wrapperArgs = await db.query(
@@ -447,7 +447,7 @@ describe.skipIf(!ADMIN_URL)(
            from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
           where n.nspname = 'public'
-            and p.proname in ('claim_verified_domain','record_domain_proof')
+            and p.proname in ('claim_verified_domain','record_domain_check')
           order by 1`,
         );
         expect(wrapperArgs.rows).toEqual([
@@ -456,8 +456,8 @@ describe.skipIf(!ADMIN_URL)(
             args: "p_attempt_id uuid, p_observed_at timestamp with time zone, p_evidence jsonb",
           },
           {
-            proname: "record_domain_proof",
-            args: "p_generation bigint, p_proof_step text, p_observed_at timestamp with time zone, p_observed_by_kind text, p_observed_by uuid, p_observed_assignment_id uuid, p_evidence jsonb",
+            proname: "record_domain_check",
+            args: "p_generation bigint, p_observed_at timestamp with time zone, p_observed_by_kind text, p_observed_by uuid, p_observed_assignment_id uuid, p_observations jsonb",
           },
         ]);
         for (const row of wrapperArgs.rows) {
@@ -566,7 +566,7 @@ describe.skipIf(!ADMIN_URL)(
         const skipRouting = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing',now(),'operator','${id.UOP}',null,'{}'::jsonb)`,
+          `select public.record_domain_check(${gen1},now(),'operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
         expect(skipRouting.code).toBe("23514");
 
@@ -600,21 +600,21 @@ describe.skipIf(!ADMIN_URL)(
         const backdatedRouting = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'{}'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
         expect(backdatedRouting.code).toBe("23514");
 
         const skipHttps = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'https',now(),'operator','${id.UOP}',null,'{}'::jsonb)`,
+          `select public.record_domain_check(${gen1},now(),'operator','${id.UOP}',null,'[{"proof_step":"https","passed":true,"evidence":{}}]'::jsonb)`,
         );
         expect(skipHttps.code).toBe("23514");
 
         const p3 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing',null,'operator','${id.UOP}',null,'{"attachmentSource":"operator_recorded"}'::jsonb) as result`,
+          `select public.record_domain_check(${gen1},null,'operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{"attachmentSource":"operator_recorded"}}]'::jsonb) as result`,
           true,
         );
         expect(p3.code, p3.message).toBeNull();
@@ -622,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
         const p4 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'https',null,'operator','${id.UOP}',null,'{"tls":"valid"}'::jsonb) as result`,
+          `select public.record_domain_check(${gen1},null,'operator','${id.UOP}',null,'[{"proof_step":"https","passed":true,"evidence":{"tls":"valid"}}]'::jsonb) as result`,
           true,
         );
         expect(p4.code, p4.message).toBeNull();
@@ -637,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
         const p5 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'sign_in_ready',null,'operator','${id.UOP}',null,'{"probe":"ok"}'::jsonb) as result`,
+          `select public.record_domain_check(${gen1},null,'operator','${id.UOP}',null,'[{"proof_step":"sign_in_ready","passed":true,"evidence":{"probe":"ok"}}]'::jsonb) as result`,
           true,
         );
         expect(p5.code, p5.message).toBeNull();
@@ -648,7 +648,7 @@ describe.skipIf(!ADMIN_URL)(
         const recheckBackdated = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'{}'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
         expect(recheckBackdated.code).toBe("23514");
 
@@ -778,7 +778,7 @@ describe.skipIf(!ADMIN_URL)(
         };
         const journeyWorkerClient: DomainWorkerRpcClient = {
           rpc: async (fn, args = {}) => {
-            if (fn === "record_domain_proof") {
+            if (fn === "record_domain_check") {
               const observedSql =
                 args.p_observed_at === null || args.p_observed_at === undefined
                   ? "null"
@@ -788,13 +788,14 @@ describe.skipIf(!ADMIN_URL)(
                 args.p_observed_assignment_id === undefined
                   ? "null"
                   : `'${String(args.p_observed_assignment_id)}'::uuid`;
-              const evidenceJson = JSON.stringify(
-                args.p_evidence ?? {},
-              ).replace(/'/g, "''");
+              const obsJson = JSON.stringify(args.p_observations ?? []).replace(
+                /'/g,
+                "''",
+              );
               const res = await runAs(
                 "service_role",
                 {},
-                `select public.record_domain_proof(${Number(args.p_generation)},'${String(args.p_proof_step)}',${observedSql},'${String(args.p_observed_by_kind)}','${String(args.p_observed_by)}',${assignSql},'${evidenceJson}'::jsonb) as result`,
+                `select public.record_domain_check(${Number(args.p_generation)},${observedSql},'${String(args.p_observed_by_kind)}','${String(args.p_observed_by)}',${assignSql},'${obsJson}'::jsonb) as result`,
                 true,
               );
               return res.code
@@ -980,15 +981,13 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
         expect(att2.code, att2.message).toBeNull();
-        for (const step of ["routing", "https", "sign_in_ready"] as const) {
-          const res = await runAs(
-            "service_role",
-            {},
-            `select public.record_domain_proof(${gen2},'${step}',null,'human','${freshAdmin}','${freshAdminMembership}','{}'::jsonb)`,
-            true,
-          );
-          expect(res.code, `${step}: ${res.message}`).toBeNull();
-        }
+        const rec2 = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen2},null,'human','${freshAdmin}','${freshAdminMembership}','[{"proof_step":"routing","passed":true,"evidence":{}},{"proof_step":"https","passed":true,"evidence":{}},{"proof_step":"sign_in_ready","passed":true,"evidence":{}}]'::jsonb)`,
+          true,
+        );
+        expect(rec2.code, rec2.message).toBeNull();
         const activate2Res = await executeAdminActivateDomain({
           auth: {
             tenantId: freshTenant,
@@ -1306,19 +1305,17 @@ describe.skipIf(!ADMIN_URL)(
         const futureProof = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen},'routing', now() + interval '5 minutes','human','${id.UADM}','${id.mAdm}','{}'::jsonb)`,
+          `select public.record_domain_check(${gen}, now() + interval '5 minutes','human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
         expect(futureProof.code).toBe("23514");
 
-        for (const step of ["routing", "https", "sign_in_ready"] as const) {
-          const rec = await runAs(
-            "service_role",
-            {},
-            `select public.record_domain_proof(${gen},'${step}', null,'human','${id.UADM}','${id.mAdm}','{"step":"${step}"}'::jsonb) as result`,
-            true,
-          );
-          expect(rec.code, `${step}: ${rec.message}`).toBeNull();
-        }
+        const initialRec = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"step":"routing"}},{"proof_step":"https","passed":true,"evidence":{"step":"https"}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"step":"sign_in_ready"}}]'::jsonb) as result`,
+          true,
+        );
+        expect(initialRec.code, initialRec.message).toBeNull();
 
         await db.query(
           `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
@@ -1365,15 +1362,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(domainStillReady.rows[0]!.state).toBe("ready");
 
-        for (const step of ["routing", "https", "sign_in_ready"] as const) {
-          const rec = await runAs(
-            "service_role",
-            {},
-            `select public.record_domain_proof(${gen},'${step}', null,'human','${id.UADM}','${id.mAdm}','{"rechecked":true}'::jsonb) as result`,
-            true,
-          );
-          expect(rec.code, `${step}: ${rec.message}`).toBeNull();
-        }
+        const recheckRec = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"rechecked":true}},{"proof_step":"https","passed":true,"evidence":{"rechecked":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"rechecked":true}}]'::jsonb) as result`,
+          true,
+        );
+        expect(recheckRec.code, recheckRec.message).toBeNull();
 
         const freshActivate = await runAs(
           "authenticated",
