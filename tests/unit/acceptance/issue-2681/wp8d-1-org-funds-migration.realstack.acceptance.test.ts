@@ -1299,69 +1299,99 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
-        const rollbackInTx = rollbackSql
-          .replace(/^\s*BEGIN;\s*$/gim, "")
-          .replace(/^\s*COMMIT;\s*$/gim, "")
-          .replace(/^\s*SELECT\s+pg_notify\([^;]*\);\s*$/gim, "");
-
         const expectRollbackRefused = async (
           label: string,
           setupSql: () => Promise<void>,
+          cleanupSql: () => Promise<void>,
           pattern: RegExp,
         ) => {
-          await client.query("BEGIN");
+          await setupSql();
           try {
-            await setupSql();
-            let errMsg = "";
-            let errCode = "";
-            await client.query("SAVEPOINT rollback_probe");
-            try {
-              await client.query(rollbackInTx);
-            } catch (error) {
-              errCode = (error as { code?: string }).code ?? "";
-              errMsg = (error as Error).message;
-            } finally {
-              await client.query("ROLLBACK TO SAVEPOINT rollback_probe");
-            }
-            expect(errCode, label).toBe("55000");
-            expect(errMsg, label).toMatch(pattern);
+            const res = spawnSync(
+              psqlBin,
+              [
+                downUrl,
+                "-X",
+                "-q",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-f",
+                ROLLBACK_PATH,
+              ],
+              { encoding: "utf8", timeout: 120_000 },
+            );
+            expect(res.status, label).not.toBe(0);
+            expect(res.stderr || res.stdout, label).toMatch(pattern);
+            const stillPresent = (
+              await client.query(
+                "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+              )
+            ).rows[0].t;
+            expect(stillPresent, `${label} left DB untouched`).not.toBeNull();
           } finally {
-            await client.query("ROLLBACK");
+            await cleanupSql();
           }
         };
 
+        let probeDonationId = "";
+        let probeDonorId = "";
+        let probePartyId = "";
         await expectRollbackRefused(
           "money row naming organization fund",
           async () => {
-            const p = (
+            probePartyId = (
               await client.query(
                 "SELECT public.donor_party_for_insert($1, NULL, 'Down Donor', NULL) AS p",
                 [fx.A.tenant],
               )
             ).rows[0].p as string;
-            const d = (
+            probeDonorId = (
               await client.query(
                 "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Down Donor') RETURNING id",
-                [fx.A.tenant, p],
+                [fx.A.tenant, probePartyId],
               )
             ).rows[0].id as string;
+            probeDonationId = (
+              await client.query(
+                "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status) VALUES ($1, $2, $3, 1000, 'usd', 'completed') RETURNING id",
+                [fx.A.tenant, probeDonorId, starterId],
+              )
+            ).rows[0].id as string;
+          },
+          async () => {
+            await client.query("DELETE FROM public.donations WHERE id = $1", [
+              probeDonationId,
+            ]);
             await client.query(
-              "INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status) VALUES ($1, $2, $3, 1000, 'usd', 'completed')",
-              [fx.A.tenant, d, starterId],
+              "DELETE FROM public.giving_target_entity_locks WHERE tenant_id = $1 AND fund_id = $2",
+              [fx.A.tenant, starterId],
             );
+            await client.query("DELETE FROM public.donors WHERE id = $1", [
+              probeDonorId,
+            ]);
+            await client.query("DELETE FROM public.parties WHERE id = $1", [
+              probePartyId,
+            ]);
           },
           /money row\(s\) reference an organization-level fund/i,
         );
 
+        let probeAuditId = "";
         await expectRollbackRefused(
           "audit row of an org-fund command",
           async () => {
-            await client.query(
-              `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
-               VALUES ($1, 'organization_fund_created', 'fund', $2, '{}'::jsonb)`,
-              [fx.A.tenant, starterId],
-            );
+            probeAuditId = (
+              await client.query(
+                `INSERT INTO public.audit_logs (tenant_id, action, resource_type, resource_id, details)
+                 VALUES ($1, 'organization_fund_created', 'fund', $2, '{}'::jsonb) RETURNING id`,
+                [fx.A.tenant, starterId],
+              )
+            ).rows[0].id as string;
+          },
+          async () => {
+            await client.query("DELETE FROM public.audit_logs WHERE id = $1", [
+              probeAuditId,
+            ]);
           },
           /organization-fund audit row\(s\) exist/i,
         );
@@ -1374,17 +1404,31 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.fund],
             );
           },
+          async () => {
+            await client.query(
+              "UPDATE public.funds SET public_visibility = 'direct_link_only' WHERE id = $1",
+              [fx.A.fund],
+            );
+          },
           /hidden beyond migration-created fee-cover and untouched starter/i,
         );
 
+        let probeOrgFundId = "";
         await expectRollbackRefused(
           "non-starter organization fund exists",
           async () => {
-            await client.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
-               VALUES ($1, $2, 'Custom Org Fund', 'usd', 'organization', 'listed', 'unrestricted', true)`,
-              [fx.A.tenant, fx.A.entity],
-            );
+            probeOrgFundId = (
+              await client.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
+                 VALUES ($1, $2, 'Custom Org Fund', 'usd', 'organization', 'listed', 'unrestricted', true) RETURNING id`,
+                [fx.A.tenant, fx.A.entity],
+              )
+            ).rows[0].id as string;
+          },
+          async () => {
+            await client.query("DELETE FROM public.funds WHERE id = $1", [
+              probeOrgFundId,
+            ]);
           },
           /non-starter or modified organization-level fund\(s\) exist/i,
         );
@@ -1394,6 +1438,11 @@ describe.skipIf(!ADMIN_URL)(
           async () => {
             await client.query(
               "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20261204000000')",
+            );
+          },
+          async () => {
+            await client.query(
+              "DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261204000000'",
             );
           },
           /later migration/i,

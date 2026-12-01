@@ -1140,8 +1140,8 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
         expect(postedLines).toEqual([
-          { fund_id: fundA.id, amount: 5000 },
           { fund_id: fundB.id, amount: 5000 },
+          { fund_id: fundA.id, amount: 5000 },
         ]);
       }));
 

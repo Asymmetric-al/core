@@ -4,13 +4,21 @@
 -- private.fund_has_money_history helpers; host-resolved public org-fund
 -- projection (public.list_public_organization_funds); checkout_giving_config
 -- name and visibility updates; begin_line_gift hidden-fund refusal and
--- FOR KEY SHARE serialization; review_staged_gift_allocations R2 rule;
+-- FOR KEY SHARE serialization; check_signed_in_repeat_gift hidden/closed
+-- refusal; review_staged_gift_allocations R2/A1/A3 rules;
 -- approve_and_post_staged_gift org-only restriction_class stamping on
--- gift_receipt_facts.lines_snapshot.
+-- gift_receipt_facts.lines_snapshot; platform.provision_tenant replacement
+-- calling private.create_legal_entity_with_starter_funds; and idempotent
+-- backfill of one hidden starter organization-level fund per existing Legal
+-- Entity (installed atomically with visibility checks so no committed state
+-- ever exposes a starter fund without visibility enforcement, A2).
 --
--- Locks: function creation/replacement only; lock_timeout = '5s'.
+-- Locks, taken first in writer order and held to COMMIT:
+--   SHARE ROW EXCLUSIVE on public.tenants, public.legal_entities, public.funds.
+-- lock_timeout = '5s' stops the run rather than queue behind live traffic.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
+-- INSERT INTO private.wp8d_1_org_funds_down (23505, duplicate key) or
 -- CREATE FUNCTION private.normalize_fund_text (42723, function already exists).
 -- This file has committed when this read-only check returns true:
 --   SELECT to_regprocedure('public.list_public_organization_funds(text)') IS NOT NULL
@@ -21,128 +29,50 @@
 --
 -- Down. Once any organization-level fund has been created, edited, hidden,
 -- pinned, closed, or referenced by money or audit rows, the way back is a
--- forward fix. This Down is an operator last resort for an UNUSED release
--- only, run BEFORE the Down of 20261203010000, in one transaction. Each
--- \lines line stands for those lines of that migration file, verbatim.
--- Down begins
---   BEGIN;
---   SET LOCAL lock_timeout = '5s';
---   LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE;
---   DO $$
---   DECLARE
---     v_money_refs BIGINT;
---     v_audit_refs BIGINT;
---     v_hidden_non_starter BIGINT;
---     v_non_starter_org BIGINT;
---   BEGIN
---     SELECT (
---       (SELECT count(*) FROM public.donations AS d JOIN public.funds AS f ON f.id = d.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.donation_intake_lines AS l JOIN public.funds AS f ON f.id = l.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.staged_gifts AS g JOIN public.funds AS f ON f.id = g.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.staged_gift_allocations AS a JOIN public.funds AS f ON f.id = a.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.posted_gift_lines AS pl JOIN public.funds AS f ON f.id = pl.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.donor_pledges AS dp JOIN public.funds AS f ON f.id = dp.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.donation_saga_outbox AS o JOIN public.funds AS f ON f.id = o.fund_id WHERE f.fund_kind = 'organization') +
---       (SELECT count(*) FROM public.giving_target_entity_locks AS lk JOIN public.funds AS f ON f.id = lk.fund_id WHERE f.fund_kind = 'organization')
---     ) INTO v_money_refs;
---     IF v_money_refs > 0 THEN
---       RAISE EXCEPTION 'Down refused: % money row(s) reference an organization-level fund; use a forward fix instead.', v_money_refs
---         USING ERRCODE = '55000';
---     END IF;
---     SELECT count(*) INTO v_audit_refs
---       FROM public.audit_logs AS al
---      WHERE al.action IN (
---        'organization_fund_created',
---        'organization_fund_updated',
---        'organization_fund_visibility_changed',
---        'organization_fund_shortcuts_updated',
---        'organization_fund_pinned',
---        'organization_fund_closed'
---      );
---     IF v_audit_refs > 0 THEN
---       RAISE EXCEPTION 'Down refused: % organization-fund audit row(s) exist; use a forward fix instead.', v_audit_refs
---         USING ERRCODE = '55000';
---     END IF;
---     SELECT count(*) INTO v_hidden_non_starter
---       FROM public.funds AS f
---      WHERE f.public_visibility = 'hidden'
---        AND f.system_purpose IS DISTINCT FROM 'fee_cover'
---        AND NOT (
---          f.fund_kind = 'organization'
---          AND f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
---          AND f.name = 'General Fund'
---          AND f.restriction_class = 'unrestricted'
---          AND f.public_note IS NULL
---          AND f.shortcut_rank IS NULL
---          AND f.is_active IS TRUE
---        );
---     IF v_hidden_non_starter > 0 THEN
---       RAISE EXCEPTION 'Down refused: % fund(s) are hidden beyond migration-created fee-cover and untouched starter funds; use a forward fix instead.', v_hidden_non_starter
---         USING ERRCODE = '55000';
---     END IF;
---     SELECT count(*) INTO v_non_starter_org
---       FROM public.funds AS f
---      WHERE f.fund_kind = 'organization'
---        AND NOT (
---          f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
---          AND f.name = 'General Fund'
---          AND f.public_visibility = 'hidden'
---          AND f.restriction_class = 'unrestricted'
---          AND f.public_note IS NULL
---          AND f.shortcut_rank IS NULL
---          AND f.is_active IS TRUE
---        );
---     IF v_non_starter_org > 0 THEN
---       RAISE EXCEPTION 'Down refused: % non-starter or modified organization-level fund(s) exist; use a forward fix instead.', v_non_starter_org
---         USING ERRCODE = '55000';
---     END IF;
---   END;
---   $$;
---   DROP FUNCTION public.list_public_organization_funds(TEXT);
---   DROP FUNCTION public.close_organization_fund(UUID, UUID, TEXT);
---   DROP FUNCTION public.pin_organization_fund(UUID, UUID);
---   DROP FUNCTION public.set_organization_fund_shortcuts(UUID, UUID[]);
---   DROP FUNCTION public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
---   DROP FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN);
---   DROP FUNCTION public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
---   DROP FUNCTION tenant_guard.close_organization_fund(UUID, UUID, TEXT);
---   DROP FUNCTION tenant_guard.pin_organization_fund(UUID, UUID);
---   DROP FUNCTION tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]);
---   DROP FUNCTION tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
---   DROP FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN);
---   DROP FUNCTION tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
---   DROP FUNCTION private.fund_has_money_history(UUID, UUID);
---   DROP FUNCTION private.normalize_fund_text(TEXT);
---   \lines 83-200 of 20261129040000_wp8a2_rest2c0_item_zero.sql
---   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
---   SET LOCAL ROLE tenant_guard;
---   \lines 1350-1878 of 20261201000100_wp8c1_fourth_decline.sql
---   DROP FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT);
---   \lines 151-584 of 20261130051200_wp8b_2a_review_relink_approve_commands.sql
---   REVOKE ALL ON FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT)
---     FROM PUBLIC, anon, authenticated, service_role;
---   GRANT EXECUTE ON FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT)
---     TO authenticated;
---   DROP FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT);
---   \lines 822-1413 of 20261130051200_wp8b_2a_review_relink_approve_commands.sql
---   REVOKE ALL ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
---     FROM PUBLIC, anon, authenticated, service_role;
---   GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
---     TO authenticated;
---   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB);
---   \lines 187-593 of 20261201000200_wp8a_repeat_gift_check.sql
---   REVOKE ALL ON FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB)
---     FROM PUBLIC, anon, authenticated, service_role;
---   GRANT EXECUTE ON FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB)
---     TO service_role;
---   RESET ROLE;
---   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
---   COMMIT;
---   SELECT pg_notify('pgrst', 'reload schema');
--- Down ends
+-- forward fix. For an UNUSED release, run the standalone single-transaction
+-- rollback script (which reverts both 20261203010100 and 20261203010000 in
+-- one transaction and documents the Web Studio draft check):
+--   supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
+-- as postgres in one psql session after rolling back application code.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.legal_entities IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE;
+
+INSERT INTO private.wp8d_1_org_funds_down (kind, name, definition, owner, acl)
+SELECT 'replaced',
+       f.name,
+       pg_catalog.pg_get_functiondef(p.oid),
+       pg_catalog.pg_get_userbyid(p.proowner),
+       p.proacl::TEXT
+  FROM (VALUES
+    ('platform.provision_tenant(text,text,text,text,text,text)'),
+    ('public.checkout_giving_config(text,jsonb,text,uuid)'),
+    ('tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)'),
+    ('tenant_guard.review_staged_gift_allocations(uuid,uuid,jsonb,timestamptz,text)'),
+    ('tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)'),
+    ('tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)')
+  ) AS f(name)
+  JOIN pg_catalog.pg_proc AS p
+    ON p.oid = pg_catalog.to_regprocedure(f.name);
+
+DO $$
+DECLARE
+  v_recorded INTEGER;
+BEGIN
+  SELECT pg_catalog.count(*)::INTEGER
+    INTO v_recorded
+    FROM private.wp8d_1_org_funds_down
+   WHERE kind = 'replaced';
+  IF v_recorded <> 6 THEN
+    RAISE EXCEPTION 'wp8d_1_down_snapshot_incomplete: expected 6 replaced functions, recorded %', v_recorded
+      USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 
 CREATE FUNCTION private.normalize_fund_text(p_value TEXT)
 RETURNS TEXT
@@ -659,6 +589,18 @@ BEGIN
       RAISE EXCEPTION 'This fund has received a gift. Close this fund and open another to use a different restriction class.'
         USING ERRCODE = '23514',
               HINT = 'fund_restriction_class_locked';
+    END IF;
+  END IF;
+
+  IF v_name IS DISTINCT FROM v_fund.name
+     AND (
+       v_fund.restriction_class = 'purpose_restricted'
+       OR v_restriction_class = 'purpose_restricted'
+     ) THEN
+    IF private.fund_has_money_history(v_ctx.tenant_id, p_fund_id) THEN
+      RAISE EXCEPTION 'This fund has received a gift. Close this fund and open another to change what it is for.'
+        USING ERRCODE = '23514',
+              HINT = 'fund_purpose_name_locked';
     END IF;
   END IF;
 
@@ -2573,6 +2515,8 @@ DECLARE
   v_item RECORD;
   v_fund_id UUID;
   v_missionary_id UUID;
+  v_lock_fund_ids UUID[];
+  v_lock_missionary_ids UUID[];
   v_amount BIGINT;
   v_memo TEXT;
   v_line_number INTEGER;
@@ -2702,17 +2646,47 @@ BEGIN
     v_taken := pg_catalog.array_append(v_taken, v_fee.line_number);
   END IF;
 
-  PERFORM 1
-     FROM public.funds AS f
-    WHERE f.tenant_id = v_ctx.tenant_id
-      AND f.id IN (
-        SELECT (e.value ->> 'fund_id')::UUID
-          FROM pg_catalog.jsonb_array_elements(p_allocations) AS e(value)
-         WHERE pg_catalog.jsonb_typeof(e.value) = 'object'
-           AND (e.value ->> 'fund_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      )
-    ORDER BY f.id
-      FOR KEY SHARE;
+  v_lock_fund_ids := ARRAY[]::UUID[];
+  v_lock_missionary_ids := ARRAY[]::UUID[];
+
+  FOR v_item IN
+    SELECT e.ordinality AS position, e.value AS element
+      FROM pg_catalog.jsonb_array_elements(p_allocations) WITH ORDINALITY AS e(value, ordinality)
+     ORDER BY e.ordinality
+  LOOP
+    IF pg_catalog.jsonb_typeof(v_item.element) <> 'object' THEN
+      RAISE EXCEPTION 'staged_gift_allocation_invalid'
+        USING ERRCODE = '22023';
+    END IF;
+
+    v_fund_id := NULLIF(v_item.element ->> 'fund_id', '')::UUID;
+    v_missionary_id := NULLIF(v_item.element ->> 'missionary_id', '')::UUID;
+
+    IF v_fund_id IS NOT NULL THEN
+      v_lock_fund_ids := pg_catalog.array_append(v_lock_fund_ids, v_fund_id);
+    END IF;
+    IF v_missionary_id IS NOT NULL THEN
+      v_lock_missionary_ids := pg_catalog.array_append(v_lock_missionary_ids, v_missionary_id);
+    END IF;
+  END LOOP;
+
+  IF COALESCE(pg_catalog.cardinality(v_lock_fund_ids), 0) > 0 THEN
+    PERFORM 1
+       FROM public.funds AS f
+      WHERE f.tenant_id = v_ctx.tenant_id
+        AND f.id = ANY (v_lock_fund_ids)
+      ORDER BY f.id
+        FOR KEY SHARE;
+  END IF;
+
+  IF COALESCE(pg_catalog.cardinality(v_lock_missionary_ids), 0) > 0 THEN
+    PERFORM 1
+       FROM public.missionaries AS m
+      WHERE m.tenant_id = v_ctx.tenant_id
+        AND m.id = ANY (v_lock_missionary_ids)
+      ORDER BY m.id
+        FOR KEY SHARE;
+  END IF;
 
   FOR v_item IN
     SELECT e.ordinality AS position, e.value AS element
@@ -2830,6 +2804,8 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- Closed or hidden funds may be kept or restored up to what the donor gave
+  -- them at intake (by amount and line count), never above what the donor gave it.
   IF EXISTS (
     SELECT 1
       FROM (
@@ -2864,7 +2840,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'staged_gift_allocation_fund_unavailable'
       USING ERRCODE = '23514',
-            DETAIL = 'A closed or hidden fund cannot be raised or given additional lines during review.';
+            DETAIL = 'A closed or hidden fund cannot receive an amount or line count above what the donor gave it.';
   END IF;
 
   SELECT COALESCE(pg_catalog.max(n), 0)
@@ -4072,6 +4048,204 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION platform.provision_tenant(
+  p_provisioning_key text,
+  p_name text,
+  p_slug text,
+  p_admin_email text,
+  p_staff_role text,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_operator uuid := platform.require_operator();
+  v_reason text;
+  v_email_norm text;
+  v_staff_role text;
+  v_digest text;
+  v_step_tenant uuid;
+  v_step_digest text;
+  v_tenant uuid;
+  v_entity uuid;
+  v_fund uuid;
+  v_starter_fund uuid;
+  v_home jsonb;
+  v_invitation jsonb;
+BEGIN
+  IF p_provisioning_key IS NULL
+     OR p_provisioning_key ~ '^[[:space:]]|[[:space:]]$'
+     OR pg_catalog.length(p_provisioning_key) NOT BETWEEN 1 AND 200 THEN
+    RAISE EXCEPTION 'platform: a provisioning key is required: not blank, no whitespace at either end, at most 200 characters'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_name IS NULL
+     OR p_name ~ '^[[:space:]]|[[:space:]]$'
+     OR pg_catalog.length(p_name) NOT BETWEEN 1 AND 160 THEN
+    RAISE EXCEPTION 'platform: the organization name must have no whitespace at either end and 1 to 160 characters'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_slug IS NULL OR p_slug !~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' THEN
+    RAISE EXCEPTION 'platform: the slug must be 1 to 63 lower-case letters, digits or inner hyphens'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_reason := pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g');
+  IF p_reason IS NULL OR v_reason = '' THEN
+    RAISE EXCEPTION 'platform: a reason is required' USING ERRCODE = '22023';
+  END IF;
+
+  v_email_norm := public.normalize_email(pg_catalog.btrim(COALESCE(p_admin_email, '')));
+  IF p_admin_email IS NULL
+     OR v_email_norm IS NULL
+     OR v_email_norm !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' THEN
+    RAISE EXCEPTION 'platform: a valid email address is required' USING ERRCODE = '22023';
+  END IF;
+
+  v_staff_role := COALESCE(NULLIF(pg_catalog.btrim(COALESCE(p_staff_role, '')), ''), 'development');
+  IF v_staff_role NOT IN ('finance', 'mobilizer', 'development', 'hr', 'member_care') THEN
+    RAISE EXCEPTION 'platform: the first administrator''s sub-role must be finance, mobilizer, development, hr or member_care'
+      USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1
+     FROM authz.platform_operators AS o
+    WHERE o.user_id = v_operator
+      FOR SHARE;
+  PERFORM platform.require_operator();
+
+  v_digest := pg_catalog.encode(
+    pg_catalog.sha256(
+      pg_catalog.convert_to(
+        pg_catalog.jsonb_build_array(p_name, p_slug, v_email_norm, v_staff_role)::text,
+        'UTF8'
+      )
+    ),
+    'hex'
+  );
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('platform.provision_tenant:' || p_provisioning_key, 0)
+  );
+
+  SELECT p.tenant_id, p.request_digest
+    INTO v_step_tenant, v_step_digest
+    FROM platform.tenant_provisioning AS p
+   WHERE p.provisioning_key = p_provisioning_key;
+  IF FOUND THEN
+    IF v_step_digest = v_digest THEN
+      RETURN pg_catalog.jsonb_build_object('tenant_id', v_step_tenant, 'created', false);
+    END IF;
+    RAISE EXCEPTION 'platform: this provisioning key was used for a different request'
+      USING ERRCODE = '23505';
+  END IF;
+
+  INSERT INTO public.tenants (name, slug)
+  VALUES (p_name, p_slug)
+  ON CONFLICT (slug) DO NOTHING
+  RETURNING id INTO v_tenant;
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'platform: the slug is taken' USING ERRCODE = '23505';
+  END IF;
+
+  SELECT e.legal_entity_id, e.fee_cover_fund_id, e.starter_fund_id
+    INTO STRICT v_entity, v_fund, v_starter_fund
+    FROM private.create_legal_entity_with_starter_funds(v_tenant, p_name, 'US', 'usd', p_name) AS e;
+
+  INSERT INTO public.contribution_approval_policies (tenant_id, ownership_mode)
+  VALUES (v_tenant, 'no_approval_required');
+
+  v_home := private.ensure_tenant_home(v_tenant);
+
+  v_invitation := platform.issue_admin_invitation(v_tenant, p_admin_email, v_staff_role, p_reason);
+
+  INSERT INTO platform.tenant_provisioning (
+    provisioning_key, tenant_id, request_digest, requested_by, admin_invitation_id, core_completed_at
+  )
+  VALUES (
+    p_provisioning_key,
+    v_tenant,
+    v_digest,
+    v_operator,
+    (v_invitation ->> 'invitation_id')::uuid,
+    pg_catalog.clock_timestamp()
+  );
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_tenant,
+    v_operator,
+    'tenant_provisioned',
+    'tenant',
+    v_tenant::text,
+    pg_catalog.jsonb_build_object(
+      'provisioning_key', p_provisioning_key,
+      'reason', v_reason,
+      'operator_id', v_operator,
+      'tenant_id', v_tenant,
+      'site_id', v_home ->> 'site_id',
+      'home_id', v_home ->> 'home_id',
+      'legal_entity_id', v_entity,
+      'fund_id', v_fund,
+      'starter_fund_id', v_starter_fund,
+      'invitation_id', v_invitation ->> 'invitation_id'
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', v_tenant,
+    'site_id', v_home ->> 'site_id',
+    'home_id', v_home ->> 'home_id',
+    'legal_entity_id', v_entity,
+    'fund_id', v_fund,
+    'starter_fund_id', v_starter_fund,
+    'created', true,
+    'invitation', v_invitation
+  );
+END;
+$$;
+
+ALTER FUNCTION platform.provision_tenant(text, text, text, text, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION platform.provision_tenant(text, text, text, text, text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION platform.provision_tenant(text, text, text, text, text, text) TO authenticated;
+
+INSERT INTO public.funds (
+  id,
+  tenant_id,
+  legal_entity_id,
+  name,
+  currency,
+  fund_kind,
+  public_visibility,
+  restriction_class,
+  is_active
+)
+SELECT pg_catalog.md5(le.id::TEXT || ':starter_org_fund')::UUID,
+       le.tenant_id,
+       le.id,
+       'General Fund',
+       le.currency,
+       'organization',
+       'hidden',
+       'unrestricted',
+       true
+  FROM public.legal_entities AS le
+ WHERE NOT EXISTS (
+   SELECT 1
+     FROM public.funds AS f
+    WHERE f.tenant_id = le.tenant_id
+      AND f.legal_entity_id = le.id
+      AND f.fund_kind = 'organization'
+ )
+ON CONFLICT (id) DO NOTHING;
 
 COMMIT;
 
