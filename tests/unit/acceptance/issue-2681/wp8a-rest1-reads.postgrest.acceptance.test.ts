@@ -33,6 +33,7 @@ import { readMissionaryGiftHistory } from "../../../../packages/api/src/missiona
 import { loadLineBasedGiftLines } from "../../../../packages/api/src/shared/line-based-gifts";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
+import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
@@ -54,9 +55,7 @@ vi.mock("@asym/auth/context", async (orig) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
-    ...(await orig<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
+    ...(await orig<typeof RequestSessionModule>()),
     createRequestSessionClient: async () => s.session,
   }),
 );
