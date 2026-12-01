@@ -1182,4 +1182,89 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       }),
     );
   });
+
+  it("B5: transient DNS lookup failure returns DNS_LOOKUP_FAILED without reporting record missing or recording a failed observation", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        onboarding_enabled: true,
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "dnsfail.hope-missions.org",
+            generation: 56,
+            site_id: SITE_A,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            expected_project: "donor",
+            state: "ready",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            attached_by: USER_A,
+            routing_proved_at: "2026-12-01T00:02:00Z",
+            https_proved_at: "2026-12-01T00:03:00Z",
+            sign_in_ready_at: "2026-12-01T00:04:00Z",
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+        ],
+        attempts: [
+          {
+            id: ATTEMPT_A,
+            environment: "production",
+            host: "pending-dnsfail.hope-missions.org",
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            challenge_record_name:
+              "_asym-verify.pending-dnsfail.hope-missions.org",
+            challenge_token: `asym-verify=${"a".repeat(64)}`,
+            attempt_status: "pending",
+            last_checked_at: null,
+            expires_at: futureIso(7),
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+    readAttachment.mockResolvedValue({
+      kind: "manual_operator_record" as const,
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+
+    dnsResolveTxt.mockRejectedValue(
+      Object.assign(new Error("queryTxt ESERVFAIL"), { code: "ESERVFAIL" }),
+    );
+    const txtFailRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+    );
+    expect(txtFailRes.status).toBe(503);
+    const txtBody = (await txtFailRes.json()) as {
+      ok: boolean;
+      code: string;
+      message: string;
+    };
+    expect(txtBody.ok).toBe(false);
+    expect(txtBody.code).toBe("DNS_LOOKUP_FAILED");
+    expect(txtBody.message).not.toMatch(/not found/i);
+
+    dnsResolveAddress.mockRejectedValue(
+      Object.assign(new Error("queryA ETIMEOUT"), { code: "ETIMEOUT" }),
+    );
+    const addrFailRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "dnsfail.hope-missions.org" }),
+    );
+    expect(addrFailRes.status).toBe(503);
+    const addrBody = (await addrFailRes.json()) as {
+      ok: boolean;
+      code: string;
+      message: string;
+    };
+    expect(addrBody.ok).toBe(false);
+    expect(addrBody.code).toBe("DNS_LOOKUP_FAILED");
+    expect(addrBody.message).not.toMatch(/not found/i);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+  });
 });

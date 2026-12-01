@@ -10,6 +10,7 @@ import {
   MAX_PROBE_BODY_BYTES,
   createDefaultProbeTransportPort,
   createManualAttachmentReadbackPort,
+  createNodeDnsPort,
   isPublicIpAddress,
   type ProbeHttpsRequestFn,
   type ProbeLookupFn,
@@ -537,5 +538,46 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       host: "hope-missions.org",
     });
     expect(coreResult).toEqual({ ok: true, status: 200 });
+  });
+
+  it("B5: createNodeDnsPort returns empty only on ENODATA/ENOTFOUND and rejects on resolver errors like ETIMEOUT or ESERVFAIL", async () => {
+    const enodata = () =>
+      Promise.reject(Object.assign(new Error("ENODATA"), { code: "ENODATA" }));
+    const enotfound = () =>
+      Promise.reject(
+        Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }),
+      );
+    const etimeout = () =>
+      Promise.reject(
+        Object.assign(new Error("ETIMEOUT"), { code: "ETIMEOUT" }),
+      );
+
+    const missingPort = createNodeDnsPort({
+      resolveTxt: enotfound,
+      resolve4: enodata,
+      resolve6: enotfound,
+      resolveCname: enodata,
+    });
+    expect(
+      await missingPort.resolveTxt("_asym-verify.hope-missions.org"),
+    ).toEqual([]);
+    expect(await missingPort.resolveAddress("hope-missions.org")).toEqual({
+      a: [],
+      aaaa: [],
+      cname: [],
+    });
+
+    const failingPort = createNodeDnsPort({
+      resolveTxt: etimeout,
+      resolve4: etimeout,
+      resolve6: enodata,
+      resolveCname: enodata,
+    });
+    await expect(
+      failingPort.resolveTxt("_asym-verify.hope-missions.org"),
+    ).rejects.toMatchObject({ code: "ETIMEOUT" });
+    await expect(
+      failingPort.resolveAddress("hope-missions.org"),
+    ).rejects.toMatchObject({ code: "ETIMEOUT" });
   });
 });
