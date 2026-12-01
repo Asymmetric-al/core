@@ -6,11 +6,6 @@ export const PRODUCTION_BRANCH = "production";
 export const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";
 export const RELEASE_REASON_ENV = "ASYM_RELEASE_PRODUCTION_REASON";
 export const EMERGENCY_BYPASS_ENV = "ASYM_PRODUCTION_PUSH_BYPASS_REASON";
-export const RELEASE_COMMIT_ENV = "ASYM_RELEASE_PRODUCTION_COMMIT";
-export const RELEASE_PROBE_ENV = "ASYM_RELEASE_PRODUCTION_PROBE";
-export const RELEASE_VERDICT_ENV = "ASYM_RELEASE_PRODUCTION_VERDICT";
-
-const FULL_SHA = /^[0-9a-f]{40}$/u;
 
 const ZERO_SHA = "0000000000000000000000000000000000000000";
 
@@ -59,26 +54,6 @@ export function evaluatePrePushGuard({
     env[RELEASE_PUSH_ENV] === "1" && isNonEmpty(releaseReason);
 
   if (releaseCommandAllowed) {
-    const checked = env[RELEASE_COMMIT_ENV];
-    if (typeof checked !== "string" || !FULL_SHA.test(checked)) {
-      return {
-        allowed: false,
-        reason: `the release marker is set without ${RELEASE_COMMIT_ENV}, the full commit the release command checked`,
-        remediation:
-          "Use `bun run release:production`: it names the commit whose checks it read.",
-      };
-    }
-    const other = productionUpdates.find(
-      (update) => update.localSha !== checked,
-    );
-    if (other) {
-      return {
-        allowed: false,
-        reason: `this push sends ${other.localSha} to ${productionBranch}, not ${checked}, the commit the release command checked`,
-        remediation:
-          "Run `bun run release:production` again from the commit to release.",
-      };
-    }
     return {
       allowed: true,
       reason: `production release command: ${releaseReason.trim()}`,

@@ -55,20 +55,30 @@ function callGh(run, args) {
   return String(result.stdout ?? "");
 }
 
+const ISSUE_STATES = ["open", "closed"];
+
 function parseIssue(line) {
   const issue = JSON.parse(line);
   if (
     !Number.isInteger(issue?.number) ||
     typeof issue.title !== "string" ||
     typeof issue.html_url !== "string" ||
-    typeof issue.state !== "string" ||
-    issue.state.length === 0 ||
+    !ISSUE_STATES.includes(issue.state) ||
     !("pull_request" in issue) ||
-    (issue.pull_request !== null && typeof issue.pull_request !== "object")
+    (issue.pull_request !== null &&
+      (typeof issue.pull_request !== "object" ||
+        Array.isArray(issue.pull_request)))
   ) {
     throw new Error("unexpected gh output");
   }
   return issue;
+}
+
+function assertLabelAnswer(stdout) {
+  const label = JSON.parse(stdout);
+  if (String(label?.name ?? "").toLowerCase() !== RELEASE_BLOCKER_LABEL) {
+    throw new Error("unexpected gh output");
+  }
 }
 
 /**
@@ -78,12 +88,14 @@ function parseIssue(line) {
  */
 export function queryReleaseBlockers({ run = runGh } = {}) {
   try {
+    let label;
     try {
-      callGh(run, LABEL_ARGS);
+      label = callGh(run, LABEL_ARGS);
     } catch (error) {
       if (error.notFound) return { ok: false, reason: LABEL_MISSING };
       throw error;
     }
+    assertLabelAnswer(label);
     const blockers = callGh(run, LIST_ARGS)
       .split(/\r?\n/u)
       .filter((line) => line.trim())

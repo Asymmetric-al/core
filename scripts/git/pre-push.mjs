@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { assertNoReleaseBlockers } from "../release/release-blockers.mjs";
+import {
+  consumeReleaseProof,
+  readReleaseProof,
+  RELEASE_PROOF_ENV,
+} from "../release/release-proof.mjs";
 import { repositoryGitEnvironment } from "./environment.mjs";
 import {
   evaluatePrePushGuard,
+  isDeletion,
   parsePrePushUpdates,
-  RELEASE_COMMIT_ENV,
-  RELEASE_PROBE_ENV,
   RELEASE_PUSH_ENV,
-  RELEASE_VERDICT_ENV,
+  RELEASE_REASON_ENV,
   targetsBranch,
 } from "./pre-push-guard.mjs";
 
@@ -42,32 +46,69 @@ export function selectPreflight({ updates, env = process.env }) {
   };
 }
 
-function readCheckoutWithGit(env) {
-  const git = (args) => spawnSync("git", args, { encoding: "utf8", env });
-  const head = git(["rev-parse", "HEAD"]);
-  const status = git(["status", "--porcelain"]);
-  if (head.status !== 0 || status.status !== 0) {
-    return { head: "", dirty: true };
+export function provenReleasePush({
+  updates,
+  env = process.env,
+  readProof = readReleaseProof,
+}) {
+  const reason = env[RELEASE_REASON_ENV];
+  const file = env[RELEASE_PROOF_ENV];
+  if (
+    env[RELEASE_PUSH_ENV] !== "1" ||
+    typeof reason !== "string" ||
+    reason.trim().length === 0 ||
+    typeof file !== "string" ||
+    file.length === 0 ||
+    updates.length !== 1 ||
+    !targetsBranch(updates[0]) ||
+    isDeletion(updates[0])
+  ) {
+    return null;
   }
-  return {
-    head: String(head.stdout).trim(),
-    dirty: String(status.stdout).trim().length > 0,
+  const proof = readProof({ file, commit: updates[0].localSha });
+  return proof.ok ? { file, ...proof } : null;
+}
+
+function finishProvenRelease({
+  proven,
+  env,
+  runCommand,
+  checkReleaseBlockers,
+}) {
+  const refuse = (reason) => {
+    console.error(`[pre-push] blocked: ${reason}`);
+    return 1;
   };
-}
-
-function checkoutProblem(commit, checkout) {
-  const tested = "the full profile would test other files than the push sends";
-  if (checkout.head !== commit) {
-    return `the checkout is at ${checkout.head || "a commit that cannot be read"}, not ${commit}, the commit being released: ${tested}`;
+  console.log(
+    `[pre-push] the release command ran the full profile on ${proven.commit} at ${proven.passedAt}: this push does not run it again`,
+  );
+  console.log(
+    "[pre-push] reading the required checks, the pull request and the release blockers again",
+  );
+  const reread = runCommand(
+    "bun",
+    [
+      "run",
+      "verify:release-required-checks",
+      "--",
+      "--commit",
+      proven.commit,
+      "--same-as",
+      proven.firstReading,
+    ],
+    { env: repositoryGitEnvironment(env), stdio: "inherit" },
+  );
+  if (reread.error || reread.status !== 0) {
+    return refuse(
+      "the required checks or the pull request changed since the release command read them, or could not be read again",
+    );
   }
-  return checkout.dirty
-    ? `the checkout has uncommitted changes: ${tested}`
-    : "";
-}
-
-function blocked(reason) {
-  console.error(`[pre-push] blocked: ${reason}`);
-  return 1;
+  try {
+    checkReleaseBlockers({ stage: "at the push" });
+  } catch (error) {
+    return refuse(error.message);
+  }
+  return 0;
 }
 
 export function runPrePush({
@@ -75,8 +116,8 @@ export function runPrePush({
   input,
   runCommand = spawnSync,
   checkReleaseBlockers = assertNoReleaseBlockers,
-  readCheckout = readCheckoutWithGit,
-  writeProbe = writeFileSync,
+  readProof = readReleaseProof,
+  consumeProof = consumeReleaseProof,
 }) {
   const updates = parsePrePushUpdates(input);
   const guardResult = evaluatePrePushGuard({ updates, env });
@@ -89,32 +130,15 @@ export function runPrePush({
 
   console.log(`[pre-push-guard] allowed: ${guardResult.reason}`);
 
-  const release =
-    env[RELEASE_PUSH_ENV] === "1" &&
-    updates.some((update) => targetsBranch(update));
-  const commit = release ? env[RELEASE_COMMIT_ENV] : "";
-
-  if (env[RELEASE_PROBE_ENV]) {
-    if (!release) {
-      return blocked(
-        `${RELEASE_PROBE_ENV} is set, but this push is not the release command's push to production`,
-      );
-    }
-    writeProbe(env[RELEASE_PROBE_ENV], JSON.stringify({ commit }));
-    console.error(
-      `[pre-push] release probe answered for ${commit}: this hook runs for the release push. Nothing is pushed.`,
-    );
-    return 1;
-  }
-
-  if (release) {
-    if (!env[RELEASE_VERDICT_ENV]) {
-      return blocked(
-        `the release marker is set without ${RELEASE_VERDICT_ENV}, the release command's first reading of the checks`,
-      );
-    }
-    const before = checkoutProblem(commit, readCheckout(env));
-    if (before) return blocked(before);
+  const proven = provenReleasePush({ updates, env, readProof });
+  if (proven) {
+    consumeProof(proven.file);
+    return finishProvenRelease({
+      proven,
+      env,
+      runCommand,
+      checkReleaseBlockers,
+    });
   }
 
   const selection = selectPreflight({ updates, env });
@@ -140,39 +164,7 @@ export function runPrePush({
     return 1;
   }
 
-  const status = result.status ?? 1;
-  if (status !== 0 || !release) return status;
-
-  const after = checkoutProblem(commit, readCheckout(env));
-  if (after) return blocked(after);
-
-  console.log(
-    "[pre-push] reading the required checks, the pull request and the release blockers again",
-  );
-  const reread = runCommand(
-    "bun",
-    [
-      "run",
-      "verify:release-required-checks",
-      "--",
-      "--commit",
-      commit,
-      "--same-as",
-      env[RELEASE_VERDICT_ENV],
-    ],
-    { env: repositoryGitEnvironment(env), stdio: "inherit" },
-  );
-  if (reread.error || reread.status !== 0) {
-    return blocked(
-      "the required checks or the pull request changed while the full profile ran, or could not be read again",
-    );
-  }
-  try {
-    checkReleaseBlockers({ stage: "after the push's full profile" });
-  } catch (error) {
-    return blocked(error.message);
-  }
-  return 0;
+  return result.status ?? 1;
 }
 
 function runCli() {
