@@ -644,6 +644,17 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that can
         { secretKey },
       ).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({
+        outcome: "stripe_unavailable",
+        retry: true,
+      });
+      expect(db.stored).toEqual([
+        expect.objectContaining({
+          stripe_event_id: thinEvent().id,
+          tenant_id: TENANT_A,
+          processing_status: "received",
+        }),
+      ]);
       expect(db.rpcCalls.map((c) => c.fn)).not.toContain(
         "claim_provider_event",
       );
@@ -715,6 +726,47 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
       { secretKey: "" },
     ).POST(request(rawBody, signature));
     expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      outcome: "stripe_unavailable",
+      retry: true,
+    });
+    expect(db.stored).toEqual([
+      expect.objectContaining({
+        id: "00000000-0000-0000-0000-000000000198",
+        processing_status: "received",
+      }),
+    ]);
     expect(db.rpcCalls.map((c) => c.fn)).not.toContain("claim_provider_event");
+  });
+
+  it("issue 2857 item 102: an unmapped account's event already stored as ignored, redelivered while no reader can be built, is answered 200 without asking the provider", async () => {
+    const event = thinEvent({ account: "acct_stranger" });
+    const db = fakeDatabase({
+      seed: [
+        {
+          id: "00000000-0000-0000-0000-000000000197",
+          stripe_event_id: event.id,
+          tenant_id: null,
+          processing_status: "ignored",
+        },
+      ],
+    });
+    const provider = fakeProvider({
+      acct_stranger: accountSnapshot("acct_stranger", "active"),
+    });
+    const { POST, createProviderStripe } = handler(db, provider, {
+      secretKey: "",
+    });
+    const { rawBody, signature } = signed(event);
+    const res = await POST(request(rawBody, signature));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      received: true,
+      outcome: "ignored_unknown_account",
+    });
+    expect(createProviderStripe).not.toHaveBeenCalled();
+    expect(provider.retrieved).toEqual([]);
+    expect(db.stored).toHaveLength(1);
+    expect(db.rpcCalls).toEqual([]);
   });
 });
