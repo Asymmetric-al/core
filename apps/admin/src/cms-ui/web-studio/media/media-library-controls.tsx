@@ -411,7 +411,7 @@ export function MediaContainButton({
   };
 
   return (
-    <Dialog
+    <AlertDialog
       open={open}
       onOpenChange={(next) => {
         if (busy) return;
@@ -419,7 +419,7 @@ export function MediaContainButton({
         setOpen(next);
       }}
     >
-      <DialogTrigger
+      <AlertDialogTrigger
         render={
           <Button variant="outline" size="sm">
             <ShieldAlert aria-hidden="true" />
@@ -427,16 +427,16 @@ export function MediaContainButton({
           </Button>
         }
       />
-      <DialogContent>
+      <AlertDialogContent>
         <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>Contain this image?</DialogTitle>
-            <DialogDescription>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Contain this image?</AlertDialogTitle>
+            <AlertDialogDescription>
               “{label}” immediately stops serving to signed-in and public
               viewers. Published pages that reference it remain live without
               this image.
-            </DialogDescription>
-          </DialogHeader>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
           <div className="flex flex-col gap-2">
             <Label htmlFor={reasonId}>Reason</Label>
             <Textarea
@@ -463,20 +463,15 @@ export function MediaContainButton({
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
           ) : null}
-          <DialogFooter>
-            <DialogClose
-              disabled={busy}
-              render={<Button type="button" variant="outline" />}
-            >
-              Cancel
-            </DialogClose>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
             <Button type="submit" variant="destructive" disabled={busy}>
               {busy ? <Spinner aria-hidden="true" /> : null}
               {busy ? "Containing…" : "Contain now"}
             </Button>
-          </DialogFooter>
+          </AlertDialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

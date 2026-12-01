@@ -568,6 +568,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
                   { parent: { equals: docId } },
                   { latest: { equals: true } },
                   { "version.tenant": { equals: actor.tenantId } },
+                  { "version.site": { equals: siteId } },
                 ],
               },
             })

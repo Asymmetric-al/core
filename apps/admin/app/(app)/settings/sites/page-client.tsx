@@ -626,10 +626,11 @@ function DefaultPublicationReachSection() {
   const [pending, setPending] = useState(false);
 
   const effectiveReach = selected ?? reachQuery.data?.defaultReach ?? "";
+  const formDisabled = pending || !reachQuery.isSuccess;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (formDisabled) return;
     if (effectiveReach !== "listed" && effectiveReach !== "link_only") {
       setSubmitError("Choose Listed or Link only before updating.");
       return;
@@ -680,6 +681,27 @@ function DefaultPublicationReachSection() {
         Applied when a publisher publishes without choosing a visibility reach.
         Restricted workers cannot be listed regardless of default.
       </p>
+      {reachQuery.isError ? (
+        <div className="max-w-xl">
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Could not load the organization default publication reach.
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reachQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
       <form
         noValidate
         onSubmit={(event) => void handleSubmit(event)}
@@ -700,7 +722,7 @@ function DefaultPublicationReachSection() {
               <RadioGroupItem
                 id={listedId}
                 value="listed"
-                disabled={pending || reachQuery.isPending}
+                disabled={formDisabled}
               />
               <Label htmlFor={listedId}>
                 Listed — visible on the site and search
@@ -710,7 +732,7 @@ function DefaultPublicationReachSection() {
               <RadioGroupItem
                 id={linkOnlyId}
                 value="link_only"
-                disabled={pending || reachQuery.isPending}
+                disabled={formDisabled}
               />
               <Label htmlFor={linkOnlyId}>
                 Link only — accessible only by direct link
@@ -724,7 +746,7 @@ function DefaultPublicationReachSection() {
             id={reasonId}
             value={reason}
             maxLength={500}
-            disabled={pending || reachQuery.isPending}
+            disabled={formDisabled}
             aria-invalid={reasonError ? true : undefined}
             aria-describedby={reasonError ? reasonErrorId : undefined}
             onChange={(event) => {
@@ -745,10 +767,7 @@ function DefaultPublicationReachSection() {
           </Alert>
         ) : null}
         <div>
-          <Button
-            type="submit"
-            disabled={pending || reachQuery.isPending || !effectiveReach}
-          >
+          <Button type="submit" disabled={formDisabled || !effectiveReach}>
             Set default reach
           </Button>
         </div>
