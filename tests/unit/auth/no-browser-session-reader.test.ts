@@ -62,6 +62,65 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     expect(allowlist?.[1]?.trim()).toBe("");
   });
 
+  it("fix round 1, R7(d): no module a client module reaches by relative import, static or dynamic, calls the provider for a session or sends a bearer, and a directive after leading comments counts, untracked files included", () => {
+    const all = execFileSync(
+      "git",
+      [
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "apps",
+        "packages",
+        ":!**/*.test.*",
+        ":!**/tests/**",
+      ],
+      { cwd: ROOT, encoding: "utf8" },
+    )
+      .split("\n")
+      .filter(
+        (file) => /\.(ts|tsx)$/.test(file) && existsSync(path.join(ROOT, file)),
+      );
+    const known = new Set(all);
+    const directive =
+      /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
+    const relative = /(?:from\s+|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
+    const resolve = (from: string, specifier: string) => {
+      const base = path.posix.join(path.posix.dirname(from), specifier);
+      return [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}/index.ts`,
+        `${base}/index.tsx`,
+      ].find((candidate) => known.has(candidate));
+    };
+    const reached = new Set(all.filter((file) => directive.test(read(file))));
+    const queue = [...reached];
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      const code = read(file).replace(/(?:import|export)\s+type\s[^;]*;/g, "");
+      for (const match of code.matchAll(relative)) {
+        const target = resolve(file, match[1]!);
+        if (target && !reached.has(target)) {
+          reached.add(target);
+          queue.push(target);
+        }
+      }
+    }
+    const bearer =
+      /authorization["']?\s*[:,]\s*(?:`Bearer\s|["']Bearer\s*["']?\s*\+)/i;
+    const offenders = [...reached].filter((file) => {
+      const text = read(file);
+      return PROVIDER_SESSION_CALL.test(text) || bearer.test(text);
+    });
+    expect(reached.size).toBeGreaterThan(
+      sources.filter((file) => isClientModule(read(file))).length,
+    );
+    expect(offenders.sort()).toEqual([]);
+  });
+
   it("no page sends an Authorization header with a session token to its own API", () => {
     const offenders = sources.filter((file) => {
       const text = read(file);
