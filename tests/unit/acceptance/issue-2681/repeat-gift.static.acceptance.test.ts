@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const SQL = readFileSync(
-  "supabase/migrations/20261130040000_wp8a_repeat_gift_check.sql",
+  "supabase/migrations/20261201000200_wp8a_repeat_gift_check.sql",
   "utf8",
 );
 const header = SQL.slice(0, SQL.indexOf("\nBEGIN;\n"));

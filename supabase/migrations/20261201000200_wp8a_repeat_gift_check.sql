@@ -65,7 +65,7 @@
 --   SELECT to_regprocedure('public.begin_checked_line_gift(text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261130040000.
+-- 20261201000200.
 --
 -- Down, an operator's last resort, only after the build that calls these
 -- functions is rolled back (the audit rows gift_repeat_checked stay):

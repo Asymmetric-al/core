@@ -1017,7 +1017,7 @@ owner, security and grantees unchanged.
 | `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.begin_checked_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)`             | INVOKER  | `postgres` (owner), `service_role`     |
 
-`20261130040000_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
+`20261201000200_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
 takes its organization from the verified host as `public.begin_line_gift` does
 and refuses `42501 host_not_admitted` without one; each guard function enters
 that organization first and runs only at READ COMMITTED. Both commands use
