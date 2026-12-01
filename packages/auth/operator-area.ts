@@ -27,6 +27,7 @@ import {
 } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
+export const OPERATOR_API_ROOT = "/api/operator";
 
 const SIGN_IN_PATH = "/login";
 const CALLBACK_PATH = "/auth/callback";
@@ -64,11 +65,12 @@ function logOnce(problem: string, message: string): void {
   console.error(message);
 }
 
+function underRoot(pathname: string, root: string): boolean {
+  return pathname === root || pathname.startsWith(`${root}/`);
+}
+
 function isAreaForm(pathname: string): boolean {
-  return (
-    pathname === OPERATOR_AREA_ROOT ||
-    pathname.startsWith(`${OPERATOR_AREA_ROOT}/`)
-  );
+  return underRoot(pathname, OPERATOR_AREA_ROOT);
 }
 
 function decodeAsciiEscapes(pathname: string): string {
@@ -77,15 +79,27 @@ function decodeAsciiEscapes(pathname: string): string {
   );
 }
 
-export function isOperatorAreaPath(pathname: string): boolean {
-  if (isAreaForm(pathname)) return true;
-  let decoded: string;
+function decodedPath(pathname: string): string {
   try {
-    decoded = decodeURIComponent(pathname);
+    return decodeURIComponent(pathname);
   } catch {
-    decoded = decodeAsciiEscapes(pathname);
+    return decodeAsciiEscapes(pathname);
   }
-  return isAreaForm(decoded);
+}
+
+export function isOperatorAreaPath(pathname: string): boolean {
+  return isAreaForm(pathname) || isAreaForm(decodedPath(pathname));
+}
+
+export function isOperatorApiPath(pathname: string): boolean {
+  return (
+    underRoot(pathname, OPERATOR_API_ROOT) ||
+    underRoot(decodedPath(pathname), OPERATOR_API_ROOT)
+  );
+}
+
+function isOperatorPath(pathname: string): boolean {
+  return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
 }
 
 export function operationsNamesFromEnv(
@@ -201,6 +215,16 @@ function sessionClient(request: NextRequest, refresh: Refresh) {
   );
 }
 
+function apiUnauthorized(refresh: Refresh): NextResponse {
+  return withRefresh(
+    NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": AREA_CACHE_CONTROL } },
+    ),
+    refresh,
+  );
+}
+
 function admitted(request: NextRequest, refresh: Refresh): NextResponse {
   const response = withRefresh(
     NextResponse.next({ request: { headers: withoutAsymHeaders(request) } }),
@@ -220,7 +244,7 @@ export async function admitOperatorArea(
   const pathname = request.nextUrl.pathname;
   const address = parseTenantAddress(pathname);
   if (address) {
-    return isOperatorAreaPath(address.innerPathname) ? frontNotFound() : null;
+    return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
@@ -228,8 +252,9 @@ export async function admitOperatorArea(
   const named = isServeUnderPathsEnabled()
     ? parseSubRoleAddress(pathname)
     : null;
-  if (named && isOperatorAreaPath(named.innerPathname)) return frontNotFound();
-  if (!isOperatorAreaPath(pathname)) return null;
+  if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
+  const api = isOperatorApiPath(pathname);
+  if (!api && !isOperatorAreaPath(pathname)) return null;
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
     request.headers.has(FRONT_ORIGIN_HEADER) ||
@@ -240,8 +265,13 @@ export async function admitOperatorArea(
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
   }
-  if (request.method !== "GET" && request.method !== "HEAD") {
+  const reads = request.method === "GET" || request.method === "HEAD";
+  if (!reads && !(api && request.method === "POST")) {
     return frontNotFound();
+  }
+  if (!reads) {
+    const refusal = await admitApiMutation(request, pathname);
+    if (refusal) return refusal;
   }
 
   const refresh = emptyRefresh();
@@ -251,7 +281,9 @@ export async function admitOperatorArea(
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return signInRedirect(request, refresh);
+    if (!user) {
+      return api ? apiUnauthorized(refresh) : signInRedirect(request, refresh);
+    }
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
     if (error || typeof data !== "boolean") {
       console.error(

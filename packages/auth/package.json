@@ -39,7 +39,8 @@
     "./legacy-redirects": "./legacy-redirects.ts",
     "./operator-area": "./operator-area.ts",
     "./operator-area-server": "./operator-area-server.ts",
-    "./operator-mfa": "./operator-mfa.ts"
+    "./operator-mfa": "./operator-mfa.ts",
+    "./operator-mfa-client": "./operator-mfa-client.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

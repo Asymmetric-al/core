@@ -1,5 +1,3 @@
-import { getClientSessionSupabase } from "./client-session";
-
 export interface OperatorMfaError {
   code?: string;
   status?: number;
@@ -111,10 +109,6 @@ export interface Enrolment {
   secret: string;
 }
 
-function defaultClient(): OperatorMfaClient {
-  return getClientSessionSupabase() as unknown as OperatorMfaClient;
-}
-
 export function operatorMfaFailure(
   error: OperatorMfaError | null | undefined,
 ): OperatorMfaFailure {
@@ -176,7 +170,7 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
 }
 
 export async function confirmOperatorSession(
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<boolean> {
   try {
     const {
@@ -243,7 +237,7 @@ function historyRow(value: unknown): PlatformHistoryRow | null {
 }
 
 export async function readPlatformHistory(
-  client: Pick<OperatorMfaClient, "rpc"> = defaultClient(),
+  client: Pick<OperatorMfaClient, "rpc">,
   limit = 50,
 ): Promise<PlatformHistory> {
   try {
@@ -267,7 +261,7 @@ export async function readPlatformHistory(
 }
 
 export async function readFactorState(
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<FactorState> {
   try {
     let current = await readSnapshot(client);
@@ -307,7 +301,7 @@ function enrol(client: OperatorMfaClient, friendlyName: string) {
 }
 
 export async function startEnrolment(
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
   now: Date = new Date(),
 ): Promise<Enrolment | OperatorMfaFailure> {
   try {
@@ -342,7 +336,7 @@ export async function startEnrolment(
 export async function verifyCode(
   factorId: string,
   code: string,
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
   try {
     const { error } = await client.auth.mfa.challengeAndVerify({
@@ -364,7 +358,7 @@ const REMOVED_BUT_NOT_REFRESHED: OperatorMfaFailure = {
 
 export async function removeFactor(
   factorId: string,
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
   let deleted = false;
   try {

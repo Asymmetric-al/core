@@ -1,4 +1,4 @@
-# 0018. The operator area: admitted on an operations address, checked again by the page, second factor in the browser
+# 0018. The operator area: admitted on an operations address, checked again by the page, second factor on Core's server
 
 **Status:** Recorded on 2026-11-26 with WP2c part 2a of the Core CRM, CMS and
 database foundation program (AL-2675): rulings Q1, Q2, Q5 and Q7 on part 2a.
@@ -6,6 +6,11 @@ It describes the code as it is and ratifies no product intent. Accepted
 platform intent is in [`docs/adr/`](../../../../docs/adr/README.md); the
 operator list and the shared operator check are part 1's
 ([runbook](../../../../docs/ops/platform-operators.md)).
+
+**Amended** on 2026-12-01 with AL-2671 N6 pull request 1 (control 1, ruling
+6 of the N6 check): decisions 9, 10 and 14. The session cookie is now
+`HttpOnly`, so the second factor and the history moved from the browser to
+Core's routes on the operations address.
 
 ## Context
 
@@ -110,28 +115,50 @@ path of the tenant flow, and no application code called
    `app/(operator)`, outside `(app)`: no Mission Control shell, no document
    scope, no `'use cache'`, no `loading.tsx`.
 
-### The second factor, in the browser
+### The second factor, on Core's server
 
-9. **Enrolment and the challenge go from the browser straight to Supabase
-   Auth,** through the shared browser client (`operator-mfa.ts`), never
-   through a Core route. Auth limits MFA challenges and verifications per IP
-   address, a challenge must be verified from the address that made it, and
-   so no TOTP secret, URI or code reaches a Core server, log, cache or table.
-   The secret lives only in the enrolment panel's `useState`, is cleared on
-   success, Cancel (which removes the unverified factor), sign-out and
-   unmount, and the QR code, the key and each code field carry
-   `data-sentry-block`. The QR is drawn from Auth's SVG, trimmed and
-   URL-encoded: Auth answers raw SVG text ending with a newline, which
-   `next/image` refuses. The key sits in a fieldset named "Key"; ARIA
-   prohibits naming the `code` element itself. Auth's messages are never shown; each known error code
-   maps to a fixed text, and `insufficient_aal` re-reads the state.
+9. **Enrolment and the challenge go through Core's routes on the operations
+   address (amended by N6 pull request 1).** No page script holds a session
+   the provider accepts, so the area's screens call `/api/operator/mfa` (the
+   state), `/api/operator/mfa/enrol`, `/api/operator/mfa/verify`,
+   `/api/operator/mfa/remove` and `/api/operator/history` (decision 14)
+   through `operator-mfa-client.ts`. `admitOperatorArea` admits these paths
+   by decision 4's rules, with three differences: `POST` is accepted and
+   passes `admitApiMutation` first; a signed-out request answers `401` marked
+   `private, no-store, no-transform, max-age=0` instead of the redirect; and
+   any method but `GET`, `HEAD` and `POST` answers `404`. Each handler
+   (`packages/api/src/operator/mfa.ts`, `history.ts`) reads the session and
+   `caller_is_platform_operator()` again and re-reads the factor list and the
+   level from the provider on every call, on the request's own session
+   client, which writes the `aal2` session and every refresh back through the
+   one session-cookie module. The challenge and the verification are one
+   provider call (`challengeAndVerify`), so both come from one address. The
+   provider now sees the server, so its per-address MFA limit no longer tells
+   visitors apart: `/verify` first takes an attempt in Core's own sign-in
+   windows (`takeSignInAttempt`) on the visitor's address and the operator's
+   account, keeps it spent after a refusal and gives it back after a success
+   or an outage, and the visitor's address is forwarded to the provider
+   (`visitorForwardingFetch`). A code of other than six digits is refused
+   before any of this. The TOTP secret and QR cross Core's server once, in
+   `/enrol`'s answer, marked `private, no-cache, no-store, must-revalidate,
+max-age=0`; no handler logs, caches, stores or reports a body, a secret,
+   a URI or a code. In the browser the secret lives only in the enrolment
+   panel's `useState`, is cleared on success, Cancel (which removes the
+   unverified factor), sign-out and unmount, and the QR code, the key and
+   each code field carry `data-sentry-block`. The QR is drawn from Auth's
+   SVG, trimmed and URL-encoded: Auth answers raw SVG text ending with a
+   newline, which `next/image` refuses. The key sits in a fieldset named
+   "Key"; ARIA prohibits naming the `code` element itself. Auth's messages
+   are never shown; each known error code maps to a fixed text, and
+   `insufficient_aal` re-reads the state.
 
 10. **The state, in strict order,** from the live factor list
     (`mfa.listFactors()`, which reads the user from Auth) and the session's
-    level (`getAuthenticatorAssuranceLevel()`, which decodes the stored token,
-    for display only): no verified TOTP factor means enrolment, after a
-    session refresh if the level still says `aal2` (a factor removed in
-    another tab or by the release owner); a verified factor below `aal2`
+    level (`getAuthenticatorAssuranceLevel()`, which decodes the session
+    token the server holds, for the answer only), both read by the
+    `/api/operator/mfa` handler: no verified TOTP factor means enrolment,
+    after a session refresh if the level still says `aal2` (a factor removed
+    in another tab or by the release owner); a verified factor below `aal2`
     means the challenge; the area only with a verified factor, `aal2` and
     `platform_operator_session()` returning the caller's own id. If the
     database refuses, the page says so and offers sign-out, never "verified".
@@ -139,8 +166,8 @@ path of the tenant flow, and no application code called
     only after a wrong code (`mfa_verification_failed`); any other refusal
     (rate limit, switched-off TOTP, expired challenge, network change, a
     refusal by the MFA verification hook, `mfa_verification_rejected`,
-    server error) stops there with its own text, since Auth limits these
-    calls per address. No submit with fewer than six digits reaches Auth,
+    server error) stops there with its own text, since Core limits these
+    calls per address. No submit with fewer than six digits reaches a route,
     and none is sent once sign-out has begun; a verification that answers
     after sign-out began, or after its panel went, does nothing more. A
     re-read never discards an enrolment the operator has open or a message
@@ -186,12 +213,12 @@ path of the tenant flow, and no application code called
     use today, and sign-in there keeps its `next`. The assistant runtime's
     operator actions are unchanged by this decision.
 
-14. **The history with no organization (WP2c rest, AL-2675).** In the area's
-    confirmed state only, the page reads `public.platform_eve_history`
-    through `readPlatformHistory` in `operator-mfa.ts`, on the browser's
-    session client as `confirmOperatorSession` reads the operator session,
-    and adds no `/api` route: a route there would lie outside
-    `admitOperatorArea` and the operations-address rule. A refusal (`42501`)
+14. **The history with no organization (WP2c rest, AL-2675; amended by N6
+    pull request 1).** In the area's confirmed state only, the page reads
+    `/api/operator/history`, which `admitOperatorArea` admits as decision 9
+    says. Its handler answers `refused` below `aal2` without reading, and
+    otherwise reads `public.platform_eve_history` through
+    `readPlatformHistory` on the request's own session. A refusal (`42501`)
     shows as refused and any other failure as failed, never as an empty
     history, and a row that carries an organization fails the whole read.
 
@@ -209,6 +236,11 @@ off and on), `tests/unit/apps/admin/operator-gate.test.tsx` (the page),
 `tests/unit/auth/operator-mfa.test.ts` and
 `tests/unit/apps/admin/operator-area-client.test.tsx` (the state, the copy, the
 last factor, the secret's absence),
+`tests/unit/auth/operator-api-admission.test.ts`,
+`tests/unit/packages/api/operator-mfa-routes.test.ts` and
+`tests/unit/apps/admin/operator-screens-routes.test.ts` (decisions 9, 10 and
+14 as amended: the routes' admission, the handlers, Core's limit, the
+secret and code never logged, the screens on the routes alone),
 `tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts` (Supabase
 Auth on refresh and removal) and `tests/e2e/auth-operator-area.spec.ts` (the
 journeys, including the absence of the key, plain and grouped, the

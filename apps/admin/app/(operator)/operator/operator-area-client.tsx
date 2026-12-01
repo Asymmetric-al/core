@@ -6,9 +6,7 @@ import {
   removeFactor,
   startEnrolment,
   verifyCode,
-  type FactorState,
-  type VerifiedFactor,
-} from "@asym/auth/operator-mfa";
+} from "@asym/auth/operator-mfa-client";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
@@ -54,6 +52,7 @@ import { flushSync } from "react-dom";
 
 import { PlatformHistoryPanel } from "./platform-history";
 
+import type { FactorState, VerifiedFactor } from "@asym/auth/operator-mfa";
 import type { FormEvent } from "react";
 
 const CODE_LENGTH = 6;

@@ -21,6 +21,8 @@
     "./auth/demo-account": "./src/auth/demo-account.ts",
     "./auth/organization-choices": "./src/auth/organization-choices.ts",
     "./auth/signout": "./src/auth/signout.ts",
+    "./operator/history": "./src/operator/history.ts",
+    "./operator/mfa": "./src/operator/mfa.ts",
     "./auth/sign-in": "./src/auth/sign-in.ts",
     "./auth/session": "./src/auth/session.ts",
     "./auth/password": "./src/auth/password.ts",
