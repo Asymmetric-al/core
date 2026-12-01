@@ -736,6 +736,99 @@ describe.skipIf(!ADMIN_URL)(
           { total_received: "10500", successful_count: "2" },
         ]);
       }));
+
+    it("R3: CRM list, lifetimeGiving sort, search and text page all compute legacy total_given plus posted effective lines from one place and isolate tenants", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const financeB = await staff(db, fx.B, "finance");
+        const emailA = uniqueEmail("r3-a");
+        const emailB = uniqueEmail("r3-b");
+        const donorA = await existingDonor(db, fx.A, {
+          name: "Alpha Donor R3",
+          email: emailA,
+        });
+        const donorB = await existingDonor(db, fx.A, {
+          name: "Beta Donor R3",
+          email: emailB,
+        });
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donors SET total_given = 50000 WHERE id = $1",
+          [donorA],
+        );
+        await db.query(
+          "UPDATE public.donors SET total_given = 55000 WHERE id = $1",
+          [donorB],
+        );
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+          [fx.A.entity],
+        );
+
+        const inReview = await giftIntake(db, fx.A, {
+          contact: { email: emailA, first: "Alpha", last: "Donor R3" },
+          lines: [{ amount: 99900 }],
+        });
+        await pay(db, inReview);
+
+        const postedIntake = await giftIntake(db, fx.A, {
+          contact: { email: emailA, first: "Alpha", last: "Donor R3" },
+          lines: [{ amount: 10000 }],
+        });
+        await pay(db, postedIntake);
+        const sg = (await giftOf(db, postedIntake.donationId))!;
+        const rev = await stagedUpdatedAt(sg.id);
+        const approved = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+          [fx.A.tenant, sg.id, rev, randomUUID(), "Post R3 gift"],
+        );
+        expect(approved.ok).toBe(true);
+
+        const listed = await asCaller(
+          db,
+          financeA,
+          "SELECT id, total_given::text AS total_given FROM public.crm_donors_list($1) ORDER BY total_given DESC, id DESC",
+          [fx.A.tenant],
+        );
+        expect(listed.ok, listed.message).toBe(true);
+        expect(listed.rows).toEqual([
+          { id: donorA, total_given: "60000" },
+          { id: donorB, total_given: "55000" },
+        ]);
+
+        const searched = await asCaller(
+          db,
+          financeA,
+          "SELECT id, total_given::text AS total_given FROM public.search_crm_donors($1, $2)",
+          [fx.A.tenant, "Alpha Donor R3"],
+        );
+        expect(searched.ok, searched.message).toBe(true);
+        expect(searched.rows).toEqual([{ id: donorA, total_given: "60000" }]);
+
+        const textPage = await asCaller(
+          db,
+          financeA,
+          "SELECT id, total_given::text AS total_given FROM public.crm_donor_text_page($1, 'name', false, 10)",
+          [fx.A.tenant],
+        );
+        expect(textPage.ok, textPage.message).toBe(true);
+        expect(textPage.rows).toEqual([
+          { id: donorA, total_given: "60000" },
+          { id: donorB, total_given: "55000" },
+        ]);
+
+        const crossTenant = await asCaller(
+          db,
+          financeB,
+          "SELECT id FROM public.crm_donors_list($1)",
+          [fx.A.tenant],
+        );
+        expect(crossTenant.ok).toBe(true);
+        expect(crossTenant.rows).toEqual([]);
+      }));
   },
 );
 

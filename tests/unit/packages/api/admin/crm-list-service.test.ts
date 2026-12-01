@@ -315,4 +315,23 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     ]);
     expect(JSON.stringify(list)).not.toContain("assignment-elsewhere");
   });
+
+  it("reads CRM donor list and lifetimeGiving sort through crm_donors_list so posted gifts are included (R3)", async () => {
+    const { calls, client } = createRecordingSupabase();
+    await listAdminCrmRecords(
+      client as never,
+      "tenant-1",
+      parseAdminCrmParams(
+        new URLSearchParams({ sort: "lifetimeGiving", dir: "desc" }),
+      ),
+    );
+    expect(calls).toContainEqual({
+      method: "crm_donors_list",
+      args: [{ p_tenant_id: "tenant-1" }],
+    });
+    expect(calls).toContainEqual({
+      method: "order",
+      args: ["total_given", { ascending: false, nullsFirst: false }],
+    });
+  });
 });
