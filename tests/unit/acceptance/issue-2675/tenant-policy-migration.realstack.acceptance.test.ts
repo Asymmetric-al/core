@@ -267,6 +267,7 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     doc_kind: "'page'",
     path: "'/about'",
     status: "'withdrawn'",
+    withdrawal_cause: "'manual'",
     head_revision: "1",
   },
 };
