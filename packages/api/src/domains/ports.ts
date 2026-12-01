@@ -100,6 +100,36 @@ export interface ProbeTransportOptions {
 export const PROBE_TIMEOUT_MS = 8_000;
 export const MAX_PROBE_BODY_BYTES = 4_096;
 
+function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
+  return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
+}
+
+function inIpv4Cidr(ip: number, base: number, prefixLen: number): boolean {
+  const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+  return (ip & mask) >>> 0 === (base & mask) >>> 0;
+}
+
+const IPV4_IANA_SPECIAL_PURPOSE: ReadonlyArray<readonly [number, number]> = [
+  [ipv4ToUint32(0, 0, 0, 0), 8],
+  [ipv4ToUint32(10, 0, 0, 0), 8],
+  [ipv4ToUint32(100, 64, 0, 0), 10],
+  [ipv4ToUint32(127, 0, 0, 0), 8],
+  [ipv4ToUint32(169, 254, 0, 0), 16],
+  [ipv4ToUint32(172, 16, 0, 0), 12],
+  [ipv4ToUint32(192, 0, 0, 0), 24],
+  [ipv4ToUint32(192, 0, 2, 0), 24],
+  [ipv4ToUint32(192, 31, 196, 0), 24],
+  [ipv4ToUint32(192, 52, 193, 0), 24],
+  [ipv4ToUint32(192, 88, 99, 0), 24],
+  [ipv4ToUint32(192, 168, 0, 0), 16],
+  [ipv4ToUint32(192, 175, 48, 0), 24],
+  [ipv4ToUint32(198, 18, 0, 0), 15],
+  [ipv4ToUint32(198, 51, 100, 0), 24],
+  [ipv4ToUint32(203, 0, 113, 0), 24],
+  [ipv4ToUint32(224, 0, 0, 0), 4],
+  [ipv4ToUint32(240, 0, 0, 0), 4],
+];
+
 function isPublicIpv4Octets(
   a: number,
   b: number,
@@ -107,8 +137,8 @@ function isPublicIpv4Octets(
   d: number,
 ): boolean {
   if (
-    a < 0 ||
-    a > 255 ||
+    a < 1 ||
+    a > 223 ||
     b < 0 ||
     b > 255 ||
     c < 0 ||
@@ -118,19 +148,12 @@ function isPublicIpv4Octets(
   ) {
     return false;
   }
-  if (a === 0) return false;
-  if (a === 10) return false;
-  if (a === 100 && b >= 64 && b <= 127) return false;
-  if (a === 127) return false;
-  if (a === 169 && b === 254) return false;
-  if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && b === 0 && c === 0) return false;
-  if (a === 192 && b === 0 && c === 2) return false;
-  if (a === 192 && b === 168) return false;
-  if (a === 198 && (b === 18 || b === 19)) return false;
-  if (a === 198 && b === 51 && c === 100) return false;
-  if (a === 203 && b === 0 && c === 113) return false;
-  if (a >= 224) return false;
+  const value = ipv4ToUint32(a, b, c, d);
+  for (const [base, prefixLen] of IPV4_IANA_SPECIAL_PURPOSE) {
+    if (inIpv4Cidr(value, base, prefixLen)) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -185,56 +208,45 @@ function parseIpv6Groups(ip: string): number[] | null {
   return [...left, ...Array<number>(missing).fill(0), ...right];
 }
 
+function ipv6GroupsToBigInt(groups: readonly number[]): bigint {
+  let value = 0n;
+  for (const group of groups) {
+    value = (value << 16n) | BigInt(group);
+  }
+  return value;
+}
+
+function inIpv6Cidr(value: bigint, base: bigint, prefixLen: number): boolean {
+  const shift = BigInt(128 - prefixLen);
+  return value >> shift === base >> shift;
+}
+
+const IPV6_GLOBAL_UNICAST_BASE = ipv6GroupsToBigInt([
+  0x2000, 0, 0, 0, 0, 0, 0, 0,
+]);
+
+const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: ReadonlyArray<
+  readonly [bigint, number]
+> = [
+  [ipv6GroupsToBigInt([0x2001, 0x0000, 0, 0, 0, 0, 0, 0]), 23],
+  [ipv6GroupsToBigInt([0x2001, 0x0db8, 0, 0, 0, 0, 0, 0]), 32],
+  [ipv6GroupsToBigInt([0x2002, 0x0000, 0, 0, 0, 0, 0, 0]), 16],
+  [ipv6GroupsToBigInt([0x2620, 0x004f, 0x8000, 0, 0, 0, 0, 0]), 48],
+  [ipv6GroupsToBigInt([0x3fff, 0x0000, 0, 0, 0, 0, 0, 0]), 20],
+];
+
 function isPublicIpv6(ip: string): boolean {
   const g = parseIpv6Groups(ip);
   if (!g) return false;
-
-  const allZero = g.every((value) => value === 0);
-  if (allZero) return false;
-  if (g.slice(0, 7).every((value) => value === 0) && g[7] === 1) return false;
-
-  if (g.slice(0, 5).every((value) => value === 0) && g[5] === 0xffff) {
-    return isPublicIpv4Octets(
-      g[6]! >> 8,
-      g[6]! & 0xff,
-      g[7]! >> 8,
-      g[7]! & 0xff,
-    );
-  }
-  if (g.slice(0, 6).every((value) => value === 0)) return false;
-  if (
-    g.slice(0, 4).every((value) => value === 0) &&
-    g[4] === 0xffff &&
-    g[5] === 0
-  ) {
+  const value = ipv6GroupsToBigInt(g);
+  if (!inIpv6Cidr(value, IPV6_GLOBAL_UNICAST_BASE, 3)) {
     return false;
   }
-  if (
-    g[0] === 0x0064 &&
-    g[1] === 0xff9b &&
-    g[2] === 0 &&
-    g[3] === 0 &&
-    g[4] === 0 &&
-    g[5] === 0
-  ) {
-    return false;
+  for (const [base, prefixLen] of IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST) {
+    if (inIpv6Cidr(value, base, prefixLen)) {
+      return false;
+    }
   }
-  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return false;
-  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return false;
-  if (g[0] === 0x2001 && g[1] === 0x0db8) return false;
-  if (g[0] === 0x2001 && (g[1]! & 0xfff0) === 0x0010) return false;
-  if (g[0] === 0x2002) {
-    return isPublicIpv4Octets(
-      g[1]! >> 8,
-      g[1]! & 0xff,
-      g[2]! >> 8,
-      g[2]! & 0xff,
-    );
-  }
-  if ((g[0]! & 0xfe00) === 0xfc00) return false;
-  if ((g[0]! & 0xffc0) === 0xfe80) return false;
-  if ((g[0]! & 0xffc0) === 0xfec0) return false;
-  if ((g[0]! & 0xff00) === 0xff00) return false;
   return true;
 }
 
