@@ -910,6 +910,57 @@ describe("ContributionOperationShell", () => {
     expect(body.payload).toEqual({});
   });
 
+  it("AL-2681 #2857 item 23: shows the superseded receipt message when a newer correction replaced this one", async () => {
+    const fetchMock = fetchMockForShell({
+      auditEventId: "audit-superseded-1",
+      approvalStatus: "applied",
+      receiptOutcome: {
+        status: "superseded",
+        reason:
+          "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.",
+        snapshotId: null,
+        affectedFields: ["amount"],
+        requested: { choice: "email" },
+        confirmed: { choice: "email" },
+      },
+      taskIds: [],
+      canonicalContribution: {},
+    });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText("$250.00", {}, { timeout: 10_000 });
+    const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
+    await waitFor(() =>
+      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(sendReceipt);
+
+    await view.findByTestId("operation-result-panel");
+    expect(
+      view.getByText("Receipt: Superseded by a later correction"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        /A newer correction has replaced this one; its receipt was sent/i,
+      ),
+    ).toBeTruthy();
+  });
+
   it.each(STALE_POSTING_CASES)(
     "blocks stale $actionType availability for $stagedGiftStatus with $name",
     async ({ actionType, donationId, failedScopes, stagedGiftStatus }) => {

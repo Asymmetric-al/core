@@ -1,0 +1,407 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
+  vi.hoisted(() => ({
+    sendEmailMock: vi.fn(),
+    readTenantEmailSettingsMock: vi.fn(),
+    decryptResendApiKeyMock: vi.fn(() => "re_decrypted"),
+  }));
+
+vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
+  readTenantEmailSettings: readTenantEmailSettingsMock,
+}));
+vi.mock("../../../../../packages/api/src/email/crypto", () => ({
+  decryptResendApiKey: decryptResendApiKeyMock,
+}));
+vi.mock("@asym/lib/audit/logger", () => ({
+  logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
+}));
+
+import {
+  DONATION_ID,
+  TENANT_ID,
+  freshState,
+  stub,
+  type Row,
+  type State,
+} from "./contribution-receipt-stub";
+import {
+  applyContributionCorrection,
+  loadContributionDetailFromSupabase,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
+
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function makeSessionClient(
+  state: State,
+  hooks: {
+    timestamps?: string[];
+    onAdjustmentSelect?: (
+      callIndex: number,
+      rows: Row[],
+    ) => Promise<void> | void;
+    onSnapshotInserted?: () => Promise<void> | void;
+  } = {},
+): AdminSupabaseClient {
+  let adjustmentSelects = 0;
+  const base = stub(state);
+  return {
+    from(table: string) {
+      const builder = (
+        base as unknown as { from: (t: string) => unknown }
+      ).from(table) as Record<string, (...args: unknown[]) => unknown>;
+      let op: "select" | "insert" | "update" = "select";
+      let byIdempotencyKey = false;
+      const origInsert = builder.insert;
+      const origUpdate = builder.update;
+      const origEq = builder.eq;
+      const origThen = builder.then;
+
+      builder.insert = (...args: unknown[]) => {
+        op = "insert";
+        return origInsert.apply(builder, args);
+      };
+      builder.update = (...args: unknown[]) => {
+        op = "update";
+        return origUpdate.apply(builder, args);
+      };
+      builder.eq = (...args: unknown[]) => {
+        if (args[0] === "idempotency_key") byIdempotencyKey = true;
+        return origEq.apply(builder, args);
+      };
+      builder.then = (
+        onFulfilled: (value: { data: unknown; error: unknown }) => unknown,
+      ) =>
+        origThen.call(
+          builder,
+          async (result: { data: unknown; error: unknown }) => {
+            if (
+              table === "contribution_adjustments" &&
+              op === "insert" &&
+              !result.error &&
+              hooks.timestamps &&
+              hooks.timestamps.length > 0
+            ) {
+              const createdAt = hooks.timestamps.shift()!;
+              const inserted = state.adjustments.at(-1);
+              if (inserted) inserted.created_at = createdAt;
+            }
+            if (
+              table === "contribution_adjustments" &&
+              op === "select" &&
+              !byIdempotencyKey
+            ) {
+              adjustmentSelects += 1;
+              await hooks.onAdjustmentSelect?.(
+                adjustmentSelects,
+                Array.isArray(result.data) ? (result.data as Row[]) : [],
+              );
+            }
+            if (
+              table === "contribution_receipt_snapshots" &&
+              op === "insert" &&
+              !result.error
+            ) {
+              await hooks.onSnapshotInserted?.();
+            }
+            return onFulfilled(result);
+          },
+        );
+      return builder;
+    },
+  } as unknown as AdminSupabaseClient;
+}
+
+beforeEach(() => {
+  sendEmailMock.mockReset();
+  sendEmailMock.mockResolvedValue({
+    success: true,
+    messageId: "msg-1",
+    correlationId: "corr-1",
+    recipientCount: 1,
+    retryCount: 0,
+    errors: [],
+  });
+  readTenantEmailSettingsMock.mockReset();
+  readTenantEmailSettingsMock.mockResolvedValue({
+    is_connected: true,
+    resend_api_key_encrypted: "enc",
+    default_from_email: "receipts@example.org",
+    default_from_name: "Example Mission",
+    reply_to_email: null,
+  });
+});
+
+describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", () => {
+  it("two sessions (S1 $250->$200 paused after loading $200, S2 $200->$180 commits 100µs later and mails $180): only $180 is mailed and S1 reports superseded", async () => {
+    const state = freshState(true);
+    const s1LoadedAfter = deferred();
+    const s2Finished = deferred();
+
+    const timestamps = [
+      "2026-06-01T10:00:00.000100+00:00",
+      "2026-06-01T10:00:00.000200+00:00",
+    ];
+    let pausedOnce = false;
+    const client1 = makeSessionClient(state, {
+      timestamps,
+      onAdjustmentSelect: async (_callIndex, rows) => {
+        if (!pausedOnce && rows.length === 1) {
+          pausedOnce = true;
+          s1LoadedAfter.resolve();
+          await s2Finished.promise;
+        }
+      },
+    });
+    const client2 = makeSessionClient(state, { timestamps });
+
+    const { revision: rev0 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: stub(state),
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+
+    const s1Promise = applyContributionCorrection({
+      supabaseAdmin: client1,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "first correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev0,
+      idempotencyKey: "key-item23-s1",
+    });
+
+    await s1LoadedAfter.promise;
+
+    const { revision: rev1 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    expect(rev1).not.toBe(rev0);
+
+    const s2Result = await applyContributionCorrection({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 18_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "second correction",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev1,
+      idempotencyKey: "key-item23-s2",
+    });
+
+    expect(s2Result.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(sendEmailMock.mock.calls[0])).toContain("180.00");
+
+    s2Finished.resolve();
+    const s1Result = await s1Promise;
+
+    expect(s1Result.receiptOutcome).toMatchObject({
+      status: "superseded",
+      snapshotId: null,
+    });
+    expect(s1Result.receiptOutcome?.reason).toMatch(
+      /newer correction has replaced this one/i,
+    );
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(sendEmailMock.mock.calls[0])).toContain("180.00");
+    expect(JSON.stringify(sendEmailMock.mock.calls[0])).not.toContain("200.00");
+    expect(state.snapshots).toHaveLength(1);
+  });
+
+  it("two sessions where S2 commits after S1 inserts its snapshot but before S1 mails: S1 sends no mail and reports superseded", async () => {
+    const state = freshState(true);
+    const s1InsertedSnapshot = deferred();
+    const s2Finished = deferred();
+
+    const timestamps = [
+      "2026-06-01T10:00:00.000100+00:00",
+      "2026-06-01T10:00:00.000200+00:00",
+    ];
+    const client1 = makeSessionClient(state, {
+      timestamps,
+      onSnapshotInserted: async () => {
+        s1InsertedSnapshot.resolve();
+        await s2Finished.promise;
+      },
+    });
+    const client2 = makeSessionClient(state, { timestamps });
+
+    const { revision: rev0 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client1,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+
+    const s1Promise = applyContributionCorrection({
+      supabaseAdmin: client1,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "first correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev0,
+      idempotencyKey: "key-item23-postsnap-s1",
+    });
+
+    await s1InsertedSnapshot.promise;
+
+    const { revision: rev1 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    const s2Result = await applyContributionCorrection({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 18_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "second correction",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev1,
+      idempotencyKey: "key-item23-postsnap-s2",
+    });
+    expect(s2Result.receiptOutcome).toMatchObject({ status: "emailed" });
+
+    s2Finished.resolve();
+    const s1Result = await s1Promise;
+
+    expect(s1Result.receiptOutcome).toMatchObject({
+      status: "superseded",
+      snapshotId: null,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(sendEmailMock.mock.calls[0])).toContain("180.00");
+  });
+
+  it("compares full stored timestamps down to microseconds on replay too (same millisecond, different microseconds)", async () => {
+    const state = { ...freshState(true), failSnapshotInserts: 1 };
+    const timestamps = [
+      "2026-06-01T10:00:00.000100+00:00",
+      "2026-06-01T10:00:00.000200+00:00",
+    ];
+    const client = makeSessionClient(state, { timestamps });
+
+    await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 20_000, receiptDelivery: { choice: "pdf" } },
+      reason: "first",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-micro-1",
+    }).catch(() => undefined);
+
+    await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 18_000, receiptDelivery: { choice: "pdf" } },
+      reason: "second",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-micro-2",
+    });
+
+    const replay = await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 20_000, receiptDelivery: { choice: "pdf" } },
+      reason: "first",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-micro-1",
+    });
+
+    expect(replay.idempotentReplay).toBe(true);
+    expect(replay.receiptOutcome).toMatchObject({
+      status: "superseded",
+      snapshotId: null,
+    });
+    expect(state.snapshots).toHaveLength(1);
+  });
+
+  it("leaves a single correction and same-key replay unchanged", async () => {
+    const state = freshState(true);
+    const client = makeSessionClient(state);
+
+    const first = await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+      reason: "single correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-single",
+    });
+    expect(first.idempotentReplay).toBe(false);
+    expect(first.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+
+    const replay = await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+      reason: "single correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-single",
+    });
+    expect(replay.idempotentReplay).toBe(true);
+    expect(replay.receiptOutcome).toMatchObject({
+      status: "emailed",
+      snapshotId: first.receiptOutcome?.snapshotId,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+});
