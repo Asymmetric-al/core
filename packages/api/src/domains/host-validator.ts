@@ -1,3 +1,5 @@
+import { domainToASCII, domainToUnicode } from "node:url";
+
 import { parseOperationsNames } from "@asym/env/operations-names";
 
 export const EXPECTED_PROJECT_IDS = Object.freeze({
@@ -29,6 +31,29 @@ const BLANK_REASON_PATTERN = /^[\p{White_Space}\p{Cf}]*$/u;
 export type DomainHostResult =
   | { ok: true; host: string }
   | { ok: false; code: "INVALID_HOST" | "RESERVED_HOST"; message: string };
+
+function hasNonAsciiChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isValidALabel(label: string): boolean {
+  if (!label.startsWith("xn--")) {
+    return true;
+  }
+  if (label.length <= 4) {
+    return false;
+  }
+  const unicode = domainToUnicode(label);
+  if (!unicode || unicode === label || !hasNonAsciiChar(unicode)) {
+    return false;
+  }
+  return domainToASCII(unicode) === label;
+}
 
 export function normalizeDomainHost(raw: string): DomainHostResult {
   if (typeof raw !== "string") {
@@ -74,12 +99,12 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
     };
   }
   for (const label of labels) {
-    if (!LABEL_PATTERN.test(label)) {
+    if (!LABEL_PATTERN.test(label) || !isValidALabel(label)) {
       return {
         ok: false,
         code: "INVALID_HOST",
         message:
-          "Each domain label must use 1-63 letters, digits, or inner hyphens.",
+          "Each domain label must use 1-63 letters, digits, or inner hyphens and valid IDNA A-labels.",
       };
     }
   }
