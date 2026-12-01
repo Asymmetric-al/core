@@ -1129,6 +1129,88 @@ type ReceiptReplayStop = {
   reason: string;
 };
 
+const SUPERSEDED_RECEIPT_REASON =
+  "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.";
+
+const STORED_TIMESTAMP_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+function parseStoredTimestampNs(value: string): bigint | null {
+  const match = STORED_TIMESTAMP_RE.exec(value.trim());
+  if (!match) return null;
+  const [, y, mo, d, h, mi, s, frac = "", tz = "Z"] = match;
+  const baseMs = Date.UTC(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h),
+    Number(mi),
+    Number(s),
+  );
+  if (Number.isNaN(baseMs)) return null;
+  let offsetMinutes = 0;
+  if (tz !== "Z" && tz !== "z") {
+    const sign = tz[0] === "-" ? -1 : 1;
+    const digits = tz.slice(1).replace(":", "");
+    const tzHours = Number(digits.slice(0, 2));
+    const tzMinutes = digits.length >= 4 ? Number(digits.slice(2, 4)) : 0;
+    offsetMinutes = sign * (tzHours * 60 + tzMinutes);
+  }
+  const utcMs = BigInt(baseMs) - BigInt(offsetMinutes) * 60_000n;
+  const fracNs = BigInt(frac.slice(0, 9).padEnd(9, "0"));
+  return utcMs * 1_000_000n + fracNs;
+}
+
+function compareStoredTimestamps(left: string, right: string): number | null {
+  const leftNs = parseStoredTimestampNs(left);
+  const rightNs = parseStoredTimestampNs(right);
+  if (leftNs === null || rightNs === null) return null;
+  if (leftNs < rightNs) return -1;
+  if (leftNs > rightNs) return 1;
+  return 0;
+}
+
+function isAdjustmentSuperseded(
+  adjustments: ReadonlyArray<{ id: string; status: string; createdAt: string }>,
+  ownAdjustmentId: string,
+): boolean {
+  const own = adjustments.find((item) => item.id === ownAdjustmentId);
+  if (!own) return false;
+  return adjustments.some(
+    (item) =>
+      item.id !== ownAdjustmentId &&
+      item.status === "applied" &&
+      (compareStoredTimestamps(item.createdAt, own.createdAt) ?? 0) > 0,
+  );
+}
+
+async function hasLaterAppliedAdjustment(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
+}): Promise<boolean> {
+  if (!input.adjustmentId) return false;
+  const { data, error } = await input.supabaseAdmin
+    .from("contribution_adjustments")
+    .select("id, status, created_at")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId)
+    .eq("status", "applied");
+  if (error) {
+    throw new Error(error.message);
+  }
+  const rows = (Array.isArray(data) ? data : []).map((row) => {
+    const record = row as Record<string, unknown>;
+    return {
+      id: String(record.id ?? ""),
+      status: String(record.status ?? ""),
+      createdAt: String(record.created_at ?? ""),
+    };
+  });
+  return isAdjustmentSuperseded(rows, input.adjustmentId);
+}
+
 async function sendExistingEmailReceipt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -1242,6 +1324,21 @@ async function runReceiptDelivery(input: {
   }
 
   if (input.selection.choice === "pdf") {
+    if (
+      await hasLaterAppliedAdjustment({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        contributionId: input.contributionId,
+        adjustmentId: input.adjustmentId,
+      })
+    ) {
+      return {
+        ...base,
+        status: "superseded",
+        reason: SUPERSEDED_RECEIPT_REASON,
+        snapshotId: null,
+      };
+    }
     const inserted = await insertReceiptSnapshot({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -1268,6 +1365,22 @@ async function runReceiptDelivery(input: {
     };
   }
 
+  if (
+    await hasLaterAppliedAdjustment({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
+    })
+  ) {
+    return {
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
+      snapshotId: null,
+    };
+  }
+
   const inserted = await insertReceiptSnapshot({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -1289,7 +1402,32 @@ async function runReceiptDelivery(input: {
       snapshot: inserted.snapshot,
       base,
       mayResend: true,
+      gate: async () =>
+        (await hasLaterAppliedAdjustment({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          contributionId: input.contributionId,
+          adjustmentId: input.adjustmentId,
+        }))
+          ? { status: "superseded", reason: SUPERSEDED_RECEIPT_REASON }
+          : null,
     });
+  }
+
+  if (
+    await hasLaterAppliedAdjustment({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
+    })
+  ) {
+    return {
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
+      snapshotId: null,
+    };
   }
 
   const receipt = await sendUpdatedReceiptSnapshotEmail({
@@ -1393,21 +1531,13 @@ async function replayReceipt(input: {
     requested: input.requested,
     confirmed: input.selection,
   };
-  const own = input.detail.adjustments.find(
-    (adjustment) => adjustment.id === input.adjustmentId,
-  );
-  const ownAt = own ? Date.parse(own.createdAt) : Number.NaN;
-  const superseded = input.detail.adjustments.some(
-    (adjustment) =>
-      adjustment.id !== input.adjustmentId &&
-      adjustment.status === "applied" &&
-      !Number.isNaN(ownAt) &&
-      Date.parse(adjustment.createdAt) > ownAt,
+  const superseded = isAdjustmentSuperseded(
+    input.detail.adjustments,
+    input.adjustmentId,
   );
   const supersededStop: ReceiptReplayStop = {
     status: "superseded",
-    reason:
-      "A later correction changed this gift, so this correction's receipt was not sent; the later correction's receipt carries the gift as it stands.",
+    reason: SUPERSEDED_RECEIPT_REASON,
   };
   const snapshots = await findCorrectionSnapshots({
     supabaseAdmin: input.supabaseAdmin,

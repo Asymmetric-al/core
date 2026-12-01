@@ -273,6 +273,9 @@ function ReceiptOutcomeResultItems({
   return (
     <>
       <li>Receipt: {receiptOutcomeStatusLabel(outcome.status)}</li>
+      {outcome.status === "superseded" && outcome.reason && (
+        <li>{outcome.reason}</li>
+      )}
       {changedByApprover && requested && confirmed && (
         <li>
           Requested: {receiptDeliveryChoiceLabel(requested.choice)} · Confirmed:{" "}
