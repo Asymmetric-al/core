@@ -259,6 +259,14 @@ function PageCategories({ page }: { page: LedgerPage }) {
   );
 }
 
+function RecordAge({ value, suffix }: { value: string; suffix?: string }) {
+  return (
+    <span className="inline-block w-20 truncate align-bottom tabular-nums">
+      (<Ago value={value} />){suffix}
+    </span>
+  );
+}
+
 /** Loading, failure (with retry), stale and malformed states of one page read. */
 function PageState({
   query,
@@ -303,8 +311,8 @@ function PageState({
         <>
           <p className="text-xs text-muted-foreground tabular-nums">
             Read from the factory&apos;s state documents{" "}
-            <When value={page.observedAt} /> (<Ago value={page.observedAt} />
-            ).
+            <When value={page.observedAt} />{" "}
+            <RecordAge value={page.observedAt} suffix="." />
             {stale ? " This page is stale; refresh before relying on it." : ""}
           </p>
           {page.malformed.length ? (
@@ -448,7 +456,7 @@ function HistoryItem({ event }: { event: HistoryEvent }) {
         ) : null}
         <Meta>
           <span>
-            <When value={event.at} /> (<Ago value={event.at} />)
+            <When value={event.at} /> <RecordAge value={event.at} />
           </span>
           {event.actor ? (
             <span className="break-all">By {event.actor}</span>
@@ -597,11 +605,7 @@ function EvidenceItem({ row }: { row: EvidenceRow }) {
           <IssueButton issue={row.issue} />
           <span>
             <When value={row.at} />{" "}
-            {row.at ? (
-              <>
-                (<Ago value={row.at} />)
-              </>
-            ) : null}
+            {row.at ? <RecordAge value={row.at} /> : null}
           </span>
           {row.candidate ? (
             <span>
