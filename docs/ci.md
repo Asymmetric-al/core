@@ -438,7 +438,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (visual regression smoke by app; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
-     The job has a 35-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
+     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
   `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporte
   streams each test's progress and writes an atomic, bounded
