@@ -321,9 +321,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("heads endpoint returns live head, org default reach, canPublish flag and same-site navigations", async () => {
     const headId = randomUUID();
+    const selects: Record<string, string> = {};
     mocks.from.mockImplementation((table: string) => {
       const chain = {
-        select: () => chain,
+        select: (cols: string) => {
+          selects[table] = cols;
+          return chain;
+        },
         eq: () => chain,
         maybeSingle: async () => {
           if (table === "site_release_heads") {
@@ -344,7 +348,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               data: {
                 id: PAGE_REL,
                 reach: "link_only",
-                source_version_id: PAGE_VER,
+                doc_version_id: PAGE_VER,
                 published_at: "2026-12-01T07:40:00.000Z",
               },
               error: null,
@@ -379,6 +383,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(selects.site_releases).toBe(
+      "id, reach, doc_version_id, published_at",
+    );
     expect(await res.json()).toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
@@ -402,5 +409,44 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       ],
     });
+  });
+
+  it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => {
+          if (table === "site_release_heads") {
+            return {
+              data: {
+                id: randomUUID(),
+                status: "live",
+                path: "/about",
+                release_id: PAGE_REL,
+                head_revision: 1,
+                updated_at: "2026-12-01T07:40:00.000Z",
+              },
+              error: null,
+            };
+          }
+          if (table === "site_releases") {
+            return { data: null, error: { message: "column missing" } };
+          }
+          return { data: null, error: null };
+        },
+      };
+      return chain;
+    });
+    mocks.actorFind.mockResolvedValueOnce([]);
+    const res = await webStudioHeadsEndpoint.handler(
+      makeReq(
+        `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
+        "GET",
+        undefined,
+        makeUser("finance"),
+      ) as never,
+    );
+    expect(res.status).toBe(503);
   });
 });
