@@ -3474,6 +3474,421 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.check_signed_in_repeat_gift(
+  p_tenant_id UUID,
+  p_entry_surface TEXT,
+  p_client_key TEXT,
+  p_lines JSONB,
+  p_fee_cover BIGINT,
+  p_user_id UUID,
+  p_provider JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_now TIMESTAMPTZ;
+  v_window TIMESTAMPTZ;
+  v_key_digest TEXT;
+  v_terms TEXT;
+  v_want JSONB;
+  v_party UUID;
+  v_donor UUID;
+  v_donors INTEGER;
+  v_gift RECORD;
+  v_line RECORD;
+  v_target TEXT;
+  v_line_entity UUID;
+  v_reserved BOOLEAN;
+  v_active BOOLEAN;
+  v_visibility TEXT;
+  v_entity UUID;
+  v_sum BIGINT;
+  v_currency TEXT;
+  v_seen INTEGER;
+  v_paid_at TIMESTAMPTZ;
+  v_processing_at TIMESTAMPTZ;
+  v_request_status TEXT;
+  v_reading JSONB;
+  v_reads JSONB;
+  v_uncertain TEXT;
+  v_match_state TEXT;
+  v_match_at TIMESTAMPTZ;
+  v_match_id UUID;
+  v_match_amount BIGINT;
+  v_match_currency TEXT;
+  v_expires TIMESTAMPTZ;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001',
+            DETAIL = 'The repeat check runs only at READ COMMITTED.';
+  END IF;
+
+  IF (private.share_lock_tenant(p_tenant_id) = 'active') IS NOT TRUE THEN
+    RAISE EXCEPTION 'organization_inactive'
+      USING ERRCODE = '55000',
+            DETAIL = 'The organization is not active.';
+  END IF;
+
+  IF (p_user_id IS NOT NULL
+      AND p_entry_surface IN ('website', 'donor_account')
+      AND p_client_key IS NOT NULL
+      AND pg_catalog.char_length(p_client_key) BETWEEN 1 AND 200
+      AND p_client_key !~ '[[:cntrl:]]'
+      AND pg_catalog.jsonb_typeof(p_lines) = 'array'
+      AND pg_catalog.jsonb_array_length(p_lines) BETWEEN 1 AND 99
+      AND p_fee_cover IS NOT NULL
+      AND p_fee_cover >= 0
+      AND p_fee_cover <= 1000000000000
+      AND (p_provider IS NULL OR pg_catalog.jsonb_typeof(p_provider) = 'object')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'repeat_check_input_invalid'
+      USING ERRCODE = '22023',
+            DETAIL = 'A repeat check names a signed-in login, a client key, 1 to 99 lines and a fee cover of 0 to 1,000,000,000,000 cents.';
+  END IF;
+
+  IF EXISTS (
+       SELECT 1
+         FROM pg_catalog.jsonb_array_elements(p_lines) AS l(value)
+        WHERE (pg_catalog.jsonb_typeof(l.value) = 'object'
+               AND pg_catalog.jsonb_typeof(l.value -> 'amount') = 'number'
+               AND (l.value ->> 'amount') ~ '^[1-9][0-9]{0,11}$'
+               AND ((l.value ? 'fund_id') <> (l.value ? 'missionary_id'))
+               AND COALESCE(l.value ->> 'fund_id', l.value ->> 'missionary_id')
+                     ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE
+     ) THEN
+    RAISE EXCEPTION 'lines_invalid'
+      USING ERRCODE = '22023',
+            DETAIL = 'Each line names one fund or worker and a whole number of cents above zero.';
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+  v_window := v_now - INTERVAL '15 minutes';
+  v_key_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_client_key, 'UTF8')), 'hex');
+  v_terms := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_object(
+      'entry_surface', p_entry_surface, 'lines', p_lines, 'fee_cover', p_fee_cover
+    )::TEXT, 'UTF8')), 'hex');
+  v_want := (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(x.fund, x.worker, x.amount)
+                                ORDER BY x.fund NULLS FIRST, x.worker NULLS FIRST, x.amount)
+      FROM (
+        SELECT pg_catalog.lower(l.value ->> 'fund_id') AS fund,
+               pg_catalog.lower(l.value ->> 'missionary_id') AS worker,
+               (l.value ->> 'amount')::BIGINT AS amount
+          FROM pg_catalog.jsonb_array_elements(p_lines) AS l(value)
+      ) AS x
+  );
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('begin_line_gift:' || p_tenant_id::TEXT || ':' || v_key_digest, 0)
+  );
+
+  IF EXISTS (
+       SELECT 1
+         FROM public.donation_intake_requests AS r
+        WHERE r.tenant_id = p_tenant_id
+          AND r.key_digest = v_key_digest
+     ) THEN
+    RETURN pg_catalog.jsonb_build_object('state', 'existing');
+  END IF;
+
+  v_sum := 0;
+  FOR v_line IN
+    SELECT l.value, l.ordinality
+      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, ordinality)
+  LOOP
+    v_target := COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id');
+    v_line_entity := NULL;
+    v_reserved := false;
+    v_active := true;
+    v_visibility := NULL;
+    IF v_line.value ? 'fund_id' THEN
+      SELECT f.legal_entity_id, f.is_reserved_fee_cover, f.is_active, f.public_visibility
+        INTO v_line_entity, v_reserved, v_active, v_visibility
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.id = v_target::UUID;
+    ELSE
+      SELECT m.legal_entity_id
+        INTO v_line_entity
+        FROM public.missionaries AS m
+       WHERE m.tenant_id = p_tenant_id
+         AND m.id = v_target::UUID;
+    END IF;
+    IF v_line_entity IS NULL THEN
+      RAISE EXCEPTION 'target_not_found'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+    END IF;
+    IF v_reserved THEN
+      RAISE EXCEPTION 'reserved_fund_line'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names the reserved fee-cover fund.', v_line.ordinality);
+    END IF;
+    IF v_active IS NOT TRUE OR (v_line.value ? 'fund_id' AND v_visibility = 'hidden') THEN
+      RAISE EXCEPTION 'target_not_found'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+    END IF;
+    IF v_entity IS NULL THEN
+      v_entity := v_line_entity;
+    ELSIF v_entity <> v_line_entity THEN
+      RAISE EXCEPTION 'lines_span_entities'
+        USING ERRCODE = '22023',
+              DETAIL = 'A gift''s lines name targets of one legal entity.';
+    END IF;
+    v_sum := v_sum + (v_line.value ->> 'amount')::BIGINT;
+  END LOOP;
+
+  IF p_fee_cover * 100 > v_sum * 5 + 10000 THEN
+    RAISE EXCEPTION 'fee_cover_out_of_range'
+      USING ERRCODE = '22023',
+            DETAIL = 'A fee cover is at most five percent of the donor''s lines plus 100 cents.';
+  END IF;
+
+  SELECT e.currency
+    INTO v_currency
+    FROM public.legal_entities AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.id = v_entity;
+
+  IF v_currency = 'usd' AND (v_sum + p_fee_cover NOT BETWEEN 50 AND 99999999) THEN
+    RAISE EXCEPTION 'amount_out_of_range'
+      USING ERRCODE = '22023',
+            DETAIL = 'A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.';
+  END IF;
+
+  SELECT k.party_id
+    INTO v_party
+    FROM public.account_links AS k
+   WHERE k.tenant_id = p_tenant_id
+     AND k.user_id = p_user_id;
+
+  IF v_party IS NOT NULL THEN
+    SELECT pg_catalog.count(*)::INTEGER, (pg_catalog.array_agg(d.id))[1]
+      INTO v_donors, v_donor
+      FROM (
+        SELECT o.id
+          FROM public.donors AS o
+         WHERE o.tenant_id = p_tenant_id
+           AND o.party_id = v_party
+         LIMIT 2
+      ) AS d;
+    IF v_donors > 1 THEN
+      v_uncertain := 'multiple_donors';
+      v_donor := NULL;
+    ELSIF v_donors = 0 THEN
+      v_donor := NULL;
+    END IF;
+  END IF;
+
+  v_seen := 0;
+  v_reads := '[]'::JSONB;
+
+  IF v_uncertain IS NULL THEN
+    FOR v_gift IN
+      SELECT d.id, d.status, d.amount, d.currency, d.created_at, d.livemode,
+             d.stripe_payment_intent_id, d.provider_account_ref
+        FROM public.donations AS d
+        JOIN public.donation_intake_contacts AS c
+          ON c.tenant_id = d.tenant_id
+         AND c.donation_id = d.id
+       WHERE d.tenant_id = p_tenant_id
+         AND d.intake_format = 'line_based'
+         AND d.created_at >= v_now - INTERVAL '24 hours'
+         AND private.is_own_line_gift(v_donor, p_user_id, d.donor_id, c.actor_user_id)
+         AND NOT EXISTS (
+               SELECT 1
+                 FROM public.payment_observations AS x
+                WHERE x.tenant_id = d.tenant_id
+                  AND x.donation_id = d.id
+                  AND x.effect_kind = 'canceled'
+             )
+         AND (
+               SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+                        pg_catalog.lower(i.fund_id::TEXT), pg_catalog.lower(i.missionary_id::TEXT), i.amount)
+                      ORDER BY pg_catalog.lower(i.fund_id::TEXT) NULLS FIRST,
+                               pg_catalog.lower(i.missionary_id::TEXT) NULLS FIRST, i.amount)
+                 FROM public.donation_intake_lines AS i
+                WHERE i.tenant_id = d.tenant_id
+                  AND i.donation_id = d.id
+                  AND NOT i.is_fee_cover
+             ) = v_want
+       ORDER BY d.created_at DESC, d.id
+       LIMIT 21
+    LOOP
+      v_seen := v_seen + 1;
+      IF v_seen > 20 THEN
+        v_uncertain := COALESCE(v_uncertain, 'scan_past_cap');
+        EXIT;
+      END IF;
+
+      SELECT LEAST(
+               (SELECT pg_catalog.min(p.provider_created_at)
+                  FROM public.payment_observations AS p
+                 WHERE p.tenant_id = p_tenant_id
+                   AND p.donation_id = v_gift.id
+                   AND p.effect_kind = 'succeeded'),
+               (SELECT pg_catalog.min(COALESCE(v.event_created_at, e.created_at))
+                  FROM public.payment_event_cases AS e
+                  LEFT JOIN public.stripe_connect_events AS v
+                    ON v.tenant_id = e.tenant_id
+                   AND v.id = e.event_id
+                 WHERE e.tenant_id = p_tenant_id
+                   AND e.donation_id = v_gift.id
+                   AND e.kind IN ('paid_after_abandon', 'paid_while_parked'))
+             )
+        INTO v_paid_at;
+
+      IF v_gift.status = 'completed' OR v_paid_at IS NOT NULL THEN
+        v_paid_at := COALESCE(v_paid_at, v_gift.created_at);
+        IF v_paid_at >= v_window AND (v_match_state IS DISTINCT FROM 'paid' OR v_paid_at > v_match_at) THEN
+          v_match_state := 'paid';
+          v_match_at := v_paid_at;
+          v_match_id := v_gift.id;
+          v_match_amount := v_gift.amount;
+          v_match_currency := v_gift.currency;
+        END IF;
+        CONTINUE;
+      END IF;
+
+      IF v_gift.status = 'processing' THEN
+        SELECT pg_catalog.max(p.provider_created_at)
+          INTO v_processing_at
+          FROM public.payment_observations AS p
+         WHERE p.tenant_id = p_tenant_id
+           AND p.donation_id = v_gift.id
+           AND p.effect_kind = 'processing';
+        v_processing_at := COALESCE(v_processing_at, v_gift.created_at);
+        IF v_processing_at >= v_window AND v_match_state IS NULL THEN
+          v_match_state := 'processing';
+          v_match_at := v_processing_at;
+          v_match_id := v_gift.id;
+          v_match_amount := v_gift.amount;
+          v_match_currency := v_gift.currency;
+        END IF;
+        CONTINUE;
+      END IF;
+
+      IF v_gift.stripe_payment_intent_id IS NULL THEN
+        SELECT o.status
+          INTO v_request_status
+          FROM public.donation_saga_outbox AS o
+         WHERE o.tenant_id = p_tenant_id
+           AND o.donation_id = v_gift.id
+           AND o.request_kind = 'create_payment';
+        IF v_request_status IN ('sending', 'retry_wait', 'parked', 'dead_letter')
+           AND v_gift.created_at >= v_window THEN
+          v_uncertain := COALESCE(v_uncertain, 'send_unknown');
+        END IF;
+        CONTINUE;
+      END IF;
+
+      IF v_gift.status NOT IN ('pending', 'failed', 'abandoned') THEN
+        CONTINUE;
+      END IF;
+
+      v_reading := CASE WHEN p_provider IS NOT NULL THEN p_provider -> v_gift.stripe_payment_intent_id END;
+      IF v_reading IS NULL THEN
+        v_reads := v_reads || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+          'payment_intent', v_gift.stripe_payment_intent_id,
+          'account', v_gift.provider_account_ref
+        ));
+        CONTINUE;
+      END IF;
+
+      IF pg_catalog.jsonb_typeof(v_reading) <> 'object'
+         OR (v_reading ->> 'fault') = 'true'
+         OR (v_reading ->> 'id') IS DISTINCT FROM v_gift.stripe_payment_intent_id
+         OR (v_reading -> 'livemode') IS DISTINCT FROM 'false'::JSONB
+         OR (v_reading ->> 'amount') IS DISTINCT FROM v_gift.amount::TEXT
+         OR (v_reading ->> 'currency') IS DISTINCT FROM v_gift.currency THEN
+        v_uncertain := COALESCE(v_uncertain, 'provider_unclear');
+        CONTINUE;
+      END IF;
+
+      IF (v_reading ->> 'status') IN ('succeeded', 'processing') THEN
+        IF v_gift.created_at < v_window THEN
+          v_uncertain := COALESCE(v_uncertain, 'time_unknown');
+        ELSIF (v_reading ->> 'status') = 'succeeded'
+              AND (v_match_state IS DISTINCT FROM 'paid' OR v_gift.created_at > v_match_at) THEN
+          v_match_state := 'paid';
+          v_match_at := v_gift.created_at;
+          v_match_id := v_gift.id;
+          v_match_amount := v_gift.amount;
+          v_match_currency := v_gift.currency;
+        ELSIF (v_reading ->> 'status') = 'processing' AND v_match_state IS NULL THEN
+          v_match_state := 'processing';
+          v_match_at := v_gift.created_at;
+          v_match_id := v_gift.id;
+          v_match_amount := v_gift.amount;
+          v_match_currency := v_gift.currency;
+        END IF;
+      ELSIF ((v_reading ->> 'status') IN ('requires_payment_method', 'canceled')) IS NOT TRUE THEN
+        v_uncertain := COALESCE(v_uncertain, 'provider_unresolved');
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_match_state IS NULL AND v_uncertain IS NULL AND pg_catalog.jsonb_array_length(v_reads) > 0 THEN
+    IF pg_catalog.jsonb_array_length(v_reads) > 3 THEN
+      v_uncertain := 'scan_past_cap';
+    ELSE
+      RETURN pg_catalog.jsonb_build_object('state', 'needs_provider', 'reads', v_reads);
+    END IF;
+  END IF;
+
+  IF v_match_state IS NULL AND v_uncertain IS NULL THEN
+    DELETE FROM public.signed_in_repeat_checks AS s
+     WHERE s.tenant_id = p_tenant_id
+       AND s.key_digest = v_key_digest;
+    RETURN pg_catalog.jsonb_build_object('state', 'clear');
+  END IF;
+
+  v_expires := v_now + INTERVAL '10 minutes';
+  INSERT INTO public.signed_in_repeat_checks AS s (
+    tenant_id, key_digest, actor_user_id, terms_digest, outcome, prior_donation_id, checked_at, expires_at
+  )
+  VALUES (
+    p_tenant_id, v_key_digest, p_user_id, v_terms,
+    CASE WHEN v_match_state IS NOT NULL THEN 'match_found' ELSE 'check_unavailable' END,
+    v_match_id, v_now, v_expires
+  )
+  ON CONFLICT (tenant_id, key_digest) DO UPDATE
+    SET actor_user_id = EXCLUDED.actor_user_id,
+        terms_digest = EXCLUDED.terms_digest,
+        outcome = EXCLUDED.outcome,
+        prior_donation_id = EXCLUDED.prior_donation_id,
+        checked_at = EXCLUDED.checked_at,
+        expires_at = EXCLUDED.expires_at;
+
+  IF v_match_state IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'state', 'paused',
+      'outcome', 'match_found',
+      'prior_state', v_match_state,
+      'prior_amount', v_match_amount,
+      'prior_currency', v_match_currency,
+      'minutes_ago', GREATEST(0, pg_catalog.floor(pg_catalog.date_part('epoch', v_now - v_match_at) / 60))::INTEGER,
+      'expires_at', v_expires
+    );
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'state', 'paused',
+    'outcome', 'check_unavailable',
+    'reason', v_uncertain,
+    'expires_at', v_expires
+  );
+END;
+$$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
