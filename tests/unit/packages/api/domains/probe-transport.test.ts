@@ -162,10 +162,83 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       "100.128.0.1",
       "2606:4700::6810:85e5",
       "2001:4860:4860::8888",
-      "::ffff:76.76.21.21",
     ];
     for (const ip of admitted) {
       expect(isPublicIpAddress(ip), ip).toBe(true);
+    }
+  });
+
+  it("A7: allows only global unicast addresses outside every IANA IPv4 and IPv6 special-purpose range", () => {
+    const specialPurposeRanges: ReadonlyArray<readonly [string, string]> = [
+      ["IPv4 this network 0.0.0.0/8", "0.10.20.30"],
+      ["IPv4 private 10.0.0.0/8", "10.1.2.3"],
+      ["IPv4 CGNAT 100.64.0.0/10", "100.64.1.1"],
+      ["IPv4 loopback 127.0.0.0/8", "127.0.0.1"],
+      ["IPv4 link-local 169.254.0.0/16", "169.254.169.254"],
+      ["IPv4 private 172.16.0.0/12", "172.20.0.1"],
+      ["IPv4 IETF protocol 192.0.0.0/24", "192.0.0.8"],
+      ["IPv4 TEST-NET-1 192.0.2.0/24", "192.0.2.1"],
+      ["IPv4 AS112-v4 192.31.196.0/24", "192.31.196.1"],
+      ["IPv4 AMT 192.52.193.0/24", "192.52.193.1"],
+      ["IPv4 deprecated 6to4 relay 192.88.99.0/24", "192.88.99.1"],
+      ["IPv4 private 192.168.0.0/16", "192.168.1.1"],
+      ["IPv4 Direct Delegation AS112 192.175.48.0/24", "192.175.48.1"],
+      ["IPv4 benchmarking 198.18.0.0/15", "198.18.0.1"],
+      ["IPv4 TEST-NET-2 198.51.100.0/24", "198.51.100.1"],
+      ["IPv4 TEST-NET-3 203.0.113.0/24", "203.0.113.1"],
+      ["IPv4 multicast 224.0.0.0/4", "224.0.0.1"],
+      ["IPv4 reserved 240.0.0.0/4", "240.0.0.1"],
+      ["IPv4 limited broadcast 255.255.255.255/32", "255.255.255.255"],
+      ["IPv6 unspecified ::/128", "::"],
+      ["IPv6 loopback ::1/128", "::1"],
+      ["IPv6 IPv4-mapped ::ffff:0:0/96 (private)", "::ffff:10.0.0.1"],
+      ["IPv6 IPv4-mapped ::ffff:0:0/96 (public)", "::ffff:76.76.21.21"],
+      ["IPv6 IPv4-compatible ::/96", "::76.76.21.21"],
+      ["IPv6 IPv4-translated 64:ff9b::/96", "64:ff9b::76.76.21.21"],
+      ["IPv6 local-use NAT64 64:ff9b:1::/48", "64:ff9b:1::1"],
+      ["IPv6 discard-only 100::/64", "100::1"],
+      ["IPv6 Teredo 2001::/32", "2001:0:4136:e378:8000:63bf:3fff:fdd2"],
+      ["IPv6 PCP anycast 2001:1::1/128", "2001:1::1"],
+      ["IPv6 TURN anycast 2001:1::2/128", "2001:1::2"],
+      ["IPv6 Dummy prefix 2001:1::3/128", "2001:1::3"],
+      ["IPv6 benchmarking 2001:2::/48", "2001:2::1"],
+      ["IPv6 AMT 2001:3::/32", "2001:3::1"],
+      ["IPv6 AS112-v6 2001:4:112::/48", "2001:4:112::1"],
+      ["IPv6 ORCHID 2001:10::/28", "2001:10::1"],
+      ["IPv6 ORCHIDv2 2001:20::/28", "2001:20::1"],
+      ["IPv6 Drone Remote ID 2001:30::/28", "2001:30::1"],
+      ["IPv6 documentation RFC 3849 2001:db8::/32", "2001:db8::1"],
+      ["IPv6 6to4 2002::/16 (private embedded)", "2002:0a00:0001::1"],
+      ["IPv6 6to4 2002::/16 (public embedded)", "2002:4c4c:1515::1"],
+      ["IPv6 Direct Delegation AS112 2620:4f:8000::/48", "2620:4f:8000::1"],
+      ["IPv6 documentation RFC 9637 3fff::/20", "3fff::1"],
+      ["IPv6 documentation RFC 9637 upper 3fff:0fff::1", "3fff:fff::1"],
+      ["IPv6 SRv6 SID 5f00::/16", "5f00::1"],
+      ["IPv6 unallocated non-global 4000::/3", "4000::1"],
+      ["IPv6 unallocated non-global 8000::/3", "8000::1"],
+      ["IPv6 ULA fc00::/7", "fd00::1"],
+      ["IPv6 link-local fe80::/10", "fe80::1"],
+      ["IPv6 deprecated site-local fec0::/10", "fec0::1"],
+      ["IPv6 multicast ff00::/8", "ff02::1"],
+    ];
+
+    for (const [label, ip] of specialPurposeRanges) {
+      expect(isPublicIpAddress(ip), `${label} (${ip})`).toBe(false);
+    }
+
+    const allowedGlobalUnicast = [
+      "1.1.1.1",
+      "76.76.21.21",
+      "93.184.216.34",
+      "192.31.195.254",
+      "192.31.197.1",
+      "2001:4860:4860::8888",
+      "2606:4700::6810:85e5",
+      "2a00:1450:4001::1",
+      "3ffe:ffff::1",
+    ];
+    for (const ip of allowedGlobalUnicast) {
+      expect(isPublicIpAddress(ip), `global unicast ${ip}`).toBe(true);
     }
   });
 
