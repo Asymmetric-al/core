@@ -2180,12 +2180,40 @@ describe.skipIf(!ADMIN_URL)(
       expect(admitOwn.ok).toBe(false);
       expect(admitOwn.code).toBe("42501");
 
+      const containAuditsBefore = await rows<{ id: string }>(
+        "select id from public.audit_logs where tenant_id = $1 and action = 'media_asset.contained' and resource_id = $2",
+        [id.TA, r6Contained],
+      );
+      expect(containAuditsBefore).toHaveLength(1);
+
       const repeatContain = await runAs(
         dev,
         `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(r6Contained)}::uuid, 'repeat') as res`,
       );
-      expect(repeatContain.ok).toBe(false);
-      expect(repeatContain.code).toBe("22023");
+      expect(repeatContain.ok, repeatContain.message).toBe(true);
+      expect(repeatContain.row?.res).toMatchObject({
+        asset_id: r6Contained,
+        status: "contained",
+        already_contained: true,
+      });
+
+      const containAuditsAfter = await rows<{ id: string }>(
+        "select id from public.audit_logs where tenant_id = $1 and action = 'media_asset.contained' and resource_id = $2",
+        [id.TA, r6Contained],
+      );
+      expect(containAuditsAfter).toHaveLength(1);
+
+      const uploadingAsset = randomUUID();
+      await superSql(
+        `insert into public.media_assets (id, tenant_id, status, created_by)
+         values (${lit(uploadingAsset)}::uuid, ${lit(id.TA)}::uuid, 'uploading', ${lit(id.UD)}::uuid)`,
+      );
+      const containUploading = await runAs(
+        dev,
+        `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(uploadingAsset)}::uuid, 'not ready') as res`,
+      );
+      expect(containUploading.ok).toBe(false);
+      expect(containUploading.code).toBe("22023");
 
       const pageDoc = randomUUID();
       const pageVer = randomUUID();
@@ -3346,6 +3374,135 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(revealAudits[0]!.details)).not.toMatch(
         /hannah|mercer|willow/i,
       );
+    });
+
+    it("B7: a menu-only publish always resolves to listed in the intent, response, release, and audit log", async () => {
+      const navDoc = randomUUID();
+      const navUpdatedAt = "2026-12-01T10:00:00.000Z";
+      const navBody = {
+        label: "Main",
+        items: [{ label: "Home", href: "/" }],
+      };
+
+      const req = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          navDoc,
+          navUpdatedAt,
+          reach: "link_only",
+          navBody,
+        }),
+      );
+      expect(req.ok, req.message).toBe(true);
+      const intentRes = req.row!.res as {
+        intent_id: string;
+        resolved_reach: string;
+      };
+      expect(intentRes.resolved_reach).toBe("listed");
+
+      const intentRow = await scalar<string>(
+        "select resolved_reach from public.publish_intents where tenant_id = $1 and id = $2",
+        [id.TA, intentRes.intent_id],
+      );
+      expect(intentRow?.resolved_reach).toBe("listed");
+
+      const ful = await runService(
+        fulfilPublishSql({
+          intentId: intentRes.intent_id,
+          navDoc,
+          navUpdatedAt,
+          navBody,
+          digest: sha256(`b7-nav-${navDoc}`),
+        }),
+      );
+      expect(ful.ok, ful.message).toBe(true);
+      const fulRes = ful.row!.res as {
+        navigation_release_id: string;
+        reach: string;
+      };
+      expect(fulRes.reach).toBe("listed");
+
+      const relRow = await scalar<string>(
+        "select reach from public.site_releases where tenant_id = $1 and id = $2",
+        [id.TA, fulRes.navigation_release_id],
+      );
+      expect(relRow?.reach).toBe("listed");
+
+      const auditRow = await scalar<Record<string, unknown>>(
+        "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
+        [id.TA, intentRes.intent_id],
+      );
+      expect(auditRow?.details?.reach).toBe("listed");
+    });
+
+    it("B8: fulfil uses the reach resolved by the intent even when the organization default changes mid-publish", async () => {
+      const setLinkOnly = await runAs(
+        admin,
+        `select public.set_publication_reach_default(${lit(id.TA)}::uuid, 'link_only', 'B8 start default') as res`,
+      );
+      expect(setLinkOnly.ok, setLinkOnly.message).toBe(true);
+
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+      const slug = `b8-mid-change-${pageDoc.slice(0, 8)}`;
+      const pageBody = { title: "B8 Reach Test", blocks: [] };
+
+      const req = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: slug,
+          subjectKind: "standard",
+          reach: null,
+          pageBody,
+        }),
+      );
+      expect(req.ok, req.message).toBe(true);
+      const intentRes = req.row!.res as {
+        intent_id: string;
+        resolved_reach: string;
+      };
+      expect(intentRes.resolved_reach).toBe("link_only");
+
+      const setListed = await runAs(
+        admin,
+        `select public.set_publication_reach_default(${lit(id.TA)}::uuid, 'listed', 'B8 mid-publish flip') as res`,
+      );
+      expect(setListed.ok, setListed.message).toBe(true);
+
+      const ful = await runService(
+        fulfilPublishSql({
+          intentId: intentRes.intent_id,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: slug,
+          pageBody,
+          digest: sha256(`b8-page-${pageDoc}`),
+        }),
+      );
+      expect(ful.ok, ful.message).toBe(true);
+      const fulRes = ful.row!.res as {
+        page_release_id: string;
+        reach: string;
+      };
+      expect(fulRes.reach).toBe("link_only");
+
+      const relRow = await scalar<string>(
+        "select reach from public.site_releases where tenant_id = $1 and id = $2",
+        [id.TA, fulRes.page_release_id],
+      );
+      expect(relRow?.reach).toBe("link_only");
+
+      const auditRow = await scalar<Record<string, unknown>>(
+        "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
+        [id.TA, intentRes.intent_id],
+      );
+      expect(auditRow?.details?.reach).toBe("link_only");
     });
   },
 );

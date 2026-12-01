@@ -192,6 +192,68 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
   });
 
+  it("B7: DocumentPublishControls omits visibility reach choice for navigation and publishes as listed even without an org default", async () => {
+    const onChanged = vi.fn();
+    render(
+      <DocumentPublishControls
+        apiRoute="/web-studio/api"
+        docKind="navigation"
+        docId={NAV_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={null}
+        navigationUpdatedAt="2026-12-01T06:00:00.000Z"
+        modified={false}
+        headState={{
+          canPublish: true,
+          orgDefaultReach: null,
+          latestVersionId: null,
+          head: null,
+          siteNavigations: [],
+        }}
+        onChanged={onChanged}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Publish navigation/i,
+    });
+    expect(within(dialog).queryByText(/Link only/i)).toBeNull();
+    expect(within(dialog).queryByText(/Visibility reach/i)).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          intentId: "88888888-8888-4888-8888-888888888888",
+          navigationReleaseId: "99999999-9999-4999-8999-999999999999",
+          reach: "listed",
+          path: null,
+        }),
+        { status: 200 },
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Publish now" }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/web-studio/api/web-studio/publish",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          siteId: SITE_ID,
+          locale: "en",
+          reach: "listed",
+          navigation: {
+            docId: NAV_ID,
+            updatedAt: "2026-12-01T06:00:00.000Z",
+          },
+        }),
+      }),
+    );
+  });
+
   it("MediaContainButton validates reason and posts to /api/cms/media/contain", async () => {
     const onContained = vi.fn();
     render(
