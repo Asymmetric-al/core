@@ -243,11 +243,21 @@ async function recoverOnName(
   );
   expect(stored).not.toContain(verifier!);
   expect(stored).not.toContain(password);
-  await press.goto(person.home);
-  expect(
-    new URL(press.url()).pathname,
-    "the person's home admits the session without asking to sign in",
-  ).not.toMatch(/\/login$/);
+  const home = await press.goto(person.home);
+  expect(home?.ok(), "the person's home answers OK").toBe(true);
+  const at = new URL(press.url()).pathname;
+  expect(at.startsWith(person.home), at).toBe(true);
+  expect(at, "never the sign-in or no-access page").not.toMatch(
+    /\/(login|no-access)$/,
+  );
+  await expect(press.getByRole("button", { name: /^Sign in$/ })).toHaveCount(0);
+  await expect(
+    press
+      .getByRole("button", { name: /^Account menu for / })
+      .or(press.getByRole("link", { name: "Home", exact: true }))
+      .first(),
+    "signed-in content",
+  ).toBeVisible();
   expect(sessionEmail(await pressing.cookies())).toBe(person.email);
 
   const replay = await (await fresh()).newPage();

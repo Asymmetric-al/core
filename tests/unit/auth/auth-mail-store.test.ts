@@ -16,7 +16,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
       };
     query.range = (...args: unknown[]) => {
       db.calls.push(["range", ...args]);
-      const [from, to] = args as [number, number];
+      const [from, to] = args;
+      if (typeof from !== "number" || typeof to !== "number")
+        throw new TypeError("range takes two numbers");
       return Promise.resolve({
         data: db.error ? null : db.rows.slice(from, to + 1),
         error: db.error,

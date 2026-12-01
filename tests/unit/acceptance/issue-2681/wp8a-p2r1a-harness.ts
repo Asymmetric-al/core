@@ -185,9 +185,33 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
 }
 
 export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
-  const tenants = [fx.A.tenant, fx.B.tenant];
+  let tenants = [fx.A.tenant, fx.B.tenant];
   await db.query("BEGIN");
   try {
+    const pinned = new Set<string>();
+    for (const immutable of [
+      "public.posted_gifts",
+      "public.gift_receipt_facts",
+      "public.legal_entity_receipt_sequences",
+    ]) {
+      const hasTable = (
+        await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
+          immutable,
+        ])
+      ).rows[0].present as boolean;
+      if (!hasTable) continue;
+      const found = await db.query(
+        `SELECT DISTINCT tenant_id FROM ${immutable} WHERE tenant_id = ANY($1::uuid[])`,
+        [tenants],
+      );
+      for (const r of found.rows as Array<{ tenant_id: string }>)
+        pinned.add(r.tenant_id);
+    }
+    tenants = tenants.filter((t) => !pinned.has(t));
+    if (tenants.length === 0) {
+      await db.query("COMMIT");
+      return;
+    }
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
       "public.mission_control_task_links",

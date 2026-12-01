@@ -506,6 +506,74 @@ describe("Members screen", () => {
     expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
   });
 
+  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    let delivery: "mailed" | "not-mailed" = "mailed";
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        String(url) === "/admin/api/admin/members/invitations" &&
+        init?.method === "POST"
+      ) {
+        return {
+          ok: true,
+          json: async () => ({
+            invitation: {
+              invitation_id: "inv-announce-1",
+              expires_at: "2026-12-30T00:00:00.000Z",
+              role: "missionary",
+              staff_role: null,
+              is_tenant_admin: false,
+            },
+            delivery,
+          }),
+        };
+      }
+      if (String(url).startsWith("/admin/api/admin/members/invitations")) {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    await view.findByText("No members found");
+    const open = async () => {
+      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      return await view.findByRole("dialog");
+    };
+    const submit = (email: string) => {
+      fireEvent.change(view.getByLabelText("Email address"), {
+        target: { value: email },
+      });
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "Announced under paths" },
+      });
+      fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+    };
+
+    const dialog = await open();
+    const region = dialog.querySelector('[role="status"]');
+    expect(region, "mounted before the submit").not.toBeNull();
+    expect(region!.textContent).toBe("");
+    submit("announced@example.org");
+    await waitFor(() =>
+      expect(region!.textContent).toBe(
+        "We’ve emailed announced@example.org a link to accept the invitation. It works once, until the invitation expires.",
+      ),
+    );
+    expect(region!.isConnected).toBe(true);
+    fireEvent.click(view.getByRole("button", { name: "Done" }));
+
+    delivery = "not-mailed";
+    await open();
+    submit("unsent@example.org");
+    expect(await view.findByText("Invitation not sent")).toBeTruthy();
+    const failed = await view.findByRole("dialog");
+    expect(failed.textContent).not.toContain("accepts from the email");
+    expect(failed.textContent).toContain("No email was sent.");
+    expect(failed.querySelector('[role="status"]')!.textContent).toBe("");
+  });
+
   it("with CORE_SERVE_UNDER_PATHS on, the invite dialog never says the person must already have a Core account; with it off it still does (fix round F9)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");

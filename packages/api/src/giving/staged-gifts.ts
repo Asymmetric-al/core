@@ -26,6 +26,7 @@ export type StagedGiftCrmPostStatus =
 
 export interface StagedGiftRow {
   id: string;
+  intakeFormat?: string | null;
   tenantId: string;
   donationId: string;
   donorId: string | null;
@@ -80,6 +81,18 @@ export interface StagedGiftActionInput {
 
 const RETIRED_CRM_POSTING_MESSAGE =
   "Twenty CRM posting is retired. Staged gifts stay in Asym Postgres as finance records.";
+
+export const LINE_BASED_READY_TO_POST_MESSAGE =
+  "Line-based staged gifts are approved through posting.";
+
+export function isLineBasedReadyToPostConstraintError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  return (
+    error?.code === "23514" &&
+    /staged_gifts_line_based_no_ready_to_post/i.test(error.message ?? "")
+  );
+}
 
 export interface ReconciliationFinding {
   id: string;
@@ -141,6 +154,9 @@ function toStagedGiftRow(row: JsonRecord): StagedGiftRow {
     donorMatchStatus: asString(row.donor_match_status) ?? "matched",
     fundId: asString(row.fund_id),
     id: asString(row.id) ?? "",
+    ...(asString(row.intake_format)
+      ? { intakeFormat: asString(row.intake_format) }
+      : {}),
     metadata: rowRecord(row, "metadata"),
     missionaryId: asString(row.missionary_id),
     receiptStatus:
@@ -470,6 +486,9 @@ export async function approveStagedGiftForFinance(
   input: StagedGiftActionInput,
 ): Promise<StagedGiftRow> {
   const gift = await loadStagedGiftById(input);
+  if (gift.intakeFormat === "line_based") {
+    throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
+  }
   if (!canTransitionStagedGift(gift.status, "ready_to_post")) {
     throw new ApiHttpError(
       409,
@@ -497,6 +516,9 @@ export async function approveStagedGiftForFinance(
     .select("*")
     .maybeSingle();
 
+  if (isLineBasedReadyToPostConstraintError(error)) {
+    throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
+  }
   requireNoError(error, "Failed to approve staged gift.");
   if (!isRecord(data)) {
     throw new ApiHttpError(

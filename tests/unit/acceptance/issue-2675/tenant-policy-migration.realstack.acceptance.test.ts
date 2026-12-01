@@ -216,6 +216,28 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   ministry_profile_revisions: {
     review_state: "'submitted'",
   },
+  posted_gifts: {
+    posting_kind: "'manual'",
+    currency: "'usd'",
+    receipt_eligibility: "'eligible'",
+    posted_by_mode: "'human'",
+  },
+  posted_gift_lines: {
+    currency: "'usd'",
+    fund_id: "gen_random_uuid()",
+  },
+  posted_gift_entries: {
+    currency: "'usd'",
+    entry_kind: "'correction_delta'",
+  },
+  gift_receipt_facts: {
+    fact_reason: "'initial'",
+    issuer_country_code: "'US'",
+    currency: "'usd'",
+    total_amount_cents: "100",
+    tax_deductible_amount_cents: "100",
+    lines_snapshot: '\'[{"line_number":1,"amount":100}]\'::jsonb',
+  },
   publication_reach_defaults: {
     default_reach: "'link_only'",
     reason: "'acc2675'",

@@ -922,6 +922,71 @@ emailed membership invitation of the surface's role
 (`private.live_invitation_expiry`), a registration link only on the donor
 account surface for an address with no confirmed login.
 
+## Functions added by AL-2671 (N4 2c, change of e-mail)
+
+| Function                                                                                                                                    | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.issue_invitation_link(bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                                 | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.issue_address_change(bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.record_address_change(text, text, bytea, bigint, text, uuid)`                                                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.finish_address_change(text, text, bytea, bigint, text, uuid, uuid, boolean)`                                                        | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.login_link_epoch(uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_invitation_link(uuid, bigint, text, uuid, text, text, text, bytea, bytea, integer)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.issue_address_change(uuid, bigint, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.record_address_change(uuid, text, text, bytea, bigint, text, uuid)`                                                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.finish_address_change(uuid, text, text, bytea, bigint, text, uuid, uuid, boolean)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.bound_invitation_admits_link(uuid, uuid, text, text, uuid, timestamptz)`                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.open_address_change(uuid, uuid, text, text, bigint, uuid, uuid)`                                                                   | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.record_address_change_side(uuid, text, uuid, bigint, timestamptz)`                                                                 | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz)`                                                             | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.address_change_admits(uuid, uuid, text)`                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
+
+`20261130030000_n4_2c_change_of_email_and_link_rules.sql` revokes `PUBLIC`,
+`anon`, `authenticated` and `service_role` by name before granting. It replaces
+`public.extend_link_issuance_lease`, the 2b recipient admission
+(`tenant_guard.admit_link_recipient`, which gains the two address-change kinds)
+and the 2b link commands (`issue`, `press`, `redeem`, `seal`, `read`, `open`,
+`stash` and `confirm`) with their signatures,
+owners, security and grantees unchanged. The wrappers take no organization:
+issuance reads it from the verified name's generation, recording and finishing
+from the link's row by its selector. An invitation link records its own
+invitation (`public.protected_action_links.invitation_id`), and every later call
+admits it through `private.bound_invitation_admits_link`; the older
+`tenant_guard.issue_protected_link` no longer issues invitation links. A change
+of address issues two links of one request in `private.login_address_changes`
+(row security forced, no grant to any API role), records each pressed side, and
+marks the request used when both are recorded; no function here sets a login's
+address. `public.login_link_epoch` reads a login's link epoch for
+`service_role`: the request route reads it before its password check, and
+`public.issue_address_change` issues nothing once that epoch has moved.
+
+## Functions added by AL-2681 (WP8b PR 2a, posting core)
+
+| Function                                                                            | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_auto_posting_enabled(uuid, boolean, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_auto_posting_enabled(uuid, boolean, text)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.staged_gift_is_legacy(uuid, uuid)`                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.worker_public_name_in_tenant(uuid, uuid)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.refuse_posted_fact_mutation()` (trigger)                                   | INVOKER  | `postgres` (owner)                      |
+| `private.posted_gifts_insert_guard()` (trigger)                                     | DEFINER  | `postgres` (owner)                      |
+| `private.posted_gift_lines_balance_check()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+| `private.receipt_sequence_monotonic()` (trigger)                                    | INVOKER  | `postgres` (owner)                      |
+| `private.gift_receipt_facts_insert_guard()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+
+Migrations `20261130051000`–`20261130051300` revoke `PUBLIC`, `anon`, `authenticated`
+and `service_role` by name before granting. Every new human command opens with
+`tenant_guard.begin_human_command`, requires `READ COMMITTED`, re-checks the locked
+assignment, and writes SHA-256 digest-only `crm_command_logs` rows.
+
 ## Functions added by AL-2680 (WP7 pull request 3, Publish)
 
 | Function                                                                                                                           | Security | EXECUTE grantees (exact)                |

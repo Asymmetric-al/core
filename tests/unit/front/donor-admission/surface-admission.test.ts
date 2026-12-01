@@ -374,6 +374,24 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
     }
   });
 
+  it("forwards a signed-in donor's change of e-mail request with the name's organization and generation (N4 2c, ruling D3)", async () => {
+    state.userId = USER_D;
+    state.rows = [D_A];
+    const res = await donorModule.proxy(
+      donorRequest(HOME_A, "/api/auth/email-change", {
+        method: "POST",
+        headers: {
+          [GENERATION]: "99",
+          origin: `http://${HOME_A}`,
+          "sec-fetch-site": "same-origin",
+        },
+      }),
+    );
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(forwarded(res, NAME)).toBe(TA);
+    expect(forwarded(res, GENERATION)).toBe("3");
+  });
+
   it("guard: every other donor path keeps forwarding the organization alone, whatever the client sends", async () => {
     state.userId = USER_D;
     state.rows = [D_A];
@@ -385,6 +403,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
       "/forgot-password",
       "/register",
       "/api/auth/registrations",
+      "/api/auth/email-changes",
       "/auth/linked",
     ]) {
       const res = await donorModule.proxy(

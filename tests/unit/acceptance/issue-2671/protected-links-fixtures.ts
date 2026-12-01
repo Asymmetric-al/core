@@ -6,12 +6,43 @@ import { expect } from "vitest";
 export type Answer = Record<string, unknown>;
 export type Login = { user: string; email: string };
 export type Link = { selector: string; verifier: Buffer; surface: string };
+export type StoredLink = {
+  status: string;
+  landing_digest: Buffer | null;
+  sealed_credential: Buffer | null;
+  seal_version: number | null;
+};
+type StoredRow = {
+  status: unknown;
+  landing_digest: unknown;
+  sealed_credential: unknown;
+  seal_version: unknown;
+};
 
 export const digest = (text: string) =>
   createHash("sha256").update(text).digest();
 export const newSelector = () => randomBytes(32).toString("base64url");
 const hexDigest = (text: string) =>
   createHash("sha256").update(text, "utf8").digest("hex");
+
+function bytesOf(value: unknown, column: string): Buffer | null {
+  if (value === null) return null;
+  if (Buffer.isBuffer(value)) return value;
+  throw new TypeError(`${column} is not a byte column`);
+}
+
+function storedLinkOf(row: StoredRow | undefined): StoredLink {
+  if (!row) throw new TypeError("no stored link");
+  if (typeof row.status !== "string") throw new TypeError("status is not text");
+  if (row.seal_version !== null && typeof row.seal_version !== "number")
+    throw new TypeError("seal_version is not a number");
+  return {
+    status: row.status,
+    landing_digest: bytesOf(row.landing_digest, "landing_digest"),
+    sealed_credential: bytesOf(row.sealed_credential, "sealed_credential"),
+    seal_version: row.seal_version,
+  };
+}
 
 export function protectedLinkFixtures(adminUrl: string, label: string) {
   const admin = new pg.Client({ connectionString: adminUrl });
@@ -74,11 +105,14 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     who: Login,
     tenant = tenantA,
     live = true,
+    role: "staff" | "donor" | "missionary" = "staff",
   ): Promise<Login> {
     await admin.query(
       `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active, revoked_at)
-       values ($1, $2, 'staff', 'development', $3, case when $3 then null else now() end)`,
-      [who.user, tenant, live],
+       values ($1, $2, $4::authz.membership_role,
+               case when $4 = 'staff' then 'development'::authz.staff_role end,
+               $3, case when $3 then null else now() end)`,
+      [who.user, tenant, live, role],
     );
     return who;
   }
@@ -185,13 +219,166 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
   const landing = () => digest(randomUUID());
 
-  const stored = async (link: Link) =>
-    (
-      await admin.query(
-        "select status, landing_digest, sealed_credential, seal_version from public.protected_action_links where selector = $1",
-        [link.selector],
-      )
-    ).rows[0];
+  const stored = async (link: Link): Promise<StoredLink> =>
+    storedLinkOf(
+      (
+        await admin.query<StoredRow>(
+          "select status, landing_digest, sealed_credential, seal_version from public.protected_action_links where selector = $1",
+          [link.selector],
+        )
+      ).rows[0],
+    );
+
+  const press = (
+    link: Link,
+    fresh: Buffer,
+    options: {
+      generation?: number;
+      sealed?: Buffer | null;
+      existing?: Buffer;
+      surface?: string;
+      verifier?: Buffer;
+    } = {},
+  ) =>
+    call(
+      "select public.press_protected_link($1, $2, $3, $4, $5, $6, $7) as r",
+      [
+        link.selector,
+        options.surface ?? link.surface,
+        digest(`v:${(options.verifier ?? link.verifier).toString("hex")}`),
+        options.generation ?? g.A,
+        options.existing ?? null,
+        fresh,
+        options.sealed ?? null,
+      ],
+    );
+
+  async function issueInvitation(
+    who: Login,
+    invitationSelector: string,
+    options: {
+      generation?: number;
+      surface?: "staff" | "missionary" | "donor_account";
+      lifetime?: number;
+      email?: string;
+      recipient?: string | null;
+    } = {},
+  ) {
+    const surface = options.surface ?? "staff";
+    const link: Link = {
+      selector: newSelector(),
+      verifier: randomBytes(32),
+      surface,
+    };
+    const answer = await call(
+      "select public.issue_invitation_link($1, $2, $3, $4, $5, $6, $7, $8, $9) as r",
+      [
+        options.generation ?? g.A,
+        surface,
+        options.recipient === undefined ? who.user : options.recipient,
+        options.email ?? who.email,
+        invitationSelector,
+        link.selector,
+        digest(`v:${link.verifier.toString("hex")}`),
+        randomBytes(60),
+        options.lifetime ?? 3600,
+      ],
+    );
+    return { ...link, answer };
+  }
+
+  async function issueAddressChange(
+    who: Login,
+    newEmail: string,
+    options: {
+      generation?: number;
+      surface?: string;
+      lifetime?: number;
+      current?: string;
+      deliverNew?: boolean;
+      epoch?: number;
+    } = {},
+  ) {
+    const epoch =
+      options.epoch ??
+      Number(
+        (
+          await asService((c) =>
+            c.query("select public.login_link_epoch($1) as r", [who.user]),
+          )
+        ).rows[0].r,
+      );
+    const surface = options.surface ?? "staff";
+    const current: Link = {
+      selector: newSelector(),
+      verifier: randomBytes(32),
+      surface,
+    };
+    const fresh: Link = {
+      selector: newSelector(),
+      verifier: randomBytes(32),
+      surface,
+    };
+    const params = [
+      options.generation ?? g.A,
+      surface,
+      who.user,
+      options.current ?? who.email,
+      newEmail,
+      current.selector,
+      digest(`v:${current.verifier.toString("hex")}`),
+      randomBytes(60),
+      fresh.selector,
+      digest(`v:${fresh.verifier.toString("hex")}`),
+      randomBytes(60),
+      options.lifetime ?? 3600,
+      options.deliverNew ?? true,
+      epoch,
+    ];
+    const answer = await call(
+      `select public.issue_address_change(${params.map((_, i) => `$${i + 1}`).join(", ")}) as r`,
+      params,
+    );
+    return { current, fresh, answer };
+  }
+
+  const recordChange = (
+    link: Link,
+    mine: Buffer,
+    kind: "address_change_current" | "address_change_new",
+    who: Login,
+    generation = g.A,
+  ) =>
+    call("select public.record_address_change($1, $2, $3, $4, $5, $6) as r", [
+      link.selector,
+      link.surface,
+      mine,
+      generation,
+      kind,
+      who.user,
+    ]);
+
+  const finishChange = (
+    link: Link,
+    mine: Buffer,
+    kind: "address_change_current" | "address_change_new",
+    who: Login,
+    request: string,
+    applied: boolean,
+  ) =>
+    call(
+      "select public.finish_address_change($1, $2, $3, $4, $5, $6, $7, $8) as r",
+      [
+        link.selector,
+        link.surface,
+        mine,
+        g.A,
+        kind,
+        who.user,
+        request,
+        applied,
+      ],
+    );
 
   const admit = (generation: number, email: string) =>
     asService(
@@ -383,6 +570,11 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     consume,
     landing,
     invitation,
+    issueInvitation,
+    issueAddressChange,
+    recordChange,
+    finishChange,
+    press,
     stored,
     admit,
     redeemedAndSealed,

@@ -4205,6 +4205,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "invitation_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "ministry_media_uploads": {
@@ -4453,6 +4463,734 @@
         "export": "---"
       },
       "submitted_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "posted_gifts": {
+      "id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "donation_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "staged_gift_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "source_occurrence_key": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posting_kind": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "donor_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "legal_entity_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "payment_account_binding_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "is_anonymous": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "amount": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "fee_cover_amount_cents": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "currency": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "gift_date": {
+        "type": "date",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "site_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "entry_surface": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "source_code_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "recorded_outside_asym": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "import_batch_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "receipt_eligibility": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "receipt_ineligibility_reason": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_by_mode": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_by_user_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_by_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "auto_posting_policy_version": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "posted_gift_lines": {
+      "id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_gift_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "legal_entity_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "currency": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "line_number": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fund_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "missionary_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "is_fee_cover": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "amount": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "posted_gift_entries": {
+      "id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_gift_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_gift_line_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "legal_entity_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "currency": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "entry_kind": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "amount_delta_cents": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "source_key": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "effective_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "actor_user_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "actor_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "entry_reason": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "gift_receipt_facts": {
+      "id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "posted_gift_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "legal_entity_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "donor_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "receipt_number": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "facts_version": {
+        "type": "integer",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fact_reason": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "donor_legal_name": {
+        "type": "text",
+        "nullable": false,
+        "category": "contact",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "donor_address": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "contact",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "issuer_legal_name": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "issuer_country_code": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "issuer_tax_id": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "currency": {
+        "type": "text",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "gift_date": {
+        "type": "date",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "total_amount_cents": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "tax_deductible_amount_cents": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "lines_snapshot": {
+        "type": "jsonb",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "issued_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
+      },
+      "created_at": {
         "type": "timestamp with time zone",
         "nullable": false,
         "category": "internal",

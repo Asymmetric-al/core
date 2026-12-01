@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -313,7 +315,7 @@ describe.skipIf(!ADMIN_URL)(
     async function promoteIn(s: pg.Client, giftId: string) {
       await s.query("BEGIN");
       await s.query(
-        "UPDATE public.staged_gifts SET status = 'ready_to_post' WHERE id = $1",
+        "UPDATE public.staged_gifts SET status = 'posted' WHERE id = $1",
         [giftId],
       );
     }
@@ -339,7 +341,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("ROLLBACK");
         const again = await second;
         await s2.query("ROLLBACK");
-        expect("error" in again && again.error.code).toBe("23514");
+        expect(
+          "error" in again && [again.error.code, again.error.message],
+        ).toEqual(["23514", "staged_gift_held"]);
         expect(
           (await holdsOf(db, gift.id as string)).filter(
             (h) => h.resolved_at === null,
@@ -405,26 +409,46 @@ describe.skipIf(!ADMIN_URL)(
         expect(requests.rows).toEqual([{ request_kind: "cancel_payment" }]);
       }));
 
-    it("of two reviewers with one expected status, the second is refused 40001 once the first has moved the gift (both as the owner: the race is the writer's lock and status, and no committed grant is needed)", () =>
+    it("of two reviewers with one expected status, the second is refused 40001 once the first has moved the gift (D-18, AL-2681 WP8b PR 2a: ready_to_post is retired on line-based gifts and posted requires a posted_gifts row, so session 1 posts through approve_and_post_staged_gift while session 2 races replace_staged_gift_allocations expecting needs_review)", () =>
       committed(async (fx) => {
-        const giftId = await commit(async () => {
+        const { giftId, rev, finance } = await commit(async () => {
           const intake = await giftIntake(db, fx.A, {
             lines: [{ amount: 6000 }, { amount: 4000 }],
           });
           await pay(db, intake);
-          return (await giftOf(db, intake.donationId))!.id as string;
+          const gift = (await giftOf(db, intake.donationId))!;
+          const revRow = (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0] as { updated_at: string };
+          const financeUser = await staff(db, fx.A, "finance");
+          return {
+            giftId: gift.id as string,
+            rev: revRow.updated_at,
+            finance: financeUser,
+          };
         });
         const s1 = await openSession();
         const s2 = await openSession();
         const split = JSON.stringify([{ fund_id: fx.A.fund, amount: 10000 }]);
         await s1.query("BEGIN");
         await s1.query(
-          "UPDATE public.staged_gifts SET status = 'ready_to_post' WHERE id = $1 AND status = 'needs_review'",
-          [giftId],
+          `SELECT set_config('request.jwt.claims', $1, true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({ sub: finance.user, role: "authenticated" }),
+            JSON.stringify({
+              "x-asym-tenant": fx.A.tenant,
+              "x-asym-assignment": finance.assignment,
+            }),
+          ],
         );
+        await s1.query("SET LOCAL ROLE authenticated");
         await s1.query(
-          "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb, 'ready_to_post')",
-          [fx.A.tenant, giftId, split],
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, 'Approving staged gift before second reviewer')",
+          [fx.A.tenant, giftId, rev, randomUUID()],
         );
         const second = settle(
           (async () => {
