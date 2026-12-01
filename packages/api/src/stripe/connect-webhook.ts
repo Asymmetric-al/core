@@ -238,6 +238,22 @@ export function createStripeConnectWebhookHandler(
     }
 
     if (!tenantId && accountId) {
+      const storedRes = await db
+        .from("stripe_connect_events")
+        .select("id, tenant_id, processing_status")
+        .eq("stripe_event_id", notification.id)
+        .maybeSingle();
+      if (
+        !storedRes.error &&
+        storedRes.data &&
+        !storedRes.data.tenant_id &&
+        storedRes.data.processing_status === "ignored"
+      )
+        return NextResponse.json({
+          received: true,
+          eventId: notification.id,
+          outcome: "ignored_unknown_account",
+        });
       let snapshot: ConnectedAccountSnapshot;
       try {
         snapshot = await fetchConnectedAccountSnapshot(provider(), accountId);
