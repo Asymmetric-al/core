@@ -312,8 +312,9 @@ export const webStudioPublishEndpoint: Endpoint = {
         ? intentRecord.intent_id.toLowerCase()
         : null;
     const resolvedReach =
-      intentRecord?.reach === "listed" || intentRecord?.reach === "link_only"
-        ? intentRecord.reach
+      intentRecord?.resolved_reach === "listed" ||
+      intentRecord?.resolved_reach === "link_only"
+        ? intentRecord.resolved_reach
         : null;
     if (!intentId || !resolvedReach) {
       return json({ error: "Failed to open publish intent." }, 500);
