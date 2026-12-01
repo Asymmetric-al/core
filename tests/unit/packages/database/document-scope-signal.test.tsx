@@ -97,6 +97,26 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["a sign-out in another tab", null],
+    ["a sign-in as another session in another tab", SIGNAL_B],
+  ])(
+    "addendum 1, A4: after %s before this page hydrated, the page rendered for a signed-in session retires at once, with no return to the tab",
+    async (_label, signal) => {
+      signalFor(signal);
+      vi.resetModules();
+      const mod = await import("../../../../packages/database/document-scope");
+      render(
+        <mod.DocumentScopeProvider scope={SCOPE}>
+          <p>rows of the first organization</p>
+        </mod.DocumentScopeProvider>,
+      );
+      expect(mod.getDocumentScope()).toBeNull();
+      expect(screen.queryByText("rows of the first organization")).toBeNull();
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("a sign-in by another session between the server's render and hydration retires the page: the cookie no longer carries the server's signal", async () => {
     signalFor(SIGNAL_B);
     const mod = await renderPage();
