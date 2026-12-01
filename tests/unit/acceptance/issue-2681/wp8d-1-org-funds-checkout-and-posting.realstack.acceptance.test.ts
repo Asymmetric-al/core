@@ -604,5 +604,100 @@ describe.skipIf(!ADMIN_URL)(
           expect(entry).not.toHaveProperty("restriction_class");
         }
       }));
+
+    it("check_signed_in_repeat_gift accepts active listed/direct_link_only org funds, refuses hidden and closed funds with target_not_found, and keeps reserved_fund_line for fee_cover", () =>
+      inTx(db, async () => {
+        const { fx, hostsA, feeA, adminA } = await world();
+
+        const listed = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Repeat Listed Org', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        const directOnly = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Repeat Direct Org', 'unrestricted', 'direct_link_only', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        const hidden = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Repeat Hidden Org', 'unrestricted', 'hidden', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        const closed = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Repeat Closed Org', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.close_organization_fund($1, $2, 'Closed before repeat check') AS r",
+            [fx.A.tenant, closed.id],
+          ),
+        );
+
+        const actorId = randomUUID();
+        const checkRepeat = async (fundId: string) => {
+          await role(db, null);
+          await db.query("SAVEPOINT repeat_check");
+          try {
+            await db.query("SET LOCAL ROLE service_role");
+            const res = await db.query(
+              "SELECT public.check_signed_in_repeat_gift($1, 'website', $2, $3::jsonb, 0, $4::uuid, NULL) AS r",
+              [
+                hostsA.site,
+                randomUUID(),
+                JSON.stringify([{ fund_id: fundId, amount: 2500 }]),
+                actorId,
+              ],
+            );
+            return { ok: true as const, r: res.rows[0].r };
+          } catch (error) {
+            const err = error as { code?: string; message?: string };
+            return { ok: false as const, code: err.code, message: err.message };
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT repeat_check");
+            await role(db, null);
+          }
+        };
+
+        expect(await checkRepeat(listed.id as string)).toEqual({
+          ok: true,
+          r: { state: "clear" },
+        });
+        expect(await checkRepeat(directOnly.id as string)).toEqual({
+          ok: true,
+          r: { state: "clear" },
+        });
+        expect(await checkRepeat(hidden.id as string)).toEqual({
+          ok: false,
+          code: "22023",
+          message: "target_not_found",
+        });
+        expect(await checkRepeat(closed.id as string)).toEqual({
+          ok: false,
+          code: "22023",
+          message: "target_not_found",
+        });
+        expect(await checkRepeat(feeA)).toEqual({
+          ok: false,
+          code: "22023",
+          message: "reserved_fund_line",
+        });
+      }));
   },
 );
