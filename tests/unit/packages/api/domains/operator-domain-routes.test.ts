@@ -359,7 +359,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     vi.stubEnv("OPERATIONS_NAMES", `${OPS_HOST},${addedOpsHost}`);
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "platform_operator_session") {
-        return { data: OP_USER, error: null };
+        return { data: { operator_id: OP_USER }, error: null };
       }
       if (fn === "read_operator_domain_onboarding") {
         return {
@@ -398,7 +398,12 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       }
       return { data: null, error: null };
     });
-    h.sessionClient.mockReturnValue({ rpc });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
     const res = await handlers.checkPOST(
