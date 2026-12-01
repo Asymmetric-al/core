@@ -7,6 +7,7 @@ OFFICIAL_ARCHIVE_URI="https://archive.ubuntu.com/ubuntu"
 IMAGE_SOURCES_DIR="$APT_ETC_DIR/.core-ci-image-sources"
 ACTIVE_SOURCE_FILE="$APT_ETC_DIR/.core-ci-apt-source"
 FALLBACK_FILES_FILE="$APT_ETC_DIR/.core-ci-fallback-files"
+FALLBACK_JOURNAL_FILE="$APT_ETC_DIR/.core-ci-fallback-substitutions"
 APT_PRESERVE_ACTIVE_SOURCE="${APT_PRESERVE_ACTIVE_SOURCE:-0}"
 
 # Successful canvas installs finish in about one minute. Some GitHub-hosted
@@ -30,12 +31,12 @@ monotonic_seconds() {
   local uptime_secs=""
   if [ ! -r "$APT_MONOTONIC_CLOCK_FILE" ]; then
     echo "Cannot read monotonic clock file: ${APT_MONOTONIC_CLOCK_FILE}" >&2
-    exit 1
+    return 1
   fi
   IFS='. ' read -r uptime_secs _ <"$APT_MONOTONIC_CLOCK_FILE" || true
   if ! [[ "$uptime_secs" =~ ^[0-9]+$ ]] || [ "${#uptime_secs}" -gt 10 ]; then
     echo "Invalid monotonic clock reading from ${APT_MONOTONIC_CLOCK_FILE}" >&2
-    exit 1
+    return 1
   fi
   printf '%s\n' "$uptime_secs"
 }
@@ -65,12 +66,17 @@ normalized_sources=""
 update_stdout=""
 update_stderr=""
 apt_update_config=""
+planned_journal=""
 snapshot_stage=""
+journal_stage=""
 
 cleanup() {
-  rm -f "$normalized_sources" "$update_stdout" "$update_stderr" "$apt_update_config"
+  rm -f "$normalized_sources" "$update_stdout" "$update_stderr" "$apt_update_config" "$planned_journal"
   if [ -n "$snapshot_stage" ] && [ -d "$snapshot_stage" ]; then
     sudo rm -rf "$snapshot_stage"
+  fi
+  if [ -n "$journal_stage" ] && [ -f "$journal_stage" ]; then
+    sudo rm -f "$journal_stage"
   fi
 }
 trap cleanup EXIT
@@ -79,6 +85,7 @@ normalized_sources=$(mktemp)
 update_stdout=$(mktemp)
 update_stderr=$(mktemp)
 apt_update_config=$(mktemp)
+planned_journal=$(mktemp)
 
 # GitHub-hosted Ubuntu runners include Microsoft apt feeds that are unrelated
 # to this repo's build but can fail `apt-get update` when their signed metadata
@@ -143,6 +150,7 @@ extract_active_uris_from_file() {
       stanza_has_deb = 0
       stanza_uri_count = 0
       in_uris = 0
+      in_types = 0
     }
     function record_uri(tok) {
       if (tok ~ /^https?:\/\// || tok ~ /^mirror\+file:/) {
@@ -164,11 +172,20 @@ extract_active_uris_from_file() {
         if (!all) return
       }
     }
+    function scan_types(value, n, parts, i) {
+      n = split(value, parts, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        if (parts[i] == "") continue
+        if (parts[i] ~ /^#/) break
+        if (parts[i] == "deb") stanza_has_deb = 1
+      }
+    }
     BEGIN {
       stanza_enabled = 1
       stanza_has_deb = 0
       stanza_uri_count = 0
       in_uris = 0
+      in_types = 0
     }
     {
       line = $0
@@ -181,22 +198,129 @@ extract_active_uris_from_file() {
           key = tolower(prefix)
           rest = substr(line, RLENGTH + 1)
           in_uris = (key == "uris:")
+          in_types = (key == "types:")
           if (in_uris) {
             scan_values(rest, 1)
           } else if (key == "enabled:") {
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
             if (tolower(rest) !~ /^(yes|true|1|on)$/) stanza_enabled = 0
-          } else if (key == "types:") {
-            n = split(rest, parts, /[[:space:]]+/)
-            for (i = 1; i <= n; i++) {
-              if (parts[i] == "deb") stanza_has_deb = 1
-            }
+          } else if (in_types) {
+            scan_types(rest)
           }
         } else if (in_uris && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
           scan_values(line, 1)
+        } else if (in_types && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
+          scan_types(line)
         }
       } else if (match(line, /^[[:space:]]*deb[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
         scan_values(substr(line, RLENGTH + 1), 0)
+      }
+    }
+    END { if (format == "deb822") flush_stanza() }
+  ' "$file"
+}
+
+extract_ubuntu_uris_from_file() {
+  local file="$1"
+  local format="$2"
+  local base_name
+  base_name=$(basename "$file")
+  awk -v format="$format" -v base_name="$base_name" '
+    function is_ubuntu_file_name(name) {
+      return (name == "sources.list" || name ~ /^ubuntu([^/]*)\.(list|sources)$/)
+    }
+    function is_ubuntu_uri(uri) {
+      return (uri ~ /^https?:\/\/([^\/@]+@)?([A-Za-z0-9-]+\.)*ubuntu\.com(:[0-9]+)?(\/|$)/ || uri ~ /^https?:\/\/[^\/]+\/ubuntu-ports(\/|$)/)
+    }
+    function flush_stanza(i) {
+      if (stanza_enabled && stanza_has_deb && stanza_uri_count > 0) {
+        for (i = 1; i <= stanza_uri_count; i++) {
+          if (stanza_ubuntu_keyring || is_ubuntu_file_name(base_name) || is_ubuntu_uri(stanza_uris[i])) {
+            print stanza_uris[i]
+          }
+        }
+      }
+      stanza_enabled = 1
+      stanza_has_deb = 0
+      stanza_ubuntu_keyring = 0
+      stanza_uri_count = 0
+      in_uris = 0
+      in_types = 0
+      in_signed_by = 0
+    }
+    function scan_values(value, all, token) {
+      while (match(value, /^[[:space:]]*[^[:space:]]+/)) {
+        token = substr(value, 1, RLENGTH)
+        value = substr(value, RLENGTH + 1)
+        sub(/^[[:space:]]*/, "", token)
+        if (token ~ /^#/) return
+        if (token ~ /^https?:\/\//) {
+          if (format == "deb822") {
+            stanza_uri_count++
+            stanza_uris[stanza_uri_count] = token
+          } else {
+            return token
+          }
+        }
+        if (!all) return ""
+      }
+      return ""
+    }
+    function scan_types(value, n, parts, i) {
+      n = split(value, parts, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        if (parts[i] == "") continue
+        if (parts[i] ~ /^#/) break
+        if (parts[i] == "deb") stanza_has_deb = 1
+      }
+    }
+    BEGIN {
+      stanza_enabled = 1
+      stanza_has_deb = 0
+      stanza_ubuntu_keyring = 0
+      stanza_uri_count = 0
+      in_uris = 0
+      in_types = 0
+      in_signed_by = 0
+    }
+    {
+      line = $0
+      if (format == "deb822") {
+        if (line ~ /^[[:space:]]*$/) {
+          flush_stanza()
+        } else if (line ~ /^[^[:space:]#][^:]*:/) {
+          match(line, /^[^:]*:/)
+          prefix = substr(line, 1, RLENGTH)
+          key = tolower(prefix)
+          rest = substr(line, RLENGTH + 1)
+          in_uris = (key == "uris:")
+          in_types = (key == "types:")
+          in_signed_by = (key == "signed-by:")
+          if (in_uris) {
+            scan_values(rest, 1)
+          } else if (key == "enabled:") {
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+            if (tolower(rest) !~ /^(yes|true|1|on)$/) stanza_enabled = 0
+          } else if (in_types) {
+            scan_types(rest)
+          } else if (in_signed_by && tolower(rest) ~ /ubuntu-(archive-)?keyring/) {
+            stanza_ubuntu_keyring = 1
+          }
+        } else if (in_uris && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
+          scan_values(line, 1)
+        } else if (in_types && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
+          scan_types(line)
+        } else if (in_signed_by && line ~ /^[[:space:]]/ && tolower(line) ~ /ubuntu-(archive-)?keyring/) {
+          stanza_ubuntu_keyring = 1
+        }
+      } else if (match(line, /^[[:space:]]*deb[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
+        prefix = substr(line, 1, RLENGTH)
+        uri = scan_values(substr(line, RLENGTH + 1), 0)
+        if (uri != "") {
+          if (tolower(prefix) ~ /ubuntu-(archive-)?keyring/ || is_ubuntu_file_name(base_name) || is_ubuntu_uri(uri)) {
+            print uri
+          }
+        }
       }
     }
     END { if (format == "deb822") flush_stanza() }
@@ -289,13 +413,234 @@ discover_image_mirror() {
 
 fallback_mirror=$(discover_image_mirror)
 
+reverse_journaled_substitutions() {
+  if [ ! -f "$FALLBACK_JOURNAL_FILE" ]; then
+    return 0
+  fi
+  local source_file rel_path source_format final_newline
+  for source_file in \
+    "$APT_ETC_DIR/sources.list" \
+    "$APT_ETC_DIR"/sources.list.d/*.list \
+    "$APT_ETC_DIR"/sources.list.d/*.sources; do
+    if [ ! -f "$source_file" ]; then
+      continue
+    fi
+    rel_path="${source_file#"$APT_ETC_DIR"/}"
+    if ! awk -F '\t' -v rel="$rel_path" '$1 == rel { found = 1; exit } END { exit !found }' "$FALLBACK_JOURNAL_FILE"; then
+      continue
+    fi
+    source_format=list
+    if [[ "$source_file" == *.sources ]]; then
+      source_format=deb822
+    fi
+    final_newline=$(tail -c 1 "$source_file" | wc -l)
+    awk \
+      -v format="$source_format" \
+      -v final_newline="$final_newline" \
+      -v rel_path="$rel_path" \
+      -v journal_file="$FALLBACK_JOURNAL_FILE" '
+      BEGIN {
+        while ((getline jline < journal_file) > 0) {
+          jn = split(jline, jf, "\t")
+          if (jn >= 4 && jf[1] == rel_path) {
+            orig_by_key[jf[4] SUBSEP jf[2]] = jf[3]
+            tracked_repl[jf[4]] = 1
+          }
+        }
+        close(journal_file)
+      }
+      function reverse_uri(uri, key) {
+        if (uri in tracked_repl) {
+          repl_occ[uri]++
+          key = uri SUBSEP repl_occ[uri]
+          if (key in orig_by_key) {
+            return orig_by_key[key]
+          }
+        }
+        return uri
+      }
+      function reverse_values(value, all, result, token) {
+        result = ""
+        while (match(value, /^[[:space:]]*[^[:space:]]+/)) {
+          token = substr(value, 1, RLENGTH)
+          value = substr(value, RLENGTH + 1)
+          match(token, /^[[:space:]]*/)
+          result = result substr(token, 1, RLENGTH)
+          token = substr(token, RLENGTH + 1)
+          if (token ~ /^#/) return result token value
+          result = result reverse_uri(token)
+          if (!all) return result value
+        }
+        return result value
+      }
+      function emit_line(out_line) {
+        printf "%s%s", separator, out_line
+        separator = "\n"
+      }
+      function flush_stanza(i, enabled, in_uris, sline, prefix, key, rest) {
+        if (stanza_n == 0) return
+        enabled = 1
+        for (i = 1; i <= stanza_n; i++) {
+          sline = stanza_lines[i]
+          if (sline ~ /^[^[:space:]#][^:]*:/) {
+            match(sline, /^[^:]*:/)
+            key = tolower(substr(sline, 1, RLENGTH))
+            rest = substr(sline, RLENGTH + 1)
+            if (key == "enabled:") {
+              gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+              if (tolower(rest) !~ /^(yes|true|1|on)$/) enabled = 0
+            }
+          }
+        }
+        in_uris = 0
+        for (i = 1; i <= stanza_n; i++) {
+          sline = stanza_lines[i]
+          if (enabled) {
+            if (sline ~ /^[^[:space:]#][^:]*:/) {
+              match(sline, /^[^:]*:/)
+              prefix = substr(sline, 1, RLENGTH)
+              in_uris = (tolower(prefix) == "uris:")
+              if (in_uris)
+                sline = prefix reverse_values(substr(sline, RLENGTH + 1), 1)
+            } else if (in_uris && sline ~ /^[[:space:]]/ && sline !~ /^[[:space:]]*#/) {
+              sline = reverse_values(sline, 1)
+            }
+          }
+          emit_line(sline)
+        }
+        stanza_n = 0
+      }
+      {
+        line = $0
+        if (format == "deb822") {
+          if (line ~ /^[[:space:]]*$/) {
+            flush_stanza()
+            emit_line(line)
+          } else {
+            stanza_n++
+            stanza_lines[stanza_n] = line
+          }
+        } else if (match(line, /^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
+          prefix = substr(line, 1, RLENGTH)
+          rest = substr(line, RLENGTH + 1)
+          line = prefix reverse_values(rest, 0)
+          emit_line(line)
+        } else {
+          emit_line(line)
+        }
+      }
+      END {
+        if (format == "deb822") flush_stanza()
+        if (NR && final_newline) printf "\n"
+      }
+    ' "$source_file" >"$normalized_sources"
+    if ! cmp -s "$source_file" "$normalized_sources"; then
+      sudo tee "$source_file" <"$normalized_sources" >/dev/null
+    fi
+  done
+  sudo rm -f "$FALLBACK_JOURNAL_FILE" "$FALLBACK_FILES_FILE"
+}
+
 rewrite_apt_sources() {
   local mode="$1"
   local target_uri="${2:-}"
-  local source_file rel_path source_format final_newline allow_reverse
-  if [ "$mode" = "fallback" ]; then
-    : | sudo tee "$FALLBACK_FILES_FILE" >/dev/null
+  local source_file rel_path source_format final_newline
+  if [ "$mode" = "official" ]; then
+    reverse_journaled_substitutions
+    if [ -f "$FALLBACK_FILES_FILE" ]; then
+      sudo rm -f "$FALLBACK_FILES_FILE"
+    fi
   fi
+
+  if [ "$mode" = "fallback" ]; then
+    : >"$planned_journal"
+    for source_file in \
+      "$APT_ETC_DIR/sources.list" \
+      "$APT_ETC_DIR"/sources.list.d/*.list \
+      "$APT_ETC_DIR"/sources.list.d/*.sources; do
+      if [ ! -f "$source_file" ]; then
+        continue
+      fi
+      rel_path="${source_file#"$APT_ETC_DIR"/}"
+      source_format=list
+      if [[ "$source_file" == *.sources ]]; then
+        source_format=deb822
+      fi
+      awk \
+        -v format="$source_format" \
+        -v rel_path="$rel_path" \
+        -v target_uri="$target_uri" '
+        function plan_uri(uri) {
+          if (uri ~ /^https?:\/\/(archive|security)\.ubuntu\.com\/ubuntu\/?$/) {
+            target_occ++
+            printf "%s\t%d\t%s\t%s\n", rel_path, target_occ, uri, target_uri
+          } else if (uri == target_uri) {
+            target_occ++
+          }
+        }
+        function plan_values(value, all, token) {
+          while (match(value, /^[[:space:]]*[^[:space:]]+/)) {
+            token = substr(value, 1, RLENGTH)
+            value = substr(value, RLENGTH + 1)
+            sub(/^[[:space:]]*/, "", token)
+            if (token ~ /^#/) return
+            plan_uri(token)
+            if (!all) return
+          }
+        }
+        function flush_stanza(i, enabled, in_uris, sline, prefix, key, rest) {
+          if (stanza_n == 0) return
+          enabled = 1
+          for (i = 1; i <= stanza_n; i++) {
+            sline = stanza_lines[i]
+            if (sline ~ /^[^[:space:]#][^:]*:/) {
+              match(sline, /^[^:]*:/)
+              key = tolower(substr(sline, 1, RLENGTH))
+              rest = substr(sline, RLENGTH + 1)
+              if (key == "enabled:") {
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+                if (tolower(rest) !~ /^(yes|true|1|on)$/) enabled = 0
+              }
+            }
+          }
+          in_uris = 0
+          for (i = 1; i <= stanza_n; i++) {
+            sline = stanza_lines[i]
+            if (enabled) {
+              if (sline ~ /^[^[:space:]#][^:]*:/) {
+                match(sline, /^[^:]*:/)
+                prefix = substr(sline, 1, RLENGTH)
+                in_uris = (tolower(prefix) == "uris:")
+                if (in_uris) plan_values(substr(sline, RLENGTH + 1), 1)
+              } else if (in_uris && sline ~ /^[[:space:]]/ && sline !~ /^[[:space:]]*#/) {
+                plan_values(sline, 1)
+              }
+            }
+          }
+          stanza_n = 0
+        }
+        {
+          line = $0
+          if (format == "deb822") {
+            if (line ~ /^[[:space:]]*$/) {
+              flush_stanza()
+            } else {
+              stanza_n++
+              stanza_lines[stanza_n] = line
+            }
+          } else if (match(line, /^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
+            plan_values(substr(line, RLENGTH + 1), 0)
+          }
+        }
+        END { if (format == "deb822") flush_stanza() }
+      ' "$source_file" >>"$planned_journal"
+    done
+    journal_stage="$APT_ETC_DIR/.core-ci-fallback-substitutions.tmp.$$"
+    sudo tee "$journal_stage" <"$planned_journal" >/dev/null
+    sudo mv "$journal_stage" "$FALLBACK_JOURNAL_FILE"
+    journal_stage=""
+  fi
+
   for source_file in \
     "$APT_ETC_DIR/apt-mirrors.txt" \
     "$APT_ETC_DIR/sources.list" \
@@ -304,14 +649,6 @@ rewrite_apt_sources() {
     if [ ! -f "$source_file" ]; then
       continue
     fi
-    rel_path="${source_file#"$APT_ETC_DIR"/}"
-    allow_reverse=0
-    if [ "$mode" = "official" ] && [ -n "$target_uri" ]; then
-      if [ ! -f "$FALLBACK_FILES_FILE" ] || grep -Fxq "$rel_path" "$FALLBACK_FILES_FILE"; then
-        allow_reverse=1
-      fi
-    fi
-
     source_format=list
     case "$source_file" in
       *.sources) source_format=deb822 ;;
@@ -322,19 +659,12 @@ rewrite_apt_sources() {
       -v format="$source_format" \
       -v final_newline="$final_newline" \
       -v mode="$mode" \
-      -v target_uri="$target_uri" \
-      -v allow_reverse="$allow_reverse" '
-      function normalize_uri(uri, is_security_only) {
+      -v target_uri="$target_uri" '
+      function normalize_uri(uri) {
         if (mode == "fallback") {
           if (uri ~ /^https?:\/\/(archive|security)\.ubuntu\.com\/ubuntu\/?$/)
             return target_uri
           return uri
-        }
-        if (allow_reverse && target_uri != "" && uri == target_uri) {
-          if (is_security_only) {
-            return (format == "deb822") ? "https://security.ubuntu.com/ubuntu/" : "https://security.ubuntu.com/ubuntu"
-          }
-          return "https://archive.ubuntu.com/ubuntu"
         }
         if (uri == "mirror+file:/etc/apt/apt-mirrors.txt")
           return "https://archive.ubuntu.com/ubuntu"
@@ -344,7 +674,7 @@ rewrite_apt_sources() {
           sub(/^http:/, "https:", uri)
         return uri
       }
-      function normalize_values(value, all, is_security_only, result, token) {
+      function normalize_values(value, all, result, token) {
         result = ""
         while (match(value, /^[[:space:]]*[^[:space:]]+/)) {
           token = substr(value, 1, RLENGTH)
@@ -353,7 +683,7 @@ rewrite_apt_sources() {
           result = result substr(token, 1, RLENGTH)
           token = substr(token, RLENGTH + 1)
           if (token ~ /^#/) return result token value
-          result = result normalize_uri(token, is_security_only)
+          result = result normalize_uri(token)
           if (!all) return result value
         }
         return result value
@@ -362,54 +692,33 @@ rewrite_apt_sources() {
         printf "%s%s", separator, out_line
         separator = "\n"
       }
-      function flush_stanza(i, enabled, suite_count, non_sec_suites, is_security_only, in_uris, in_suites, sline, prefix, key, rest, n, parts, j) {
+      function flush_stanza(i, enabled, in_uris, sline, prefix, key, rest) {
         if (stanza_n == 0) return
         enabled = 1
-        suite_count = 0
-        non_sec_suites = 0
-        in_suites = 0
         for (i = 1; i <= stanza_n; i++) {
           sline = stanza_lines[i]
           if (sline ~ /^[^[:space:]#][^:]*:/) {
             match(sline, /^[^:]*:/)
             key = tolower(substr(sline, 1, RLENGTH))
             rest = substr(sline, RLENGTH + 1)
-            in_suites = (key == "suites:")
             if (key == "enabled:") {
               gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
               if (tolower(rest) !~ /^(yes|true|1|on)$/) enabled = 0
-            } else if (in_suites) {
-              n = split(rest, parts, /[[:space:]]+/)
-              for (j = 1; j <= n; j++) {
-                if (parts[j] == "") continue
-                if (parts[j] ~ /^#/) break
-                suite_count++
-                if (parts[j] !~ /-security$/) non_sec_suites++
-              }
-            }
-          } else if (in_suites && sline ~ /^[[:space:]]/ && sline !~ /^[[:space:]]*#/) {
-            n = split(sline, parts, /[[:space:]]+/)
-            for (j = 1; j <= n; j++) {
-              if (parts[j] == "") continue
-              if (parts[j] ~ /^#/) break
-              suite_count++
-              if (parts[j] !~ /-security$/) non_sec_suites++
             }
           }
         }
-        is_security_only = (suite_count > 0 && non_sec_suites == 0)
         in_uris = 0
         for (i = 1; i <= stanza_n; i++) {
           sline = stanza_lines[i]
-          if ((mode == "official" && allow_reverse == 0) || enabled) {
+          if (mode == "official" || enabled) {
             if (sline ~ /^[^[:space:]#][^:]*:/) {
               match(sline, /^[^:]*:/)
               prefix = substr(sline, 1, RLENGTH)
               in_uris = (tolower(prefix) == "uris:")
               if (in_uris)
-                sline = prefix normalize_values(substr(sline, RLENGTH + 1), 1, is_security_only)
+                sline = prefix normalize_values(substr(sline, RLENGTH + 1), 1)
             } else if (in_uris && sline ~ /^[[:space:]]/ && sline !~ /^[[:space:]]*#/) {
-              sline = normalize_values(sline, 1, is_security_only)
+              sline = normalize_values(sline, 1)
             }
           }
           emit_line(sline)
@@ -428,15 +737,13 @@ rewrite_apt_sources() {
           }
         } else if (format == "mirror") {
           if (mode == "official") {
-            line = normalize_values(line, 0, 0)
+            line = normalize_values(line, 0)
           }
           emit_line(line)
         } else if (match(line, /^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
           prefix = substr(line, 1, RLENGTH)
           rest = substr(line, RLENGTH + 1)
-          n = split(rest, parts, /[[:space:]]+/)
-          is_sec = (n >= 2 && parts[2] ~ /-security$/)
-          line = prefix normalize_values(rest, 0, is_sec)
+          line = prefix normalize_values(rest, 0)
           emit_line(line)
         } else {
           emit_line(line)
@@ -449,14 +756,8 @@ rewrite_apt_sources() {
     ' "$source_file" >"$normalized_sources"
     if ! cmp -s "$source_file" "$normalized_sources"; then
       sudo tee "$source_file" <"$normalized_sources" >/dev/null
-      if [ "$mode" = "fallback" ]; then
-        printf '%s\n' "$rel_path" | sudo tee -a "$FALLBACK_FILES_FILE" >/dev/null
-      fi
     fi
   done
-  if [ "$mode" = "official" ] && [ -f "$FALLBACK_FILES_FILE" ]; then
-    sudo rm -f "$FALLBACK_FILES_FILE"
-  fi
 }
 
 prev_source_kind=""
@@ -472,7 +773,7 @@ can_fallback=0
 official_origin=$(format_source_origin "$OFFICIAL_ARCHIVE_URI")
 
 if [ "$APT_PRESERVE_ACTIVE_SOURCE" = "1" ] && [ "$prev_source_kind" = "fallback" ] && [ -n "$prev_source_uri" ] && is_safe_mirror_uri "$prev_source_uri"; then
-  # Same-run retry refresh stays on the fallback mirror that answered earlier
+  # Same-run retry refresh stays on the fallback mirror that answered earlie
   # rather than going back to a hung official archive.
   active_mode="fallback"
   active_uri="$prev_source_uri"
@@ -480,13 +781,10 @@ if [ "$APT_PRESERVE_ACTIVE_SOURCE" = "1" ] && [ "$prev_source_kind" = "fallback"
   can_fallback=0
   current_source_desc="runner image mirror ($(format_source_origin "$active_uri"))"
 else
-  prev_fallback_uri=""
-  if [ "$prev_source_kind" = "fallback" ] && [ -n "$prev_source_uri" ]; then
-    prev_fallback_uri="$prev_source_uri"
-  fi
   # Use official HTTPS endpoints for existing Ubuntu URI fields, reversing only
-  # our own fallback rewrite when returning from an earlier fallback run.
-  rewrite_apt_sources official "$prev_fallback_uri"
+  # our own journaled fallback substitutions when returning from fallback or a
+  # previous interrupted rewrite.
+  rewrite_apt_sources official
   active_mode="official"
   active_uri="$OFFICIAL_ARCHIVE_URI"
   if [ -n "$fallback_mirror" ]; then
@@ -510,7 +808,39 @@ EOF
 
 resolved_attempt_timeout=""
 budget_exhausted=0
+clock_error=0
 last_apt_status=0
+ubuntu_target_hosts=""
+
+refresh_ubuntu_target_hosts() {
+  local hosts=",archive.ubuntu.com,security.ubuntu.com,"
+  local source_file format uri host
+  if [ -n "$active_fallback_host" ]; then
+    hosts="${hosts}${active_fallback_host},"
+  fi
+  for source_file in \
+    "$APT_ETC_DIR/sources.list" \
+    "$APT_ETC_DIR"/sources.list.d/*.list \
+    "$APT_ETC_DIR"/sources.list.d/*.sources; do
+    if [ ! -f "$source_file" ]; then
+      continue
+    fi
+    format=list
+    if [[ "$source_file" == *.sources ]]; then
+      format=deb822
+    fi
+    while IFS= read -r uri; do
+      host=$(extract_uri_host "$uri")
+      if [ -n "$host" ]; then
+        case "$hosts" in
+          *",${host},"*) ;;
+          *) hosts="${hosts}${host}," ;;
+        esac
+      fi
+    done < <(extract_ubuntu_uris_from_file "$source_file" "$format")
+  done
+  ubuntu_target_hosts="$hosts"
+}
 
 resolve_attempt_timeout() {
   local requested="$1"
@@ -520,7 +850,10 @@ resolve_attempt_timeout() {
     return 0
   fi
   local now remaining max_attempt reserved_max
-  now=$(monotonic_seconds)
+  if ! now=$(monotonic_seconds); then
+    clock_error=1
+    return 1
+  fi
   remaining=$((APT_STEP_DEADLINE_SECONDS - now))
   max_attempt=$((remaining - 10))
   if [ "$max_attempt" -lt 1 ]; then
@@ -528,8 +861,13 @@ resolve_attempt_timeout() {
     budget_exhausted=1
     return 124
   fi
-  if [ "$reserve_for_second" -eq 1 ] && [ "$remaining" -ge 27 ]; then
-    reserved_max=$(((remaining - 25) / 2))
+  if [ "$reserve_for_second" -eq 1 ]; then
+    if [ "$remaining" -lt 28 ]; then
+      echo "apt-get update (index refresh) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS:-unknown}s) leaves too little time (${remaining}s remaining, need at least 28s) to reserve a share for the fallback source against ${current_source_desc}" >&2
+      budget_exhausted=1
+      return 124
+    fi
+    reserved_max=$(((remaining - 26) / 2))
     if [ "$reserved_max" -lt "$max_attempt" ]; then
       max_attempt="$reserved_max"
     fi
@@ -543,10 +881,10 @@ resolve_attempt_timeout() {
 
 is_ubuntu_target_host() {
   local host="$1"
-  if [ "$host" = "archive.ubuntu.com" ] || [ "$host" = "security.ubuntu.com" ]; then
-    return 0
-  fi
-  if [ -n "$active_fallback_host" ] && [ "$host" = "$active_fallback_host" ]; then
+  case "$ubuntu_target_hosts" in
+    *",${host},"*) return 0 ;;
+  esac
+  if [[ "$host" == "ubuntu.com" || "$host" == *.ubuntu.com ]]; then
     return 0
   fi
   return 1
@@ -579,6 +917,9 @@ classify_update_output() {
     elif [[ "$line" =~ $repo_re ]]; then
       uri="${BASH_REMATCH[1]}"
     elif [[ "$line" =~ $summary_re ]]; then
+      continue
+    elif [[ "$line" =~ ^(E|W):[[:space:]]+Failed[[:space:]]+to[[:space:]]+fetch[[:space:]] ]]; then
+      unknown_error=1
       continue
     elif [[ "$line" == E:* ]]; then
       unknown_error=1
@@ -649,10 +990,15 @@ reserve_second_source=0
 bounded_apt_get() {
   local status=0
   if ! resolve_attempt_timeout "$APT_GET_TIMEOUT_SECONDS" "$reserve_second_source"; then
+    if [ "$clock_error" -eq 1 ]; then
+      last_apt_status=1
+      return 1
+    fi
     last_apt_status=124
     return 124
   fi
   if [ "${1:-}" = "update" ]; then
+    refresh_ubuntu_target_hosts
     if sudo env LC_ALL=C APT_CONFIG="$apt_update_config" timeout --kill-after=10s "${resolved_attempt_timeout}s" apt-get "$@" >"$update_stdout" 2>"$update_stderr"; then
       status=0
     else
@@ -680,11 +1026,17 @@ bounded_apt_get() {
 reserve_second_source="$can_fallback"
 if ! bounded_apt_get update; then
   first_status=$last_apt_status
+  if [ "$clock_error" -eq 1 ]; then
+    exit 1
+  fi
   if [ "$budget_exhausted" -eq 1 ]; then
     exit "$first_status"
   fi
   if [ -n "${APT_STEP_DEADLINE_SECONDS:-}" ]; then
-    remaining=$((APT_STEP_DEADLINE_SECONDS - $(monotonic_seconds)))
+    if ! now=$(monotonic_seconds); then
+      exit 1
+    fi
+    remaining=$((APT_STEP_DEADLINE_SECONDS - now))
     if [ "$remaining" -le 15 ]; then
       echo "apt-get update (index refresh) stopped: step time budget (${APT_STEP_TIMEOUT_SECONDS:-unknown}s) exhausted against ${current_source_desc} (exit ${first_status})" >&2
       exit "$first_status"
@@ -710,6 +1062,9 @@ if ! bounded_apt_get update; then
   reserve_second_source=0
   if ! bounded_apt_get update; then
     second_status=$last_apt_status
+    if [ "$clock_error" -eq 1 ]; then
+      exit 1
+    fi
     if [ "$budget_exhausted" -eq 0 ]; then
       if [ "$tried_both" -eq 1 ]; then
         echo "apt-get update (index refresh) failed against both official Ubuntu archive (${official_origin}) and runner image mirror (${fallback_origin}) (exit ${second_status})" >&2
