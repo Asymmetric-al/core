@@ -1891,7 +1891,7 @@ BEGIN
       0
     ) INTO v_expected_page_rev;
   ELSE
-    v_resolved_reach := COALESCE(p_reach, 'listed');
+    v_resolved_reach := 'listed';
     v_path := NULL;
     v_checked_workers := '{}'::UUID[];
     v_clean_page_funds := '{}'::UUID[];
@@ -1955,7 +1955,7 @@ BEGIN
   )
   VALUES (
     v_ctx.tenant_id, p_site_id, v_ctx.actor_id, v_ctx.assignment_id,
-    p_reach, v_resolved_reach, v_locale,
+    CASE WHEN p_page_doc_id IS NOT NULL THEN p_reach ELSE NULL END, v_resolved_reach, v_locale,
     p_page_doc_id, p_page_version_id, v_path, v_expected_page_rev,
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_subject_kind ELSE NULL END,
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_ministry_assignment_id ELSE NULL END,
@@ -2013,7 +2013,6 @@ DECLARE
   v_member RECORD;
   v_site_status TEXT;
   v_intent public.publish_intents%ROWTYPE;
-  v_org_default TEXT;
   v_reach TEXT;
   v_path TEXT;
   v_page_body_links RECORD;
@@ -2179,19 +2178,7 @@ BEGIN
   END IF;
 
   IF v_intent.page_doc_id IS NOT NULL THEN
-    IF v_intent.requested_reach IS NULL THEN
-      SELECT d.default_reach
-        INTO v_org_default
-        FROM public.publication_reach_defaults AS d
-       WHERE d.tenant_id = p_tenant_id;
-      IF v_org_default IS NULL THEN
-        RAISE EXCEPTION 'Organization default reach is required'
-          USING ERRCODE = '22023', HINT = 'reach_required';
-      END IF;
-      v_reach := v_org_default;
-    ELSE
-      v_reach := v_intent.requested_reach;
-    END IF;
+    v_reach := v_intent.resolved_reach;
 
     v_path := private.normalize_site_page_path(p_page_slug);
     IF v_path IS NULL OR v_path IS DISTINCT FROM v_intent.page_path THEN
@@ -2334,7 +2321,7 @@ BEGIN
       END IF;
     END IF;
   ELSE
-    v_reach := v_intent.resolved_reach;
+    v_reach := 'listed';
     v_path := NULL;
     v_checked_workers := '{}'::UUID[];
     v_clean_page_funds := '{}'::UUID[];
@@ -2746,7 +2733,7 @@ BEGIN
     RAISE EXCEPTION 'A reason of at most 500 characters is required' USING ERRCODE = '22023';
   END IF;
 
-  SELECT a.id, a.status
+  SELECT a.id, a.status, a.updated_at
     INTO v_asset
     FROM public.media_assets AS a
    WHERE a.tenant_id = v_ctx.tenant_id
@@ -2754,6 +2741,15 @@ BEGIN
      FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Media asset not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_asset.status = 'contained' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'asset_id', p_asset_id,
+      'tenant_id', v_ctx.tenant_id,
+      'status', 'contained',
+      'contained_at', v_asset.updated_at,
+      'already_contained', true
+    );
   END IF;
   IF v_asset.status IS DISTINCT FROM 'ready' THEN
     RAISE EXCEPTION 'Only a ready media asset can be contained' USING ERRCODE = '22023';
@@ -2784,7 +2780,8 @@ BEGIN
     'asset_id', p_asset_id,
     'tenant_id', v_ctx.tenant_id,
     'status', 'contained',
-    'contained_at', v_now
+    'contained_at', v_now,
+    'already_contained', false
   );
 END;
 $$;

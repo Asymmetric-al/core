@@ -125,7 +125,7 @@ export function DocumentPublishControls({
   const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || modified || missingTarget) return;
-    if (!reach) {
+    if (docKind === "page" && !reach) {
       setError("Choose a visibility reach before publishing.");
       return;
     }
@@ -141,7 +141,12 @@ export function DocumentPublishControls({
     const payload = {
       siteId,
       locale,
-      reach: reach === "default" ? null : reach,
+      reach:
+        docKind === "navigation"
+          ? "listed"
+          : reach === "default"
+            ? null
+            : reach,
       ...(docKind === "page"
         ? {
             page: { docId, versionId: latestVersionId! },
@@ -274,64 +279,72 @@ export function DocumentPublishControls({
                 </AlertDescription>
               </Alert>
             ) : null}
-            <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">Visibility reach</legend>
-              <RadioGroup
-                value={reach}
-                onValueChange={(value) => {
-                  if (
-                    value === "default" ||
-                    value === "listed" ||
-                    value === "link_only"
-                  ) {
-                    setReach(value);
-                    setError(null);
-                  }
-                }}
-              >
-                {headState.orgDefaultReach ? (
+            {docKind === "page" ? (
+              <fieldset className="flex flex-col gap-2">
+                <legend className="text-sm font-medium">
+                  Visibility reach
+                </legend>
+                <RadioGroup
+                  value={reach}
+                  onValueChange={(value) => {
+                    if (
+                      value === "default" ||
+                      value === "listed" ||
+                      value === "link_only"
+                    ) {
+                      setReach(value);
+                      setError(null);
+                    }
+                  }}
+                >
+                  {headState.orgDefaultReach ? (
+                    <div className="flex items-start gap-2">
+                      <RadioGroupItem
+                        id={defaultRadioId}
+                        value="default"
+                        disabled={busy}
+                      />
+                      <Label htmlFor={defaultRadioId}>
+                        Organization default (
+                        {headState.orgDefaultReach === "listed"
+                          ? "Listed"
+                          : "Link only"}
+                        )
+                      </Label>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      No organization default reach is set. Choose Listed or
+                      Link only.
+                    </p>
+                  )}
                   <div className="flex items-start gap-2">
                     <RadioGroupItem
-                      id={defaultRadioId}
-                      value="default"
+                      id={listedRadioId}
+                      value="listed"
                       disabled={busy}
                     />
-                    <Label htmlFor={defaultRadioId}>
-                      Organization default (
-                      {headState.orgDefaultReach === "listed"
-                        ? "Listed"
-                        : "Link only"}
-                      )
+                    <Label htmlFor={listedRadioId}>
+                      Listed — visible on the site and search
                     </Label>
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No organization default reach is set. Choose Listed or Link
-                    only.
-                  </p>
-                )}
-                <div className="flex items-start gap-2">
-                  <RadioGroupItem
-                    id={listedRadioId}
-                    value="listed"
-                    disabled={busy}
-                  />
-                  <Label htmlFor={listedRadioId}>
-                    Listed — visible on the site and search
-                  </Label>
-                </div>
-                <div className="flex items-start gap-2">
-                  <RadioGroupItem
-                    id={linkOnlyRadioId}
-                    value="link_only"
-                    disabled={busy}
-                  />
-                  <Label htmlFor={linkOnlyRadioId}>
-                    Link only — accessible only by direct link
-                  </Label>
-                </div>
-              </RadioGroup>
-            </fieldset>
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem
+                      id={linkOnlyRadioId}
+                      value="link_only"
+                      disabled={busy}
+                    />
+                    <Label htmlFor={linkOnlyRadioId}>
+                      Link only — accessible only by direct link
+                    </Label>
+                  </div>
+                </RadioGroup>
+              </fieldset>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Navigation menus are always published as Listed.
+              </p>
+            )}
             {docKind === "page" && headState.siteNavigations.length > 0 ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor={navSelectId}>
