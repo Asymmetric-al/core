@@ -271,6 +271,9 @@
 --   FROM PUBLIC, anon, authenticated, service_role;
 -- GRANT EXECUTE ON FUNCTION public.donor_portal_login_lifetime(UUID, UUID, UUID) TO service_role;
 --
+-- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+-- SET LOCAL ROLE tenant_guard;
+--
 -- CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(
 --   p_tenant_id UUID,
 --   p_staged_gift_id UUID,
@@ -867,8 +870,8 @@
 --   FROM PUBLIC, anon, authenticated, service_role;
 -- GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
 --   TO authenticated;
--- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
--- ALTER FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT) OWNER TO tenant_guard;
+--
+-- RESET ROLE;
 -- REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --
 -- DROP FUNCTION IF EXISTS public.posted_gift_effective_lines_for_staff(UUID, UUID, UUID, DATE, DATE);
@@ -2037,6 +2040,9 @@ REVOKE ALL ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID,
 GRANT EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
   TO service_role;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(
   p_tenant_id UUID,
   p_staged_gift_id UUID,
@@ -2642,14 +2648,13 @@ BEGIN
 END;
 $$;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-ALTER FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
-  OWNER TO tenant_guard;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
   TO authenticated;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.claim_contribution_refund_attempt_locked(
   p_tenant_id UUID,
