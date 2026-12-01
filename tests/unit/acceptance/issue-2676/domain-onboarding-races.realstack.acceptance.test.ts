@@ -1123,7 +1123,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", {
           sub: org.userId,
-          tenantId: org.tenantId,
+          headers: {
+            "x-asym-tenant": org.tenantId,
+            "x-asym-assignment": org.membershipId,
+          },
         });
         const started = await s1.query(
           `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
@@ -1190,7 +1193,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", {
           sub: org.userId,
-          tenantId: org.tenantId,
+          headers: {
+            "x-asym-tenant": org.tenantId,
+            "x-asym-assignment": org.membershipId,
+          },
         });
         let actDone = false;
         let actErr: { code?: string; message?: string } | null = null;

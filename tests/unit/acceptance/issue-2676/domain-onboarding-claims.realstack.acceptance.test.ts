@@ -506,8 +506,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(defaultSiteRow.rows[0]!.primary_domain).toBeNull();
 
         await db.query(
-          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open')",
-          [freshTenant],
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open'),($2,'TA open for cross-tenant attach P0002 check')",
+          [freshTenant, id.TA],
         );
 
         const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;

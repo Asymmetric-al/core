@@ -297,7 +297,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(readAttachment).not.toHaveBeenCalled();
     expect(fetchSignedProbe).not.toHaveBeenCalled();
     expect(h.workerClaim).not.toHaveBeenCalled();
-    expect(h.workerRecordProof).not.toHaveBeenCalled();
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
 
   it("refuses reserved hosts before any RPC on Add, and rejects non-sites.manage callers with 403", async () => {
@@ -1196,22 +1196,34 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     h.workerRecordCheck.mockClear();
-    fetchSignedProbe.mockImplementation(async ({ host, path, nonce }) => {
-      const target = path === ADMIN_DOMAIN_PROBE_PATH ? "admin" : "front";
-      return {
-        ok: true,
-        tlsValid: true,
-        status: 200,
-        body: {
+    fetchSignedProbe.mockImplementation(
+      async ({
+        url,
+        host,
+        probeHeader,
+      }: {
+        url: string;
+        host: string;
+        probeHeader: string;
+      }) => {
+        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
+          ? "admin"
+          : "front";
+        const verified = await verifyDomainProbe({
           host,
           target,
-          nonce,
-          signature: "stub",
-          issuedAt: "2026-12-01T00:00:00Z",
-        },
-        signatureValid: true,
-      };
-    });
+          header: probeHeader,
+          keys: { key: probeKey },
+        });
+        return {
+          ok: true,
+          status: 200,
+          digest: verified.ok ? verified.digest : null,
+          tlsValid: true,
+          tlsHostMatched: true,
+        };
+      },
+    );
     const okRes = await handlers.checkPOST(
       post("/api/admin/domains/check", { host: "atomic.hope-missions.org" }),
     );
@@ -1375,15 +1387,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
           ? "admin"
           : "front";
         seenIssuedAt[target] = Number(probeHeader.split(".")[1]);
-        const key =
-          target === "front"
-            ? process.env.FRONT_STAMP_KEY_ADMIN!
-            : process.env.FRONT_STAMP_KEY!;
         const verified = await verifyDomainProbe({
           header: probeHeader,
           host,
           target,
-          keys: { current: key },
+          keys: { key: probeKey },
           now: currentMs,
         });
         if (target === "front") {
