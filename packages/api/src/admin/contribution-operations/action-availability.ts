@@ -214,11 +214,14 @@ function retryAvailability(
 function receiptAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput,
   paymentStatus: string | null,
+  isLineBasedGift: boolean,
 ): ContributionActionAvailability {
   // Shared with the Hub's bulk receipt dialog so its counts match this rule.
   const block = getContributionReceiptSendBlock({
     receiptStatus: stagedGift.receiptStatus,
     paymentStatus,
+    isLineBasedGift,
+    stagedGiftStatus: stagedGift.status,
   });
   if (block) {
     return entry("resend_receipt", { available: false, ...block });
@@ -301,6 +304,7 @@ export function buildContributionActionAvailability(
     hasProviderCharge: false,
   };
 
+  const isLineBasedGift = input.isLineBasedGift === true;
   const isPostedLineBasedGift = input.isPostedLineBasedGift === true;
   const lineBasedRefundApprovalBlock =
     input.lineBasedRefundApprovalBlock ?? null;
@@ -327,7 +331,7 @@ export function buildContributionActionAvailability(
       hasRetryableCrmPostFailure,
       crmPostFailedScopes !== undefined,
     ),
-    receiptAvailability(stagedGift, paymentStatus),
+    receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
   ];
 }

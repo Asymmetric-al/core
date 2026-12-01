@@ -750,20 +750,39 @@ BEGIN
   WITH posted_named AS (
     SELECT v.donor_id,
            COALESCE(pg_catalog.sum(GREATEST(0::BIGINT, v.effective_amount_cents)), 0)::BIGINT AS posted_cents
-      FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id) AS v
+      FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id, NULL, NULL, v_worker) AS v
      WHERE NOT v.is_anonymous
        AND v.donor_id IS NOT NULL
      GROUP BY v.donor_id
+  ),
+  legacy_named AS (
+    SELECT d.donor_id,
+           COALESCE(
+             pg_catalog.sum(
+               GREATEST(0::BIGINT, d.amount::BIGINT - COALESCE(d.refund_amount, 0)::BIGINT)
+             ),
+             0
+           )::BIGINT AS legacy_cents
+      FROM public.donations AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.missionary_id = v_worker
+       AND d.donor_id IS NOT NULL
+       AND d.intake_format <> 'line_based'
+       AND d.status IN ('completed', 'succeeded', 'success')
+       AND COALESCE(d.is_anonymous, FALSE) = FALSE
+     GROUP BY d.donor_id
   )
   SELECT request.id, request.donor_id, request.status, request.access_level,
          request.created_at, request.updated_at,
          donor.name, donor.avatar_url,
-         (COALESCE(donor.total_given, 0::BIGINT) + COALESCE(pt.posted_cents, 0::BIGINT))::BIGINT,
+         (COALESCE(lg.legacy_cents, 0::BIGINT) + COALESCE(pt.posted_cents, 0::BIGINT))::BIGINT,
          donor.giving_preferences, public.donor_is_restricted_party(donor)
     FROM public.follower_requests AS request
     JOIN public.donors AS donor
       ON donor.id = request.donor_id
      AND donor.tenant_id = request.tenant_id
+    LEFT JOIN legacy_named AS lg
+      ON lg.donor_id = donor.id
     LEFT JOIN posted_named AS pt
       ON pt.donor_id = donor.id
    WHERE request.tenant_id = p_tenant_id

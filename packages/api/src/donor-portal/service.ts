@@ -14,6 +14,7 @@ import { ApiHttpError } from "../shared/http-errors";
 import {
   COUNTED_INTAKE_FILTER,
   loadLineBasedGiftLines,
+  loadOpenAttributionHeldDonationIds,
   loadPostedEffectiveLinesForTenant,
 } from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
@@ -170,7 +171,7 @@ async function withGiftLines(
     .filter((row) => row.intake_format === "line_based")
     .map((row) => row.id);
   if (lineBased.length === 0) return rows;
-  const [lines, gifts] = await Promise.all([
+  const [lines, gifts, heldDonationIds] = await Promise.all([
     loadLineBasedGiftLines(supabaseAdmin, tenantId, lineBased),
     supabaseAdmin
       .from("staged_gifts")
@@ -179,21 +180,24 @@ async function withGiftLines(
       .in("donation_id", lineBased) as unknown as Promise<
       SupabaseResult<{ donation_id: string; status: string | null }[]>
     >,
+    loadOpenAttributionHeldDonationIds(supabaseAdmin, tenantId, lineBased),
   ]);
   const staged = new Map(
     assertArrayResult(gifts, "Unable to load gift review states").map(
       (gift) => [gift.donation_id, { status: gift.status }],
     ),
   );
-  return rows.map((row) =>
-    row.intake_format === "line_based"
-      ? {
-          ...row,
-          lines: lines.get(row.id) ?? [],
-          staged_gift: staged.get(row.id) ?? null,
-        }
-      : row,
-  );
+  return rows
+    .filter((row) => !heldDonationIds.has(row.id))
+    .map((row) =>
+      row.intake_format === "line_based"
+        ? {
+            ...row,
+            lines: lines.get(row.id) ?? [],
+            staged_gift: staged.get(row.id) ?? null,
+          }
+        : row,
+    );
 }
 
 function normalizePledgeRows(rows: DonorPortalPledgeRow[]) {

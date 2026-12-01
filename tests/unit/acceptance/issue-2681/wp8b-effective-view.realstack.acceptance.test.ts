@@ -896,14 +896,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const reviewIntake = await giftIntake(db, fx.A, {
           contact: { email: reviewEmail, first: "Review", last: "Donor" },
-          lines: [{ amount: 5000 }],
+          lines: [{ missionary: workerId, amount: 5000 }],
         });
         await pay(db, reviewIntake);
 
         const anonIntake = await giftIntake(db, fx.A, {
           contact: { email: anonEmail, first: "Anon", last: "Donor" },
           anonymous: true,
-          lines: [{ amount: 7500 }],
+          lines: [{ missionary: workerId, amount: 7500 }],
         });
         await pay(db, anonIntake);
         const anonSg = (await giftOf(db, anonIntake.donationId))!;
@@ -923,7 +923,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const namedIntake = await giftIntake(db, fx.A, {
           contact: { email: namedEmail, first: "Named", last: "Donor" },
-          lines: [{ amount: 10000 }],
+          lines: [{ missionary: workerId, amount: 10000 }],
         });
         await pay(db, namedIntake);
         const namedSg = (await giftOf(db, namedIntake.donationId))!;

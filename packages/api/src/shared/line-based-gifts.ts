@@ -239,6 +239,67 @@ export async function loadPostedEffectiveLinesForTenant(
   }
 }
 
+export const ATTRIBUTION_REVIEW_HOLD_REASONS = [
+  "name_mismatch",
+  "possible_duplicate",
+] as const;
+
+type AttributionHoldQueryClient = {
+  from(table: "staged_gift_holds"): {
+    select(columns: string): {
+      eq(
+        column: string,
+        value: string,
+      ): {
+        in(
+          column: string,
+          values: string[],
+        ): {
+          in(
+            column: string,
+            values: string[],
+          ): {
+            is(
+              column: string,
+              value: null,
+            ): PromiseLike<{
+              data: unknown;
+              error: { message: string } | null;
+            }>;
+          };
+        };
+      };
+    };
+  };
+};
+
+export async function loadOpenAttributionHeldDonationIds(
+  client: unknown,
+  tenantId: string,
+  donationIds: string[],
+): Promise<Set<string>> {
+  const held = new Set<string>();
+  if (donationIds.length === 0) return held;
+  const { data, error } = await (client as AttributionHoldQueryClient)
+    .from("staged_gift_holds")
+    .select("donation_id")
+    .eq("tenant_id", tenantId)
+    .in("donation_id", donationIds)
+    .in("reason", [...ATTRIBUTION_REVIEW_HOLD_REASONS])
+    .is("resolved_at", null);
+  if (error) {
+    throw new Error(error.message || "Unable to load gift attribution holds");
+  }
+  for (const row of (Array.isArray(data) ? data : []) as Array<{
+    donation_id?: unknown;
+  }>) {
+    if (typeof row.donation_id === "string") {
+      held.add(row.donation_id);
+    }
+  }
+  return held;
+}
+
 export async function loadGiftHolds(
   client: unknown,
   tenantId: string,

@@ -2,6 +2,7 @@ import { sendEmail } from "@asym/email";
 import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
 import { loadStagedGiftById } from "./staged-gifts";
+import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
   evaluateEmailConsent,
   type EmailConsentBlockReason,
@@ -612,6 +613,9 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
 }) {
   const gift = await loadStagedGiftById(input);
+  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
+    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
+  }
   const donor = await loadDonorReceiptIdentity({
     tenantId: gift.tenantId,
     supabaseAdmin: input.supabaseAdmin,

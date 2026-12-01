@@ -268,6 +268,11 @@ export interface ContributionReceiptSendBlock {
   nextStep: string;
 }
 
+export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
+  "Receipts cannot be sent for a line-based gift until it is approved and posted.";
+export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
+  "Approve and post this gift before sending a receipt.";
+
 /**
  * Why a receipt cannot be sent for a gift that has a staged gift record, or
  * null when it can. The server's `resend_receipt` availability applies this
@@ -277,7 +282,16 @@ export interface ContributionReceiptSendBlock {
 export function getContributionReceiptSendBlock(input: {
   receiptStatus: string | null;
   paymentStatus: string | null;
+  isLineBasedGift?: boolean;
+  stagedGiftStatus?: string | null;
 }): ContributionReceiptSendBlock | null {
+  if (input.isLineBasedGift === true && input.stagedGiftStatus !== "posted") {
+    return {
+      blockedReason: UNPOSTED_LINE_BASED_RECEIPT_REASON,
+      nextStep: UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP,
+    };
+  }
+
   if (input.receiptStatus === "suppressed") {
     return {
       blockedReason: "Receipts are suppressed for this gift.",

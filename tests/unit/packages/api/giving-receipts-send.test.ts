@@ -373,7 +373,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
     const admin = buildAdmin();
     await expect(
       sendStagedGiftReceipt({
-        supabaseAdmin: admin.supabaseAdmin,
+        supabaseAdmin: admin.client,
         tenantId: "tenant-1",
         stagedGiftId: "staged-gift-1",
       }),
@@ -389,7 +389,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       status: "posted",
     });
     const sent = await sendStagedGiftReceipt({
-      supabaseAdmin: admin.supabaseAdmin,
+      supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     });

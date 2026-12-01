@@ -771,6 +771,9 @@ describe.skipIf(!ready)(
         ]);
       } finally {
         await role(db, null);
+        await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+          spouseLogin.id,
+        ]);
         await db.query("DELETE FROM auth.users WHERE id = $1", [
           spouseLogin.id,
         ]);

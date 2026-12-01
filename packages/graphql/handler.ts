@@ -5,6 +5,7 @@ import {
 } from "@asym/api/donations/select";
 import { isAnonymousToRecipient } from "@asym/api/missionary-portal/redaction";
 import { CACHE_TAGS, revalidateTags } from "@asym/api/shared/cache-tags";
+import { loadOpenAttributionHeldDonationIds } from "@asym/api/shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "@asym/api/shared/queries";
 import { createRequestSessionClient } from "@asym/api/shared/request-session-client";
 import {
@@ -437,7 +438,22 @@ const resolvers = {
         .range(offset, offset + limit - 1);
       if (error) throw donationsQueryFailed("Donations query", error);
 
-      return data.map(mapDonation);
+      const lineBasedIds = data
+        .filter(
+          (row) =>
+            (row as { intake_format?: string | null }).intake_format ===
+            "line_based",
+        )
+        .map((row) => String((row as { id: unknown }).id));
+      const heldIds = await loadOpenAttributionHeldDonationIds(
+        ctx.supabaseAdmin,
+        auth.tenantId,
+        lineBasedIds,
+      );
+
+      return data
+        .filter((row) => !heldIds.has(String((row as { id: unknown }).id)))
+        .map(mapDonation);
     },
 
     mySupporters: async (
