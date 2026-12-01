@@ -22,6 +22,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  SETUP_AND_BROWSER_READY,
+  SETUP_READY,
+} from "../helpers/local-supabase-steps";
+import {
   allSteps,
   loadWorkflowDocument,
   workflowJobs,
@@ -30,6 +34,15 @@ import {
 const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf8");
 const steps = workflow.split("\n      - ");
 const step = (marker: string) => steps.find((s) => s.includes(marker));
+const expectRunsAfterAnEarlierFailure = (run: string | undefined) => {
+  expect(run).not.toMatch(/continue-on-error/);
+  expect(
+    (run ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("if:")),
+  ).toEqual([`if: ${SETUP_READY}`]);
+};
 const at = (marker: string) => {
   const offset = workflow.indexOf(marker);
   expect(offset, `the workflow names ${marker}`).toBeGreaterThanOrEqual(0);
@@ -81,7 +94,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(run).toContain(
       "tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts",
     );
-    expect(run).not.toMatch(/^\s*(?:if|continue-on-error):/m);
+    expectRunsAfterAnEarlierFailure(run);
   });
   it("requires the governed projection round trip after fingerprinting", () => {
     const command =
@@ -92,7 +105,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "FIELD_POLICY_IT_SUPABASE_URL: http://127.0.0.1:54321",
     );
     expect(run).toContain("export FIELD_POLICY_IT_ANON_KEY");
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
   });
   it("replays the chain on plain Postgres with the hosted defaults, as the release job does", () => {
@@ -147,12 +160,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 
   it("runs both proofs independently once their own prerequisites pass", () => {
     expect(step("name: Start the local Supabase stack")).toContain("id: stack");
+    expect(step("name: Install PostgreSQL client")).toContain("id: psql");
     expect(step("name: Install Playwright Chromium")).toContain("id: chromium");
     expect(step("name: Run the auth email round trips")).toContain(
-      "!cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success'",
+      `if: ${SETUP_AND_BROWSER_READY}`,
     );
     expect(step("name: Prove the platform operators")).toContain(
-      "!cancelled() && steps.stack.outcome == 'success'",
+      `if: ${SETUP_READY}`,
     );
     for (const path of [
       "packages/api/src/shared/request-session-client.ts",
@@ -170,7 +184,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP3_TENANT_IT_URL",
       "WP3_TENANT_IT_DATABASE_URL",
@@ -189,7 +203,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP3_TENANT_IT_URL",
       "WP3_TENANT_IT_DATABASE_URL",
@@ -208,7 +222,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -236,7 +250,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -264,7 +278,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -296,7 +310,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -332,7 +346,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "Verify the missionary workspace by assignment through PostgREST (AL-2678)",
     );
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -363,7 +377,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step("Verify the worker record through PostgREST");
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -427,7 +441,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "Verify a signed-in person's own donor through account link and Party",
     );
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -467,7 +481,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "Verify the CRM's notes and relationships page exactly through PostgREST",
     );
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -497,7 +511,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "Verify that a partner added by hand is named to its missionary alone through PostgREST",
     );
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -527,7 +541,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "Verify that a gift stored for a worker's login is answered as stored through PostgREST",
     );
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP5_IDENTITY_IT_URL",
       "WP5_IDENTITY_IT_DATABASE_URL",
@@ -558,7 +572,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts";
     const run = step("bunx vitest run --maxWorkers=1 " + suite);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     expect(run).toContain("MISSIONARY_IT_SUPABASE_URL: http://127.0.0.1:54321");
     expect(run).toContain(
       "MISSIONARY_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
@@ -622,7 +636,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(run).toContain("jq -er '.ANON_KEY | select(length > 0)'");
     expect(run).toContain("jq -er '.SERVICE_ROLE_KEY | select(length > 0)'");
     expect(run).toContain(command);
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const path of [
       "packages/api/src/reads/member-care.ts",
@@ -653,7 +667,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(run).toContain("jq -er '.ANON_KEY | select(length > 0)'");
     expect(run).toContain("jq -er '.SERVICE_ROLE_KEY | select(length > 0)'");
     expect(run).toContain(command);
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     expect(at(command)).toBeLessThan(at("bun run test:e2e:auth-mail"));
     for (const path of [suite, "supabase/seed.sql", "supabase/migrations/**"]) {
@@ -667,7 +681,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP3_TENANT_IT_URL",
       "WP3_TENANT_IT_DATABASE_URL",
@@ -728,7 +742,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     expect(run).toContain(
       "TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
     );
@@ -744,7 +758,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const marker = "bunx vitest run --maxWorkers=1 " + suite;
     const run = step(marker);
     expect(run).toBeDefined();
-    expect(run).not.toMatch(/continue-on-error|^\s*if:/m);
+    expectRunsAfterAnEarlierFailure(run);
     for (const variable of [
       "WP6_MEDIA_IT_URL",
       "WP6_MEDIA_IT_DATABASE_URL",
