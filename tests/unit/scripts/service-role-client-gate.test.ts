@@ -410,6 +410,17 @@ describe("frozen ceiling", () => {
       [...CEILING.keys()].filter((key) => isCare(key.split(" ")[0]!)),
     ).toEqual([]);
   });
+
+  it("holds no legacy staged-gifts route module in the allowlist or the ceiling once WP8b 2b retires it", () => {
+    const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
+    const { entries } = JSON.parse(
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+    ) as { entries: { file: string }[] };
+    expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
+    expect(
+      [...CEILING.keys()].filter((key) => key.split(" ")[0] === legacy),
+    ).toEqual([]);
+  });
 });
 
 describe("scanSource binding forms beyond the acceptance fixtures", () => {
