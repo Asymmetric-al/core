@@ -222,10 +222,15 @@ export function classifyStripeCancelAnswer(
       error instanceof Stripe.errors.StripeError &&
       error.statusCode === 400 &&
       answer.status === 400 &&
-      error.code === "payment_intent_unexpected_state" &&
-      !replayMarked(error.headers, answer.headers)
-    )
-      return cancelRefusedFor(error, request);
+      error.code === "payment_intent_unexpected_state"
+    ) {
+      const refused = cancelRefusedFor(error, request);
+      if (
+        !replayMarked(error.headers, answer.headers) ||
+        refused.result === "succeeded"
+      )
+        return refused;
+    }
     return classifyRejected(answer.error, answer.status, answer.headers);
   }
   const value = answer.value;

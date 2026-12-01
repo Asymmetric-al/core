@@ -1007,6 +1007,30 @@ replaces `tenant_guard.money_apply_payment_event` and, as its owner,
 `closed` while a closed gift's PaymentIntent may still be paid), each with its
 owner, security and grantees unchanged.
 
+## Functions added or changed by AL-2681 (issue 2857 item 61, the repeat-gift check)
+
+| Function                                                                                                                     | Security | EXECUTE grantees (exact)               |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.is_own_line_gift(uuid, uuid, uuid, uuid)`                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `tenant_guard.check_signed_in_repeat_gift(uuid, text, text, jsonb, bigint, uuid, jsonb)`                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.check_signed_in_repeat_gift(text, text, text, jsonb, bigint, uuid, jsonb)`                                           | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.begin_checked_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.begin_checked_line_gift(text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid, text)`             | INVOKER  | `postgres` (owner), `service_role`     |
+
+`20261201000200_wp8a_repeat_gift_check.sql` adds them. Each public wrapper
+takes its organization from the verified host as `public.begin_line_gift` does
+and refuses `42501 host_not_admitted` without one; each guard function enters
+that organization first and runs only at READ COMMITTED. Both commands use
+`private.is_own_line_gift` as the one rule for the login's own gift: its one
+linked donor's, or one whose sealed contact row names this login as its actor.
+The check refuses terms that could not be given before it writes anything,
+reads only the login's own gifts and stores at most one pause row per key in
+`public.signed_in_repeat_checks` (forced row security, the guard's isolation
+policy, no API grant); the checked intake verifies the decision against that
+row and begins the gift through the unchanged `tenant_guard.begin_line_gift`.
+`public.purge_intake_attempts` is replaced with its owner, security and
+grantees unchanged; it also removes expired pause rows.
+
 ## Functions added or changed by AL-2681 (WP8d, pull request 1)
 
 | Function                                                                       | Security | EXECUTE grantees (exact)                    |
@@ -1042,7 +1066,9 @@ place with owner, security, and grantees unchanged: `platform.provision_tenant`
 `starter_fund_id`), `public.checkout_giving_config` (requires
 `public_visibility <> 'hidden'` and returns `f.name` for single-target
 non-missionary funds), `tenant_guard.begin_line_gift` (`FOR KEY SHARE` fund
-lock and `hidden` refusal), `tenant_guard.review_staged_gift_allocations`
-(R2 refusal of new closed/hidden destinations while preserving intake funds),
-and `tenant_guard.approve_and_post_staged_gift` (stamps org-only
+lock and `hidden` refusal), `tenant_guard.check_signed_in_repeat_gift`
+(matching `hidden` and closed fund refusal),
+`tenant_guard.review_staged_gift_allocations` (R2 refusal of new closed/hidden
+destinations while preserving intake funds), and
+`tenant_guard.approve_and_post_staged_gift` (stamps org-only
 `restriction_class` on `gift_receipt_facts.lines_snapshot`).

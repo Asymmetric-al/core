@@ -6,6 +6,7 @@ import {
 } from "@asym/api/donate/fee-policy";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
+import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card } from "@asym/ui/components/shadcn/card";
@@ -39,6 +40,7 @@ import {
   type GiftKeyInputs,
   type StoredPayment,
 } from "./checkout-gift-key";
+import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
   handOffHref,
@@ -57,8 +59,11 @@ import {
   paymentStateNotice,
   readRefusal,
   recipientLine,
+  repeatPromptWords,
+  repeatRecipient,
   type CheckoutNotice,
   type HeldPayment,
+  type RepeatPrompt,
 } from "./checkout-words";
 
 export type CheckoutSurface = "website" | "donor_account";
@@ -91,6 +96,7 @@ type Outcome = {
   signInOnly?: boolean;
   cancelled?: boolean;
   key?: string;
+  wayBack?: boolean;
 };
 
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
@@ -105,6 +111,22 @@ const LOST: Outcome = {
   notice: { tone: "error", text: CHECKOUT_WORDS.lostConnection },
   final: false,
 };
+
+type RepeatDecision = "confirmed_repeat" | "confirmed_unchecked";
+
+function readRepeat(value: unknown): RepeatPrompt | null {
+  if (!isRecord(value)) return null;
+  const { state, amountCents, priorAmountCents, minutesAgo } = value;
+  if (typeof amountCents !== "number") return null;
+  if (state === "unavailable") return { state, amountCents };
+  if (
+    (state === "paid" || state === "processing") &&
+    typeof priorAmountCents === "number" &&
+    typeof minutesAgo === "number"
+  )
+    return { state, amountCents, priorAmountCents, minutesAgo };
+  return null;
+}
 
 const say = (text: string, final = false): Outcome => ({
   notice: { tone: "error", text },
@@ -259,6 +281,7 @@ function GiveForm(props: {
   onGuest: () => void;
   heldOutcome: Outcome | null;
   onFinal: (final: boolean) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -272,15 +295,25 @@ function GiveForm(props: {
   const giving = useRef(false);
   const [touched, setTouched] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [repeat, setRepeat] = useState<(RepeatPrompt & { key: string }) | null>(
+    null,
+  );
+  const openRepeatKey = useRef<string | null>(null);
+  const giveRef = useRef<HTMLButtonElement>(null);
+  const focusGive = useRef(false);
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
   const signedIn = props.mode === "signed_in";
   const shown = touched ? outcome : (outcome ?? props.heldOutcome);
-  const { onFinal } = props;
+  const { onFinal, onBusy } = props;
   const isFinal = Boolean(shown?.final);
   useEffect(() => {
     onFinal(isFinal);
   }, [onFinal, isFinal]);
+  useEffect(() => {
+    onBusy?.(busy);
+  }, [onBusy, busy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const freshChallenge = () => {
     setToken(null);
@@ -382,7 +415,69 @@ function GiveForm(props: {
     setOutcome(LOST);
   };
 
-  const give = async () => {
+  const repeatWords = repeat
+    ? repeatPromptWords(
+        repeat,
+        repeatRecipient(
+          props.client.link.target?.kind === "missionary"
+            ? "missionary"
+            : "fund",
+          props.config.recipientName,
+        ),
+        (cents) => formatCurrency(cents / 100),
+      )
+    : null;
+
+  useEffect(() => {
+    openRepeatKey.current = repeat?.key ?? null;
+    if (repeat || !focusGive.current) return;
+    focusGive.current = false;
+    giveRef.current?.focus();
+  }, [repeat]);
+
+  const termsKey = JSON.stringify([
+    props.amountValid,
+    props.amountInBounds,
+    giftInputs(),
+  ]);
+  const termsNow = useRef(termsKey);
+  useEffect(() => {
+    termsNow.current = termsKey;
+  }, [termsKey]);
+
+  useEffect(() => {
+    const key = openRepeatKey.current;
+    if (!key) return;
+    openRepeatKey.current = null;
+    void forgetGiftKey(safeStorage("local"), key, safeStorage("session"));
+    setRepeat(null);
+  }, [termsKey]);
+
+  const stopRepeat = () => {
+    if (!repeat || giving.current) return;
+    openRepeatKey.current = null;
+    focusGive.current = true;
+    setRepeat(null);
+    void forgetGiftKey(
+      safeStorage("local"),
+      repeat.key,
+      safeStorage("session"),
+    );
+    setTouched(true);
+    setOutcome({
+      notice: { tone: "info", text: CHECKOUT_WORDS.repeatStopped },
+      final: false,
+      wayBack: true,
+    });
+  };
+
+  useShortcut(repeat ? "escape" : null, () => stopRepeat(), {
+    description: "Stop the earlier-gift prompt and take no payment",
+    allowInInput: true,
+    within: () => document.querySelector("[data-checkout-gift]"),
+  });
+
+  const give = async (decision?: RepeatDecision) => {
     if (giving.current || !stripe || !elements || !props.amountValid) return;
     if (!props.amountInBounds) {
       props.onAmountRefused();
@@ -413,6 +508,8 @@ function GiveForm(props: {
         );
         return;
       }
+      openRepeatKey.current = null;
+      setRepeat(null);
       const tab = safeStorage("session");
       const shared = safeStorage("local");
       const claimed = await pageGifts.claim(giftInputs(), shared, {
@@ -465,6 +562,7 @@ function GiveForm(props: {
         );
         return;
       }
+      const sentTerms = termsKey;
       const response = await ownApiFetch("/api/donate", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -481,11 +579,16 @@ function GiveForm(props: {
             : { email, firstName, lastName },
           challengeToken: token,
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
+          ...(decision && signedIn ? { repeatDecision: decision } : {}),
         }),
       }).finally(freshChallenge);
       if (gone()) return;
       const raw: unknown = await response.json().catch(() => ({}));
       if (gone()) return;
+      if (termsNow.current !== sentTerms) {
+        pageGifts.release(key);
+        return;
+      }
       const answer: Record<string, unknown> = isRecord(raw) ? raw : {};
       if (!response.ok) {
         const refusal = readRefusal(response.status, answer);
@@ -515,6 +618,11 @@ function GiveForm(props: {
           signIn: response.status === 401,
           signInOnly: response.status === 401 && mayHavePayment,
         });
+        return;
+      }
+      const asked = signedIn ? readRepeat(answer.repeatCheck) : null;
+      if (asked) {
+        setRepeat({ ...asked, key });
         return;
       }
       const clientSecret = answer.clientSecret;
@@ -591,11 +699,23 @@ function GiveForm(props: {
   const guestOffer = shown?.signInOnly ? null : props.guestInstead;
   const guestButton =
     guestOffer?.kind === "mode" ? (
-      <Button type="button" variant="link" onClick={props.onGuest}>
+      <Button
+        type="button"
+        variant="link"
+        onClick={props.onGuest}
+        disabled={busy}
+      >
         Give as a guest instead
       </Button>
     ) : guestOffer?.kind === "link" ? (
-      <a className="text-sm underline" href={guestOffer.href}>
+      <a
+        className="text-sm underline"
+        href={guestOffer.href}
+        aria-disabled={busy || undefined}
+        onClick={(event) => {
+          if (busy) event.preventDefault();
+        }}
+      >
         Give as a guest instead
       </a>
     ) : null;
@@ -622,6 +742,7 @@ function GiveForm(props: {
               type="email"
               autoComplete="email"
               required
+              disabled={busy}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
@@ -631,6 +752,7 @@ function GiveForm(props: {
             <Input
               id="checkout-first-name"
               autoComplete="given-name"
+              disabled={busy}
               value={firstName}
               onChange={(event) => setFirstName(event.target.value)}
             />
@@ -640,6 +762,7 @@ function GiveForm(props: {
             <Input
               id="checkout-last-name"
               autoComplete="family-name"
+              disabled={busy}
               value={lastName}
               onChange={(event) => setLastName(event.target.value)}
             />
@@ -657,6 +780,7 @@ function GiveForm(props: {
         <Checkbox
           id="checkout-anonymous"
           aria-labelledby="checkout-anonymous-label"
+          disabled={busy}
           checked={anonymous}
           onCheckedChange={(checked) => setAnonymous(checked === true)}
         />
@@ -680,6 +804,17 @@ function GiveForm(props: {
             role="none"
           >
             <AlertDescription>{shown.notice.text}</AlertDescription>
+            {shown.wayBack && props.config.wayBackHost ? (
+              <div className="mt-3">
+                <a
+                  className="text-sm underline"
+                  href={`https://${props.config.wayBackHost}`}
+                  rel="noreferrer"
+                >
+                  Back to {props.config.wayBackHost}
+                </a>
+              </div>
+            ) : null}
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Link className="text-sm underline" href={props.signInHref}>
@@ -691,9 +826,32 @@ function GiveForm(props: {
           </Alert>
         ) : null}
       </div>
+      <div role="status" aria-live="polite" className="sr-only">
+        {repeatWords?.text ?? ""}
+      </div>
+      {repeat && repeatWords ? (
+        <CheckoutRepeatPrompt
+          title={CHECKOUT_WORDS.repeatTitle}
+          text={repeatWords.text}
+          confirm={repeatWords.confirm}
+          stop={repeatWords.stop}
+          confirmReady={token !== null}
+          busy={busy}
+          onConfirm={() =>
+            void give(
+              repeat.state === "unavailable"
+                ? "confirmed_unchecked"
+                : "confirmed_repeat",
+            )
+          }
+          onStop={stopRepeat}
+        />
+      ) : null}
       <Button
+        ref={giveRef}
         type="submit"
-        disabled={busy || !stripe || !elements || !props.amountValid}
+        disabled={!stripe || !elements || !props.amountValid || repeat !== null}
+        aria-disabled={busy || undefined}
         aria-busy={busy}
       >
         {props.amountValid && props.amountInBounds
@@ -713,6 +871,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
   );
   const [coverFees, setCoverFees] = useState(link.coverFees);
+  const [giving, setGiving] = useState(false);
   const [lastCents, setLastCents] = useState(() =>
     link.amountCents !== null && withinBounds(link.amountCents, link.coverFees)
       ? link.amountCents
@@ -916,7 +1075,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         : null;
 
   return (
-    <div className="min-h-dvh bg-background pb-24 pt-24 font-sans">
+    <div
+      data-checkout-gift=""
+      aria-busy={giving || undefined}
+      className="min-h-dvh bg-background pb-24 pt-24 font-sans"
+    >
       <div className="container mx-auto max-w-2xl px-4">
         <Card className="flex flex-col gap-6 p-6">
           <h1 className="text-2xl font-semibold tracking-tight">Give</h1>
@@ -967,6 +1130,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     <Input
                       id="checkout-amount"
                       inputMode="decimal"
+                      disabled={giving}
                       value={amountText}
                       aria-invalid={amountError !== null}
                       aria-describedby={
@@ -998,6 +1162,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     <Checkbox
                       id="checkout-cover"
                       aria-labelledby="checkout-cover-label"
+                      disabled={giving}
                       checked={coverFees}
                       onCheckedChange={(checked) =>
                         setCoverFees(checked === true)
@@ -1077,6 +1242,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     onGuest={() => setMode("guest")}
                     heldOutcome={held}
                     onFinal={setFormFinal}
+                    onBusy={setGiving}
                   />
                 </Elements>
               ) : (

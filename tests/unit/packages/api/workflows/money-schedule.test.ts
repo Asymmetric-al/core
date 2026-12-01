@@ -33,6 +33,7 @@ import {
   moneySchedule,
   moneyScheduleHandler,
   paymentReaderFor,
+  paymentStateFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
 const OP = "11111111-1111-4111-8111-111111111111";
@@ -1545,6 +1546,33 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       amount_received: null,
     });
   });
+
+  it("issue 2857 item 103: a status Stripe did not give, or gave as something other than text, is passed as it came, never as the text 'undefined' or 'null', so the comparison refuses the page as malformed", async () => {
+    const listMock = vi.fn(async () => ({
+      data: [
+        listed({ id: "pi_nostatus", status: undefined }),
+        listed({ id: "pi_nullstatus", status: null }),
+        listed({ id: "pi_numberstatus", status: 7 }),
+        listed({ id: "pi_textstatus" }),
+      ],
+      has_more: false,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { list: listMock },
+    } as never);
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+    expect(
+      page.payments.map((p) => [p.id, (p as { status?: unknown }).status]),
+    ).toEqual([
+      ["pi_nostatus", undefined],
+      ["pi_nullstatus", null],
+      ["pi_numberstatus", 7],
+      ["pi_textstatus", "succeeded"],
+    ]);
+  });
 });
 
 describe("AL-2681 WP8c third list A16: a page the comparison refuses is never silent", () => {
@@ -1685,5 +1713,54 @@ describe("AL-2681 WP8c corrections 4 (1): a refused page is never overwritten by
     await expect(
       moneyScheduleHandler({ step: {} } as never, async () => result),
     ).rejects.toThrow(/comparison_page_malformed/);
+  });
+});
+
+describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () => {
+  it("reads one PaymentIntent on its own connected account in test mode, with a short deadline and no retry, and hands back five fields only", async () => {
+    createStripeClientMock.mockClear();
+    const retrieve = vi.fn(async () => ({
+      id: "pi_read1",
+      object: "payment_intent",
+      status: "requires_action",
+      amount: 6000,
+      currency: "usd",
+      livemode: false,
+      client_secret: "pi_read1_secret_never",
+      metadata: { asym_gift: "x" },
+      last_payment_error: null,
+    }));
+    createStripeClientMock.mockReturnValueOnce({
+      paymentIntents: { retrieve },
+    } as never);
+    const reading = await paymentStateFor(
+      { account: "acct_alpha1", paymentIntentId: "pi_read1" },
+      "sk_test_repeat_reader",
+    );
+    expect(createStripeClientMock).toHaveBeenCalledWith(
+      "sk_test_repeat_reader",
+      { timeout: 5_000, maxNetworkRetries: 0 },
+    );
+    expect(retrieve).toHaveBeenCalledWith("pi_read1", undefined, {
+      stripeAccount: "acct_alpha1",
+    });
+    expect(reading).toEqual({
+      id: "pi_read1",
+      status: "requires_action",
+      amount: 6000,
+      currency: "usd",
+      livemode: false,
+    });
+  });
+
+  it("a live key is refused before any client is made", async () => {
+    createStripeClientMock.mockClear();
+    await expect(
+      paymentStateFor(
+        { account: "acct_alpha1", paymentIntentId: "pi_read1" },
+        "sk_live_never",
+      ),
+    ).rejects.toThrow();
+    expect(createStripeClientMock).not.toHaveBeenCalled();
   });
 });
