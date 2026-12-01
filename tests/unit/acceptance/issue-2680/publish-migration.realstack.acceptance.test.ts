@@ -103,7 +103,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(tablesSql).toContain("release_id IS NOT NULL");
       expect(tablesSql).toContain("status = 'contained'");
       expect(tablesSql).toContain("23514");
-      expect(tablesSql).toMatch(
+      const unwrappedHeader = tablesSql.replace(/\r?\n--\s*/g, " ");
+      expect(unwrappedHeader).toMatch(
         /drops\s+site_release_heads,\s+site_releases,\s+publish_intents,\s+and\s+publication_reach_defaults\s+with\s+their\s+rows/i,
       );
 

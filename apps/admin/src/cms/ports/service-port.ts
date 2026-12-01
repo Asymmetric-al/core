@@ -36,7 +36,10 @@ export type PrincipalLinkRow = {
 };
 
 function serviceContext(): RequestContext {
-  return { [SERVICE_PORT]: true } as unknown as RequestContext;
+  return {
+    [SERVICE_PORT]: true,
+    _asymServicePort: true,
+  } as unknown as RequestContext;
 }
 
 export function isServicePortRequest(

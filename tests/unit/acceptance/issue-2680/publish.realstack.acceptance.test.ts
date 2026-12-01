@@ -1353,6 +1353,7 @@ describe.skipIf(!ADMIN_URL)(
     it("R1: refuses unpublishable, unreviewed, and foreign worker references in navigation and block links across all address shapes, and withdraws every shape in the same transaction on restriction", async () => {
       const sitePagePaths = new Map<string, string>();
       const mediaAltById = new Map<string, string>();
+      const ownHosts = new Set(["org-a.example"]);
 
       const navDnp = serializeNavigationForPublish(
         {
@@ -1366,6 +1367,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
         sitePagePaths,
+        undefined,
+        ownHosts,
       ) as unknown as {
         body: Record<string, unknown>;
         referencedWorkerIds: string[];
@@ -1411,6 +1414,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
         sitePagePaths,
+        undefined,
+        ownHosts,
       ) as unknown as {
         body: Record<string, unknown>;
         referencedWorkerIds: string[];
@@ -1452,7 +1457,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             ],
           },
-          { mediaAltById, sitePagePaths },
+          { mediaAltById, sitePagePaths, ownHosts },
         );
         expect(ser.referencedWorkerIds, href).toEqual([workerDnp]);
         const req = await runAs(
@@ -1607,6 +1612,8 @@ describe.skipIf(!ADMIN_URL)(
               ],
             },
             sitePagePaths,
+            undefined,
+            ownHosts,
           ) as unknown as {
             body: Record<string, unknown>;
             referencedWorkerIds: string[];
@@ -1658,7 +1665,7 @@ describe.skipIf(!ADMIN_URL)(
                 },
               ],
             },
-            { mediaAltById, sitePagePaths },
+            { mediaAltById, sitePagePaths, ownHosts },
           );
           const req = await runAs(
             dev,
@@ -2207,9 +2214,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(containAuditsAfter).toHaveLength(1);
 
       const uploadingAsset = randomUUID();
-      await superSql(
-        `insert into public.media_assets (id, tenant_id, status, created_by)
-         values (${lit(uploadingAsset)}::uuid, ${lit(id.TA)}::uuid, 'uploading', ${lit(id.UD)}::uuid)`,
+      await db.query(
+        `insert into public.media_assets (
+           id, tenant_id, status, declared_byte_size, declared_mime_type, created_by
+         ) values ($1, $2, 'uploading', 1024, 'image/webp', $3)`,
+        [uploadingAsset, id.TA, id.UST],
       );
       const containUploading = await runAs(
         dev,
@@ -2695,9 +2704,9 @@ describe.skipIf(!ADMIN_URL)(
         [mariaWorker, id.TA, mariaParty, mariaUser],
       );
       await db.query(
-        `insert into public.ministry_profile_revisions (tenant_id, missionary_id, submitted_by, submitted_by_assignment_id, story, display_name, review_state)
-         values ($1, $2, $3, $4, 'Earlier story', 'Clara Prior', 'withdrawn')`,
-        [id.TA, mariaWorker, id.UST, id.mST],
+        `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, story, display_name, review_state)
+         values ($1, $2, $3, 'Earlier story', 'Clara Prior', 'withdrawn')`,
+        [id.TA, mariaWorker, mariaUser],
       );
       await db.query(
         `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose)
@@ -3381,6 +3390,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("B7: a menu-only publish always resolves to listed in the intent, response, release, and audit log", async () => {
+      const siteB7 = randomUUID();
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status)
+         values ($1, $2, 'B7 Menu Site', false, 'active')`,
+        [siteB7, id.TA],
+      );
       const navDoc = randomUUID();
       const navUpdatedAt = "2026-12-01T10:00:00.000Z";
       const navBody = {
@@ -3392,7 +3407,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         requestPublishSql({
           tenant: id.TA,
-          site: siteA,
+          site: siteB7,
           navDoc,
           navUpdatedAt,
           reach: "link_only",
@@ -3526,6 +3541,12 @@ describe.skipIf(!ADMIN_URL)(
       );
       const trigDef = trigDefRow!.def;
 
+      const siteA7b = randomUUID();
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status)
+         values ($1, $2, 'A7b Trigger Site', false, 'active')`,
+        [siteA7b, id.TA],
+      );
       const partyId = randomUUID();
       const workerId = randomUUID();
       const refSlug = `a7b-ref-${partyId.slice(0, 8)}`;
@@ -3535,11 +3556,15 @@ describe.skipIf(!ADMIN_URL)(
       const textDoc = randomUUID();
       const linkDoc = randomUUID();
 
-      await superSql(
-        `insert into public.parties (id, tenant_id, display_name, security_level, do_not_publish)
-         values (${lit(partyId)}::uuid, ${lit(id.TA)}::uuid, 'Nadia Brooks', 'standard', false);
-         insert into public.missionaries (id, tenant_id, party_id)
-         values (${lit(workerId)}::uuid, ${lit(id.TA)}::uuid, ${lit(partyId)}::uuid);`,
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Nadia Brooks', 'Birch Ridge', 'standard', 'manual', false)`,
+        [partyId, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [workerId, id.TA, partyId],
       );
 
       const pubOne = async (
@@ -3556,7 +3581,7 @@ describe.skipIf(!ADMIN_URL)(
           dev,
           requestPublishSql({
             tenant: id.TA,
-            site: siteA,
+            site: siteA7b,
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: slug,
@@ -3654,7 +3679,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, partyId],
         );
         await tx.query(
-          "update public.site_release_heads set status = 'live', release_id = (select id from public.site_releases where tenant_id = $1 and doc_id = $2 order by published_at desc limit 1), path = $3 where tenant_id = $1 and doc_id = $2",
+          "update public.site_release_heads set status = 'live', withdrawal_cause = null, release_id = (select id from public.site_releases where tenant_id = $1 and doc_id = $2 order by published_at desc limit 1), path = $3 where tenant_id = $1 and doc_id = $2",
           [id.TA, refDoc, `/${refSlug}`],
         );
         await tx.query(

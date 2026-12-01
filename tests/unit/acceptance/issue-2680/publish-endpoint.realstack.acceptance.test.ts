@@ -317,13 +317,21 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       const { webStudioPublishEndpoint } =
         await import("../../../../apps/admin/src/cms/publish-endpoints");
 
+      const siteB1 = randomUUID();
+      await s.admin.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status)
+         values ($1, $2, 'B1 Site', false, 'active')`,
+        [siteB1, A],
+      );
+      await s.site(A, siteB1);
+
       const aboutSlug = `about-live-${randomUUID().slice(0, 8)}`;
       const renamedSlug = `our-story-draft-${randomUUID().slice(0, 8)}`;
-      const aboutPage = await s.page(A, SITE_A, {
+      const aboutPage = await s.page(A, siteB1, {
         title: "About",
         slug: aboutSlug,
       });
-      const draftOnlyPage = await s.page(A, SITE_A, {
+      const draftOnlyPage = await s.page(A, siteB1, {
         title: "Unpublished Draft",
         slug: `draft-only-${randomUUID().slice(0, 8)}`,
       });
@@ -358,7 +366,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       };
 
       const pubAbout = await callPublish({
-        siteId: SITE_A,
+        siteId: siteB1,
         page: { docId: aboutPage.id, versionId: aboutVer },
         reach: "listed",
       });
@@ -371,12 +379,11 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         draft: true,
       });
 
-      const navLiveTarget = await s.navigation(A, SITE_A, {
-        label: "Live Nav",
-        items: [{ label: "About Us", page: aboutPage.id, openInNewTab: false }],
-      });
+      const navLiveTarget = await s.navigation(A, siteB1, [
+        { label: "About Us", page: aboutPage.id, openInNewTab: false },
+      ]);
       const pubNavLive = await callPublish({
-        siteId: SITE_A,
+        siteId: siteB1,
         navigation: {
           docId: navLiveTarget.id,
           updatedAt: String(navLiveTarget.updatedAt),
@@ -395,18 +402,15 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         items: [{ label: "About Us", href: `/${aboutSlug}` }],
       });
 
-      const navDraftTarget = await s.navigation(A, SITE_A, {
-        label: "Draft Nav",
-        items: [
-          {
-            label: "Unpublished Item",
-            page: draftOnlyPage.id,
-            openInNewTab: false,
-          },
-        ],
-      });
+      const navDraftTarget = await s.navigation(A, siteB1, [
+        {
+          label: "Unpublished Item",
+          page: draftOnlyPage.id,
+          openInNewTab: false,
+        },
+      ]);
       const pubNavDraft = await callPublish({
-        siteId: SITE_A,
+        siteId: siteB1,
         navigation: {
           docId: navDraftTarget.id,
           updatedAt: String(navDraftTarget.updatedAt),

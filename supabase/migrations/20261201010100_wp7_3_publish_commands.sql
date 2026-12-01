@@ -756,6 +756,14 @@ AS $$
         ON rev.tenant_id = p_tenant_id
        AND rev.ministry_assignment_id = tw.worker_id
      WHERE rev.display_name IS NOT NULL
+    UNION ALL
+    SELECT tw.party_id, tw.allowed_alias, f.name AS raw_name
+      FROM target_workers AS tw
+      JOIN public.funds AS f
+        ON f.tenant_id = p_tenant_id
+       AND f.missionary_id = tw.worker_id
+       AND f.system_purpose IS NULL
+     WHERE f.name IS NOT NULL
   ),
   folded_names AS (
     SELECT private.fold_name_for_screening(rn.raw_name) AS folded,
