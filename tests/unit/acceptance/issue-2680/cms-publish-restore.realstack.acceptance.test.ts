@@ -445,7 +445,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         "page",
         livePageA.id,
       );
-      expect(bSessionReadingA).toBe("clear");
+      expect(bSessionReadingA).toBe("unreadable");
 
       const crossOrgDelete = await s.settle(
         s.payload.delete({

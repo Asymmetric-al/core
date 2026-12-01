@@ -358,6 +358,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       siteId,
       page: page ?? null,
       navigation: navigation ?? null,
+      verifySourceLock: true,
     });
     if (!verifiedRead.ok) {
       return mapReadRefusal(verifiedRead.reason);

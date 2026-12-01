@@ -24,6 +24,7 @@
 --      AND to_regprocedure('public.web_studio_fund_subject(uuid,uuid)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_publish_hosts(uuid)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_live_site_pages(uuid,uuid,text)') IS NOT NULL
+--      AND to_regprocedure('public.web_studio_publish_hold(uuid,text,uuid)') IS NOT NULL
 --      AND EXISTS (
 --        SELECT 1 FROM pg_trigger
 --         WHERE tgrelid = 'public.parties'::regclass
@@ -42,6 +43,7 @@
 --   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[], JSONB, JSONB);
 --   DROP FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT);
+--   DROP FUNCTION public.web_studio_publish_hold(UUID, TEXT, UUID);
 --   DROP FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT);
 --   DROP FUNCTION public.web_studio_publish_hosts(UUID);
 --   DROP FUNCTION public.web_studio_fund_subject(UUID, UUID);
@@ -1518,6 +1520,60 @@ $$;
 ALTER FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) TO authenticated;
+
+CREATE FUNCTION public.web_studio_publish_hold(
+  p_tenant_id UUID,
+  p_doc_kind TEXT,
+  p_doc_id UUID
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_tenant_id IS NULL
+     OR p_doc_id IS NULL
+     OR p_doc_kind IS NULL
+     OR p_doc_kind NOT IN ('page', 'navigation')
+     OR p_tenant_id IS DISTINCT FROM authz.current_tenant_id()
+     OR NOT authz.staff_read() THEN
+    RAISE EXCEPTION 'Caller is not authorized to check publication state for this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.site_release_heads AS h
+     WHERE h.tenant_id = p_tenant_id
+       AND h.doc_kind = p_doc_kind
+       AND h.doc_id = p_doc_id
+       AND h.status = 'live'
+  ) THEN
+    RETURN 'live';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.publish_intents AS i
+     WHERE i.tenant_id = p_tenant_id
+       AND i.status = 'pending'
+       AND i.expires_at > pg_catalog.now() - INTERVAL '30 seconds'
+       AND (
+         (p_doc_kind = 'page' AND i.page_doc_id = p_doc_id)
+         OR (p_doc_kind = 'navigation' AND i.navigation_doc_id = p_doc_id)
+       )
+  ) THEN
+    RETURN 'publishing';
+  END IF;
+
+  RETURN 'clear';
+END;
+$$;
+ALTER FUNCTION public.web_studio_publish_hold(UUID, TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_publish_hold(UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_publish_hold(UUID, TEXT, UUID) TO authenticated;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

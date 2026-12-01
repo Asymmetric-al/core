@@ -14,6 +14,7 @@ import { isServicePortRequest } from "../ports/service-port";
 
 import type {
   Access,
+  CollectionAfterDeleteHook,
   CollectionBeforeChangeHook,
   CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
@@ -174,34 +175,57 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   });
 }
 
+async function assertDeleteAllowed(
+  docKind: "page" | "navigation",
+  id: string | number,
+  req: PayloadRequest,
+): Promise<void> {
+  if (isServicePortRequest(req)) return;
+  if (!readEditingActor(req)) {
+    throw new APIError(NO_ACTOR, 403);
+  }
+  const session = await openCoreSession(req);
+  if (!session) {
+    throw new APIError(
+      "Web Studio needs your signed-in session to check whether this document is published.",
+      403,
+    );
+  }
+  const state = await hasLiveSiteHead(session, docKind, String(id));
+  if (state === "live") {
+    throw new APIError(
+      "Withdraw the live published version before deleting this document.",
+      409,
+    );
+  }
+  if (state === "publishing") {
+    throw new APIError(
+      "A publish is in progress for this document. Wait for it to finish before deleting.",
+      409,
+    );
+  }
+  if (state === "unreadable") {
+    throw new APIError(
+      "Could not verify whether this document is published. Try again.",
+      503,
+    );
+  }
+}
+
 function guardLiveSiteHeadDelete(
   docKind: "page" | "navigation",
 ): CollectionBeforeDeleteHook {
   return async ({ id, req }) => {
-    if (isServicePortRequest(req)) return;
-    if (!readEditingActor(req)) {
-      throw new APIError(NO_ACTOR, 403);
-    }
-    const session = await openCoreSession(req);
-    if (!session) {
-      throw new APIError(
-        "Web Studio needs your signed-in session to check whether this document is published.",
-        403,
-      );
-    }
-    const state = await hasLiveSiteHead(session, docKind, String(id));
-    if (state === "live") {
-      throw new APIError(
-        "Withdraw the live published version before deleting this document.",
-        409,
-      );
-    }
-    if (state === "unreadable") {
-      throw new APIError(
-        "Could not verify whether this document is published. Try again.",
-        503,
-      );
-    }
+    await assertDeleteAllowed(docKind, id, req);
+  };
+}
+
+function guardLiveSiteHeadAfterDelete(
+  docKind: "page" | "navigation",
+): CollectionAfterDeleteHook {
+  return async ({ id, doc, req }) => {
+    await assertDeleteAllowed(docKind, id, req);
+    return doc;
   };
 }
 
@@ -209,11 +233,17 @@ export function tenantScoped(
   config: CollectionConfig,
   options: TenantScopedOptions,
 ): CollectionConfig {
-  const liveHeadGuard =
+  const liveHeadBeforeGuard =
     config.slug === "pages"
       ? [guardLiveSiteHeadDelete("page")]
       : config.slug === "navigation"
         ? [guardLiveSiteHeadDelete("navigation")]
+        : [];
+  const liveHeadAfterGuard =
+    config.slug === "pages"
+      ? [guardLiveSiteHeadAfterDelete("page")]
+      : config.slug === "navigation"
+        ? [guardLiveSiteHeadAfterDelete("navigation")]
         : [];
   return {
     ...config,
@@ -235,9 +265,16 @@ export function tenantScoped(
         guardReferences(options.rules),
         ...(config.hooks?.beforeChange ?? []),
       ],
-      beforeDelete: [...liveHeadGuard, ...(config.hooks?.beforeDelete ?? [])],
+      beforeDelete: [
+        ...liveHeadBeforeGuard,
+        ...(config.hooks?.beforeDelete ?? []),
+      ],
       afterChange: [...(config.hooks?.afterChange ?? []), logCmsChangeAudit],
-      afterDelete: [...(config.hooks?.afterDelete ?? []), logCmsDeleteAudit],
+      afterDelete: [
+        ...liveHeadAfterGuard,
+        ...(config.hooks?.afterDelete ?? []),
+        logCmsDeleteAudit,
+      ],
     },
     fields: [tenantField(), ...config.fields],
   };

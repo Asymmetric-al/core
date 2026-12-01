@@ -253,7 +253,7 @@ export async function hasLiveSiteHead(
   session: CoreSession,
   docKind: "page" | "navigation",
   docId: string,
-): Promise<"live" | "clear" | "unreadable"> {
+): Promise<"live" | "publishing" | "clear" | "unreadable"> {
   return readHasLiveSiteHead(session.client as unknown as PublishReadClient, {
     tenantId: session.tenantId,
     docKind,

@@ -17,6 +17,13 @@ type QueryChain = {
 
 export type PublishReadClient = {
   from: (table: string) => QueryChain;
+  rpc?: (
+    name: string,
+    params: Record<string, unknown>,
+  ) => Promise<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
 };
 
 export type WithdrawalCause = "manual" | "worker_restriction";
@@ -175,7 +182,19 @@ export async function readHasLiveSiteHead(
     docKind: "page" | "navigation";
     docId: string;
   },
-): Promise<"live" | "clear" | "unreadable"> {
+): Promise<"live" | "publishing" | "clear" | "unreadable"> {
+  if (typeof client.rpc === "function") {
+    const { data, error } = await client.rpc("web_studio_publish_hold", {
+      p_tenant_id: input.tenantId,
+      p_doc_kind: input.docKind,
+      p_doc_id: input.docId.toLowerCase(),
+    });
+    if (error) return "unreadable";
+    if (data === "live" || data === "publishing" || data === "clear") {
+      return data;
+    }
+    return "unreadable";
+  }
   const { data, error } = await client
     .from("site_release_heads")
     .select("id, doc_kind")

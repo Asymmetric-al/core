@@ -317,7 +317,20 @@ export type ReadPublishDocumentsInput = {
   siteId: string;
   page?: { docId: string; versionId: string } | null;
   navigation?: { docId: string; updatedAt: string } | null;
+  verifySourceLock?: boolean;
 };
+
+type PgQueryPool = {
+  query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>;
+};
+
+function readPayloadPgPool(payload: unknown): PgQueryPool | null {
+  const db = (payload as { db?: { pool?: unknown } } | null)?.db;
+  const pool = db?.pool as { query?: unknown } | undefined;
+  return pool && typeof pool.query === "function"
+    ? (pool as PgQueryPool)
+    : null;
+}
 
 export type PublishPageVersion = {
   id: string;
@@ -350,10 +363,21 @@ export async function readPublishDocuments(
   const tenant = input.tenantId.toLowerCase();
   const site = input.siteId.toLowerCase();
 
+  const pool = input.verifySourceLock ? readPayloadPgPool(payload) : null;
+
   let pageVersion: PublishPageVersion | null = null;
   if (input.page) {
     const pageDocId = input.page.docId.toLowerCase();
     const pageVersionId = input.page.versionId.toLowerCase();
+    if (pool) {
+      const locked = await pool.query(
+        "select id from cms.pages where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
+        [pageDocId, tenant, site],
+      );
+      if (locked.rows.length === 0) {
+        return { ok: false, reason: "page_not_found" };
+      }
+    }
     let found: {
       id?: unknown;
       parent?: unknown;
@@ -420,6 +444,15 @@ export async function readPublishDocuments(
   let navigationDoc: Doc | null = null;
   if (input.navigation) {
     const navDocId = input.navigation.docId.toLowerCase();
+    if (pool) {
+      const locked = await pool.query(
+        "select id from cms.navigation where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
+        [navDocId, tenant, site],
+      );
+      if (locked.rows.length === 0) {
+        return { ok: false, reason: "navigation_not_found" };
+      }
+    }
     const row = await findOne(payload, "navigation", {
       id: { equals: navDocId },
     });
