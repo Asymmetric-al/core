@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -108,15 +109,17 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
 
   it("lists every route file of the three apps in this checkout, and names no route it cannot ask", () => {
     const listed = APPS.flatMap((app) => releaseRoutes(app));
-    const tracked = spawnSync("git", ["ls-files", "--", "apps"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    })
+    const tracked = spawnSync(
+      "git",
+      ["ls-files", "--cached", "--others", "--exclude-standard", "--", "apps"],
+      { cwd: ROOT, encoding: "utf8" },
+    )
       .stdout.split("\n")
-      .filter((file) =>
-        /^apps\/(admin|donor|missionary)\/app\/(.*\/)?route\.(ts|tsx|js|jsx|mjs)$/.test(
-          file,
-        ),
+      .filter(
+        (file) =>
+          /^apps\/(admin|donor|missionary)\/app\/(.*\/)?route\.(ts|tsx|js|jsx|mjs)$/.test(
+            file,
+          ) && existsSync(path.join(ROOT, file)),
       );
     expect(tracked.length).toBeGreaterThanOrEqual(230);
     expect(listed.map((route) => route.file).sort()).toEqual(tracked.sort());
@@ -548,7 +551,7 @@ describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the p
     expect(releaseRoutes("missionary", { root })).toEqual([]);
   });
 
-  it.skipIf(process.getuid?.() === 0)(
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "stops when a subdirectory cannot be read",
     () => {
       const root = fresh();
