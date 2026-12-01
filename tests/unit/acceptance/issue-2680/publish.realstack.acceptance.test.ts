@@ -4,6 +4,11 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  serializeNavigationForPublish,
+  serializePageForPublish,
+} from "../../../../apps/admin/src/cms/publish-serializer";
+
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -40,9 +45,18 @@ function requestPublishSql(params: {
   refFunds?: string[];
   navDoc?: string | null;
   navUpdatedAt?: string | null;
+  navRefWorkers?: string[];
+  navRefFunds?: string[];
   reach?: string | null;
   locale?: string | null;
 }) {
+  const navRefSuffix =
+    (params.navRefWorkers && params.navRefWorkers.length > 0) ||
+    (params.navRefFunds && params.navRefFunds.length > 0)
+      ? `,
+    ${uuidArray(params.navRefWorkers ?? [])},
+    ${uuidArray(params.navRefFunds ?? [])}`
+      : "";
   return `select public.request_site_publish(
     ${lit(params.tenant)}::uuid,
     ${lit(params.site)}::uuid,
@@ -57,7 +71,7 @@ function requestPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${lit(params.reach ?? null)},
-    ${lit(params.locale ?? "en")}
+    ${lit(params.locale ?? "en")}${navRefSuffix}
   ) as res`;
 }
 
@@ -73,8 +87,17 @@ function fulfilPublishSql(params: {
   navDoc?: string | null;
   navUpdatedAt?: string | null;
   navBody?: Record<string, unknown> | null;
+  navRefWorkers?: string[];
+  navRefFunds?: string[];
   digest: string;
 }) {
+  const navRefSuffix =
+    (params.navRefWorkers && params.navRefWorkers.length > 0) ||
+    (params.navRefFunds && params.navRefFunds.length > 0)
+      ? `,
+    ${uuidArray(params.navRefWorkers ?? [])},
+    ${uuidArray(params.navRefFunds ?? [])}`
+      : "";
   return `select public.fulfil_site_publish(
     ${lit(params.intentId)}::uuid,
     ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
@@ -87,7 +110,7 @@ function fulfilPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${params.navBody ? `${lit(JSON.stringify(params.navBody))}::jsonb` : "null::jsonb"},
-    ${lit(params.digest)}
+    ${lit(params.digest)}${navRefSuffix}
   ) as res`;
 }
 
@@ -1289,6 +1312,350 @@ describe.skipIf(!ADMIN_URL)(
         public_name: "Clean Water",
         public_description: "Clean water wells",
       });
+    });
+
+    it("R1: refuses unpublishable, unreviewed, and foreign worker references in navigation and block links across all address shapes, and withdraws every shape in the same transaction on restriction", async () => {
+      const sitePagePaths = new Map<string, string>();
+      const mediaAltById = new Map<string, string>();
+
+      const navDnp = serializeNavigationForPublish(
+        {
+          label: "Menu DNP",
+          items: [
+            {
+              label: "Support the Lees",
+              href: `https://org-a.example/checkout?missionary_id=${workerDnp}`,
+              openInNewTab: false,
+            },
+          ],
+        },
+        sitePagePaths,
+      ) as unknown as {
+        body: Record<string, unknown>;
+        referencedWorkerIds: string[];
+        referencedFundIds: string[];
+      };
+      expect(navDnp.referencedWorkerIds).toEqual([workerDnp]);
+      const navDnpReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          navDoc: randomUUID(),
+          navUpdatedAt: "2026-12-01T10:00:00Z",
+          navRefWorkers: navDnp.referencedWorkerIds,
+          navRefFunds: navDnp.referencedFundIds,
+        }),
+      );
+      expect(navDnpReq.ok).toBe(false);
+      expect(navDnpReq.code).toBe("42501");
+
+      const navUnrev = serializeNavigationForPublish(
+        {
+          label: "Menu Unreviewed",
+          items: [
+            {
+              label: "Support Unreviewed",
+              href: `https://org-a.example/checkout?missionary_id=${workerUnreviewed}`,
+              openInNewTab: false,
+            },
+          ],
+        },
+        sitePagePaths,
+      ) as unknown as {
+        body: Record<string, unknown>;
+        referencedWorkerIds: string[];
+        referencedFundIds: string[];
+      };
+      expect(navUnrev.referencedWorkerIds).toEqual([workerUnreviewed]);
+      const navUnrevReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          navDoc: randomUUID(),
+          navUpdatedAt: "2026-12-01T10:00:00Z",
+          navRefWorkers: navUnrev.referencedWorkerIds,
+          navRefFunds: navUnrev.referencedFundIds,
+        }),
+      );
+      expect(navUnrevReq.ok).toBe(false);
+      expect(navUnrevReq.code).toBe("42501");
+
+      const badBlockHrefs = [
+        `/checkout?workerId=${workerDnp}`,
+        `/checkout?missionary_id=+${workerDnp}`,
+        `/workers/${workerDnp}`,
+        `https://org-a.example/checkout?missionary_id=${workerDnp}`,
+      ];
+      for (const [idx, href] of badBlockHrefs.entries()) {
+        const ser = serializePageForPublish(
+          {
+            title: `Bad Block ${idx}`,
+            slug: `r1-bad-block-${idx}`,
+            family: "standard",
+            layout: [
+              {
+                blockType: "call-to-action",
+                headline: "Give",
+                buttonLabel: "Support",
+                buttonHref: href,
+              },
+            ],
+          },
+          { mediaAltById, sitePagePaths },
+        );
+        expect(ser.referencedWorkerIds, href).toEqual([workerDnp]);
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc: randomUUID(),
+            pageVersion: randomUUID(),
+            pageSlug: ser.slug,
+            subjectKind: ser.subjectKind,
+            refWorkers: ser.referencedWorkerIds,
+            refFunds: ser.referencedFundIds,
+            reach: "listed",
+          }),
+        );
+        expect(req.ok, href).toBe(false);
+        expect(req.code, href).toBe("42501");
+      }
+
+      const unknownWorker = randomUUID();
+      const foreignSer = serializePageForPublish(
+        {
+          title: "Foreign Ref",
+          slug: "r1-foreign-ref",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Give",
+              buttonLabel: "Foreign",
+              buttonHref: `/checkout?workerId=${id.mBO}`,
+            },
+          ],
+        },
+        { mediaAltById, sitePagePaths },
+      );
+      const unknownSer = serializePageForPublish(
+        {
+          title: "Unknown Ref",
+          slug: "r1-unknown-ref",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Give",
+              buttonLabel: "Unknown",
+              buttonHref: `/checkout?workerId=${unknownWorker}`,
+            },
+          ],
+        },
+        { mediaAltById, sitePagePaths },
+      );
+      const foreignReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: foreignSer.slug,
+          subjectKind: "standard",
+          refWorkers: foreignSer.referencedWorkerIds,
+          reach: "listed",
+        }),
+      );
+      const unknownReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: unknownSer.slug,
+          subjectKind: "standard",
+          refWorkers: unknownSer.referencedWorkerIds,
+          reach: "listed",
+        }),
+      );
+      expect(foreignReq.ok).toBe(false);
+      expect(unknownReq.ok).toBe(false);
+      expect(foreignReq.code).toBe(unknownReq.code);
+      expect(foreignReq.message).toBe(unknownReq.message);
+
+      const shapes = [
+        {
+          kind: "navigation" as const,
+          name: "nav-missionary",
+          href: (w: string) =>
+            `https://org-a.example/checkout?missionary_id=${w}`,
+        },
+        {
+          kind: "navigation" as const,
+          name: "nav-workerId",
+          href: (w: string) => `https://org-a.example/checkout?workerId=+${w}`,
+        },
+        {
+          kind: "navigation" as const,
+          name: "nav-path",
+          href: (w: string) => `https://org-a.example/workers/${w}`,
+        },
+        {
+          kind: "page" as const,
+          name: "block-workerId",
+          href: (w: string) => `/checkout?workerId=${w}`,
+        },
+        {
+          kind: "page" as const,
+          name: "block-padded",
+          href: (w: string) => `/checkout?missionary_id=+${w}`,
+        },
+        {
+          kind: "page" as const,
+          name: "block-path",
+          href: (w: string) => `/workers/${w}`,
+        },
+        {
+          kind: "page" as const,
+          name: "block-absolute",
+          href: (w: string) =>
+            `https://org-a.example/checkout?missionary_id=${w}`,
+        },
+      ];
+
+      for (const shape of shapes) {
+        const pId = randomUUID();
+        const wId = randomUUID();
+        const docId = randomUUID();
+        const verId = randomUUID();
+        const navUpdatedAt = "2026-12-01T10:15:00Z";
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, 'standard', 'confirmed', false)`,
+          [pId, id.TA, `R1 Worker ${shape.name}`],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+           values ($1, $2, $3, null, $4)`,
+          [wId, id.TA, pId, id.TA],
+        );
+
+        if (shape.kind === "navigation") {
+          const nav = serializeNavigationForPublish(
+            {
+              label: `Menu ${shape.name}`,
+              items: [
+                {
+                  label: "Support Worker",
+                  href: shape.href(wId),
+                  openInNewTab: false,
+                },
+              ],
+            },
+            sitePagePaths,
+          ) as unknown as {
+            body: Record<string, unknown>;
+            referencedWorkerIds: string[];
+            referencedFundIds: string[];
+          };
+          const req = await runAs(
+            dev,
+            requestPublishSql({
+              tenant: id.TA,
+              site: siteA,
+              navDoc: docId,
+              navUpdatedAt,
+              navRefWorkers: nav.referencedWorkerIds,
+              navRefFunds: nav.referencedFundIds,
+            }),
+          );
+          expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
+          const intentId = (req.row?.res as { intent_id: string }).intent_id;
+          const ful = await runService(
+            fulfilPublishSql({
+              intentId,
+              navDoc: docId,
+              navUpdatedAt,
+              navBody: nav.body,
+              navRefWorkers: nav.referencedWorkerIds,
+              navRefFunds: nav.referencedFundIds,
+              digest: sha256(`r1-${shape.name}-${docId}`),
+            }),
+          );
+          expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
+        } else {
+          const page = serializePageForPublish(
+            {
+              title: `Page ${shape.name}`,
+              slug: `r1-${shape.name}`,
+              family: "standard",
+              layout: [
+                {
+                  blockType: "call-to-action",
+                  headline: "Give",
+                  buttonLabel: "Support",
+                  buttonHref: shape.href(wId),
+                },
+              ],
+            },
+            { mediaAltById, sitePagePaths },
+          );
+          const req = await runAs(
+            dev,
+            requestPublishSql({
+              tenant: id.TA,
+              site: siteA,
+              pageDoc: docId,
+              pageVersion: verId,
+              pageSlug: page.slug,
+              subjectKind: "standard",
+              refWorkers: page.referencedWorkerIds,
+              refFunds: page.referencedFundIds,
+              reach: "listed",
+            }),
+          );
+          expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
+          const intentId = (req.row?.res as { intent_id: string }).intent_id;
+          const ful = await runService(
+            fulfilPublishSql({
+              intentId,
+              pageDoc: docId,
+              pageVersion: verId,
+              pageSlug: page.slug,
+              pageBody: page.body,
+              refWorkers: page.referencedWorkerIds,
+              refFunds: page.referencedFundIds,
+              digest: sha256(`r1-${shape.name}-${docId}`),
+            }),
+          );
+          expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
+        }
+
+        await db.query("begin");
+        try {
+          await db.query(
+            "update public.parties set security_level = 'restricted', security_level_source = 'confirmed' where id = $1",
+            [pId],
+          );
+          const inTxHead = await db.query(
+            "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, docId],
+          );
+          expect(inTxHead.rows[0], shape.name).toMatchObject({
+            status: "withdrawn",
+            release_id: null,
+          });
+          await db.query("commit");
+        } catch (error) {
+          await db.query("rollback").catch(() => undefined);
+          throw error;
+        }
+      }
     });
   },
 );

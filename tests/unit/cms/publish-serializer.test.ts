@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
 import {
   computePublishDigest,
   normalizeSitePagePath,
@@ -296,5 +297,181 @@ describe("AL-2680 publish serializer", () => {
     });
     expect(d1).toMatch(/^[0-9a-f]{64}$/);
     expect(d1).toBe(d2);
+  });
+
+  it("R1: extracts worker and fund references with item labels from navigation items across query aliases, padded ids, paths, absolute URLs, and linked subject pages", () => {
+    const workerA = "31111111-1111-4111-8111-111111111111";
+    const workerB = "32222222-2222-4222-8222-222222222222";
+    const workerC = "33333333-3333-4333-8333-333333333333";
+    const workerD = "34444444-4444-4444-8444-444444444444";
+    const fundA = "41111111-1111-4111-8111-111111111111";
+    const pageLee = "51111111-1111-4111-8111-111111111111";
+
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [pageLee, "/meet-the-lees"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([[pageLee, { missionaryId: workerD, fundId: null }]]);
+
+    const nav = serializeNavigationForPublish(
+      {
+        label: "Main Menu",
+        items: [
+          {
+            label: "Support the Lees",
+            href: `https://hope.example/checkout?missionary_id=${workerA.toUpperCase()}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Give to Worker B",
+            href: `https://hope.example/checkout?workerId=+${workerB}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Worker C Profile",
+            href: `https://hope.example/workers/${workerC}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Clean Water Fund",
+            href: `https://hope.example/checkout?fund_id=%20${fundA}%20`,
+            openInNewTab: false,
+          },
+          {
+            label: "Meet Worker D",
+            page: pageLee,
+            openInNewTab: false,
+          },
+          {
+            label: "External News",
+            href: "https://example.org/news",
+            openInNewTab: true,
+          },
+        ],
+      },
+      sitePagePaths,
+      sitePageSubjects,
+    ) as unknown as {
+      body: { label: string; items: unknown[] };
+      referencedWorkerIds: string[];
+      referencedFundIds: string[];
+      referenceSources: {
+        workers: ReadonlyMap<string, string[]>;
+        funds: ReadonlyMap<string, string[]>;
+      };
+    };
+
+    expect(nav.body.label).toBe("Main Menu");
+    expect(nav.referencedWorkerIds).toEqual(
+      [workerA, workerB, workerC, workerD].sort(),
+    );
+    expect(nav.referencedFundIds).toEqual([fundA]);
+    expect(nav.referenceSources.workers.get(workerA)).toContain(
+      'Navigation item "Support the Lees"',
+    );
+    expect(nav.referenceSources.workers.get(workerB)).toContain(
+      'Navigation item "Give to Worker B"',
+    );
+    expect(nav.referenceSources.workers.get(workerC)).toContain(
+      'Navigation item "Worker C Profile"',
+    );
+    expect(nav.referenceSources.workers.get(workerD)).toContain(
+      'Navigation item "Meet Worker D"',
+    );
+    expect(nav.referenceSources.funds.get(fundA)).toContain(
+      'Navigation item "Clean Water Fund"',
+    );
+  });
+
+  it("R1: extracts worker and fund references from block links for workerId, padded ids, path shapes, absolute URLs, and agrees with checkout", () => {
+    const workerAlias = "61111111-1111-4111-8111-111111111111";
+    const workerPadded = "62222222-2222-4222-8222-222222222222";
+    const workerPath = "63333333-3333-4333-8333-333333333333";
+    const workerAbsolute = "64444444-4444-4444-8444-444444444444";
+    const fundPath = "71111111-1111-4111-8111-111111111111";
+
+    const serialized = serializePageForPublish(
+      {
+        title: "Giving Links",
+        slug: "giving-links",
+        family: "standard",
+        layout: [
+          {
+            blockType: "hero",
+            headline: "Hero",
+            primaryCtaLabel: "Alias",
+            primaryCtaHref: `/checkout?workerId=${workerAlias}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Padded",
+            buttonLabel: "Support Padded",
+            buttonHref: `/checkout?missionary_id=+${workerPadded}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "By Path",
+            buttonLabel: "View Worker",
+            buttonHref: `/workers/${workerPath}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Absolute",
+            buttonLabel: "Give Online",
+            buttonHref: `https://hope.example/checkout?missionary_id=${workerAbsolute}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Fund Path",
+            buttonLabel: "Support Project",
+            buttonHref: `/funds/${fundPath}`,
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+      },
+    );
+
+    expect(serialized.referencedWorkerIds).toEqual(
+      [workerAlias, workerPadded, workerPath, workerAbsolute].sort(),
+    );
+    expect(serialized.referencedFundIds).toEqual([fundPath]);
+
+    const checkoutCases: Array<{
+      href: string;
+      params: Record<string, string>;
+      expectedKind: "missionary" | "fund";
+      expectedId: string;
+    }> = [
+      {
+        href: `/checkout?workerId=${workerAlias}`,
+        params: { workerId: workerAlias },
+        expectedKind: "missionary",
+        expectedId: workerAlias,
+      },
+      {
+        href: `/checkout?missionary_id=+${workerPadded}`,
+        params: { missionary_id: ` ${workerPadded}` },
+        expectedKind: "missionary",
+        expectedId: workerPadded,
+      },
+      {
+        href: `/checkout?fund_id=%20${fundPath}%20`,
+        params: { fund_id: ` ${fundPath} ` },
+        expectedKind: "fund",
+        expectedId: fundPath,
+      },
+    ];
+    for (const c of checkoutCases) {
+      expect(readCheckoutLink(c.params).target).toEqual({
+        kind: c.expectedKind,
+        id: c.expectedId,
+      });
+    }
   });
 });

@@ -449,4 +449,71 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
     expect(res.status).toBe(503);
   });
+
+  it("R1: sends navigation worker/fund references to request_site_publish and names the offending item identically for unknown and foreign workers", async () => {
+    const unknownWorker = randomUUID();
+    const foreignWorker = randomUUID();
+    const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+
+    const runRefusal = async (workerId: string) => {
+      mocks.readPublishDocuments.mockResolvedValueOnce({
+        ok: true as const,
+        pageVersion: null,
+        navigationDoc: {
+          id: NAV_DOC,
+          tenant: TENANT,
+          site: SITE,
+          label: "Primary",
+          updatedAt: navUpdatedAt,
+          items: [
+            {
+              label: "Support the Lees",
+              href: `https://hope.example/checkout?workerId=+${workerId}`,
+              openInNewTab: false,
+            },
+          ],
+        },
+        sitePagePaths: new Map<string, string>(),
+        sitePageSubjects: new Map(),
+        mediaAltById: new Map<string, string>(),
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "42501",
+          message:
+            "Referenced missionary is not available in this organization",
+          details: `worker_id=${workerId}`,
+        },
+      });
+      return webStudioPublishEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+            reach: "listed",
+          },
+        ) as never,
+      );
+    };
+
+    const resUnknown = await runRefusal(unknownWorker);
+    const resForeign = await runRefusal(foreignWorker);
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "request_site_publish",
+      expect.objectContaining({
+        p_navigation_referenced_worker_ids: [unknownWorker],
+        p_navigation_referenced_fund_ids: [],
+      }),
+    );
+    expect(resUnknown.status).toBe(403);
+    expect(resForeign.status).toBe(403);
+    const bodyUnknown = (await resUnknown.json()) as { error: string };
+    const bodyForeign = (await resForeign.json()) as { error: string };
+    expect(bodyUnknown).toEqual(bodyForeign);
+    expect(bodyUnknown.error).toContain('Navigation item "Support the Lees"');
+  });
 });
