@@ -712,20 +712,32 @@ type Resolved =
 type ResolveArgs = { path: string; resolveDir: string; kind?: string };
 type Loaded = { contents: string; loader: string } | undefined;
 
+type Load = (args: { path: string }) => Loaded;
+
 function layoutOf(externals: Set<string>) {
   let resolve: ((args: ResolveArgs) => Resolved) | undefined;
-  let load: ((args: { path: string }) => Loaded) | undefined;
+  const loaders = new Map<string, Load>();
   hostingLayout(externals).setup({
     onResolve: (_options: unknown, callback: typeof resolve) => {
       resolve = callback;
     },
-    onLoad: (_options: unknown, callback: typeof load) => {
-      load = callback;
+    onLoad: (options: { namespace: string }, callback: Load) => {
+      loaders.set(options.namespace, callback);
     },
   });
-  if (!resolve || !load)
-    throw new Error("the layout registered no resolver or loader");
-  return { resolve, load };
+  if (!resolve) throw new Error("the layout registered no resolver");
+  const resolveWith = resolve;
+  const load = (resolved: Resolved, resolveDir: string): string => {
+    const loader = resolved?.namespace && loaders.get(resolved.namespace);
+    if (!resolved || !loader)
+      throw new Error(`no shim for ${JSON.stringify(resolved)}`);
+    const contents = loader({ path: resolved.path })?.contents ?? "";
+    const next = /from ("(?:[^"\\\n]|\\.)*")/.exec(contents)?.[1];
+    return next === undefined
+      ? contents
+      : load(resolveWith({ path: JSON.parse(next), resolveDir }), resolveDir);
+  };
+  return { resolve: resolveWith, load };
 }
 
 describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdict on Windows as on Linux", () => {
@@ -742,9 +754,12 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
         resolved?.external === true && !/^(file|node):/.test(resolved.path),
         `${kind} from ${resolveDir}: ${JSON.stringify(resolved)}`,
       ).toBe(false);
-      const shim = load({ path: resolved!.path });
-      expect(shim?.contents).toContain(JSON.stringify("next/constants"));
-      expect(shim?.contents).toContain(JSON.stringify(resolveDir));
+      const shim = load(resolved, resolveDir);
+      expect(shim).toContain(JSON.stringify("next/constants"));
+      expect(shim).toContain(JSON.stringify(resolveDir));
+      expect(shim).toContain(
+        JSON.stringify(kind === "require-call" ? "require" : "import"),
+      );
     }
   });
 
