@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { assertNoReleaseBlockers } from "../release/release-blockers.mjs";
@@ -8,7 +8,10 @@ import { repositoryGitEnvironment } from "./environment.mjs";
 import {
   evaluatePrePushGuard,
   parsePrePushUpdates,
+  RELEASE_COMMIT_ENV,
+  RELEASE_PROBE_ENV,
   RELEASE_PUSH_ENV,
+  RELEASE_VERDICT_ENV,
   targetsBranch,
 } from "./pre-push-guard.mjs";
 
@@ -39,11 +42,41 @@ export function selectPreflight({ updates, env = process.env }) {
   };
 }
 
+function readCheckoutWithGit(env) {
+  const git = (args) => spawnSync("git", args, { encoding: "utf8", env });
+  const head = git(["rev-parse", "HEAD"]);
+  const status = git(["status", "--porcelain"]);
+  if (head.status !== 0 || status.status !== 0) {
+    return { head: "", dirty: true };
+  }
+  return {
+    head: String(head.stdout).trim(),
+    dirty: String(status.stdout).trim().length > 0,
+  };
+}
+
+function checkoutProblem(commit, checkout) {
+  const tested = "the full profile would test other files than the push sends";
+  if (checkout.head !== commit) {
+    return `the checkout is at ${checkout.head || "a commit that cannot be read"}, not ${commit}, the commit being released: ${tested}`;
+  }
+  return checkout.dirty
+    ? `the checkout has uncommitted changes: ${tested}`
+    : "";
+}
+
+function blocked(reason) {
+  console.error(`[pre-push] blocked: ${reason}`);
+  return 1;
+}
+
 export function runPrePush({
   env = process.env,
   input,
   runCommand = spawnSync,
   checkReleaseBlockers = assertNoReleaseBlockers,
+  readCheckout = readCheckoutWithGit,
+  writeProbe = writeFileSync,
 }) {
   const updates = parsePrePushUpdates(input);
   const guardResult = evaluatePrePushGuard({ updates, env });
@@ -55,6 +88,34 @@ export function runPrePush({
   }
 
   console.log(`[pre-push-guard] allowed: ${guardResult.reason}`);
+
+  const release =
+    env[RELEASE_PUSH_ENV] === "1" &&
+    updates.some((update) => targetsBranch(update));
+  const commit = release ? env[RELEASE_COMMIT_ENV] : "";
+
+  if (env[RELEASE_PROBE_ENV]) {
+    if (!release) {
+      return blocked(
+        `${RELEASE_PROBE_ENV} is set, but this push is not the release command's push to production`,
+      );
+    }
+    writeProbe(env[RELEASE_PROBE_ENV], JSON.stringify({ commit }));
+    console.error(
+      `[pre-push] release probe answered for ${commit}: this hook runs for the release push. Nothing is pushed.`,
+    );
+    return 1;
+  }
+
+  if (release) {
+    if (!env[RELEASE_VERDICT_ENV]) {
+      return blocked(
+        `the release marker is set without ${RELEASE_VERDICT_ENV}, the release command's first reading of the checks`,
+      );
+    }
+    const before = checkoutProblem(commit, readCheckout(env));
+    if (before) return blocked(before);
+  }
 
   const selection = selectPreflight({ updates, env });
   if (!selection.ok) {
@@ -80,19 +141,38 @@ export function runPrePush({
   }
 
   const status = result.status ?? 1;
-  if (
-    status === 0 &&
-    env[RELEASE_PUSH_ENV] === "1" &&
-    updates.some((update) => targetsBranch(update))
-  ) {
-    try {
-      checkReleaseBlockers({ stage: "after the push's full profile" });
-    } catch (error) {
-      console.error(`[pre-push] blocked: ${error.message}`);
-      return 1;
-    }
+  if (status !== 0 || !release) return status;
+
+  const after = checkoutProblem(commit, readCheckout(env));
+  if (after) return blocked(after);
+
+  console.log(
+    "[pre-push] reading the required checks, the pull request and the release blockers again",
+  );
+  const reread = runCommand(
+    "bun",
+    [
+      "run",
+      "verify:release-required-checks",
+      "--",
+      "--commit",
+      commit,
+      "--same-as",
+      env[RELEASE_VERDICT_ENV],
+    ],
+    { env: repositoryGitEnvironment(env), stdio: "inherit" },
+  );
+  if (reread.error || reread.status !== 0) {
+    return blocked(
+      "the required checks or the pull request changed while the full profile ran, or could not be read again",
+    );
   }
-  return status;
+  try {
+    checkReleaseBlockers({ stage: "after the push's full profile" });
+  } catch (error) {
+    return blocked(error.message);
+  }
+  return 0;
 }
 
 function runCli() {

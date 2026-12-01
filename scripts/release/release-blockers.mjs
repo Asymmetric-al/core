@@ -4,6 +4,7 @@ export const RELEASE_BLOCKER_LABEL = "release-blocker";
 // Fixed, not derived from --remote: a misconfigured remote must not point the
 // check at a fork that has no blockers.
 export const RELEASE_REPO = "Asymmetric-al/core";
+export const RELEASE_HOST = "github.com";
 
 const LABEL_MISSING = "label missing";
 const LABEL_ARGS = [
@@ -27,7 +28,7 @@ function runGh(...input) {
   return spawnSync("gh", args, {
     encoding: "utf8",
     timeout: 30_000,
-    env: process.env,
+    env: { ...process.env, GH_HOST: RELEASE_HOST },
   });
 }
 
@@ -59,7 +60,11 @@ function parseIssue(line) {
   if (
     !Number.isInteger(issue?.number) ||
     typeof issue.title !== "string" ||
-    typeof issue.html_url !== "string"
+    typeof issue.html_url !== "string" ||
+    typeof issue.state !== "string" ||
+    issue.state.length === 0 ||
+    !("pull_request" in issue) ||
+    (issue.pull_request !== null && typeof issue.pull_request !== "object")
   ) {
     throw new Error("unexpected gh output");
   }

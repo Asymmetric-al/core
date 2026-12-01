@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { RELEASE_REPO } from "./release-blockers.mjs";
+import { RELEASE_HOST, RELEASE_REPO } from "./release-blockers.mjs";
 
 export const RELEASE_TARGET_BRANCH = "production";
 
@@ -24,16 +25,11 @@ export const REQUIRED_RELEASE_CHECKS = Object.freeze([
 ]);
 
 const FULL_COMMIT = /^[0-9a-f]{40}$/u;
-const COUNTED_AS_NOT_GREEN = new Set([
-  "failure",
-  "cancelled",
-  "timed_out",
-  "action_required",
-  "startup_failure",
-  "stale",
-]);
+const ACTIONS_APP = "github-actions";
+const ACCEPTED_BESIDE = new Set(["success", "skipped", "neutral"]);
+const CLOCK_TOLERANCE_MS = 60_000;
 const USAGE =
-  "Usage: node scripts/release/required-checks.mjs --commit <full 40-character sha>";
+  "Usage: node scripts/release/required-checks.mjs --commit <full 40-character sha> [--write-verdict <file> | --same-as <file>]";
 const CLEAR_ADVICE =
   "Wait for the pull request's own runs to finish, re-run a failed or cancelled job, or release another commit. Never cancel a run on a commit that is to be released.";
 
@@ -42,7 +38,7 @@ function runGh(_command, args) {
     encoding: "utf8",
     timeout: 30_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: process.env,
+    env: { ...process.env, GH_HOST: RELEASE_HOST },
   });
 }
 
@@ -56,7 +52,15 @@ function firstLine(text) {
 }
 
 function readRows(run, endpoint, jq, isRow) {
-  const result = run("gh", ["api", "--paginate", endpoint, "--jq", jq]);
+  const result = run("gh", [
+    "api",
+    "--hostname",
+    RELEASE_HOST,
+    "--paginate",
+    endpoint,
+    "--jq",
+    jq,
+  ]);
   if (result?.error) {
     throw new Error(`gh api failed: ${firstLine(result.error.message)}`);
   }
@@ -77,12 +81,15 @@ function readRows(run, endpoint, jq, isRow) {
 
 const isText = (value) => typeof value === "string" && value.length > 0;
 const isTextOrNull = (value) => value === null || typeof value === "string";
+const isTime = (value) => isText(value) && !Number.isNaN(Date.parse(value));
 
 const isPull = (row) =>
   Number.isInteger(row?.number) &&
+  isTime(row.created_at) &&
   isText(row.head_sha) &&
   isText(row.head_ref) &&
-  isTextOrNull(row.head_repo);
+  isTextOrNull(row.head_repo) &&
+  isText(row.base_ref);
 
 const isRun = (row) =>
   Number.isInteger(row?.id) &&
@@ -92,17 +99,27 @@ const isRun = (row) =>
   isTextOrNull(row.conclusion) &&
   isText(row.head_sha) &&
   isTextOrNull(row.head_branch) &&
+  Number.isInteger(row.run_attempt) &&
+  isTime(row.created_at) &&
   isText(row.html_url) &&
-  isTextOrNull(row.head_repo);
+  isTextOrNull(row.head_repo) &&
+  Array.isArray(row.pull_requests) &&
+  row.pull_requests.every(
+    (pull) => Number.isInteger(pull?.number) && isTextOrNull(pull.base_ref),
+  );
 
-const isJobOrCheck = (row) =>
+const isJob = (row) =>
   isText(row?.name) &&
   isText(row.status) &&
   isTextOrNull(row.conclusion) &&
   isTextOrNull(row.html_url);
 
+const isCheckRun = (row) => isJob(row) && isTextOrNull(row.app);
+
 const state = (row) =>
-  row.status === "completed" ? (row.conclusion ?? "unknown") : row.status;
+  row.status === "completed"
+    ? (row.conclusion ?? "without a conclusion")
+    : row.status;
 
 function requiredRuns() {
   const seen = new Map();
@@ -112,89 +129,150 @@ function requiredRuns() {
   return [...seen.values()];
 }
 
-const holdsARequiredCheck = (run, commit) =>
-  run.head_sha === commit &&
-  requiredRuns().some(
-    ({ workflow, event }) => run.path === workflow && run.event === event,
-  );
-
-export function requiredCheckProblems({
-  commit,
-  pulls,
-  runs,
-  jobsByRun,
-  checkRuns,
-}) {
+export function releasePullRequest({ commit, pulls, branchPulls }) {
   const problems = [];
   const heads = pulls.filter(
-    (pull) => pull.head_sha === commit && pull.head_repo === RELEASE_REPO,
+    (pull) =>
+      pull.head_sha === commit &&
+      pull.head_repo === RELEASE_REPO &&
+      pull.base_ref === RELEASE_TARGET_BRANCH,
   );
   if (heads.length === 0) {
     problems.push(
       `no open pull request into ${RELEASE_TARGET_BRANCH} has this commit as its head: open a draft pull request from a branch of ${RELEASE_REPO} at this commit and let its checks run`,
     );
+    return { problems, pullRequest: null };
   }
-  const branches = new Set(heads.map((pull) => pull.head_ref));
+  if (heads.length > 1) {
+    problems.push(
+      `more than one open pull request into ${RELEASE_TARGET_BRANCH} has this commit as its head (${heads
+        .map((pull) => `#${pull.number}`)
+        .sort()
+        .join(", ")}): close all but one, their runs cannot be told apart`,
+    );
+    return { problems, pullRequest: null };
+  }
+  const pullRequest = heads[0];
+  const others = (branchPulls ?? []).filter(
+    (pull) =>
+      pull.head_repo === RELEASE_REPO &&
+      pull.head_ref === pullRequest.head_ref &&
+      pull.number !== pullRequest.number,
+  );
+  if (others.length > 0) {
+    problems.push(
+      `the branch ${pullRequest.head_ref} has another open pull request (${others
+        .map((pull) => `#${pull.number} into ${pull.base_ref}`)
+        .join(
+          ", ",
+        )}): close it, its runs cannot be told from those of #${pullRequest.number}`,
+    );
+  }
+  return { problems, pullRequest };
+}
+
+export function boundRun({ commit, pullRequest, runs, workflow, event }) {
+  const opened = Date.parse(pullRequest.created_at) - CLOCK_TOLERANCE_MS;
+  const bound = runs.filter(
+    (run) =>
+      run.path === workflow &&
+      run.event === event &&
+      run.head_sha === commit &&
+      run.head_repo === RELEASE_REPO &&
+      run.head_branch === pullRequest.head_ref &&
+      Date.parse(run.created_at) >= opened &&
+      run.pull_requests.every(
+        (pull) =>
+          pull.number === pullRequest.number &&
+          pull.base_ref === RELEASE_TARGET_BRANCH,
+      ),
+  );
+  bound.sort(
+    (a, b) =>
+      Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
+  );
+  return bound[0] ?? null;
+}
+
+export function requiredCheckProblems({
+  commit,
+  pulls,
+  branchPulls,
+  runs,
+  jobsByRun,
+  checkRuns,
+}) {
+  const { problems, pullRequest } = releasePullRequest({
+    commit,
+    pulls,
+    branchPulls,
+  });
+  const verdict = {
+    commit,
+    pullRequest: pullRequest?.number ?? null,
+    runs: [],
+  };
+  if (!pullRequest) return { problems, verdict };
 
   for (const { workflow, event } of requiredRuns()) {
-    const own = runs.filter(
-      (run) =>
-        run.path === workflow &&
-        run.event === event &&
-        run.head_sha === commit &&
-        run.head_repo === RELEASE_REPO &&
-        branches.has(run.head_branch),
-    );
-    if (own.length === 0) {
+    const run = boundRun({ commit, pullRequest, runs, workflow, event });
+    if (!run) {
       problems.push(
-        `no ${event} run of ${workflow} for that pull request on this commit`,
+        `no ${event} run of ${workflow} belongs to pull request #${pullRequest.number} on this commit`,
       );
       continue;
     }
-    for (const run of own) {
-      if (run.status !== "completed" || run.conclusion !== "success") {
+    verdict.runs.push({
+      workflow,
+      event,
+      id: run.id,
+      attempt: run.run_attempt,
+    });
+    const jobs = jobsByRun[String(run.id)] ?? [];
+    for (const required of REQUIRED_RELEASE_CHECKS) {
+      if (required.workflow !== workflow || required.event !== event) continue;
+      const named = jobs.filter((job) => job.name === required.check);
+      if (named.length !== 1) {
         problems.push(
-          `${workflow} (${event}) run ${run.html_url} is ${state(run)}, not completed with success`,
+          `required check ${required.check}: ${named.length} jobs of that name in ${run.html_url}`,
         );
-      }
-      const jobs = jobsByRun[String(run.id)] ?? [];
-      for (const required of REQUIRED_RELEASE_CHECKS) {
-        if (required.workflow !== workflow || required.event !== event) {
-          continue;
-        }
-        const named = jobs.filter((job) => job.name === required.check);
-        if (named.length !== 1) {
-          problems.push(
-            `required check ${required.check}: ${named.length} jobs of that name in ${run.html_url}`,
-          );
-        } else if (
-          named[0].status !== "completed" ||
-          named[0].conclusion !== "success"
-        ) {
-          problems.push(
-            `required check ${required.check} is ${state(named[0])} in ${run.html_url}; only success passes (a skipped or neutral check is not a pass)`,
-          );
-        }
+      } else if (
+        named[0].status !== "completed" ||
+        named[0].conclusion !== "success"
+      ) {
+        problems.push(
+          `required check ${required.check} is ${state(named[0])} in ${run.html_url}; only success passes (a skipped or neutral check is not a pass)`,
+        );
       }
     }
   }
 
   for (const { check } of REQUIRED_RELEASE_CHECKS) {
-    for (const found of checkRuns.filter((row) => row.name === check)) {
+    const named = checkRuns.filter((row) => row.name === check);
+    if (!named.some((row) => row.app === ACTIONS_APP)) {
+      problems.push(
+        `no check run named ${check} from GitHub Actions on this commit`,
+      );
+    }
+    for (const found of named) {
+      const link = found.html_url ?? "no link";
       if (found.status !== "completed") {
         problems.push(
-          `a check named ${check} is still ${found.status} on this commit (${found.html_url ?? "no link"})`,
+          `a check named ${check} is still ${found.status} on this commit (${link})`,
         );
-      } else if (COUNTED_AS_NOT_GREEN.has(found.conclusion)) {
+      } else if (!ACCEPTED_BESIDE.has(found.conclusion)) {
         problems.push(
-          `a check named ${check} is ${found.conclusion} on this commit (${found.html_url ?? "no link"}); branch protection counts it`,
+          `a check named ${check} is ${found.conclusion ?? "without a conclusion"} on this commit (${link}); branch protection counts it`,
         );
       }
     }
   }
 
-  return { problems, pullRequests: heads.map((pull) => pull.number) };
+  return { problems, verdict };
 }
+
+const PULL_FIELDS =
+  ".[] | {number, created_at, head_sha: .head.sha, head_ref: .head.ref, head_repo: .head.repo.full_name, base_ref: .base.ref}";
 
 export function readRequiredChecks({ commit, run = runGh } = {}) {
   if (!FULL_COMMIT.test(String(commit ?? ""))) {
@@ -204,35 +282,58 @@ export function readRequiredChecks({ commit, run = runGh } = {}) {
     const pulls = readRows(
       run,
       `repos/${RELEASE_REPO}/pulls?state=open&base=${RELEASE_TARGET_BRANCH}&per_page=100`,
-      ".[] | {number, head_sha: .head.sha, head_ref: .head.ref, head_repo: .head.repo.full_name}",
+      PULL_FIELDS,
+      isPull,
+    );
+    const first = releasePullRequest({ commit, pulls, branchPulls: [] });
+    if (!first.pullRequest) {
+      return {
+        ok: true,
+        problems: first.problems,
+        verdict: { commit, pullRequest: null, runs: [] },
+      };
+    }
+    const pullRequest = first.pullRequest;
+    const [owner] = RELEASE_REPO.split("/");
+    const branchPulls = readRows(
+      run,
+      `repos/${RELEASE_REPO}/pulls?state=open&head=${owner}:${encodeURIComponent(pullRequest.head_ref)}&per_page=100`,
+      PULL_FIELDS,
       isPull,
     );
     const runs = readRows(
       run,
       `repos/${RELEASE_REPO}/actions/runs?head_sha=${commit}&per_page=100`,
-      ".workflow_runs[] | {id, path, event, status, conclusion, head_sha, head_branch, run_attempt, html_url, head_repo: .head_repository.full_name}",
+      ".workflow_runs[] | {id, path, event, status, conclusion, head_sha, head_branch, run_attempt, created_at, html_url, head_repo: .head_repository.full_name, pull_requests: [.pull_requests[]? | {number, base_ref: .base.ref}]}",
       isRun,
     );
     const jobsByRun = {};
-    for (const found of runs
-      .filter((row) => holdsARequiredCheck(row, commit))
-      .sort((a, b) => a.id - b.id)) {
+    for (const { workflow, event } of requiredRuns()) {
+      const found = boundRun({ commit, pullRequest, runs, workflow, event });
+      if (!found) continue;
       jobsByRun[String(found.id)] = readRows(
         run,
         `repos/${RELEASE_REPO}/actions/runs/${found.id}/jobs?filter=latest&per_page=100`,
-        ".jobs[] | {name, status, conclusion, run_attempt, html_url}",
-        isJobOrCheck,
+        ".jobs[] | {name, status, conclusion, html_url}",
+        isJob,
       );
     }
     const checkRuns = readRows(
       run,
       `repos/${RELEASE_REPO}/commits/${commit}/check-runs?filter=latest&per_page=100`,
-      ".check_runs[] | {name, status, conclusion, html_url}",
-      isJobOrCheck,
+      ".check_runs[] | {name, status, conclusion, html_url, app: .app.slug}",
+      isCheckRun,
     );
     return {
       ok: true,
-      ...requiredCheckProblems({ commit, pulls, runs, jobsByRun, checkRuns }),
+      ...requiredCheckProblems({
+        commit,
+        pulls,
+        branchPulls,
+        runs,
+        jobsByRun,
+        checkRuns,
+      }),
     };
   } catch (error) {
     const reason =
@@ -261,42 +362,64 @@ export function evaluateRequiredChecks(result, commit) {
     };
   }
   const names = REQUIRED_RELEASE_CHECKS.map((entry) => entry.check).join(", ");
-  const pulls = result.pullRequests.map((number) => `#${number}`).join(", ");
   return {
     allowed: true,
-    message: `${names} are green on the own runs of pull request ${pulls}, with no unfinished, failed or cancelled check of those names on the commit`,
+    message: `${names} are green on the own runs of pull request #${result.verdict.pullRequest}, with no unfinished, failed or cancelled check of those names on the commit`,
   };
+}
+
+function compareWithFirstReading(verdict, file, commit) {
+  let first;
+  try {
+    first = JSON.stringify(JSON.parse(readFileSync(file, "utf8")));
+  } catch (error) {
+    throw new Error(
+      `release:production refused: could not read the release command's first reading of the checks (${firstLine(error?.message) || "unknown error"})`,
+    );
+  }
+  const now = JSON.stringify(verdict);
+  if (first !== now) {
+    throw new Error(
+      `release:production refused: the pull request or its runs changed on ${commit} since the release command read them (then ${first}, now ${now}). Run the release command again.`,
+    );
+  }
 }
 
 export function assertRequiredChecksGreen({
   commit,
   run = runGh,
   log = console.log,
+  writeVerdict,
+  sameAs,
 } = {}) {
-  const verdict = evaluateRequiredChecks(
-    readRequiredChecks({ commit, run }),
-    commit,
-  );
+  const result = readRequiredChecks({ commit, run });
+  const verdict = evaluateRequiredChecks(result, commit);
   if (!verdict.allowed) throw new Error(verdict.message);
+  if (sameAs) compareWithFirstReading(result.verdict, sameAs, commit);
+  if (writeVerdict) writeFileSync(writeVerdict, JSON.stringify(result.verdict));
   log(
     `==> required checks on ${String(commit).slice(0, 12)}: ${verdict.message}`,
   );
 }
 
-function commitArgument(argv) {
-  const index = argv.indexOf("--commit");
-  const value = index === -1 ? undefined : argv[index + 1];
-  return FULL_COMMIT.test(String(value ?? "")) ? value : undefined;
+function argument(argv, name) {
+  const index = argv.indexOf(name);
+  return index === -1 ? undefined : argv[index + 1];
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const commit = commitArgument(process.argv.slice(2));
-  if (!commit) {
+  const argv = process.argv.slice(2);
+  const commit = argument(argv, "--commit");
+  if (!FULL_COMMIT.test(String(commit ?? ""))) {
     console.error(USAGE);
     process.exitCode = 1;
   } else {
     try {
-      assertRequiredChecksGreen({ commit });
+      assertRequiredChecksGreen({
+        commit,
+        writeVerdict: argument(argv, "--write-verdict"),
+        sameAs: argument(argv, "--same-as"),
+      });
     } catch (error) {
       console.error(error.message);
       process.exitCode = 1;
