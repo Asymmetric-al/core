@@ -1344,10 +1344,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(forgedFourArg.code).toBe("42883");
 
         await db.query(
+          `update public.site_domains
+              set control_proved_at = now() - interval '13 minutes',
+                  attached_at = now() - interval '12 minutes'
+            where tenant_id = $1 and host = $2`,
+          [id.TA, host],
+        );
+        await db.query(
           `update public.site_domain_proof_evidence
-              set observed_at = now() - interval '11 minutes'
+              set observed_at = case
+                when proof_step = 'attachment' then now() - interval '12 minutes'
+                else now() - interval '11 minutes'
+              end
             where tenant_id = $1 and host = $2 and generation = $3
-              and proof_step in ('routing', 'https', 'sign_in_ready')`,
+              and proof_step in ('attachment', 'routing', 'https', 'sign_in_ready')`,
           [id.TA, host, gen],
         );
 
@@ -1357,6 +1367,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.activate_domain('${id.TA}','${host}')`,
         );
         expect(staleActivate.code).toBe("23514");
+        expect(staleActivate.message ?? "").toMatch(/10 minutes|fresh/i);
 
         const domainStillReady = await db.query(
           "select state from public.site_domains where tenant_id = $1 and host = $2",
@@ -1708,6 +1719,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.activate_domain('${id.TA}','${host}')`,
         );
         expect(staleControlActivate.code).toBe("23514");
+        expect(staleControlActivate.message ?? "").toMatch(/10 minutes|fresh/i);
 
         await db.query(
           `update public.site_domain_verification_attempts
@@ -2252,6 +2264,49 @@ describe.skipIf(!ADMIN_URL)(
           [customReserved],
         );
         expect(preserved.rows).toHaveLength(1);
+
+        await db.query(
+          "delete from private.reserved_domain_hosts where host = $1",
+          [customReserved],
+        );
+        const unclaimedHost = `b9-unclaimed-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'B9 T20 open')",
+          [id.TA],
+        );
+        const unclaimedStart = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${unclaimedHost}','${id.siteA}',array['website']::text[],'production') as result`,
+          true,
+        );
+        expect(unclaimedStart.code, unclaimedStart.message).toBeNull();
+        await db.query(
+          "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
+          [id.TA],
+        );
+
+        for (const [label, downSql] of [
+          ["20261201040100", commandsDown],
+          ["20261201040000", tablesDown],
+        ] as const) {
+          await db.query("savepoint b9_unclaimed_down");
+          let err: { code?: string; message?: string } | null = null;
+          try {
+            await db.query(downSql);
+          } catch (error) {
+            err = error as { code?: string; message?: string };
+          } finally {
+            await db.query("rollback to savepoint b9_unclaimed_down");
+          }
+          expect(
+            err?.code,
+            `${label} Down must refuse 55000 when only an unclaimed attempt exists`,
+          ).toBe("55000");
+          expect(err?.message ?? "").toMatch(
+            /site_domain_verification_attempts/,
+          );
+        }
       }));
 
     it("B6(T15): SQL onboarding commands refuse hosts over 240 characters so _asym-verify.<host> always fits 253", () =>
