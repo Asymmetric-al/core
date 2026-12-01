@@ -266,6 +266,30 @@ describe.skipIf(!ADMIN_URL)(
         [siteA, siteAInactive, siteB, id.TA, id.TB],
       );
       await db.query(
+        `insert into public.site_domains (
+           host, tenant_id, surfaces, site_id, expected_project,
+           control_proved_at, attached_at, routing_proved_at, https_proved_at,
+           sign_in_ready_at, activation_proved_at
+         ) values
+           (
+             'org-a.example', $1, array['website'], $3, 'donor',
+             now() - interval '6 minutes', now() - interval '5 minutes',
+             now() - interval '4 minutes', now() - interval '3 minutes',
+             now() - interval '2 minutes', now() - interval '1 minute'
+           ),
+           (
+             'claimed-a.example', $1, array['website'], $3, 'donor',
+             now() - interval '1 minute', null, null, null, null, null
+           ),
+           (
+             'org-b.example', $2, array['website'], $4, 'donor',
+             now() - interval '6 minutes', now() - interval '5 minutes',
+             now() - interval '4 minutes', now() - interval '3 minutes',
+             now() - interval '2 minutes', now() - interval '1 minute'
+           )`,
+        [id.TA, id.TB, siteA, siteB],
+      );
+      await db.query(
         `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose) values
            ($1, $7, $7, 'Clean Water', 'Clean water wells', true, null, null),
            ($2, $7, $7, 'Standard Worker Fund', 'Support standard worker', true, $9, null),
@@ -336,6 +360,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.ministry_media_uploads where tenant_id = any($1::uuid[])",
           "delete from public.media_assets where tenant_id = any($1::uuid[])",
           "delete from public.funds where tenant_id = any($1::uuid[])",
+          "delete from public.site_domains where tenant_id = any($1::uuid[])",
           "delete from public.sites where tenant_id = any($1::uuid[])",
           "delete from public.follows where tenant_id = any($1::uuid[])",
           "delete from public.account_links where tenant_id = any($1::uuid[])",
@@ -2195,6 +2220,405 @@ describe.skipIf(!ADMIN_URL)(
           )
         )?.status,
       ).toBe("contained");
+    });
+
+    it("A6: database publish check admits external host links (partner.example, foreign org host, unverified claimed host) while refusing org verified hosts and Core shared hosts", async () => {
+      const externalSite = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'A6 Site', false, 'active')",
+        [externalSite, id.TA],
+      );
+      const partnerFundId = randomUUID();
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+      const pageBody = {
+        schemaVersion: 1,
+        family: "standard",
+        title: "Partners",
+        slug: "a6-partners",
+        path: "/a6-partners",
+        blocks: [
+          {
+            blockType: "call-to-action",
+            headline: "Partner Project",
+            buttonLabel: "Visit",
+            buttonHref: `https://partner.example/projects/${partnerFundId}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Partner Worker",
+            buttonLabel: "Visit Worker",
+            buttonHref: `https://partner.example/workers/${workerDnp}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Foreign Org Host",
+            buttonLabel: "Other Org",
+            buttonHref: `https://org-b.example/projects/${fundB}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Claimed Unverified Host",
+            buttonLabel: "Pending",
+            buttonHref: `https://claimed-a.example/workers/${workerDnp}`,
+          },
+        ],
+      };
+
+      const reqOk = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: externalSite,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "a6-partners",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqOk.ok, reqOk.message).toBe(true);
+      const fulOk = await runService(
+        fulfilPublishSql({
+          intentId: (reqOk.row?.res as { intent_id: string }).intent_id,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "a6-partners",
+          pageBody,
+          digest: sha256(`a6-partners-${pageDoc}`),
+        }),
+      );
+      expect(fulOk.ok, fulOk.message).toBe(true);
+
+      const stored = await scalar<{
+        referenced_worker_ids: string[];
+        referenced_fund_ids: string[];
+        referenced_page_paths: string[];
+      }>(
+        "select referenced_worker_ids, referenced_fund_ids, referenced_page_paths from public.site_releases where id = $1",
+        [(fulOk.row?.res as { page_release_id: string }).page_release_id],
+      );
+      expect(stored?.referenced_worker_ids).toEqual([]);
+      expect(stored?.referenced_fund_ids).toEqual([]);
+      expect(stored?.referenced_page_paths).toEqual([]);
+
+      for (const blockedHref of [
+        `https://org-a.example/checkout?workerId=${workerDnp}`,
+        `https://donor.asymmetric.al/checkout?missionary_id=${workerDnp}`,
+        `/admin/api/admin/member-care/directory/${workerDnp}`,
+        `/missionary/workers/${workerDnp}`,
+      ]) {
+        const badDoc = randomUUID();
+        const badVer = randomUUID();
+        const reqBad = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: externalSite,
+            pageDoc: badDoc,
+            pageVersion: badVer,
+            pageSlug: `a6-bad-${badDoc.slice(0, 8)}`,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(reqBad.ok, reqBad.message).toBe(true);
+        const fulBad = await runService(
+          fulfilPublishSql({
+            intentId: (reqBad.row?.res as { intent_id: string }).intent_id,
+            pageDoc: badDoc,
+            pageVersion: badVer,
+            pageSlug: `a6-bad-${badDoc.slice(0, 8)}`,
+            pageBody: {
+              schemaVersion: 1,
+              family: "standard",
+              title: "Blocked",
+              slug: `a6-bad-${badDoc.slice(0, 8)}`,
+              path: `/a6-bad-${badDoc.slice(0, 8)}`,
+              blocks: [
+                {
+                  blockType: "call-to-action",
+                  headline: "Give",
+                  buttonLabel: "Give",
+                  buttonHref: blockedHref,
+                },
+              ],
+            },
+            digest: sha256(`a6-bad-${badDoc}`),
+          }),
+        );
+        expect(fulBad.ok, blockedHref).toBe(false);
+        expect(fulBad.code, blockedHref).toBe("42501");
+      }
+    });
+
+    it("A1: same-site page-address links in blocks and navigation are checked, recorded, and withdrawn on restriction in both publish orders", async () => {
+      const makeWorker = async (name: string) => {
+        const partyId = randomUUID();
+        const workerId = randomUUID();
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, $4, 'standard', 'manual', false)`,
+          [partyId, id.TA, name, `Alias ${workerId.slice(0, 6)}`],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+           values ($1, $2, $3, null, $2)`,
+          [workerId, id.TA, partyId],
+        );
+        return { partyId, workerId };
+      };
+
+      const siteOrder1 = randomUUID();
+      const siteOrder2 = randomUUID();
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status) values
+           ($1, $3, 'A1 Order 1', false, 'active'),
+           ($2, $3, 'A1 Order 2', false, 'active')`,
+        [siteOrder1, siteOrder2, id.TA],
+      );
+
+      const jane = await makeWorker("A1 Jane One");
+      const janeSlug = `jane-one-${jane.workerId.slice(0, 8)}`;
+      const janeDoc = randomUUID();
+      const janeVer = randomUUID();
+      const reqJane = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteOrder1,
+          pageDoc: janeDoc,
+          pageVersion: janeVer,
+          pageSlug: janeSlug,
+          subjectKind: "missionary",
+          missionary: jane.workerId,
+          reach: "listed",
+        }),
+      );
+      expect(reqJane.ok, reqJane.message).toBe(true);
+      const fulJane = await runService(
+        fulfilPublishSql({
+          intentId: (reqJane.row?.res as { intent_id: string }).intent_id,
+          pageDoc: janeDoc,
+          pageVersion: janeVer,
+          pageSlug: janeSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Field Update",
+            slug: janeSlug,
+            path: `/${janeSlug}`,
+            blocks: [],
+          },
+          digest: sha256(`a1-jane-${janeDoc}`),
+        }),
+      );
+      expect(fulJane.ok, fulJane.message).toBe(true);
+
+      const home1Doc = randomUUID();
+      const home1Ver = randomUUID();
+      const nav1Doc = randomUUID();
+      const nav1Ts = "2026-12-01T14:00:00Z";
+      const reqHome1 = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteOrder1,
+          pageDoc: home1Doc,
+          pageVersion: home1Ver,
+          pageSlug: "home",
+          subjectKind: "standard",
+          navDoc: nav1Doc,
+          navUpdatedAt: nav1Ts,
+          reach: "listed",
+        }),
+      );
+      expect(reqHome1.ok, reqHome1.message).toBe(true);
+      const fulHome1 = await runService(
+        fulfilPublishSql({
+          intentId: (reqHome1.row?.res as { intent_id: string }).intent_id,
+          pageDoc: home1Doc,
+          pageVersion: home1Ver,
+          pageSlug: "home",
+          pageBody: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Home",
+            slug: "home",
+            path: "/",
+            blocks: [
+              {
+                blockType: "call-to-action",
+                headline: "Team",
+                buttonLabel: "Read Story",
+                buttonHref: `/en/${janeSlug}/`,
+              },
+            ],
+          },
+          navDoc: nav1Doc,
+          navUpdatedAt: nav1Ts,
+          navBody: {
+            label: "Main",
+            items: [
+              {
+                label: "Team Member",
+                href: `https://org-a.example/${janeSlug}`,
+                openInNewTab: false,
+              },
+            ],
+          },
+          digest: sha256(`a1-home1-${home1Doc}`),
+        }),
+      );
+      expect(fulHome1.ok, fulHome1.message).toBe(true);
+
+      await db.query(
+        "update public.parties set do_not_publish = true where id = $1",
+        [jane.partyId],
+      );
+      const order1Heads = await rows<{
+        doc_id: string;
+        status: string;
+        withdrawal_cause: string | null;
+      }>(
+        "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and site_id = $2",
+        [id.TA, siteOrder1],
+      );
+      expect(order1Heads).toHaveLength(3);
+      for (const h of order1Heads) {
+        expect(h.status, h.doc_id).toBe("withdrawn");
+        expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
+      }
+
+      const oliver = await makeWorker("A1 Oliver Two");
+      const oliverSlug = `oliver-two-${oliver.workerId.slice(0, 8)}`;
+      const home2Doc = randomUUID();
+      const home2Ver = randomUUID();
+      const nav2Doc = randomUUID();
+      const nav2Ts = "2026-12-01T14:05:00Z";
+      const reqHome2 = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteOrder2,
+          pageDoc: home2Doc,
+          pageVersion: home2Ver,
+          pageSlug: "home",
+          subjectKind: "standard",
+          navDoc: nav2Doc,
+          navUpdatedAt: nav2Ts,
+          reach: "listed",
+        }),
+      );
+      expect(reqHome2.ok, reqHome2.message).toBe(true);
+      const fulHome2 = await runService(
+        fulfilPublishSql({
+          intentId: (reqHome2.row?.res as { intent_id: string }).intent_id,
+          pageDoc: home2Doc,
+          pageVersion: home2Ver,
+          pageSlug: "home",
+          pageBody: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Home Two",
+            slug: "home",
+            path: "/",
+            blocks: [
+              {
+                blockType: "hero",
+                headline: "Welcome",
+                primaryCtaLabel: "Meet Team",
+                primaryCtaHref: `/${oliverSlug}`,
+              },
+            ],
+          },
+          navDoc: nav2Doc,
+          navUpdatedAt: nav2Ts,
+          navBody: {
+            label: "Main Two",
+            items: [
+              {
+                label: "Member Link",
+                href: `https://org-a.example/${oliverSlug}/`,
+                openInNewTab: false,
+              },
+            ],
+          },
+          digest: sha256(`a1-home2-${home2Doc}`),
+        }),
+      );
+      expect(fulHome2.ok, fulHome2.message).toBe(true);
+
+      const restrictedLinkOnlyDoc = randomUUID();
+      const restrictedLinkOnlyVer = randomUUID();
+      const reqRestrictedOnLinkedPath = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteOrder2,
+          pageDoc: restrictedLinkOnlyDoc,
+          pageVersion: restrictedLinkOnlyVer,
+          pageSlug: oliverSlug,
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "link_only",
+        }),
+      );
+      expect(reqRestrictedOnLinkedPath.ok).toBe(false);
+      expect(reqRestrictedOnLinkedPath.code).toBe("42501");
+
+      const oliverDoc = randomUUID();
+      const oliverVer = randomUUID();
+      const reqOliver = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteOrder2,
+          pageDoc: oliverDoc,
+          pageVersion: oliverVer,
+          pageSlug: oliverSlug,
+          subjectKind: "missionary",
+          missionary: oliver.workerId,
+          reach: "listed",
+        }),
+      );
+      expect(reqOliver.ok, reqOliver.message).toBe(true);
+      const fulOliver = await runService(
+        fulfilPublishSql({
+          intentId: (reqOliver.row?.res as { intent_id: string }).intent_id,
+          pageDoc: oliverDoc,
+          pageVersion: oliverVer,
+          pageSlug: oliverSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Profile",
+            slug: oliverSlug,
+            path: `/${oliverSlug}`,
+            blocks: [],
+          },
+          digest: sha256(`a1-oliver-${oliverDoc}`),
+        }),
+      );
+      expect(fulOliver.ok, fulOliver.message).toBe(true);
+
+      await db.query(
+        "update public.parties set do_not_publish = true where id = $1",
+        [oliver.partyId],
+      );
+      const order2Heads = await rows<{
+        doc_id: string;
+        status: string;
+        withdrawal_cause: string | null;
+      }>(
+        "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and site_id = $2",
+        [id.TA, siteOrder2],
+      );
+      expect(order2Heads).toHaveLength(3);
+      for (const h of order2Heads) {
+        expect(h.status, h.doc_id).toBe("withdrawn");
+        expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
+      }
     });
   },
 );

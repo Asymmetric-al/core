@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { extractCoreAddressReferences } from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
 
 import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
@@ -473,5 +474,204 @@ describe("AL-2680 publish serializer", () => {
         id: c.expectedId,
       });
     }
+  });
+
+  it("A6: ignores external hosts like partner.example while resolving relative links, org verified hosts, and Core shared hosts", () => {
+    const partnerFund = "72222222-2222-4222-8222-222222222222";
+    const partnerWorker = "65555555-5555-4555-8555-555555555555";
+    const ownHosts = new Set(["org-a.example", "donor.asymmetric.al"]);
+
+    expect(
+      extractCoreAddressReferences(
+        `https://partner.example/projects/${partnerFund}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+    expect(
+      extractCoreAddressReferences(
+        `https://partner.example/workers/${partnerWorker}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+    expect(
+      extractCoreAddressReferences(
+        `//partner.example/checkout?workerId=${partnerWorker}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+
+    const serialized = serializePageForPublish(
+      {
+        title: "Partners",
+        slug: "partners",
+        family: "standard",
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Partner Org",
+            buttonLabel: "Visit Partner",
+            buttonHref: `https://partner.example/projects/${partnerFund}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Give via Core",
+            buttonLabel: "Give via Core",
+            buttonHref: `https://donor.asymmetric.al/checkout?workerId=${partnerWorker}`,
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+        ownHosts,
+      } as Parameters<typeof serializePageForPublish>[1],
+    );
+
+    expect(serialized.referencedFundIds).toEqual([]);
+    expect(serialized.referencedWorkerIds).toEqual([partnerWorker]);
+  });
+
+  it("A1: treats relative and own-host typed page addresses (with or without locale or trailing slash) as page and subject references, and parses path-carried ids with and without app prefixes", () => {
+    const janeWorker = "67777777-7777-4777-8777-777777777777";
+    const waterFund = "78888888-8888-4888-8888-888888888888";
+    const careWorker = "68888888-8888-4888-8888-888888888888";
+    const adminPrefixedWorker = "69999999-9999-4999-8999-999999999999";
+    const missionaryPrefixedWorker = "6aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const pageJane = "52222222-2222-4222-8222-222222222222";
+    const pageWater = "53333333-3333-4333-8333-333333333333";
+
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [pageJane, "/jane-lee-3a1b2c3d"],
+      [pageWater, "/clean-water-9b8c7d6e"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([
+      [pageJane, { missionaryId: janeWorker, fundId: null }],
+      [pageWater, { missionaryId: null, fundId: waterFund }],
+    ]);
+    const ownHosts = new Set(["org-a.example"]);
+
+    expect(
+      extractCoreAddressReferences(
+        `/api/admin/member-care/directory/${careWorker}`,
+      ).workerIds,
+    ).toEqual([careWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/admin/api/admin/member-care/directory/${careWorker}`,
+      ).workerIds,
+    ).toEqual([careWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/admin/care/directory/${adminPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([adminPrefixedWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/en/admin/api/admin/workers/${adminPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([adminPrefixedWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/missionary/workers/${missionaryPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([missionaryPrefixedWorker]);
+
+    const page = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "hero",
+            headline: "Meet Our Team",
+            primaryCtaLabel: "Meet Jane",
+            primaryCtaHref: "/jane-lee-3a1b2c3d/",
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Water Project",
+            buttonLabel: "See Project",
+            buttonHref: "/en/clean-water-9b8c7d6e",
+          },
+          {
+            blockType: "rich-text",
+            heading: "Stories",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children: [
+                  {
+                    type: "paragraph",
+                    version: 1,
+                    children: [
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: "https://org-a.example/en-us/jane-lee-3a1b2c3d/?utm_source=web",
+                          newTab: false,
+                        },
+                        children: [
+                          { type: "text", text: "Read", format: 0, version: 1 },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths,
+        sitePageSubjects,
+        ownHosts,
+      } as Parameters<typeof serializePageForPublish>[1],
+    ) as ReturnType<typeof serializePageForPublish> & {
+      referencedPagePaths?: string[];
+    };
+
+    expect(page.referencedWorkerIds).toEqual([janeWorker]);
+    expect(page.referencedFundIds).toEqual([waterFund]);
+    expect(page.referencedPagePaths).toEqual([
+      "/clean-water-9b8c7d6e",
+      "/jane-lee-3a1b2c3d",
+    ]);
+
+    const nav = (
+      serializeNavigationForPublish as (...args: unknown[]) => ReturnType<
+        typeof serializeNavigationForPublish
+      > & {
+        referencedPagePaths?: string[];
+      }
+    )(
+      {
+        label: "Main",
+        items: [
+          {
+            label: "Jane Typed URL",
+            href: "https://org-a.example/jane-lee-3a1b2c3d/",
+            openInNewTab: false,
+          },
+          {
+            label: "Partner Site",
+            href: "https://partner.example/jane-lee-3a1b2c3d",
+            openInNewTab: true,
+          },
+        ],
+      },
+      sitePagePaths,
+      sitePageSubjects,
+      ownHosts,
+    );
+
+    expect(nav.referencedWorkerIds).toEqual([janeWorker]);
+    expect(nav.referencedPagePaths).toEqual(["/jane-lee-3a1b2c3d"]);
   });
 });
