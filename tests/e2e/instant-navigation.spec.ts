@@ -158,46 +158,51 @@ test.describe("Instant navigation (donor public site)", () => {
    * the instant() lock engages on this rig — if the testing API were missing,
    * the "Give $" button would already be present under the lock.
    */
-  test("worker card navigation commits the profile shell and defers giving data under instant()", async ({
-    page,
-  }) => {
-    const prefetchesSettled = watchPrefetches(page);
-    await page.goto("/workers");
-    await page.waitForLoadState("domcontentloaded");
-    await expect(page.locator("#__next_error__")).toHaveCount(0);
+  for (const entry of [
+    { path: "/workers", label: "View The Miller Family's profile" },
+    { path: "/", label: "The Miller Family" },
+  ]) {
+    test(`worker card from ${entry.path} commits the profile shell and defers giving data under instant()`, async ({
+      page,
+    }) => {
+      const prefetchesSettled = watchPrefetches(page);
+      await page.goto(entry.path);
+      await page.waitForLoadState("domcontentloaded");
+      await expect(page.locator("#__next_error__")).toHaveCount(0);
 
-    const card = page
-      .locator('a[aria-label="View The Miller Family\'s profile"]')
-      .first();
-    await card.scrollIntoViewIfNeeded();
-    await expect(card).toBeVisible();
-    await prefetchesSettled(
-      new URL(String(await card.getAttribute("href")), page.url()).pathname,
-    );
-
-    await instant(page, async () => {
-      await card.click();
-      await expect(
-        page.getByTestId("worker-profile-route-shell"),
-      ).toBeVisible();
-      // Params-dependent: the shared App Shell cannot carry this. It commits
-      // under the lock because the card link is `prefetch={true}`
-      // (workers-client.tsx) — a full prefetch, which makes the testing lock
-      // skip its shell-only restriction — and `generateStaticParams` in the
-      // route prerenders each worker page for that prefetch to pull.
-      // Regresses if the `prefetch` prop is dropped. The route sets no
-      // `prefetch` segment override and needs no runtime prefetch (see the
-      // note above WorkerProfilePage).
-      await expect(
-        page.getByRole("heading", { level: 1, name: /miller/i }),
-      ).toBeVisible();
-      await expect(page.getByRole("link", { name: /^give \$/i })).toHaveCount(
-        0,
+      const card = page
+        .getByRole("link", { name: entry.label, exact: true })
+        .first();
+      await card.scrollIntoViewIfNeeded();
+      await expect(card).toBeVisible();
+      await prefetchesSettled(
+        new URL(String(await card.getAttribute("href")), page.url()).pathname,
       );
-    });
 
-    await expect(page.getByRole("link", { name: /^give \$/i })).toBeVisible();
-  });
+      await instant(page, async () => {
+        await card.click();
+        await expect(
+          page.getByTestId("worker-profile-route-shell"),
+        ).toBeVisible();
+        // Params-dependent: the shared App Shell cannot carry this. It commits
+        // under the lock because the card link is `prefetch={true}`
+        // on both entry points. A full prefetch makes the testing lock
+        // skip its shell-only restriction — and `generateStaticParams` in the
+        // route prerenders each worker page for that prefetch to pull.
+        // Regresses if the `prefetch` prop is dropped. The route sets no
+        // `prefetch` segment override and needs no runtime prefetch (see the
+        // note above WorkerProfilePage).
+        await expect(
+          page.getByRole("heading", { level: 1, name: /miller/i }),
+        ).toBeVisible();
+        await expect(page.getByRole("link", { name: /^give \$/i })).toHaveCount(
+          0,
+        );
+      });
+
+      await expect(page.getByRole("link", { name: /^give \$/i })).toBeVisible();
+    });
+  }
 
   test("initial load of /workers serves the route shell under instant()", async ({
     baseURL,

@@ -6,6 +6,8 @@ import path from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { siteConfigShared } from "../../../../packages/config/site-shared";
+import { pageMetadata } from "../../../../packages/lib/seo/metadata";
 import * as homeSections from "../../../../packages/ui/components/public/home-sections";
 
 vi.mock("next/image", () => ({
@@ -70,6 +72,23 @@ describe("donor public site figures", () => {
     expect(screen.queryByText(/Live Deployment/i)).toBeNull();
     expect(screen.queryByText(/Real-Time Data/i)).toBeNull();
     expect(screen.queryByText(/under 4 hours/i)).toBeNull();
+  });
+});
+
+describe("public giving page previews", () => {
+  it("describes the available card gift and preserves checkout privacy", () => {
+    const ways = pageMetadata.waysToGive;
+    expect(ways.description).toMatch(/one-time gift by card/i);
+    expect(ways.openGraph?.description).toBe(ways.description);
+    expect(JSON.stringify([ways.title, ways.description])).not.toMatch(
+      /crypto|legacy giving/i,
+    );
+    const checkout = pageMetadata.checkout;
+    expect(checkout.description).toMatch(/recipient and amount/i);
+    expect(checkout.robots).toEqual({ index: false, follow: false });
+    expect(JSON.stringify([checkout, siteConfigShared.keywords])).not.toMatch(
+      /100%|tax.deductible|501c3/i,
+    );
   });
 });
 

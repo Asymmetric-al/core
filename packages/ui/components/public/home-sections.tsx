@@ -155,6 +155,7 @@ export function HomeFeatured({
               <li key={worker.id} className="min-w-0">
                 <Link
                   href={`/workers/${encodeURIComponent(worker.id)}`}
+                  prefetch
                   className="group block rounded-xl"
                 >
                   <div className="relative aspect-4/3 overflow-hidden rounded-xl bg-muted">

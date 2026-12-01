@@ -154,9 +154,9 @@ export const pageMetadata = {
   }),
 
   waysToGive: createMetadata({
-    title: "Ways to Give - Stocks, Crypto, Legacy Giving",
+    title: "Ways to give",
     description:
-      "Learn about giving options, including online gifts, employer matching and legacy giving.",
+      "Learn how to make a one-time gift by card to a missionary. Check which giving methods are available on this site.",
     path: "/ways-to-give",
   }),
 
@@ -183,8 +183,7 @@ export const pageMetadata = {
 
   checkout: createMetadata({
     title: "Complete Your Donation",
-    description:
-      "Securely complete your tax-deductible donation to support frontline missionaries. 100% of program donations go directly to the field.",
+    description: "Review the recipient and amount before completing your gift.",
     path: "/checkout",
     noIndex: true,
   }),

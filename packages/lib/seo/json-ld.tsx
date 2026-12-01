@@ -13,14 +13,6 @@ const websiteJsonLdJsonLd = {
     "@id": `${SITE_URL}/#organization`,
   },
   inLanguage: siteConfig.language,
-  potentialAction: {
-    "@type": "SearchAction",
-    target: {
-      "@type": "EntryPoint",
-      urlTemplate: `${SITE_URL}/workers?search={search_term_string}`,
-    },
-    "query-input": "required name=search_term_string",
-  },
 };
 
 const donateActionJsonLdJsonLd = {
