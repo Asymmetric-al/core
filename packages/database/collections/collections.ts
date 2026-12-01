@@ -6,7 +6,6 @@ export {
   donorsCollection,
   postsCollection,
   postCommentsCollection,
-  donationsCollection,
   fundsCollection,
   followsCollection,
 } from "./client-db";

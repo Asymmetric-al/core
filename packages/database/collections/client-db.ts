@@ -14,7 +14,6 @@ export {
   profilesCollection,
 } from "./tables/people";
 export {
-  donationsCollection,
   donorActivitiesCollection,
   donorPledgesCollection,
   fundsCollection,

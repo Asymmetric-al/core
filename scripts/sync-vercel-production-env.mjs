@@ -88,33 +88,9 @@ const commonProviderEnv = [
 ];
 
 const projectSpecificProviderEnv = {
-  admin: [
-    {
-      vercelKey: "STRIPE_WEBHOOK_SECRET",
-      inputKey: "ADMIN_STRIPE_WEBHOOK_SECRET",
-      reason: "must start with whsec_",
-      sensitive: true,
-      validate: hasPrefix("whsec_"),
-    },
-  ],
-  donor: [
-    {
-      vercelKey: "STRIPE_WEBHOOK_SECRET",
-      inputKey: "DONOR_STRIPE_WEBHOOK_SECRET",
-      reason: "must start with whsec_",
-      sensitive: true,
-      validate: hasPrefix("whsec_"),
-    },
-  ],
-  missionary: [
-    {
-      vercelKey: "STRIPE_WEBHOOK_SECRET",
-      inputKey: "MISSIONARY_STRIPE_WEBHOOK_SECRET",
-      reason: "must start with whsec_",
-      sensitive: true,
-      validate: hasPrefix("whsec_"),
-    },
-  ],
+  admin: [],
+  donor: [],
+  missionary: [],
 };
 
 export function providerRequirementsForProject(projectKey) {

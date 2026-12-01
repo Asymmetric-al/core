@@ -134,12 +134,6 @@ export const env = createEnv({
       (value) => !value || value.startsWith("sk_"),
       "STRIPE_SECRET_KEY must start with sk_",
     ),
-    STRIPE_WEBHOOK_SECRET: requireInProtectedDeployments(
-      "STRIPE_WEBHOOK_SECRET",
-    ).refine(
-      (value) => !value || value.startsWith("whsec_"),
-      "STRIPE_WEBHOOK_SECRET must start with whsec_",
-    ),
     STRIPE_CONNECT_WEBHOOK_SECRET: z
       .string()
       .optional()
@@ -354,7 +348,6 @@ export const env = createEnv({
     DEMO_ONLY_LOGIN: process.env.DEMO_ONLY_LOGIN,
     CRON_SECRET: process.env.CRON_SECRET,
     STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
-    STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
     STRIPE_CONNECT_WEBHOOK_SECRET: process.env.STRIPE_CONNECT_WEBHOOK_SECRET,
     STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET:
       process.env.STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET,
