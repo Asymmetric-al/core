@@ -1,0 +1,1287 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  STAFF_ROLES,
+  fixtureIds,
+  fixtureSql,
+  lit,
+  who,
+  type Ids,
+  type Who,
+} from "./harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+const uuidArray = (values: string[]) =>
+  values.length === 0
+    ? "'{}'::uuid[]"
+    : `array[${values.map((v) => `'${v}'::uuid`).join(",")}]`;
+
+function requestPublishSql(params: {
+  tenant: string;
+  site: string;
+  pageDoc?: string | null;
+  pageVersion?: string | null;
+  pageSlug?: string | null;
+  subjectKind?: string | null;
+  missionary?: string | null;
+  fund?: string | null;
+  refWorkers?: string[];
+  refFunds?: string[];
+  navDoc?: string | null;
+  navUpdatedAt?: string | null;
+  reach?: string | null;
+  locale?: string | null;
+}) {
+  return `select public.request_site_publish(
+    ${lit(params.tenant)}::uuid,
+    ${lit(params.site)}::uuid,
+    ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
+    ${params.pageVersion ? `${lit(params.pageVersion)}::uuid` : "null::uuid"},
+    ${lit(params.pageSlug ?? null)},
+    ${lit(params.subjectKind ?? null)},
+    ${params.missionary ? `${lit(params.missionary)}::uuid` : "null::uuid"},
+    ${params.fund ? `${lit(params.fund)}::uuid` : "null::uuid"},
+    ${uuidArray(params.refWorkers ?? [])},
+    ${uuidArray(params.refFunds ?? [])},
+    ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
+    ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
+    ${lit(params.reach ?? null)},
+    ${lit(params.locale ?? "en")}
+  ) as res`;
+}
+
+function fulfilPublishSql(params: {
+  intentId: string;
+  pageDoc?: string | null;
+  pageVersion?: string | null;
+  pageSlug?: string | null;
+  pageBody?: Record<string, unknown> | null;
+  mediaIds?: string[];
+  refWorkers?: string[];
+  refFunds?: string[];
+  navDoc?: string | null;
+  navUpdatedAt?: string | null;
+  navBody?: Record<string, unknown> | null;
+  digest: string;
+}) {
+  return `select public.fulfil_site_publish(
+    ${lit(params.intentId)}::uuid,
+    ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
+    ${params.pageVersion ? `${lit(params.pageVersion)}::uuid` : "null::uuid"},
+    ${lit(params.pageSlug ?? null)},
+    ${params.pageBody ? `${lit(JSON.stringify(params.pageBody))}::jsonb` : "null::jsonb"},
+    ${uuidArray(params.mediaIds ?? [])},
+    ${uuidArray(params.refWorkers ?? [])},
+    ${uuidArray(params.refFunds ?? [])},
+    ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
+    ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
+    ${params.navBody ? `${lit(JSON.stringify(params.navBody))}::jsonb` : "null::jsonb"},
+    ${lit(params.digest)}
+  ) as res`;
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2680 WP7 pull request 3: publish, reach defaults, safety withdrawal, live-use media delete, containment and starter projections (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const id: Ids = fixtureIds();
+    const siteA = randomUUID();
+    const siteAInactive = randomUUID();
+    const siteB = randomUUID();
+    const fundStandard = randomUUID();
+    const fundWorker = randomUUID();
+    const fundDnpWorker = randomUUID();
+    const fundRestrictedWorker = randomUUID();
+    const fundSystem = randomUUID();
+    const fundB = randomUUID();
+    const partyUnreviewed = randomUUID();
+    const workerUnreviewed = randomUUID();
+    const partyDnp = randomUUID();
+    const workerDnp = randomUUID();
+    const partyRestricted = randomUUID();
+    const workerRestricted = randomUUID();
+    const assetA1 = randomUUID();
+    const assetA2 = randomUUID();
+    const assetContain = randomUUID();
+    const assetB = randomUUID();
+    const assetMinistry = randomUUID();
+
+    const admin = who(id, "US", "mS", "TA");
+    const dev = who(id, "UST", "mST", "TA");
+    const finance = who(id, "U_finance", "m_finance", "TA");
+    const missionaryA = who(id, "UM", "mM", "TA");
+    const donorA = who(id, "UDA", "mDA", "TA");
+
+    type CallOutcome = {
+      ok: boolean;
+      code: string | null;
+      message: string;
+      row: Record<string, unknown> | undefined;
+      rows: Record<string, unknown>[];
+    };
+
+    const runAs = async (person: Who, sql: string): Promise<CallOutcome> => {
+      await db.query("begin; set local role authenticated;");
+      try {
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              sub: id[person.sub as keyof Ids],
+              role: "authenticated",
+            }),
+            JSON.stringify(person.headers),
+          ],
+        );
+        const res = await db.query(sql);
+        await db.query("commit");
+        return {
+          ok: true,
+          code: null,
+          message: "",
+          row: res.rows[0] as Record<string, unknown> | undefined,
+          rows: res.rows as Record<string, unknown>[],
+        };
+      } catch (error) {
+        await db.query("rollback").catch(() => undefined);
+        const err = error as { code?: string; message?: string };
+        return {
+          ok: false,
+          code: err.code ?? null,
+          message: err.message ?? String(error),
+          row: undefined,
+          rows: [],
+        };
+      }
+    };
+
+    const runService = async (sql: string): Promise<CallOutcome> => {
+      await db.query("begin; set local role service_role;");
+      try {
+        const res = await db.query(sql);
+        await db.query("commit");
+        return {
+          ok: true,
+          code: null,
+          message: "",
+          row: res.rows[0] as Record<string, unknown> | undefined,
+          rows: res.rows as Record<string, unknown>[],
+        };
+      } catch (error) {
+        await db.query("rollback").catch(() => undefined);
+        const err = error as { code?: string; message?: string };
+        return {
+          ok: false,
+          code: err.code ?? null,
+          message: err.message ?? String(error),
+          row: undefined,
+          rows: [],
+        };
+      }
+    };
+
+    const rows = async <T extends Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ) => (await db.query<T>(sql, params)).rows;
+
+    const scalar = async <T>(sql: string, params: unknown[] = []) =>
+      (await db.query(sql, params)).rows[0] as Record<string, T> | undefined;
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("begin");
+      await db.query(fixtureSql(id));
+      await db.query(
+        `update public.parties
+            set security_level = 'standard',
+                security_level_source = 'manual'
+          where id in ($1, $2)`,
+        [id.pMA, id.pM2],
+      );
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish) values
+           ($1, $4, 'Unreviewed Worker', null, 'standard', 'unreviewed_default', false),
+           ($2, $4, 'Do Not Publish Worker', 'Hidden Alias', 'standard', 'manual', true),
+           ($3, $4, 'Restricted Legal Name', 'Cedar Hope', 'restricted', 'manual', false)`,
+        [partyUnreviewed, partyDnp, partyRestricted, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
+           ($1, $4, $5, null, $4),
+           ($2, $4, $6, null, $4),
+           ($3, $4, $7, null, $4)`,
+        [
+          workerUnreviewed,
+          workerDnp,
+          workerRestricted,
+          id.TA,
+          partyUnreviewed,
+          partyDnp,
+          partyRestricted,
+        ],
+      );
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status) values
+           ($1, $4, 'Primary Site', true, 'active'),
+           ($2, $4, 'Inactive Site', false, 'inactive'),
+           ($3, $5, 'Other Org Site', true, 'active')`,
+        [siteA, siteAInactive, siteB, id.TA, id.TB],
+      );
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose) values
+           ($1, $7, $7, 'Clean Water', 'Clean water wells', true, null, null),
+           ($2, $7, $7, 'Standard Worker Fund', 'Support standard worker', true, $9, null),
+           ($3, $7, $7, 'DNP Worker Fund', 'Secret description', true, $10, null),
+           ($4, $7, $7, 'Restricted Worker Legal Fund', 'Secret location details', true, $11, null),
+           ($5, $7, $7, 'Fee Cover', 'Internal', true, null, 'fee_cover'),
+           ($6, $8, $8, 'Foreign Fund', 'Foreign', true, null, null)`,
+        [
+          fundStandard,
+          fundWorker,
+          fundDnpWorker,
+          fundRestrictedWorker,
+          fundSystem,
+          fundB,
+          id.TA,
+          id.TB,
+          id.mA,
+          workerDnp,
+          workerRestricted,
+        ],
+      );
+      await db.query(
+        `insert into public.media_assets (
+           id, tenant_id, status, declared_byte_size, declared_mime_type,
+           mime_type, content_hash, master_key, byte_size, width, height, created_by
+         ) values
+           ($1, $6, 'ready', 1024, 'image/webp', 'image/webp', $10, 'k1', 1024, 800, 600, $8),
+           ($2, $6, 'ready', 1024, 'image/webp', 'image/webp', $11, 'k2', 1024, 800, 600, $8),
+           ($3, $6, 'ready', 1024, 'image/webp', 'image/webp', $12, 'k3', 1024, 800, 600, $8),
+           ($4, $7, 'ready', 1024, 'image/webp', 'image/webp', $13, 'k4', 1024, 800, 600, $8),
+           ($5, $6, 'ready', 1024, 'image/webp', 'image/webp', $14, 'k5', 1024, 800, 600, $9)`,
+        [
+          assetA1,
+          assetA2,
+          assetContain,
+          assetB,
+          assetMinistry,
+          id.TA,
+          id.TB,
+          id.UST,
+          id.UM,
+          sha256("h1"),
+          sha256("h2"),
+          sha256("h3"),
+          sha256("h4"),
+          sha256("h5"),
+        ],
+      );
+      await db.query(
+        `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
+         values ($1, $2, $3, $4)`,
+        [id.TA, assetMinistry, id.mA, id.UM],
+      );
+      await db.query("commit");
+    }, 60_000);
+
+    afterAll(async () => {
+      try {
+        await db.query("rollback").catch(() => undefined);
+        const tenants = [id.TA, id.TB];
+        for (const sql of [
+          "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+          "delete from public.media_uses where tenant_id = any($1::uuid[])",
+          "delete from public.site_release_heads where tenant_id = any($1::uuid[])",
+          "delete from public.site_releases where tenant_id = any($1::uuid[])",
+          "delete from public.publish_intents where tenant_id = any($1::uuid[])",
+          "delete from public.publication_reach_defaults where tenant_id = any($1::uuid[])",
+          "delete from public.ministry_media_uploads where tenant_id = any($1::uuid[])",
+          "delete from public.media_assets where tenant_id = any($1::uuid[])",
+          "delete from public.funds where tenant_id = any($1::uuid[])",
+          "delete from public.sites where tenant_id = any($1::uuid[])",
+          "delete from public.follows where tenant_id = any($1::uuid[])",
+          "delete from public.account_links where tenant_id = any($1::uuid[])",
+          "delete from public.donors where tenant_id = any($1::uuid[])",
+          "delete from public.missionaries where tenant_id = any($1::uuid[])",
+          "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+          "delete from public.parties where tenant_id = any($1::uuid[])",
+          "delete from authz.memberships where tenant_id = any($1::uuid[])",
+          "delete from public.legal_entities where tenant_id = any($1::uuid[])",
+          "delete from public.tenants where id = any($1::uuid[])",
+        ]) {
+          await db.query(sql, [tenants]).catch(() => undefined);
+        }
+      } finally {
+        await db.end().catch(() => undefined);
+      }
+    });
+
+    it("publishes an editor's own draft into 1 release, 1 live head, and 1 audit row naming actor and assignment, and refuses non-publish roles and direct signed-in fulfil", async () => {
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+
+      for (const role of STAFF_ROLES.filter((r) => r !== "development")) {
+        const otherStaff = who(id, `U_${role}`, `m_${role}`, "TA");
+        const refused = await runAs(
+          otherStaff,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc,
+            pageVersion: pageVer,
+            pageSlug: "our-story",
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(refused.ok, role).toBe(false);
+        expect(refused.code, role).toBe("42501");
+      }
+      for (const nonStaff of [missionaryA, donorA]) {
+        const refused = await runAs(
+          nonStaff,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc,
+            pageVersion: pageVer,
+            pageSlug: "our-story",
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(refused.ok).toBe(false);
+        expect(refused.code).toBe("42501");
+      }
+
+      const reqRes = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqRes.ok, reqRes.message).toBe(true);
+      const intentId = (reqRes.row?.res as { intent_id: string }).intent_id;
+      const digest = sha256(`page:${pageDoc}:${pageVer}`);
+
+      const directFulfil = await runAs(
+        dev,
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          pageBody: { title: "Our Story", blocks: [] },
+          digest,
+        }),
+      );
+      expect(directFulfil.ok).toBe(false);
+      expect(directFulfil.code).toBe("42501");
+
+      const fulfilled = await runService(
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          pageBody: { title: "Our Story", blocks: [] },
+          digest,
+        }),
+      );
+      expect(fulfilled.ok, fulfilled.message).toBe(true);
+      const out = fulfilled.row?.res as {
+        page_release_id: string;
+        already_fulfilled: boolean;
+        path: string;
+      };
+      expect(out.already_fulfilled).toBe(false);
+      expect(out.path).toBe("/our-story");
+
+      const releases = await rows(
+        "select id, doc_version_id, path, reach, published_by, published_by_assignment_id from public.site_releases where tenant_id = $1 and intent_id = $2",
+        [id.TA, intentId],
+      );
+      expect(releases).toHaveLength(1);
+      expect(releases[0]).toMatchObject({
+        id: out.page_release_id,
+        doc_version_id: pageVer,
+        path: "/our-story",
+        reach: "listed",
+        published_by: id.UST,
+        published_by_assignment_id: id.mST,
+      });
+
+      const heads = await rows(
+        "select status, release_id, head_revision, path from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_id = $3",
+        [id.TA, siteA, pageDoc],
+      );
+      expect(heads).toHaveLength(1);
+      expect(heads[0]).toMatchObject({
+        status: "live",
+        release_id: out.page_release_id,
+        path: "/our-story",
+      });
+      expect(Number(heads[0]!.head_revision)).toBe(1);
+
+      const audits = await rows(
+        "select user_id, action, details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
+        [id.TA, intentId],
+      );
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.user_id).toBe(id.UST);
+      expect(
+        (audits[0]!.details as Record<string, unknown>).assignment_id,
+      ).toBe(id.mST);
+
+      const retrySame = await runService(
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          pageBody: { title: "Our Story", blocks: [] },
+          digest,
+        }),
+      );
+      expect(retrySame.ok, retrySame.message).toBe(true);
+      expect(
+        (
+          retrySame.row?.res as {
+            already_fulfilled: boolean;
+            page_release_id: string;
+          }
+        ).already_fulfilled,
+      ).toBe(true);
+      expect(
+        (retrySame.row?.res as { page_release_id: string }).page_release_id,
+      ).toBe(out.page_release_id);
+
+      const retryOther = await runService(
+        fulfilPublishSql({
+          intentId,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "our-story",
+          pageBody: { title: "Tampered", blocks: [] },
+          digest: sha256("other-digest"),
+        }),
+      );
+      expect(retryOther.ok).toBe(false);
+      expect(retryOther.code).toBe("22023");
+
+      const expiredReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: randomUUID(),
+          pageSlug: "our-story",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(expiredReq.ok).toBe(true);
+      const expiredId = (expiredReq.row?.res as { intent_id: string })
+        .intent_id;
+      await db.query(
+        "update public.publish_intents set expires_at = now() - interval '1 minute' where id = $1",
+        [expiredId],
+      );
+      const expiredFulfil = await runService(
+        fulfilPublishSql({
+          intentId: expiredId,
+          pageDoc,
+          pageVersion: (await scalar<string>(
+            "select page_version_id from public.publish_intents where id = $1",
+            [expiredId],
+          ))!.page_version_id,
+          pageSlug: "our-story",
+          pageBody: { title: "Expired", blocks: [] },
+          digest: sha256("expired"),
+        }),
+      );
+      expect(expiredFulfil.ok).toBe(false);
+      expect(expiredFulfil.code).toBe("22023");
+    });
+
+    it("publishes an atomic page + navigation set in 1 tx and refuses moved navigation updatedAt or foreign references", async () => {
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+      const navDoc = randomUUID();
+      const navTs = "2026-12-01T00:00:00.000Z";
+      const movedNavTs = "2026-12-01T00:05:00.000Z";
+
+      const reqMoved = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "atomic-moved",
+          subjectKind: "standard",
+          navDoc,
+          navUpdatedAt: navTs,
+          reach: "listed",
+        }),
+      );
+      expect(reqMoved.ok, reqMoved.message).toBe(true);
+      const movedIntent = (reqMoved.row?.res as { intent_id: string })
+        .intent_id;
+      const movedFulfil = await runService(
+        fulfilPublishSql({
+          intentId: movedIntent,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "atomic-moved",
+          pageBody: { title: "Atomic", blocks: [] },
+          navDoc,
+          navUpdatedAt: movedNavTs,
+          navBody: { items: [] },
+          digest: sha256("atomic-moved"),
+        }),
+      );
+      expect(movedFulfil.ok).toBe(false);
+      expect(movedFulfil.code).toBe("22023");
+      expect(
+        await rows("select id from public.site_releases where intent_id = $1", [
+          movedIntent,
+        ]),
+      ).toHaveLength(0);
+
+      const okFulfil = await runService(
+        fulfilPublishSql({
+          intentId: movedIntent,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "atomic-moved",
+          pageBody: { title: "Atomic", blocks: [] },
+          navDoc,
+          navUpdatedAt: navTs,
+          navBody: { items: [{ label: "Home", href: "/" }] },
+          digest: sha256("atomic-ok"),
+        }),
+      );
+      expect(okFulfil.ok, okFulfil.message).toBe(true);
+      const pairReleases = await rows(
+        "select doc_kind, doc_version_id, doc_updated_at, reach from public.site_releases where intent_id = $1 order by doc_kind",
+        [movedIntent],
+      );
+      expect(pairReleases).toHaveLength(2);
+      expect(pairReleases[0]).toMatchObject({
+        doc_kind: "navigation",
+        doc_version_id: null,
+        reach: "listed",
+      });
+      expect(pairReleases[1]).toMatchObject({
+        doc_kind: "page",
+        doc_version_id: pageVer,
+        reach: "listed",
+      });
+
+      const foreignSite = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteB,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "foreign-site",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(foreignSite.ok).toBe(false);
+      expect(foreignSite.code).toBe("42501");
+
+      const foreignWorker = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "foreign-worker",
+          subjectKind: "missionary",
+          missionary: id.mBO,
+          reach: "listed",
+        }),
+      );
+      expect(foreignWorker.ok).toBe(false);
+      expect(foreignWorker.code).toBe("42501");
+
+      const foreignFund = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "foreign-fund",
+          subjectKind: "project",
+          fund: fundB,
+          reach: "listed",
+        }),
+      );
+      expect(foreignFund.ok).toBe(false);
+      expect(foreignFund.code).toBe("42501");
+
+      const assetIntent = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "foreign-asset",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(assetIntent.ok).toBe(true);
+      const assetIntentId = (assetIntent.row?.res as { intent_id: string })
+        .intent_id;
+      const assetRow = (await scalar<string>(
+        "select page_doc_id, page_version_id from public.publish_intents where id = $1",
+        [assetIntentId],
+      ))!;
+      const foreignAssetFulfil = await runService(
+        fulfilPublishSql({
+          intentId: assetIntentId,
+          pageDoc: assetRow.page_doc_id!,
+          pageVersion: assetRow.page_version_id!,
+          pageSlug: "foreign-asset",
+          pageBody: { title: "Bad asset", blocks: [] },
+          mediaIds: [assetB],
+          digest: sha256("foreign-asset"),
+        }),
+      );
+      expect(foreignAssetFulfil.ok).toBe(false);
+      expect(foreignAssetFulfil.code).toBe("42501");
+    });
+
+    it("normalizes bare home to /, updates changed paths without redirects, and refuses altered or reserved slugs", async () => {
+      const homeDoc = randomUUID();
+      const homeVer = randomUUID();
+      const homeReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: homeDoc,
+          pageVersion: homeVer,
+          pageSlug: "home",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(homeReq.ok, homeReq.message).toBe(true);
+      expect((homeReq.row?.res as { page_path: string }).page_path).toBe("/");
+      const homeFulfil = await runService(
+        fulfilPublishSql({
+          intentId: (homeReq.row?.res as { intent_id: string }).intent_id,
+          pageDoc: homeDoc,
+          pageVersion: homeVer,
+          pageSlug: "home",
+          pageBody: { title: "Home", blocks: [] },
+          digest: sha256("home-v1"),
+        }),
+      );
+      expect(homeFulfil.ok, homeFulfil.message).toBe(true);
+      expect((homeFulfil.row?.res as { path: string }).path).toBe("/");
+
+      const movedVer = randomUUID();
+      const movedReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: homeDoc,
+          pageVersion: movedVer,
+          pageSlug: "welcome",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(movedReq.ok).toBe(true);
+      const movedFulfil = await runService(
+        fulfilPublishSql({
+          intentId: (movedReq.row?.res as { intent_id: string }).intent_id,
+          pageDoc: homeDoc,
+          pageVersion: movedVer,
+          pageSlug: "welcome",
+          pageBody: { title: "Welcome", blocks: [] },
+          digest: sha256("welcome-v2"),
+        }),
+      );
+      expect(movedFulfil.ok, movedFulfil.message).toBe(true);
+      const head = await scalar<string>(
+        "select path, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, homeDoc],
+      );
+      expect(head).toEqual({ path: "/welcome", head_revision: "2" });
+
+      for (const badSlug of [
+        "lang",
+        "lang/en",
+        "give/monthly",
+        "help",
+        "help/about",
+        "admin",
+        "home/sub",
+        "About",
+        "about/",
+        "/about",
+        "../x",
+        "a.rsc",
+        "a%2fb",
+        "",
+      ]) {
+        const bad = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteA,
+            pageDoc: randomUUID(),
+            pageVersion: randomUUID(),
+            pageSlug: badSlug,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(bad.ok, `slug ${badSlug}`).toBe(false);
+        expect(bad.code, `slug ${badSlug}`).toBe("22023");
+      }
+
+      const alteredReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "good-slug",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(alteredReq.ok).toBe(true);
+      const alteredIntent = (alteredReq.row?.res as { intent_id: string })
+        .intent_id;
+      const alteredRow = (await scalar<string>(
+        "select page_doc_id, page_version_id from public.publish_intents where id = $1",
+        [alteredIntent],
+      ))!;
+      const alteredFulfil = await runService(
+        fulfilPublishSql({
+          intentId: alteredIntent,
+          pageDoc: alteredRow.page_doc_id!,
+          pageVersion: alteredRow.page_version_id!,
+          pageSlug: "different-slug",
+          pageBody: { title: "Altered", blocks: [] },
+          digest: sha256("altered"),
+        }),
+      );
+      expect(alteredFulfil.ok).toBe(false);
+      expect(alteredFulfil.code).toBe("22023");
+    });
+
+    it("enforces worker safety, reach default governance, and do_not_publish across subjects and funds", async () => {
+      const noReachNoDefault = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "no-default",
+          subjectKind: "standard",
+          reach: null,
+        }),
+      );
+      expect(noReachNoDefault.ok).toBe(false);
+      expect(noReachNoDefault.code).toBe("22023");
+
+      const devSetDefault = await runAs(
+        dev,
+        `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', 'Safety default')`,
+      );
+      expect(devSetDefault.ok).toBe(false);
+      expect(devSetDefault.code).toBe("42501");
+
+      const blankReasonDefault = await runAs(
+        admin,
+        `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', '   \u200B  ')`,
+      );
+      expect(blankReasonDefault.ok).toBe(false);
+      expect(blankReasonDefault.code).toBe("22023");
+
+      const adminSetDefault = await runAs(
+        admin,
+        `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', 'Default to link only for new pages')`,
+      );
+      expect(adminSetDefault.ok, adminSetDefault.message).toBe(true);
+
+      const defaultedReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "uses-default",
+          subjectKind: "standard",
+          reach: null,
+        }),
+      );
+      expect(defaultedReq.ok, defaultedReq.message).toBe(true);
+      expect(
+        (defaultedReq.row?.res as { resolved_reach: string }).resolved_reach,
+      ).toBe("link_only");
+
+      const unreviewedRefused = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "unreviewed-worker",
+          subjectKind: "missionary",
+          missionary: workerUnreviewed,
+          reach: "listed",
+        }),
+      );
+      expect(unreviewedRefused.ok).toBe(false);
+      expect(unreviewedRefused.code).toBe("42501");
+
+      const confirmed = await runAs(
+        admin,
+        `select public.confirm_worker_security_level(${lit(id.TA)}, ${lit(partyUnreviewed)}, 'standard', 'unreviewed_default', 'Confirmed standard')`,
+      );
+      expect(confirmed.ok, confirmed.message).toBe(true);
+
+      const afterConfirm = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "confirmed-worker",
+          subjectKind: "missionary",
+          missionary: workerUnreviewed,
+          reach: "listed",
+        }),
+      );
+      expect(afterConfirm.ok, afterConfirm.message).toBe(true);
+
+      const restrictedListed = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "restricted-listed",
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "listed",
+        }),
+      );
+      expect(restrictedListed.ok).toBe(false);
+      expect(restrictedListed.code).toBe("42501");
+
+      const restrictedLinkOnly = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "restricted-link",
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "link_only",
+        }),
+      );
+      expect(restrictedLinkOnly.ok, restrictedLinkOnly.message).toBe(true);
+
+      const dnpFundRefused = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: "dnp-fund",
+          subjectKind: "project",
+          fund: fundDnpWorker,
+          reach: "link_only",
+        }),
+      );
+      expect(dnpFundRefused.ok).toBe(false);
+      expect(dnpFundRefused.code).toBe("42501");
+    });
+
+    it("withdraws live heads on manual withdraw and on worker restriction without writing media_uses, while standard/sensitive/alias edits and status flips withdraw nothing", async () => {
+      const workerPageDoc = randomUUID();
+      const workerPageVer = randomUUID();
+      const req1 = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: workerPageDoc,
+          pageVersion: workerPageVer,
+          pageSlug: "worker-live",
+          subjectKind: "missionary",
+          missionary: id.mA,
+          reach: "listed",
+        }),
+      );
+      expect(req1.ok, req1.message).toBe(true);
+      const ful1 = await runService(
+        fulfilPublishSql({
+          intentId: (req1.row?.res as { intent_id: string }).intent_id,
+          pageDoc: workerPageDoc,
+          pageVersion: workerPageVer,
+          pageSlug: "worker-live",
+          pageBody: { title: "Worker", blocks: [] },
+          mediaIds: [assetA1],
+          digest: sha256("worker-live-1"),
+        }),
+      );
+      expect(ful1.ok, ful1.message).toBe(true);
+
+      const restrictedPageDoc = randomUUID();
+      const restrictedPageVer = randomUUID();
+      const reqR = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc: restrictedPageDoc,
+          pageVersion: restrictedPageVer,
+          pageSlug: "restricted-alias-test",
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "link_only",
+        }),
+      );
+      expect(reqR.ok, reqR.message).toBe(true);
+      const fulR = await runService(
+        fulfilPublishSql({
+          intentId: (reqR.row?.res as { intent_id: string }).intent_id,
+          pageDoc: restrictedPageDoc,
+          pageVersion: restrictedPageVer,
+          pageSlug: "restricted-alias-test",
+          pageBody: { title: "Cedar", blocks: [] },
+          digest: sha256("restricted-alias-test"),
+        }),
+      );
+      expect(fulR.ok, fulR.message).toBe(true);
+
+      const usesBefore = Number(
+        (await scalar<string>(
+          "select count(*)::text c from public.media_uses where tenant_id = $1",
+          [id.TA],
+        ))!.c,
+      );
+
+      const toSensitive = await runAs(
+        admin,
+        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pMA)}, 'sensitive', null, null, 'Raised to sensitive')`,
+      );
+      expect(toSensitive.ok, toSensitive.message).toBe(true);
+
+      const aliasOnly = await runAs(
+        admin,
+        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(partyRestricted)}, null, 'Cedar Updated', null, 'Alias spelling update')`,
+      );
+      expect(aliasOnly.ok, aliasOnly.message).toBe(true);
+
+      await db.query(
+        "update public.funds set is_active = false where id = $1",
+        [fundWorker],
+      );
+      await db.query(
+        "update public.sites set status = 'inactive' where id = $1",
+        [siteA],
+      );
+      await db.query(
+        "update public.tenants set status = 'suspended' where id = $1",
+        [id.TA],
+      );
+
+      const stillLive = await rows(
+        "select doc_id, status from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3) order by doc_id",
+        [id.TA, workerPageDoc, restrictedPageDoc],
+      );
+      expect(stillLive.every((r) => r.status === "live")).toBe(true);
+
+      await db.query(
+        "update public.tenants set status = 'active' where id = $1",
+        [id.TA],
+      );
+      await db.query(
+        "update public.sites set status = 'active' where id = $1",
+        [siteA],
+      );
+      await db.query("update public.funds set is_active = true where id = $1", [
+        fundWorker,
+      ]);
+
+      const toRestricted = await runAs(
+        admin,
+        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pMA)}, 'restricted', 'Oak', null, 'Security incident')`,
+      );
+      expect(toRestricted.ok, toRestricted.message).toBe(true);
+
+      const afterRestrict = await scalar<string>(
+        "select status, release_id::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, workerPageDoc],
+      );
+      expect(afterRestrict).toEqual({ status: "withdrawn", release_id: null });
+
+      const usesAfterRestrict = Number(
+        (await scalar<string>(
+          "select count(*)::text c from public.media_uses where tenant_id = $1",
+          [id.TA],
+        ))!.c,
+      );
+      expect(usesAfterRestrict).toBe(usesBefore);
+
+      const noCapWithdraw = await runAs(
+        finance,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap')`,
+      );
+      expect(noCapWithdraw.ok).toBe(false);
+      expect(noCapWithdraw.code).toBe("42501");
+
+      const blankWithdraw = await runAs(
+        dev,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ')`,
+      );
+      expect(blankWithdraw.ok).toBe(false);
+      expect(blankWithdraw.code).toBe("22023");
+
+      const okWithdraw = await runAs(
+        dev,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily')`,
+      );
+      expect(okWithdraw.ok, okWithdraw.message).toBe(true);
+      const afterWithdraw = await scalar<string>(
+        "select status, release_id::text, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, restrictedPageDoc],
+      );
+      expect(afterWithdraw).toEqual({
+        status: "withdrawn",
+        release_id: null,
+        head_revision: "2",
+      });
+    });
+
+    it("refuses deleting a media asset in live release use, allows it after republish without it, and fails closed on containment while keeping live pages up", async () => {
+      const pageDoc = randomUUID();
+      const v1 = randomUUID();
+      const v2 = randomUUID();
+
+      const req1 = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: v1,
+          pageSlug: "media-live-page",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(req1.ok, req1.message).toBe(true);
+      const ful1 = await runService(
+        fulfilPublishSql({
+          intentId: (req1.row?.res as { intent_id: string }).intent_id,
+          pageDoc,
+          pageVersion: v1,
+          pageSlug: "media-live-page",
+          pageBody: { title: "With Media", blocks: [] },
+          mediaIds: [assetA2, assetContain],
+          digest: sha256("media-v1"),
+        }),
+      );
+      expect(ful1.ok, ful1.message).toBe(true);
+
+      const deleteInUse = await runAs(
+        dev,
+        `select public.delete_media_asset(${lit(id.TA)}, ${lit(assetA2)})`,
+      );
+      expect(deleteInUse.ok).toBe(false);
+      expect(deleteInUse.code).toBe("55006");
+
+      const containNoCap = await runAs(
+        finance,
+        `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, 'Incident')`,
+      );
+      expect(containNoCap.ok).toBe(false);
+      expect(containNoCap.code).toBe("42501");
+
+      const containBlank = await runAs(
+        dev,
+        `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, '   ')`,
+      );
+      expect(containBlank.ok).toBe(false);
+      expect(containBlank.code).toBe("22023");
+
+      const containOk = await runAs(
+        dev,
+        `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, 'Wrong face in background')`,
+      );
+      expect(containOk.ok, containOk.message).toBe(true);
+
+      const assetState = await scalar<string>(
+        "select status from public.media_assets where id = $1",
+        [assetContain],
+      );
+      expect(assetState?.status).toBe("contained");
+
+      const mediaColCount = Number(
+        (await scalar<string>(
+          "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
+        ))!.c,
+      );
+      expect(mediaColCount).toBe(17);
+
+      const staffReadContained = await runAs(
+        dev,
+        `select * from public.resolve_staff_media_access(${lit(assetContain)}::uuid)`,
+      );
+      expect(staffReadContained.ok).toBe(true);
+      expect(staffReadContained.row).toBeUndefined();
+
+      const signedInReadContained = await runAs(
+        dev,
+        `select * from public.resolve_signed_in_media_access(${lit(id.TA)}::uuid, ${lit(assetContain)}::uuid)`,
+      );
+      expect(signedInReadContained.ok).toBe(true);
+      expect(signedInReadContained.row).toBeUndefined();
+
+      const pageStillLive = await scalar<string>(
+        "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, pageDoc],
+      );
+      expect(pageStillLive?.status).toBe("live");
+
+      const req2 = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: v2,
+          pageSlug: "media-live-page",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(req2.ok, req2.message).toBe(true);
+      const ful2 = await runService(
+        fulfilPublishSql({
+          intentId: (req2.row?.res as { intent_id: string }).intent_id,
+          pageDoc,
+          pageVersion: v2,
+          pageSlug: "media-live-page",
+          pageBody: { title: "Without Media", blocks: [] },
+          mediaIds: [],
+          digest: sha256("media-v2"),
+        }),
+      );
+      expect(ful2.ok, ful2.message).toBe(true);
+
+      const deleteAfterRepublish = await runAs(
+        dev,
+        `select public.delete_media_asset(${lit(id.TA)}, ${lit(assetA2)})`,
+      );
+      expect(deleteAfterRepublish.ok, deleteAfterRepublish.message).toBe(true);
+    });
+
+    it("projects missionary and fund starter subjects using worker_published_name, refusing do_not_publish and masking restricted funds", async () => {
+      const restrictedMissionary = await runAs(
+        dev,
+        `select * from public.web_studio_missionary_subject(${lit(id.TA)}, ${lit(workerRestricted)})`,
+      );
+      expect(restrictedMissionary.ok, restrictedMissionary.message).toBe(true);
+      expect(restrictedMissionary.row).toMatchObject({
+        id: workerRestricted,
+        public_name: "Cedar Updated",
+        security_level: "restricted",
+      });
+
+      const dnpMissionary = await runAs(
+        dev,
+        `select * from public.web_studio_missionary_subject(${lit(id.TA)}, ${lit(workerDnp)})`,
+      );
+      expect(dnpMissionary.ok).toBe(true);
+      expect(dnpMissionary.row).toBeUndefined();
+
+      const restrictedFund = await runAs(
+        dev,
+        `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundRestrictedWorker)})`,
+      );
+      expect(restrictedFund.ok, restrictedFund.message).toBe(true);
+      expect(restrictedFund.row).toMatchObject({
+        id: fundRestrictedWorker,
+        public_name: "Cedar Updated",
+        public_description: null,
+        worker_security_level: "restricted",
+      });
+
+      const dnpFund = await runAs(
+        dev,
+        `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundDnpWorker)})`,
+      );
+      expect(dnpFund.ok).toBe(true);
+      expect(dnpFund.row).toBeUndefined();
+
+      const sysFund = await runAs(
+        dev,
+        `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundSystem)})`,
+      );
+      expect(sysFund.ok).toBe(true);
+      expect(sysFund.row).toBeUndefined();
+
+      const stdFund = await runAs(
+        dev,
+        `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundStandard)})`,
+      );
+      expect(stdFund.ok, stdFund.message).toBe(true);
+      expect(stdFund.row).toMatchObject({
+        id: fundStandard,
+        public_name: "Clean Water",
+        public_description: "Clean water wells",
+      });
+    });
+  },
+);
