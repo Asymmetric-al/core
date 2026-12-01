@@ -150,6 +150,7 @@
     "./cms/media/contain": "./src/cms/media/contain.ts",
     "./cms/media/delete": "./src/cms/media/delete.ts",
     "./cms/publish/fulfil": "./src/cms/publish/fulfil.ts",
+    "./cms/publish/reads": "./src/cms/publish/reads.ts",
     "./media/route": "./src/media/route.ts",
     "./media/own-upload": "./src/media/own-upload.ts",
     "./storage/media-constants": "./src/storage/media-constants.ts",

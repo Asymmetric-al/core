@@ -1,5 +1,9 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+import {
+  readWebStudioReleaseHead,
+  type PublishReadClient,
+} from "@asym/api/cms/publish/reads";
 import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
@@ -486,138 +490,57 @@ export const webStudioHeadsEndpoint: Endpoint = {
     const siteId = siteIdRaw.toLowerCase();
     const session = await openSession(req);
 
-    const [headRes, defaultRes, navDocs, latestPageVersion] = await Promise.all(
-      [
-        session.client
-          .from("site_release_heads")
-          .select("id, status, path, release_id, head_revision, updated_at")
-          .eq("tenant_id", actor.tenantId)
-          .eq("site_id", siteId)
-          .eq("doc_kind", docKind)
-          .eq("doc_id", docId)
-          .eq("locale", locale)
-          .maybeSingle(),
-        session.client
-          .from("publication_reach_defaults")
-          .select("default_reach")
-          .eq("tenant_id", actor.tenantId)
-          .maybeSingle(),
-        docKind === "page"
-          ? actorFind(req, {
-              collection: "navigation",
-              where: { site: { equals: siteId } },
+    const [headRead, navDocs, latestPageVersion] = await Promise.all([
+      readWebStudioReleaseHead(session.client as unknown as PublishReadClient, {
+        tenantId: actor.tenantId,
+        siteId,
+        docKind,
+        docId,
+        locale,
+      }),
+      docKind === "page"
+        ? actorFind(req, {
+            collection: "navigation",
+            where: { site: { equals: siteId } },
+          })
+        : Promise.resolve([]),
+      docKind === "page" && typeof req.payload?.findVersions === "function"
+        ? req.payload
+            .findVersions({
+              collection: "pages",
+              depth: 0,
+              limit: 1,
+              overrideAccess: false,
+              pagination: false,
+              req,
+              sort: "-updatedAt",
+              user: req.user,
+              where: {
+                and: [
+                  { parent: { equals: docId } },
+                  { latest: { equals: true } },
+                  { "version.tenant": { equals: actor.tenantId } },
+                ],
+              },
             })
-          : Promise.resolve([]),
-        docKind === "page" && typeof req.payload?.findVersions === "function"
-          ? req.payload
-              .findVersions({
-                collection: "pages",
-                depth: 0,
-                limit: 1,
-                overrideAccess: false,
-                pagination: false,
-                req,
-                sort: "-updatedAt",
-                user: req.user,
-                where: {
-                  and: [
-                    { parent: { equals: docId } },
-                    { latest: { equals: true } },
-                    { "version.tenant": { equals: actor.tenantId } },
-                  ],
-                },
-              })
-              .then((result) =>
-                typeof result.docs[0]?.id === "string"
-                  ? result.docs[0].id.toLowerCase()
-                  : null,
-              )
-              .catch(() => null)
-          : Promise.resolve(null),
-      ],
-    );
+            .then((result) =>
+              typeof result.docs[0]?.id === "string"
+                ? result.docs[0].id.toLowerCase()
+                : null,
+            )
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
-    if (headRes.error || defaultRes.error) {
+    if (!headRead.ok) {
       return json({ error: "Could not read publication state." }, 503);
     }
 
-    const rawHead = headRes.data as {
-      id?: string;
-      status?: string;
-      path?: string | null;
-      release_id?: string | null;
-      head_revision?: number;
-      updated_at?: string;
-    } | null;
-
-    let releaseInfo: {
-      reach: "listed" | "link_only" | null;
-      sourceVersionId: string | null;
-      publishedAt: string | null;
-    } = { reach: null, sourceVersionId: null, publishedAt: null };
-
-    if (rawHead?.release_id) {
-      const relRes = await session.client
-        .from("site_releases")
-        .select("id, reach, doc_version_id, published_at")
-        .eq("tenant_id", actor.tenantId)
-        .eq("id", rawHead.release_id)
-        .maybeSingle();
-      if (relRes.error) {
-        return json({ error: "Could not read publication state." }, 503);
-      }
-      const rel = relRes.data as {
-        reach?: string;
-        doc_version_id?: string | null;
-        published_at?: string | null;
-      } | null;
-      if (rel) {
-        releaseInfo = {
-          reach:
-            rel.reach === "listed" || rel.reach === "link_only"
-              ? rel.reach
-              : null,
-          sourceVersionId:
-            typeof rel.doc_version_id === "string"
-              ? rel.doc_version_id.toLowerCase()
-              : null,
-          publishedAt:
-            typeof rel.published_at === "string" ? rel.published_at : null,
-        };
-      }
-    }
-
-    const rawDefault = defaultRes.data as { default_reach?: string } | null;
-    const orgDefaultReach =
-      rawDefault?.default_reach === "listed" ||
-      rawDefault?.default_reach === "link_only"
-        ? rawDefault.default_reach
-        : null;
-
     return json({
       canPublish: canPublishWebStudio(actor),
-      orgDefaultReach,
+      orgDefaultReach: headRead.value.orgDefaultReach,
       latestVersionId: latestPageVersion,
-      head:
-        rawHead && typeof rawHead.id === "string"
-          ? {
-              id: rawHead.id.toLowerCase(),
-              status: rawHead.status === "live" ? "live" : "withdrawn",
-              path: typeof rawHead.path === "string" ? rawHead.path : null,
-              releaseId:
-                typeof rawHead.release_id === "string"
-                  ? rawHead.release_id.toLowerCase()
-                  : null,
-              headRevision: Number(rawHead.head_revision ?? 0),
-              reach: releaseInfo.reach,
-              sourceVersionId: releaseInfo.sourceVersionId,
-              publishedAt: releaseInfo.publishedAt,
-              updatedAt:
-                typeof rawHead.updated_at === "string"
-                  ? rawHead.updated_at
-                  : null,
-            }
-          : null,
+      head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
         id: String(nav.id).toLowerCase(),
         label: typeof nav.label === "string" ? nav.label : "Navigation",

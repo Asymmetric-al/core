@@ -1,3 +1,7 @@
+import {
+  readHasLiveSiteHead,
+  type PublishReadClient,
+} from "@asym/api/cms/publish/reads";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import { createServerClient } from "@supabase/ssr";
 
@@ -194,14 +198,9 @@ export async function hasLiveSiteHead(
   docKind: "page" | "navigation",
   docId: string,
 ): Promise<"live" | "clear" | "unreadable"> {
-  const { data, error } = await session.client
-    .from("site_release_heads")
-    .select("id")
-    .eq("tenant_id", session.tenantId)
-    .eq("doc_kind", docKind)
-    .eq("doc_id", docId.toLowerCase())
-    .eq("status", "live")
-    .limit(1);
-  if (error) return "unreadable";
-  return Array.isArray(data) && data.length > 0 ? "live" : "clear";
+  return readHasLiveSiteHead(session.client as unknown as PublishReadClient, {
+    tenantId: session.tenantId,
+    docKind,
+    docId,
+  });
 }
