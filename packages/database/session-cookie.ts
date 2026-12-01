@@ -28,14 +28,14 @@ export interface SessionCookiePolicy {
   readonly signalName: string;
 }
 
-export interface SessionCookieAttributes {
+export type SessionCookieAttributes = {
   path: "/";
   sameSite: "lax";
   httpOnly: boolean;
   secure: boolean;
   maxAge?: number;
   expires?: Date;
-}
+};
 
 export interface SessionCookieWrite {
   name: string;
@@ -147,9 +147,12 @@ export function sessionCookiePolicyForRequest(
 }
 
 export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
-  if (typeof location === "undefined") return null;
+  const place = (
+    globalThis as { location?: { protocol: string; host: string } }
+  ).location;
+  if (!place) return null;
   return sessionCookiePolicy(
-    { protocol: location.protocol, host: location.host },
+    { protocol: place.protocol, host: place.host },
     { env: {} },
   );
 }
