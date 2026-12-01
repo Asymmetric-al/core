@@ -22,6 +22,7 @@
 --      AND to_regprocedure('public.web_studio_missionary_subject(uuid,uuid)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_fund_subject(uuid,uuid)') IS NOT NULL
 --      AND to_regprocedure('public.web_studio_publish_hosts(uuid)') IS NOT NULL
+--      AND to_regprocedure('public.web_studio_live_site_pages(uuid,uuid,text)') IS NOT NULL
 --      AND EXISTS (
 --        SELECT 1 FROM pg_trigger
 --         WHERE tgrelid = 'public.parties'::regclass
@@ -39,6 +40,7 @@
 --   DROP FUNCTION public.fulfil_site_publish(UUID, UUID, UUID, TEXT, JSONB, UUID[], UUID[], UUID[], UUID, TIMESTAMPTZ, JSONB, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION public.request_site_publish(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID, UUID[], UUID[], UUID, TIMESTAMPTZ, TEXT, TEXT, UUID[], UUID[], TEXT[], TEXT[]);
 --   DROP FUNCTION public.set_publication_reach_default(UUID, TEXT, TEXT);
+--   DROP FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT);
 --   DROP FUNCTION public.web_studio_publish_hosts(UUID);
 --   DROP FUNCTION public.web_studio_fund_subject(UUID, UUID);
 --   DROP FUNCTION public.web_studio_missionary_subject(UUID, UUID);
@@ -1052,6 +1054,35 @@ $$;
 ALTER FUNCTION public.web_studio_publish_hosts(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.web_studio_publish_hosts(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.web_studio_publish_hosts(UUID) TO authenticated;
+
+CREATE FUNCTION public.web_studio_live_site_pages(
+  p_tenant_id UUID,
+  p_site_id UUID,
+  p_locale TEXT DEFAULT 'en'
+)
+RETURNS TABLE (
+  doc_id UUID,
+  path TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT h.doc_id, h.path
+    FROM public.site_release_heads AS h
+   WHERE h.tenant_id = p_tenant_id
+     AND h.site_id = p_site_id
+     AND h.doc_kind = 'page'
+     AND h.locale = COALESCE(NULLIF(pg_catalog.btrim(p_locale), ''), 'en')
+     AND h.status = 'live'
+     AND h.path IS NOT NULL
+     AND p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit');
+$$;
+ALTER FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_live_site_pages(UUID, UUID, TEXT) TO authenticated;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

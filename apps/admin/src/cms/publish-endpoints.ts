@@ -22,7 +22,11 @@ import {
   type ReferenceSourceMap,
   type SerializedNavigationPublish,
 } from "./publish-serializer";
-import { openCoreSession, readPublishHosts } from "./tenancy/core-session";
+import {
+  openCoreSession,
+  readLiveSitePages,
+  readPublishHosts,
+} from "./tenancy/core-session";
 
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -222,11 +226,15 @@ export const webStudioPublishEndpoint: Endpoint = {
 
     const session = await openSession(req);
     let ownHosts: ReadonlySet<string>;
+    let liveSitePages: Map<string, string>;
     try {
-      ownHosts = await readPublishHosts(session);
+      [ownHosts, liveSitePages] = await Promise.all([
+        readPublishHosts(session),
+        readLiveSitePages(session, siteId, locale),
+      ]);
     } catch {
       return json(
-        { error: "Could not read organization domains; retry safely." },
+        { error: "Could not read site publication state; retry safely." },
         503,
       );
     }
@@ -240,6 +248,11 @@ export const webStudioPublishEndpoint: Endpoint = {
       return mapReadRefusal(initialRead.reason);
     }
 
+    const initialPagePaths = new Map<string, string>(liveSitePages);
+    for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
+      initialPagePaths.set(docId, docPath);
+    }
+
     let serializedPage: ReturnType<typeof serializePageForPublish> | null =
       null;
     let serializedNav: SerializedNavigationPublish | null = null;
@@ -249,7 +262,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           initialRead.pageVersion.version,
           {
             mediaAltById: initialRead.mediaAltById,
-            sitePagePaths: initialRead.sitePagePaths,
+            sitePagePaths: initialPagePaths,
             sitePageSubjects: initialRead.sitePageSubjects,
             ownHosts,
           },
@@ -258,7 +271,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       if (initialRead.navigationDoc) {
         serializedNav = serializeNavigationForPublish(
           initialRead.navigationDoc,
-          initialRead.sitePagePaths,
+          initialPagePaths,
           initialRead.sitePageSubjects,
           ownHosts,
         );
@@ -348,13 +361,27 @@ export const webStudioPublishEndpoint: Endpoint = {
       return mapReadRefusal(verifiedRead.reason);
     }
 
+    let verifiedLiveSitePages: Map<string, string>;
+    try {
+      verifiedLiveSitePages = await readLiveSitePages(session, siteId, locale);
+    } catch {
+      return json(
+        { error: "Could not read site publication state; retry safely." },
+        503,
+      );
+    }
+    const verifiedPagePaths = new Map<string, string>(verifiedLiveSitePages);
+    for (const [docId, docPath] of verifiedRead.sitePagePaths.entries()) {
+      verifiedPagePaths.set(docId, docPath);
+    }
+
     try {
       if (verifiedRead.pageVersion) {
         serializedPage = serializePageForPublish(
           verifiedRead.pageVersion.version,
           {
             mediaAltById: verifiedRead.mediaAltById,
-            sitePagePaths: verifiedRead.sitePagePaths,
+            sitePagePaths: verifiedPagePaths,
             sitePageSubjects: verifiedRead.sitePageSubjects,
             ownHosts,
           },
@@ -363,7 +390,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       if (verifiedRead.navigationDoc) {
         serializedNav = serializeNavigationForPublish(
           verifiedRead.navigationDoc,
-          verifiedRead.sitePagePaths,
+          verifiedPagePaths,
           verifiedRead.sitePageSubjects,
           ownHosts,
         );

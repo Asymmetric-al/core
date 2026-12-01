@@ -217,6 +217,38 @@ export async function readPublishHosts(
   return hosts;
 }
 
+export async function readLiveSitePages(
+  session: CoreSession,
+  siteId: string,
+  locale: string,
+): Promise<Map<string, string>> {
+  const { data, error } = await session.client.rpc(
+    "web_studio_live_site_pages",
+    {
+      p_tenant_id: session.tenantId,
+      p_site_id: siteId,
+      p_locale: locale,
+    },
+  );
+  if (error) {
+    throw new Error("Core could not read live site pages.");
+  }
+  const paths = new Map<string, string>();
+  if (Array.isArray(data)) {
+    for (const row of data as Array<{ doc_id?: unknown; path?: unknown }>) {
+      if (
+        typeof row?.doc_id === "string" &&
+        row.doc_id.length > 0 &&
+        typeof row?.path === "string" &&
+        row.path.length > 0
+      ) {
+        paths.set(row.doc_id.toLowerCase(), row.path);
+      }
+    }
+  }
+  return paths;
+}
+
 export async function hasLiveSiteHead(
   session: CoreSession,
   docKind: "page" | "navigation",

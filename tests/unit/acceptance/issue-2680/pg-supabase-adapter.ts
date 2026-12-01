@@ -12,6 +12,13 @@ type Filter =
   | { kind: "eq"; col: string; val: unknown }
   | { kind: "is"; col: string; val: null };
 
+const TABLE_RETURNING_RPCS = new Set([
+  "web_studio_publish_hosts",
+  "web_studio_live_site_pages",
+  "web_studio_missionary_subject",
+  "web_studio_fund_subject",
+]);
+
 const IDENT_RE = /^[a-z_][a-z0-9_]*$/i;
 
 function assertIdent(name: string): string {
@@ -189,6 +196,13 @@ export function createRealPgSupabaseClient(
       const values = entries.map(([, val]) => val);
       try {
         const res = await run(async (pgClient) => {
+          if (TABLE_RETURNING_RPCS.has(safeName)) {
+            const queryRes = await pgClient.query(
+              `select * from public.${safeName}(${argsSql})`,
+              values,
+            );
+            return queryRes.rows;
+          }
           const queryRes = await pgClient.query(
             `select public.${safeName}(${argsSql}) as res`,
             values,

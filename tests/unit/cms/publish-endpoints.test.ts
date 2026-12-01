@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   openCoreSession: vi.fn(),
   readPublishHosts: vi.fn(),
+  readLiveSitePages: vi.fn(),
   readPublishDocuments: vi.fn(),
   fulfilSitePublish: vi.fn(),
   actorFind: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../apps/admin/src/cms/tenancy/core-session", () => ({
   openCoreSession: mocks.openCoreSession,
   readPublishHosts: mocks.readPublishHosts,
+  readLiveSitePages: mocks.readLiveSitePages,
 }));
 
 vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
@@ -96,6 +98,7 @@ beforeEach(() => {
   mocks.readPublishHosts.mockResolvedValue(
     new Set(["org-a.example", "hope.example", "donor.asymmetric.al"]),
   );
+  mocks.readLiveSitePages.mockResolvedValue(new Map());
   mocks.actorFind.mockResolvedValue([]);
 });
 

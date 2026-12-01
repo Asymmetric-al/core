@@ -227,47 +227,61 @@ const ALLOWED_LEXICAL_NODE_TYPES = new Set([
   "relationship",
 ]);
 
+function sanitizeLexicalNodes(
+  nodes: unknown[],
+  ctx: SerializeContext,
+  sourceLabel: string,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const child of nodes) {
+    out.push(...sanitizeLexicalNode(child, ctx, sourceLabel));
+  }
+  return out;
+}
+
 function sanitizeLexicalNode(
   node: unknown,
   ctx: SerializeContext,
   sourceLabel: string,
-): Record<string, unknown> | null {
-  if (!node || typeof node !== "object" || Array.isArray(node)) return null;
+): Array<Record<string, unknown>> {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return [];
   const raw = node as Record<string, unknown>;
   const type = typeof raw.type === "string" ? raw.type : "";
-  if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) return null;
+  if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) return [];
 
   if (type === "text") {
-    return {
-      type: "text",
-      text: typeof raw.text === "string" ? raw.text : "",
-      format: typeof raw.format === "number" ? raw.format : 0,
-      version: 1,
-    };
+    return [
+      {
+        type: "text",
+        text: typeof raw.text === "string" ? raw.text : "",
+        format: typeof raw.format === "number" ? raw.format : 0,
+        version: 1,
+      },
+    ];
   }
 
   if (type === "linebreak" || type === "tab" || type === "horizontalrule") {
-    return { type, version: 1 };
+    return [{ type, version: 1 }];
   }
 
   if (type === "upload" || type === "relationship") {
-    if (raw.relationTo !== "media") return null;
+    if (raw.relationTo !== "media") return [];
     const mediaId = normalizeUuid(raw.value);
-    if (!mediaId) return null;
+    if (!mediaId) return [];
     ctx.mediaIds.add(mediaId);
-    return {
-      type: "upload",
-      relationTo: "media",
-      mediaId,
-      alt: ctx.mediaAltById.get(mediaId) ?? "",
-      version: 1,
-    };
+    return [
+      {
+        type: "upload",
+        relationTo: "media",
+        mediaId,
+        alt: ctx.mediaAltById.get(mediaId) ?? "",
+        version: 1,
+      },
+    ];
   }
 
   const rawChildren = Array.isArray(raw.children) ? raw.children : [];
-  const children = rawChildren
-    .map((child) => sanitizeLexicalNode(child, ctx, sourceLabel))
-    .filter((child): child is Record<string, unknown> => child !== null);
+  const children = sanitizeLexicalNodes(rawChildren, ctx, sourceLabel);
 
   if (type === "link" || type === "autolink") {
     const fields =
@@ -283,18 +297,20 @@ function sanitizeLexicalNode(
           : null;
       if (doc?.relationTo === "pages") {
         const pageId = normalizeUuid(doc.value);
-        if (pageId) {
-          resolvedUrl = ctx.sitePagePaths.get(pageId) ?? null;
-          linkedPageId = resolvedUrl ? pageId : null;
+        if (!pageId) {
+          throw new Error(`${sourceLabel} links to a page that is not live.`);
         }
+        resolvedUrl = ctx.sitePagePaths.get(pageId) ?? null;
+        if (!resolvedUrl) {
+          throw new Error(`${sourceLabel} links to a page that is not live.`);
+        }
+        linkedPageId = pageId;
       }
     } else {
       resolvedUrl = sanitizePublicCmsHref(fields.url ?? raw.url);
     }
     if (!resolvedUrl) {
-      return children.length > 0
-        ? { type: "paragraph", children, version: 1 }
-        : null;
+      return children;
     }
     if (linkedPageId) {
       collectPageSubjectRefs(
@@ -318,16 +334,18 @@ function sanitizeLexicalNode(
       ctx.sources,
       ctx.selfPath,
     );
-    return {
-      type: "link",
-      fields: {
-        linkType: "custom",
-        url: resolvedUrl,
-        newTab: fields.newTab === true,
+    return [
+      {
+        type: "link",
+        fields: {
+          linkType: "custom",
+          url: resolvedUrl,
+          newTab: fields.newTab === true,
+        },
+        children,
+        version: 1,
       },
-      children,
-      version: 1,
-    };
+    ];
   }
 
   const base: Record<string, unknown> = { type, children, version: 1 };
@@ -345,7 +363,7 @@ function sanitizeLexicalNode(
   if (typeof raw.format === "string" || typeof raw.format === "number") {
     base.format = raw.format;
   }
-  return base;
+  return [base];
 }
 
 function sanitizeRichText(
@@ -355,7 +373,8 @@ function sanitizeRichText(
 ): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const root = (value as { root?: unknown }).root;
-  const cleanRoot = sanitizeLexicalNode(root, ctx, sourceLabel);
+  const cleanRoots = sanitizeLexicalNode(root, ctx, sourceLabel);
+  const cleanRoot = cleanRoots[0] ?? null;
   if (!cleanRoot) return null;
   return { root: cleanRoot };
 }
@@ -666,7 +685,7 @@ export function serializeNavigationForPublish(
     if (pageId) {
       const resolved = sitePagePaths.get(pageId);
       if (!resolved) {
-        throw new Error(`Navigation references unknown page ${pageId}.`);
+        throw new Error(`${sourceLabel} links to a page that is not live.`);
       }
       href = resolved;
       collectPageSubjectRefs(

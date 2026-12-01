@@ -442,19 +442,10 @@ export async function readPublishDocuments(
     navigationDoc = row;
   }
 
-  const [sitePages, tenantMedia] = await Promise.all([
-    serviceFind(payload, {
-      collection: "pages",
-      draft: true,
-      where: {
-        and: [{ tenant: { equals: tenant } }, { site: { equals: site } }],
-      },
-    }),
-    serviceFind(payload, {
-      collection: "media",
-      where: { tenant: { equals: tenant } },
-    }),
-  ]);
+  const tenantMedia = await serviceFind(payload, {
+    collection: "media",
+    where: { tenant: { equals: tenant } },
+  });
 
   const sitePagePaths = new Map<string, string>();
   const sitePageSubjects = new Map<string, SitePageSubject>();
@@ -474,15 +465,6 @@ export async function readPublishDocuments(
       sitePageSubjects.delete(pageId);
     }
   };
-  for (const page of sitePages) {
-    const pageId = String(page.id).toLowerCase();
-    try {
-      sitePagePaths.set(pageId, normalizeSitePagePath(page.slug));
-      recordSubject(pageId, page);
-    } catch {
-      continue;
-    }
-  }
   if (pageVersion) {
     try {
       sitePagePaths.set(
