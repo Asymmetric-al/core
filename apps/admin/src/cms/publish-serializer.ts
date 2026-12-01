@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import { extractCoreAddressReferences } from "@asym/lib/payments/checkout-designations";
 
 import { isSafeExternalHref } from "./tenancy/navigation-rules";
 
@@ -31,14 +32,35 @@ const RESERVED_PUBLISH_SLUGS = new Set([
   "web-studio",
 ]);
 
+export type SitePageSubject = {
+  missionaryId: string | null;
+  fundId: string | null;
+};
+
+export type ReferenceSourceMap = {
+  workers: ReadonlyMap<string, string[]>;
+  funds: ReadonlyMap<string, string[]>;
+};
+
+type MutableSourceMaps = {
+  workers: Map<string, Set<string>>;
+  funds: Map<string, Set<string>>;
+};
+
 function normalizeUuid(value: unknown): string | null {
-  if (typeof value === "string" && UUID_RE.test(value)) {
-    return value.toLowerCase();
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (UUID_RE.test(trimmed)) {
+      return trimmed.toLowerCase();
+    }
   }
   if (value && typeof value === "object") {
     const id = (value as { id?: unknown }).id;
-    if (typeof id === "string" && UUID_RE.test(id)) {
-      return id.toLowerCase();
+    if (typeof id === "string") {
+      const trimmed = id.trim();
+      if (UUID_RE.test(trimmed)) {
+        return trimmed.toLowerCase();
+      }
     }
   }
   return null;
@@ -46,6 +68,27 @@ function normalizeUuid(value: unknown): string | null {
 
 function optionalText(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function addSource(map: Map<string, Set<string>>, id: string, label: string) {
+  let set = map.get(id);
+  if (!set) {
+    set = new Set<string>();
+    map.set(id, set);
+  }
+  set.add(label);
+}
+
+function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
+  const workers = new Map<string, string[]>();
+  for (const [id, labels] of maps.workers.entries()) {
+    workers.set(id, [...labels]);
+  }
+  const funds = new Map<string, string[]>();
+  for (const [id, labels] of maps.funds.entries()) {
+    funds.set(id, [...labels]);
+  }
+  return { workers, funds };
 }
 
 export function normalizeSitePagePath(rawSlug: unknown): string {
@@ -67,38 +110,53 @@ export function normalizeSitePagePath(rawSlug: unknown): string {
   return `/${rawSlug}`;
 }
 
-function collectQueryRefs(
+function collectAddressRefs(
   href: string | null,
+  sourceLabel: string,
   workerIds: Set<string>,
   fundIds: Set<string>,
+  sources: MutableSourceMaps,
 ) {
   if (!href) return;
-  let parsed: URL;
-  try {
-    parsed = new URL(href, "https://site.local");
-  } catch {
-    return;
+  const extracted = extractCoreAddressReferences(href);
+  for (const id of extracted.workerIds) {
+    workerIds.add(id);
+    addSource(sources.workers, id, sourceLabel);
   }
-  for (const key of ["missionary_id", "missionaryId"]) {
-    for (const val of parsed.searchParams.getAll(key)) {
-      const id = normalizeUuid(val);
-      if (id) workerIds.add(id);
-    }
+  for (const id of extracted.fundIds) {
+    fundIds.add(id);
+    addSource(sources.funds, id, sourceLabel);
   }
-  for (const key of ["fund_id", "fundId"]) {
-    for (const val of parsed.searchParams.getAll(key)) {
-      const id = normalizeUuid(val);
-      if (id) fundIds.add(id);
-    }
+}
+
+function collectPageSubjectRefs(
+  pageId: string,
+  sourceLabel: string,
+  sitePageSubjects: ReadonlyMap<string, SitePageSubject> | undefined,
+  workerIds: Set<string>,
+  fundIds: Set<string>,
+  sources: MutableSourceMaps,
+) {
+  const subject = sitePageSubjects?.get(pageId);
+  if (!subject) return;
+  if (subject.missionaryId) {
+    workerIds.add(subject.missionaryId);
+    addSource(sources.workers, subject.missionaryId, sourceLabel);
+  }
+  if (subject.fundId) {
+    fundIds.add(subject.fundId);
+    addSource(sources.funds, subject.fundId, sourceLabel);
   }
 }
 
 type SerializeContext = {
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
+  sitePageSubjects?: ReadonlyMap<string, SitePageSubject>;
   mediaIds: Set<string>;
   workerIds: Set<string>;
   fundIds: Set<string>;
+  sources: MutableSourceMaps;
 };
 
 const ALLOWED_LEXICAL_NODE_TYPES = new Set([
@@ -121,6 +179,7 @@ const ALLOWED_LEXICAL_NODE_TYPES = new Set([
 function sanitizeLexicalNode(
   node: unknown,
   ctx: SerializeContext,
+  sourceLabel: string,
 ): Record<string, unknown> | null {
   if (!node || typeof node !== "object" || Array.isArray(node)) return null;
   const raw = node as Record<string, unknown>;
@@ -156,7 +215,7 @@ function sanitizeLexicalNode(
 
   const rawChildren = Array.isArray(raw.children) ? raw.children : [];
   const children = rawChildren
-    .map((child) => sanitizeLexicalNode(child, ctx))
+    .map((child) => sanitizeLexicalNode(child, ctx, sourceLabel))
     .filter((child): child is Record<string, unknown> => child !== null);
 
   if (type === "link" || type === "autolink") {
@@ -165,6 +224,7 @@ function sanitizeLexicalNode(
         ? (raw.fields as Record<string, unknown>)
         : {};
     let resolvedUrl: string | null = null;
+    let linkedPageId: string | null = null;
     if (fields.linkType === "internal") {
       const doc =
         fields.doc && typeof fields.doc === "object"
@@ -174,6 +234,7 @@ function sanitizeLexicalNode(
         const pageId = normalizeUuid(doc.value);
         if (pageId) {
           resolvedUrl = ctx.sitePagePaths.get(pageId) ?? null;
+          linkedPageId = resolvedUrl ? pageId : null;
         }
       }
     } else {
@@ -184,7 +245,23 @@ function sanitizeLexicalNode(
         ? { type: "paragraph", children, version: 1 }
         : null;
     }
-    collectQueryRefs(resolvedUrl, ctx.workerIds, ctx.fundIds);
+    if (linkedPageId) {
+      collectPageSubjectRefs(
+        linkedPageId,
+        sourceLabel,
+        ctx.sitePageSubjects,
+        ctx.workerIds,
+        ctx.fundIds,
+        ctx.sources,
+      );
+    }
+    collectAddressRefs(
+      resolvedUrl,
+      sourceLabel,
+      ctx.workerIds,
+      ctx.fundIds,
+      ctx.sources,
+    );
     return {
       type: "link",
       fields: {
@@ -218,10 +295,11 @@ function sanitizeLexicalNode(
 function sanitizeRichText(
   value: unknown,
   ctx: SerializeContext,
+  sourceLabel: string,
 ): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const root = (value as { root?: unknown }).root;
-  const cleanRoot = sanitizeLexicalNode(root, ctx);
+  const cleanRoot = sanitizeLexicalNode(root, ctx, sourceLabel);
   if (!cleanRoot) return null;
   return { root: cleanRoot };
 }
@@ -241,7 +319,13 @@ function serializeBlock(
       const bgId = normalizeUuid(raw.backgroundImage);
       if (bgId) ctx.mediaIds.add(bgId);
       const ctaHref = sanitizePublicCmsHref(raw.primaryCtaHref);
-      collectQueryRefs(ctaHref, ctx.workerIds, ctx.fundIds);
+      collectAddressRefs(
+        ctaHref,
+        `Hero block "${headline}"`,
+        ctx.workerIds,
+        ctx.fundIds,
+        ctx.sources,
+      );
       return {
         blockType: "hero",
         eyebrow: optionalText(raw.eyebrow),
@@ -254,11 +338,15 @@ function serializeBlock(
       };
     }
     case "rich-text": {
-      const body = sanitizeRichText(raw.body, ctx);
+      const heading = optionalText(raw.heading);
+      const label = heading
+        ? `Rich-text block "${heading}"`
+        : "Rich-text block";
+      const body = sanitizeRichText(raw.body, ctx, label);
       if (!body) return null;
       return {
         blockType: "rich-text",
-        heading: optionalText(raw.heading),
+        heading,
         body,
       };
     }
@@ -280,7 +368,13 @@ function serializeBlock(
       const buttonLabel = optionalText(raw.buttonLabel);
       const buttonHref = sanitizePublicCmsHref(raw.buttonHref);
       if (!headline || !buttonLabel || !buttonHref) return null;
-      collectQueryRefs(buttonHref, ctx.workerIds, ctx.fundIds);
+      collectAddressRefs(
+        buttonHref,
+        `Call-to-action block "${buttonLabel}"`,
+        ctx.workerIds,
+        ctx.fundIds,
+        ctx.sources,
+      );
       return {
         blockType: "call-to-action",
         headline,
@@ -360,6 +454,14 @@ export type SerializedPagePublish = {
   mediaAssetIds: string[];
   referencedWorkerIds: string[];
   referencedFundIds: string[];
+  referenceSources: ReferenceSourceMap;
+};
+
+export type SerializedNavigationPublish = {
+  body: Record<string, unknown>;
+  referencedWorkerIds: string[];
+  referencedFundIds: string[];
+  referenceSources: ReferenceSourceMap;
 };
 
 export function serializePageForPublish(
@@ -367,6 +469,7 @@ export function serializePageForPublish(
   options: {
     mediaAltById: ReadonlyMap<string, string>;
     sitePagePaths: ReadonlyMap<string, string>;
+    sitePageSubjects?: ReadonlyMap<string, SitePageSubject>;
   },
 ): SerializedPagePublish {
   const path = normalizeSitePagePath(doc.slug);
@@ -389,12 +492,25 @@ export function serializePageForPublish(
     throw new Error("Project page requires a valid fundId.");
   }
 
+  const sources: MutableSourceMaps = {
+    workers: new Map<string, Set<string>>(),
+    funds: new Map<string, Set<string>>(),
+  };
+  if (ministryAssignmentId) {
+    addSource(sources.workers, ministryAssignmentId, "Page subject");
+  }
+  if (fundId) {
+    addSource(sources.funds, fundId, "Page subject");
+  }
+
   const ctx: SerializeContext = {
     mediaAltById: options.mediaAltById,
     sitePagePaths: options.sitePagePaths,
+    sitePageSubjects: options.sitePageSubjects,
     mediaIds: new Set<string>(),
     workerIds: new Set<string>(),
     fundIds: new Set<string>(),
+    sources,
   };
 
   const blocks = (Array.isArray(doc.layout) ? doc.layout : [])
@@ -404,7 +520,7 @@ export function serializePageForPublish(
   const legacyContentFallback = doc.legacyContentFallback === true;
   const content =
     blocks.length === 0 && legacyContentFallback
-      ? sanitizeRichText(doc.content, ctx)
+      ? sanitizeRichText(doc.content, ctx, "Page content")
       : null;
 
   return {
@@ -430,17 +546,26 @@ export function serializePageForPublish(
     mediaAssetIds: [...ctx.mediaIds].sort(),
     referencedWorkerIds: [...ctx.workerIds].sort(),
     referencedFundIds: [...ctx.fundIds].sort(),
+    referenceSources: freezeSourceMaps(sources),
   };
 }
 
 export function serializeNavigationForPublish(
   doc: Record<string, unknown>,
   sitePagePaths: ReadonlyMap<string, string>,
-): Record<string, unknown> {
+  sitePageSubjects?: ReadonlyMap<string, SitePageSubject>,
+): SerializedNavigationPublish {
   const label = optionalText(doc.label);
   if (!label) {
     throw new Error("Navigation label is required.");
   }
+  const workerIds = new Set<string>();
+  const fundIds = new Set<string>();
+  const sources: MutableSourceMaps = {
+    workers: new Map<string, Set<string>>(),
+    funds: new Map<string, Set<string>>(),
+  };
+
   const rawItems = Array.isArray(doc.items) ? doc.items : [];
   const items = rawItems.map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -458,6 +583,7 @@ export function serializeNavigationForPublish(
         "Each navigation item must reference either one page or one external URL.",
       );
     }
+    const sourceLabel = `Navigation item "${itemLabel}"`;
     let href: string;
     if (pageId) {
       const resolved = sitePagePaths.get(pageId);
@@ -465,8 +591,18 @@ export function serializeNavigationForPublish(
         throw new Error(`Navigation references unknown page ${pageId}.`);
       }
       href = resolved;
+      collectPageSubjectRefs(
+        pageId,
+        sourceLabel,
+        sitePageSubjects,
+        workerIds,
+        fundIds,
+        sources,
+      );
+      collectAddressRefs(href, sourceLabel, workerIds, fundIds, sources);
     } else if (rawHref && isSafeExternalHref(rawHref)) {
       href = rawHref;
+      collectAddressRefs(href, sourceLabel, workerIds, fundIds, sources);
     } else {
       throw new Error("Navigation external href is invalid.");
     }
@@ -477,8 +613,13 @@ export function serializeNavigationForPublish(
     };
   });
   return {
-    label,
-    items,
+    body: {
+      label,
+      items,
+    },
+    referencedWorkerIds: [...workerIds].sort(),
+    referencedFundIds: [...fundIds].sort(),
+    referenceSources: freezeSourceMaps(sources),
   };
 }
 

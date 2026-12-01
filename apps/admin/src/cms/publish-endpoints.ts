@@ -15,6 +15,8 @@ import {
   computePublishDigest,
   serializeNavigationForPublish,
   serializePageForPublish,
+  type ReferenceSourceMap,
+  type SerializedNavigationPublish,
 } from "./publish-serializer";
 import { openCoreSession } from "./tenancy/core-session";
 
@@ -102,8 +104,52 @@ async function readBody<T>(
   }
 }
 
-function mapRpcError(error: { code?: string; message?: string }): Response {
-  const message = error.message || "Request refused";
+function mergeReferenceSources(
+  pageSources: ReferenceSourceMap | null | undefined,
+  navSources: ReferenceSourceMap | null | undefined,
+): ReferenceSourceMap {
+  const workers = new Map<string, string[]>();
+  const funds = new Map<string, string[]>();
+  for (const map of [pageSources, navSources]) {
+    if (!map) continue;
+    for (const [id, labels] of map.workers.entries()) {
+      workers.set(id, [...new Set([...(workers.get(id) ?? []), ...labels])]);
+    }
+    for (const [id, labels] of map.funds.entries()) {
+      funds.set(id, [...new Set([...(funds.get(id) ?? []), ...labels])]);
+    }
+  }
+  return { workers, funds };
+}
+
+function prefixItemSource(
+  message: string,
+  detailText: unknown,
+  sources?: ReferenceSourceMap,
+): string {
+  if (!sources || typeof detailText !== "string") return message;
+  const match = /^(worker_id|fund_id)=([0-9a-f-]{36})$/i.exec(
+    detailText.trim(),
+  );
+  if (!match) return message;
+  const kind = match[1]?.toLowerCase();
+  const id = match[2]?.toLowerCase() ?? "";
+  const labels =
+    kind === "worker_id" ? sources.workers.get(id) : sources.funds.get(id);
+  if (!labels || labels.length === 0) return message;
+  return `${labels.join(", ")}: ${message}`;
+}
+
+function mapRpcError(
+  error: { code?: string; message?: string; details?: string; detail?: string },
+  sources?: ReferenceSourceMap,
+): Response {
+  const baseMessage = error.message || "Request refused";
+  const message = prefixItemSource(
+    baseMessage,
+    error.details ?? error.detail,
+    sources,
+  );
   if (error.code === "42501") return json({ error: message }, 403);
   if (
     error.code === "22023" ||
@@ -183,7 +229,7 @@ export const webStudioPublishEndpoint: Endpoint = {
 
     let serializedPage: ReturnType<typeof serializePageForPublish> | null =
       null;
-    let serializedNav: Record<string, unknown> | null = null;
+    let serializedNav: SerializedNavigationPublish | null = null;
     try {
       if (initialRead.pageVersion) {
         serializedPage = serializePageForPublish(
@@ -191,6 +237,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           {
             mediaAltById: initialRead.mediaAltById,
             sitePagePaths: initialRead.sitePagePaths,
+            sitePageSubjects: initialRead.sitePageSubjects,
           },
         );
       }
@@ -198,6 +245,7 @@ export const webStudioPublishEndpoint: Endpoint = {
         serializedNav = serializeNavigationForPublish(
           initialRead.navigationDoc,
           initialRead.sitePagePaths,
+          initialRead.sitePageSubjects,
         );
       }
     } catch (error) {
@@ -219,7 +267,12 @@ export const webStudioPublishEndpoint: Endpoint = {
           params: Record<string, unknown>,
         ) => Promise<{
           data: unknown;
-          error: { code?: string; message?: string } | null;
+          error: {
+            code?: string;
+            message?: string;
+            details?: string;
+            detail?: string;
+          } | null;
         }>;
       }
     ).rpc("request_site_publish", {
@@ -237,10 +290,17 @@ export const webStudioPublishEndpoint: Endpoint = {
       p_navigation_updated_at: navigation?.updatedAt ?? null,
       p_reach: reach ?? null,
       p_locale: locale,
+      p_navigation_referenced_worker_ids:
+        serializedNav?.referencedWorkerIds ?? [],
+      p_navigation_referenced_fund_ids: serializedNav?.referencedFundIds ?? [],
     });
 
+    const initialSources = mergeReferenceSources(
+      serializedPage?.referenceSources,
+      serializedNav?.referenceSources,
+    );
     if (intentError) {
-      return mapRpcError(intentError);
+      return mapRpcError(intentError, initialSources);
     }
 
     const intentRecord =
@@ -276,6 +336,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           {
             mediaAltById: verifiedRead.mediaAltById,
             sitePagePaths: verifiedRead.sitePagePaths,
+            sitePageSubjects: verifiedRead.sitePageSubjects,
           },
         );
       }
@@ -283,6 +344,7 @@ export const webStudioPublishEndpoint: Endpoint = {
         serializedNav = serializeNavigationForPublish(
           verifiedRead.navigationDoc,
           verifiedRead.sitePagePaths,
+          verifiedRead.sitePageSubjects,
         );
       }
     } catch (error) {
@@ -300,10 +362,14 @@ export const webStudioPublishEndpoint: Endpoint = {
     const contentDigest = computePublishDigest({
       pageSlug: serializedPage?.slug ?? null,
       pageBody: serializedPage?.body ?? null,
-      navigationBody: serializedNav,
+      navigationBody: serializedNav?.body ?? null,
       locale,
       reach: resolvedReach,
     });
+    const verifiedSources = mergeReferenceSources(
+      serializedPage?.referenceSources,
+      serializedNav?.referenceSources,
+    );
 
     try {
       const fulfilled = await fulfilSitePublish({
@@ -317,13 +383,20 @@ export const webStudioPublishEndpoint: Endpoint = {
         pageReferencedFundIds: serializedPage?.referencedFundIds ?? [],
         navigationDocId: navigation?.docId ?? null,
         navigationUpdatedAt: navigation?.updatedAt ?? null,
-        navigationBody: serializedNav,
+        navigationBody: serializedNav?.body ?? null,
+        navigationReferencedWorkerIds: serializedNav?.referencedWorkerIds ?? [],
+        navigationReferencedFundIds: serializedNav?.referencedFundIds ?? [],
         contentDigest,
       });
       return json(fulfilled, 200);
     } catch (error) {
       if (error instanceof ApiHttpError) {
-        return json({ error: error.message }, error.status);
+        return json(
+          {
+            error: prefixItemSource(error.message, error.code, verifiedSources),
+          },
+          error.status,
+        );
       }
       return json({ error: "Publish fulfillment failed." }, 500);
     }

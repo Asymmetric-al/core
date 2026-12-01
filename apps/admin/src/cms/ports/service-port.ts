@@ -1,5 +1,8 @@
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
-import { normalizeSitePagePath } from "../publish-serializer";
+import {
+  normalizeSitePagePath,
+  type SitePageSubject,
+} from "../publish-serializer";
 import { idOf } from "../tenancy/reference-guard";
 
 import type {
@@ -328,6 +331,7 @@ export type ReadPublishDocumentsResult =
       pageVersion: PublishPageVersion | null;
       navigationDoc: Doc | null;
       sitePagePaths: Map<string, string>;
+      sitePageSubjects: Map<string, SitePageSubject>;
       mediaAltById: Map<string, string>;
     }
   | {
@@ -453,12 +457,28 @@ export async function readPublishDocuments(
   ]);
 
   const sitePagePaths = new Map<string, string>();
+  const sitePageSubjects = new Map<string, SitePageSubject>();
+  const recordSubject = (pageId: string, source: Record<string, unknown>) => {
+    const family = source.family;
+    const missionaryId =
+      family === "missionary"
+        ? (idOf(source.missionaryId)?.toLowerCase() ?? null)
+        : null;
+    const fundId =
+      family === "project"
+        ? (idOf(source.fundId)?.toLowerCase() ?? null)
+        : null;
+    if (missionaryId || fundId) {
+      sitePageSubjects.set(pageId, { missionaryId, fundId });
+    } else {
+      sitePageSubjects.delete(pageId);
+    }
+  };
   for (const page of sitePages) {
+    const pageId = String(page.id).toLowerCase();
     try {
-      sitePagePaths.set(
-        String(page.id).toLowerCase(),
-        normalizeSitePagePath(page.slug),
-      );
+      sitePagePaths.set(pageId, normalizeSitePagePath(page.slug));
+      recordSubject(pageId, page);
     } catch {
       continue;
     }
@@ -469,8 +489,10 @@ export async function readPublishDocuments(
         pageVersion.parent,
         normalizeSitePagePath(pageVersion.version.slug),
       );
+      recordSubject(pageVersion.parent, pageVersion.version);
     } catch {
       sitePagePaths.delete(pageVersion.parent);
+      sitePageSubjects.delete(pageVersion.parent);
     }
   }
 
@@ -486,6 +508,7 @@ export async function readPublishDocuments(
     pageVersion,
     navigationDoc,
     sitePagePaths,
+    sitePageSubjects,
     mediaAltById,
   };
 }

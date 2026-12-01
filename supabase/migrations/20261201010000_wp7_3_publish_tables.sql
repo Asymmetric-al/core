@@ -9,7 +9,7 @@
 -- media_assets_ready_fields_check (keeping media_assets at 17 columns;
 -- containment actor/assignment/time/reason are recorded in public.audit_logs),
 -- grants SELECT (missionary_id, system_purpose) on public.funds to
--- tenant_guard, and inserts 315 baseline rows in public.field_policies.
+-- tenant_guard, and inserts 330 baseline rows in public.field_policies.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - ACCESS EXCLUSIVE on new tables (publication_reach_defaults,
@@ -151,6 +151,8 @@ CREATE TABLE public.publish_intents (
   referenced_fund_ids UUID[] NOT NULL DEFAULT '{}'::UUID[],
   navigation_doc_id UUID,
   navigation_updated_at TIMESTAMPTZ,
+  navigation_referenced_worker_ids UUID[] NOT NULL DEFAULT '{}'::UUID[],
+  navigation_referenced_fund_ids UUID[] NOT NULL DEFAULT '{}'::UUID[],
   expected_nav_head_revision BIGINT,
   status TEXT NOT NULL DEFAULT 'pending'
     CONSTRAINT publish_intents_status_check
@@ -231,6 +233,7 @@ CREATE TABLE public.site_releases (
   ministry_assignment_id UUID,
   fund_id UUID,
   referenced_worker_ids UUID[] NOT NULL DEFAULT '{}'::UUID[],
+  referenced_fund_ids UUID[] NOT NULL DEFAULT '{}'::UUID[],
   reach TEXT NOT NULL
     CONSTRAINT site_releases_reach_check
       CHECK (reach IN ('listed', 'link_only')),
@@ -444,6 +447,8 @@ FROM (
     ('publish_intents', 'referenced_fund_ids', 'internal'),
     ('publish_intents', 'navigation_doc_id', 'internal'),
     ('publish_intents', 'navigation_updated_at', 'internal'),
+    ('publish_intents', 'navigation_referenced_worker_ids', 'internal'),
+    ('publish_intents', 'navigation_referenced_fund_ids', 'internal'),
     ('publish_intents', 'expected_nav_head_revision', 'internal'),
     ('publish_intents', 'status', 'care'),
     ('publish_intents', 'expires_at', 'internal'),
@@ -464,6 +469,7 @@ FROM (
     ('site_releases', 'ministry_assignment_id', 'internal'),
     ('site_releases', 'fund_id', 'internal'),
     ('site_releases', 'referenced_worker_ids', 'internal'),
+    ('site_releases', 'referenced_fund_ids', 'internal'),
     ('site_releases', 'reach', 'internal'),
     ('site_releases', 'content_digest', 'internal'),
     ('site_releases', 'body', 'internal'),

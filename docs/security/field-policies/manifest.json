@@ -5459,6 +5459,28 @@
         "public": "---",
         "export": "---"
       },
+      "navigation_referenced_worker_ids": {
+        "type": "uuid[]",
+        "nullable": false,
+        "default": "'{}'::uuid[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "navigation_referenced_fund_ids": {
+        "type": "uuid[]",
+        "nullable": false,
+        "default": "'{}'::uuid[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "expected_nav_head_revision": {
         "type": "bigint",
         "nullable": true,
@@ -5656,6 +5678,17 @@
         "export": "---"
       },
       "referenced_worker_ids": {
+        "type": "uuid[]",
+        "nullable": false,
+        "default": "'{}'::uuid[]",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "referenced_fund_ids": {
         "type": "uuid[]",
         "nullable": false,
         "default": "'{}'::uuid[]",

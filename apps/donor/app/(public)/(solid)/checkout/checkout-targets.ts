@@ -1,12 +1,12 @@
+import {
+  readCheckoutTarget,
+  type CheckoutSearchParams,
+  type CheckoutTarget,
+} from "@asym/lib/payments/checkout-designations";
+
+export type { CheckoutSearchParams, CheckoutTarget };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export type CheckoutSearchParams = Record<
-  string,
-  string | string[] | undefined
->;
-
-export type CheckoutTarget =
-  { kind: "fund"; id: string } | { kind: "missionary"; id: string };
 
 export type CheckoutLink = {
   target: CheckoutTarget | null;
@@ -36,14 +36,7 @@ export function parseTypedAmount(text: string): number | null {
 }
 
 export function readCheckoutLink(params: CheckoutSearchParams): CheckoutLink {
-  const missionary = first(params.missionary_id) ?? first(params.workerId);
-  const fund = first(params.fund_id);
-  const target: CheckoutTarget | null =
-    missionary && UUID.test(missionary)
-      ? { kind: "missionary", id: missionary.toLowerCase() }
-      : fund && UUID.test(fund)
-        ? { kind: "fund", id: fund.toLowerCase() }
-        : null;
+  const target = readCheckoutTarget(params);
   const source = first(params.sourceSiteId);
   return {
     target,

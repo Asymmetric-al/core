@@ -15,6 +15,8 @@ export type FulfilSitePublishInput = {
   navigationDocId: string | null;
   navigationUpdatedAt: string | null;
   navigationBody: Record<string, unknown> | null;
+  navigationReferencedWorkerIds?: string[];
+  navigationReferencedFundIds?: string[];
   contentDigest: string;
 };
 
@@ -37,7 +39,7 @@ type FulfilRpcClient = {
     params: Record<string, unknown>,
   ) => Promise<{
     data: unknown;
-    error: { code?: string; message?: string } | null;
+    error: { code?: string; message?: string; details?: string } | null;
   }>;
 };
 
@@ -121,11 +123,22 @@ export async function fulfilSitePublish(
     p_navigation_updated_at: input.navigationUpdatedAt,
     p_navigation_body: input.navigationBody,
     p_content_digest: input.contentDigest,
+    p_navigation_referenced_worker_ids: (
+      input.navigationReferencedWorkerIds ?? []
+    ).map((id) => id.toLowerCase()),
+    p_navigation_referenced_fund_ids: (
+      input.navigationReferencedFundIds ?? []
+    ).map((id) => id.toLowerCase()),
   });
 
   if (rpcError) {
     if (rpcError.code === "42501") {
-      throw new ApiHttpError(403, rpcError.message || "Forbidden");
+      throw new ApiHttpError(
+        403,
+        rpcError.message || "Forbidden",
+        undefined,
+        rpcError.details,
+      );
     }
     if (
       rpcError.code === "22023" ||

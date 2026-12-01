@@ -256,7 +256,7 @@ describe("AL-2680 publish serializer", () => {
       },
       sitePagePaths,
     );
-    expect(nav).toEqual({
+    expect(nav.body).toEqual({
       label: "Main Menu",
       items: [
         { label: "Home", href: "/", openInNewTab: false },

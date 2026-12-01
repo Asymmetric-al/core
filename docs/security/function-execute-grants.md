@@ -989,23 +989,23 @@ assignment, and writes SHA-256 digest-only `crm_command_logs` rows.
 
 ## Functions added by AL-2680 (WP7 pull request 3, Publish)
 
-| Function                                                                                                                           | Security | EXECUTE grantees (exact)                |
-| ---------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `public.set_publication_reach_default(uuid, text, text)`                                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.fulfil_site_publish(uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text)`                | INVOKER  | `postgres` (owner), `service_role`      |
-| `public.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.contain_media_asset(uuid, uuid, text)`                                                                                     | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_missionary_subject(uuid, uuid)`                                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_fund_subject(uuid, uuid)`                                                                                       | DEFINER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.set_publication_reach_default(uuid, text, text)`                                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text)`    | DEFINER  | `tenant_guard` (owner), `service_role`  |
-| `tenant_guard.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.contain_media_asset(uuid, uuid, text)`                                                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `private.normalize_site_page_path(text)`                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.check_publish_worker_safety(uuid, uuid[], uuid[], text)`                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.media_asset_has_live_use(uuid, uuid)`                                                                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.withdraw_restricted_site_releases()`                                                                                      | DEFINER  | `postgres` (owner)                      |
+| Function                                                                                                                                           | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.set_publication_reach_default(uuid, text, text)`                                                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[])`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.fulfil_site_publish(uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[])`                | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.contain_media_asset(uuid, uuid, text)`                                                                                                     | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_missionary_subject(uuid, uuid)`                                                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_fund_subject(uuid, uuid)`                                                                                                       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_publication_reach_default(uuid, text, text)`                                                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[])` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[])`    | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.contain_media_asset(uuid, uuid, text)`                                                                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `private.normalize_site_page_path(text)`                                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.check_publish_worker_safety(uuid, uuid[], uuid[], text)`                                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.media_asset_has_live_use(uuid, uuid)`                                                                                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.withdraw_restricted_site_releases()`                                                                                                      | DEFINER  | `postgres` (owner)                      |
 
 `20261201010100_wp7_3_publish_commands.sql` creates all five new `tenant_guard` commands under `SET LOCAL ROLE tenant_guard` and sets their `REVOKE`/`GRANT` before `RESET ROLE`, replaces `tenant_guard.delete_media_asset` in place to enforce `private.media_asset_has_live_use`, and exposes `public.fulfil_site_publish` to `service_role` only with no tenant parameter (resolving `tenant_id` once from `public.publish_intents` where `service_role` holds `SELECT` only). `public.web_studio_missionary_subject` and `public.web_studio_fund_subject` are `postgres`-owned `SECURITY DEFINER` readers gated by `authz.current_tenant_id()` and `authz.assignment_holds('web_studio.edit')` that refuse `do_not_publish` workers and mask restricted/high-risk fund names and descriptions via `private.worker_published_name`.
