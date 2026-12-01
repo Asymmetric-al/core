@@ -468,7 +468,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ party_id: id.pDC }]);
       }));
 
-    it("two first gifts of one signed-in person at once through the dropped begin_donation_saga are each 42883 and write nothing (D-18, AL-2681 WP8b; at the base the second waited on the Party writer's lock and the person kept one donor and one Party)", () =>
+    it("two first gifts of one signed-in person through the dropped begin_donation_saga, one after the other, are each 42883 and write nothing (D-18, AL-2681 WP8b; the two-session race of the Party writer's lock is now wp8a-rest1-sessions' 'two first gifts of one unlinked login at once', through the line-based intake)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const person = await newPerson("Racing giver", null);
