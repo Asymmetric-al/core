@@ -95,6 +95,7 @@ type FieldName =
   | "displayName"
   | "legalName"
   | "email"
+  | "legalEntityList"
   | "legalEntity";
 type Problem = { field: FieldName; message: string; focus: string };
 
@@ -851,6 +852,7 @@ export function CreateWorkerDialog() {
   const entitiesQuery = useWorkerLegalEntities(open, tenant?.id ?? null);
   const listFailed = entitiesQuery.isError;
   const listLoading = !listFailed && entitiesQuery.data === undefined;
+  const listError = fields.errors.legalEntityList ?? fields.errors.legalEntity;
   const entities = listFailed ? [] : (entitiesQuery.data ?? []);
   const entity =
     chosenEntity !== null &&
@@ -941,7 +943,7 @@ export function CreateWorkerDialog() {
           ...(listLoading
             ? [
                 {
-                  field: "legalEntity" as const,
+                  field: "legalEntityList" as const,
                   message: ENTITIES_LOADING_PROBLEM,
                   focus: `${id}-reason`,
                 },
@@ -1054,13 +1056,11 @@ export function CreateWorkerDialog() {
         />
       </div>
       {listLoading ? (
-        <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
+        <Field data-invalid={listError ? true : undefined}>
           <p role="status" className="text-sm text-muted-foreground">
             {ENTITIES_LOADING}
           </p>
-          {fields.errors.legalEntity ? (
-            <FieldError>{fields.errors.legalEntity}</FieldError>
-          ) : null}
+          {listError ? <FieldError>{listError}</FieldError> : null}
         </Field>
       ) : listFailed || listEmpty ? (
         <Field data-invalid={fields.errors.legalEntity ? true : undefined}>

@@ -470,6 +470,42 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       client.refetchQueries({ queryKey: ["admin", "worker-legal-entities"] }),
     );
 
+  it("keeps the entered worker details and requires no entity choice when a delayed read finds one entity", async () => {
+    const entities = Promise.withResolvers<ReturnType<typeof reply>>();
+    const { dialog, posted } = await openAddWorker(() => entities.promise);
+    const form = within(dialog);
+    const submit = form.getByRole("button", { name: "Add worker" });
+    const reason = form.getByLabelText("Reason");
+
+    fireEvent.click(submit);
+    expect(
+      form.getByText("Wait until the legal entities have loaded."),
+    ).toBeTruthy();
+    expect(posted).toEqual([]);
+    expect(document.activeElement).toBe(reason);
+
+    entities.resolve(reply(200, { legalEntities: [ENTITY_ONE] }));
+    await waitFor(() =>
+      expect(form.queryByText("Loading the legal entities…")).toBeNull(),
+    );
+    expect(
+      form.queryByText("Wait until the legal entities have loaded."),
+    ).toBeNull();
+    expect(form.queryByRole("radiogroup", { name: "Legal entity" })).toBeNull();
+    expect(document.activeElement).toBe(reason);
+
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(posted).toEqual([
+        {
+          displayName: "Worker Heron",
+          legalName: "Legal Heron",
+          reason: "New field worker",
+        },
+      ]),
+    );
+  });
+
   it("issue 2835 item 1 (28 November): while the legal-entity list is loading Add worker says so and sends nothing; when the read failed it says so, offers Try again and sends nothing; Try again loads the list (red: the picker is hidden and the worker is sent with no entity)", async () => {
     let answer: (value: unknown) => void = () => undefined;
     let next: () => Promise<unknown> = () =>

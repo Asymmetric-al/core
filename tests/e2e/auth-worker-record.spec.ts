@@ -450,6 +450,18 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await dialog.getByLabel("Display name").fill(addedName);
     await dialog.getByLabel("Legal name").fill(addedLegal);
     await dialog.getByLabel("Reason").fill("New field worker");
+    await expect(dialog.getByText("Loading the legal entities…")).toBeHidden();
+    await expect(
+      dialog.getByRole("button", { name: "Load the legal entities again" }),
+    ).toHaveCount(0);
+    const entityChoice = dialog.getByRole("radiogroup", {
+      name: "Legal entity",
+    });
+    if (await entityChoice.isVisible()) {
+      await entityChoice
+        .getByRole("radio", { name: "GiveHope Demo Organization" })
+        .check();
+    }
     const [reply] = await Promise.all([
       page.waitForResponse(
         (response) =>
