@@ -927,6 +927,14 @@ describeLinux(
         "sources.list.d/custom-mirror.sources",
         "Types: deb\nURIs: https://regional.mirror.example/ubuntu\nSuites: noble\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       ],
+      [
+        "sources.list.d/custom-mirror.list",
+        "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://regional.mirror.example/ubuntu noble main\n",
+      ],
+      [
+        "sources.list.d/custom-mirror-arch.list",
+        "deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://regional.mirror.example/ubuntu noble main\n",
+      ],
     ] as const)(
       "still treats %s as an Ubuntu source when its regional mirror fails",
       (filePath, fileContents) => {
@@ -946,6 +954,71 @@ describeLinux(
           status: 100,
           updateCount: 2,
           warnsUnrelated: false,
+        });
+      },
+    );
+
+    it.each([
+      [
+        "install-canvas-deps.sh",
+        "deb822 vendor keyring file",
+        "sources.list.d/vendor.sources",
+        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/vendor-ubuntu-archive-keyring.gpg\n",
+      ],
+      [
+        "install-canvas-deps.sh",
+        "deb822 vendor continuation keyring file",
+        "sources.list.d/vendor-cont.sources",
+        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By:\n /etc/apt/keyrings/notubuntu-keyring.gpg\n",
+      ],
+      [
+        "install-canvas-deps.sh",
+        "one-line vendor keyring file",
+        "sources.list.d/vendor.list",
+        "deb [arch=amd64 signed-by=/etc/apt/keyrings/acme-ubuntu-keyring.asc] https://vendor.example.com/apt noble main\n",
+      ],
+      [
+        "install-postgresql-client.sh",
+        "deb822 vendor keyring file",
+        "sources.list.d/vendor.sources",
+        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/vendor-ubuntu-archive-keyring.gpg\n",
+      ],
+      [
+        "install-postgresql-client.sh",
+        "deb822 vendor continuation keyring file",
+        "sources.list.d/vendor-cont.sources",
+        "Types: deb\nURIs: https://vendor.example.com/apt\nSuites: noble\nComponents: main\nSigned-By:\n /etc/apt/keyrings/notubuntu-keyring.gpg\n",
+      ],
+      [
+        "install-postgresql-client.sh",
+        "one-line vendor keyring file",
+        "sources.list.d/vendor.list",
+        "deb [arch=amd64 signed-by=/etc/apt/keyrings/acme-ubuntu-keyring.asc] https://vendor.example.com/apt noble main\n",
+      ],
+    ] as const)(
+      "%s warns, exits 0, and installs when a third-party %s whose keyring name merely contains ubuntu-keyring fails",
+      (script, _label, filePath, fileContents) => {
+        const fixture = aptFixture({
+          ...runnerImageAptFiles,
+          [filePath]: fileContents,
+        });
+        const result = fixture.run({
+          script,
+          unreachableHosts: ["vendor.example.com"],
+        });
+
+        expect({
+          status: result.status,
+          updateCount: result.updateUris.length,
+          installCount: result.installUris.length,
+          warnsUnrelated: result.stderr.includes(
+            "Warning: apt-get update reported failure(s) only for unrelated source(s) (https://vendor.example.com); Ubuntu indexes refreshed",
+          ),
+        }).toEqual({
+          status: 0,
+          updateCount: 1,
+          installCount: 1,
+          warnsUnrelated: true,
         });
       },
     );
