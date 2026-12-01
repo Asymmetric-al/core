@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -72,11 +72,24 @@ for (const [specifier, from] of externals) {
   }
 }
 
+const LEAVES = [null, Object.prototype, Array.prototype, Function.prototype];
+
+function exportNames(raw) {
+  const names = new Set();
+  for (let at = raw; (typeof at === "object" || typeof at === "function") && !LEAVES.includes(at); at = Object.getPrototypeOf(at))
+    for (const key of Object.getOwnPropertyNames(at)) names.add(key);
+  for (const key of ["__esModule", "default", ...(typeof raw === "function" ? ["length", "name", "prototype"] : [])])
+    names.delete(key);
+  const view = {};
+  for (const key of names) Object.defineProperty(view, key, { get: () => raw[key], enumerable: true });
+  return view;
+}
+
 globalThis.__hostingExternal = (specifier, from, mode) => {
-  const preloaded = mode === "import" ? imported.get(keyOf(specifier, from)) : undefined;
+  const preloaded = mode === "require" ? undefined : imported.get(keyOf(specifier, from));
   if (preloaded?.error) throw preloaded.error;
-  if (preloaded) return preloaded.namespace;
-  return requireFrom(from)(specifier);
+  const raw = preloaded ? preloaded.namespace : requireFrom(from)(specifier);
+  return mode === "names" ? exportNames(raw) : raw;
 };
 
 let current = null;
@@ -84,7 +97,10 @@ const wrote = new Set();
 for (const stream of [process.stdout, process.stderr]) {
   const write = stream.write.bind(stream);
   stream.write = (...args) => {
-    if (current) wrote.add(current);
+    if (current && !wrote.has(current)) {
+      wrote.add(current);
+      progress(JSON.stringify({ wrote: current }));
+    }
     return write(...args);
   };
 }
@@ -139,7 +155,9 @@ function apiEntries(root) {
     const [before, after] = target.split("*");
     const dir = path.posix.join("packages/api", before);
     const matched = existsSync(path.join(root, dir))
-      ? readdirSync(path.join(root, dir)).filter((file) => file.endsWith(after))
+      ? readdirSync(path.join(root, dir), { recursive: true })
+          .map((file) => String(file).split(path.sep).join("/"))
+          .filter((file) => file.endsWith(after))
       : [];
     if (matched.length === 0)
       return [[name, path.posix.join("packages/api", target), "NO_MATCH"]];
@@ -210,49 +228,43 @@ async function asProduction(run) {
   }
 }
 
-function withoutComments(text) {
-  let out = "";
-  let quote = null;
-  for (let at = 0; at < text.length; at += 1) {
-    const char = text[at];
-    if (quote) {
-      out += char;
-      if (char === "\\") out += text[++at] ?? "";
-      else if (char === quote) quote = null;
-      continue;
-    }
-    const pair = text.slice(at, at + 2);
-    if (pair === "//" || pair === "/*") {
-      const end =
-        pair === "//" ? text.indexOf("\n", at) : text.indexOf("*/", at + 2);
-      at = end === -1 ? text.length : pair === "//" ? end - 1 : end + 1;
-      out += " ";
-      continue;
-    }
-    if (char === '"' || char === "'" || char === "`") quote = char;
-    out += char;
-  }
-  return out;
-}
+const EXTERNALS_KEY = "serverExternalPackages";
 
-const PLAIN_LIST = /^\s*(?:(["'])[^"'\\\n]*\1\s*(?:,\s*|$))*$/;
-
-function configuredExternals(text, app) {
-  const code = withoutComments(text);
-  return [...code.matchAll(/\bserverExternalPackages\b/g)].flatMap(
-    (mention) => {
-      const list = /^\s*:\s*\[([^\]]*)\]/.exec(
-        code.slice(mention.index + mention[0].length),
-      );
-      if (!list || !PLAIN_LIST.test(list[1]))
-        throw new Error(
-          `apps/${app}/next.config.ts: serverExternalPackages is not a plain list of string literals, so the gate cannot read it. Write it as ["package", ...], or teach the gate the new form.`,
-        );
-      return [...list[1].matchAll(/(["'])([^"'\\\n]*)\1/g)].map(
-        ([, , name]) => name,
-      );
-    },
-  );
+async function readConfiguration(text, app) {
+  const { default: ts } = await import("typescript");
+  const source = ts.createSourceFile("next.config.ts", text, 99, true, 3);
+  const imports = new Set();
+  const externals = [];
+  const refuse = () => {
+    throw new Error(
+      `apps/${app}/next.config.ts: ${EXTERNALS_KEY} is not a plain list of string literals, so the gate cannot read it. Write it as ["package", ...], or teach the gate the new form.`,
+    );
+  };
+  const visit = (node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    )
+      imports.add(node.moduleSpecifier.text);
+    const named =
+      node.parent !== undefined &&
+      ts.isPropertyAssignment(node.parent) &&
+      node.parent.name === node;
+    if (ts.isIdentifier(node) && node.text === EXTERNALS_KEY && !named)
+      refuse();
+    if (ts.isPropertyAssignment(node) && node.name.text === EXTERNALS_KEY) {
+      const list = node.initializer;
+      if (
+        !ts.isArrayLiteralExpression(list) ||
+        !list.elements.every(ts.isStringLiteral)
+      )
+        refuse();
+      externals.push(...list.elements.map((element) => element.text));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return { imports, externals };
 }
 
 export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
@@ -268,10 +280,13 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
   const added = [];
   for (const app of apps) {
     const config = path.join(root, "apps", app, "next.config.ts");
-    const text = readFileSync(config, "utf8");
-    added.push(...configuredExternals(text, app));
+    const { imports, externals: own } = await readConfiguration(
+      readFileSync(config, "utf8"),
+      app,
+    );
+    added.push(...own);
     for (const [specifier, wrap] of WRAPPERS) {
-      if (!text.includes(`"${specifier}"`)) continue;
+      if (!imports.has(specifier)) continue;
       const wrapped = await asProduction(async () =>
         wrap(
           await import(pathToFileURL(Bun.resolveSync(specifier, config)).href),
@@ -367,6 +382,11 @@ export const hostingLayout = (
           };
         const key = JSON.stringify([args.path, args.resolveDir]);
         seen.add(key);
+        if (args.kind === "dynamic-import")
+          return {
+            path: JSON.stringify([args.path, args.resolveDir, "import"]),
+            namespace: VALUE,
+          };
         return { path: key, namespace: IMPORT };
       }
       if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir)
@@ -382,12 +402,14 @@ export const hostingLayout = (
       };
     });
     build.onLoad({ filter: /.*/, namespace: IMPORT }, (args) => {
-      const value = JSON.stringify(
-        `${VALUE}:${JSON.stringify([...JSON.parse(args.path), "import"])}`,
+      const [value, names] = ["import", "names"].map((mode) =>
+        JSON.stringify(
+          `${VALUE}:${JSON.stringify([...JSON.parse(args.path), mode])}`,
+        ),
       );
       return {
         loader: "js",
-        contents: `import value from ${value};\nexport * from ${value};\nexport default value !== null && typeof value === "object" && value[Symbol.toStringTag] === "Module" ? value.default : value;\n`,
+        contents: `import value from ${value};\nexport * from ${names};\nexport default value !== null && typeof value === "object" && value[Symbol.toStringTag] === "Module" ? value.default : value;\n`,
       };
     });
   },
@@ -456,11 +478,19 @@ function timedOut(progressFile, limit) {
     : [];
   const loaded = [];
   const failures = [];
+  const wrote = [];
   let pending = null;
-  for (const line of lines.map((text) => JSON.parse(text))) {
+  for (const text of lines) {
+    let line;
+    try {
+      line = JSON.parse(text);
+    } catch {
+      continue;
+    }
     if (line.start) pending = line.start;
     if (line.loaded) loaded.push(line.loaded);
     if (line.failure) failures.push(line.failure);
+    if (line.wrote) wrote.push(line.wrote);
     if (line.loaded || line.failure) pending = null;
   }
   failures.push({
@@ -468,7 +498,42 @@ function timedOut(progressFile, limit) {
     code: "LOAD_TIMEOUT",
     message: `the loader ran out of its ${limit / 1000}-second limit${pending ? ` while loading ${pending}` : ""}`,
   });
-  return { loaded, failures };
+  return { loaded, failures, wrote };
+}
+
+function runLoader(node, args, options, limit) {
+  return new Promise((resolve) => {
+    const group = process.platform !== "win32";
+    const child = spawn(node, args, { ...options, detached: group });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on(
+      "data",
+      (chunk) => (stdout = (stdout + chunk).slice(-8192)),
+    );
+    child.stderr.on(
+      "data",
+      (chunk) => (stderr = (stderr + chunk).slice(-8192)),
+    );
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (group) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    }, limit);
+    child.on("exit", (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr, timedOut });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ status: null, stdout, stderr: String(error), timedOut });
+    });
+  });
 }
 
 export async function loadServerEntries({
@@ -498,6 +563,7 @@ export async function loadServerEntries({
       splitting: true,
       conditions: ["node"],
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      throw: false,
       plugins: [
         hostingLayout(externals ?? (await hostingExternals(root)), {
           builtins: nodeBuiltins(node),
@@ -538,7 +604,7 @@ export async function loadServerEntries({
         externals: [...seen].map((key) => JSON.parse(key)),
       }),
     );
-    const child = spawnSync(
+    const child = await runLoader(
       node,
       [
         "--no-experimental-require-module",
@@ -549,10 +615,6 @@ export async function loadServerEntries({
       ],
       {
         cwd: root,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-        timeout: limit,
-        killSignal: "SIGKILL",
         env: loaderEnvironment(
           list,
           process.env,
@@ -561,14 +623,15 @@ export async function loadServerEntries({
           progress,
         ),
       },
+      limit,
     );
-    if (child.error?.code === "ETIMEDOUT") {
+    if (child.timedOut) {
       const cut = timedOut(progress, limit);
       return {
         built: true,
         loaded: cut.loaded,
         failures: [...refused, ...cut.failures],
-        wrote: [],
+        wrote: cut.wrote,
       };
     }
     if (child.status !== 0 || !existsSync(result))
