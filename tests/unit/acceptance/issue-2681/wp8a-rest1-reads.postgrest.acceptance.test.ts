@@ -705,7 +705,7 @@ describe.skipIf(!ready)(
       const giftState = async () =>
         (
           await db.query(
-            `SELECT g.status, g.review_reason, g.updated_at,
+            `SELECT g.status, g.review_reason, g.updated_at::text AS updated_at_text,
                     (SELECT count(*)::int FROM public.crm_command_logs AS c
                       WHERE c.resource_id = g.id::text) AS commands,
                     (SELECT count(*)::int FROM public.audit_logs AS a
@@ -716,7 +716,7 @@ describe.skipIf(!ready)(
         ).rows[0] as {
           status: string;
           review_reason: string | null;
-          updated_at: Date;
+          updated_at_text: string;
           commands: number;
           audits: number;
         };
@@ -735,28 +735,41 @@ describe.skipIf(!ready)(
             },
             body: JSON.stringify({
               stagedGiftId: ids.feeGift,
-              expectedUpdatedAt: stateBefore.updated_at.toISOString(),
+              expectedUpdatedAt: stateBefore.updated_at_text,
               reason: "review fee-covered gift allocations",
               allocations,
             }),
           }) as never,
         );
-        return response.status;
+        return {
+          status: response.status,
+          body: (await response.json()) as Record<string, unknown>,
+        };
       };
       expect(
         await review([
           { fund_id: fx.A.fund, amount: 10100 },
           { fund_id: ids.feeFund, amount: 200 },
         ]),
-      ).toBe(409);
-      expect(await review([{ fund_id: fx.A.fund, amount: 10300 }])).toBe(409);
+      ).toMatchObject({
+        status: 409,
+        body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
+      });
+      expect(
+        await review([{ fund_id: fx.A.fund, amount: 10300 }]),
+      ).toMatchObject({
+        status: 409,
+        body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
+      });
       expect(await allocationsOf()).toEqual(before);
       expect(await giftState()).toEqual(stateBefore);
       expect(
-        await review([
-          { fund_id: fx.A.fund, amount: 10000, memo: "reviewed" },
-          { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
-        ]),
+        (
+          await review([
+            { fund_id: fx.A.fund, amount: 10000, memo: "reviewed" },
+            { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
+          ])
+        ).status,
       ).toBe(200);
       expect(await allocationsOf()).toEqual([
         {
