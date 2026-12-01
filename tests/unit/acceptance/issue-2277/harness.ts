@@ -21,10 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  installPrePushHook,
-  writeFakeGit,
-} from "../../helpers/release-sandbox";
+import { writeFakeGit } from "../../helpers/release-sandbox";
 
 export const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -236,7 +233,6 @@ export function makeSandbox(scenario: GhScenario | false) {
   git(work, ...id, "commit", "-q", "-am", "two");
   git(work, "remote", "add", "origin", origin);
   git(work, "push", "-q", "origin", "production", "develop");
-  installPrePushHook(work);
   const productionBefore = git(origin, "rev-parse", "production");
 
   const lines = (file: string) =>

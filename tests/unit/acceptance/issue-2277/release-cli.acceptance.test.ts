@@ -38,6 +38,7 @@ const GATES = [
     "--write-verdict",
     expect.any(String),
   ],
+  ["run", "ci:preflight", "--", "--full"],
 ];
 
 const sandboxes: ReturnType<typeof makeSandbox>[] = [];
@@ -174,11 +175,13 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
     expect(at(passLine("pre-flight"))).toBeLessThan(
       at("FAKE_BUN run verify:deployment-discipline"),
     );
-    expect(at("FAKE_BUN run ci:preflight")).toBe(-1);
     expect(at("FAKE_BUN run verify:release-required-checks")).toBeGreaterThan(
       at("FAKE_BUN run verify:deployment-discipline"),
     );
     expect(at("FAKE_BUN run verify:release-required-checks")).toBeLessThan(
+      at("FAKE_BUN run ci:preflight"),
+    );
+    expect(at("FAKE_BUN run ci:preflight")).toBeLessThan(
       at(passLine("pre-push")),
     );
     expect(at(passLine("pre-push"))).toBeLessThan(at("dry run: git push"));
@@ -192,7 +195,7 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
   });
 
   it("a real release with none open still pushes production", () => {
-    const box = sandbox({ label: LABEL, lists: [NONE, NONE, NONE] });
+    const box = sandbox({ label: LABEL, lists: [NONE, NONE] });
     const r = box.release();
     expect(r.status, r.output).toBe(0);
     expect(box.productionMoved()).toBe(true);

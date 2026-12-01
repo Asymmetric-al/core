@@ -133,3 +133,64 @@ describe("assertNoReleaseBlockers", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, R7)", () => {
+  it.each<[string, Reply]>([
+    ["a blank answer", { status: 0, stdout: "" }],
+    ["an answer that is not the label", { status: 0, stdout: "{}" }],
+    [
+      "the answer for another label",
+      { status: 0, stdout: '{"name":"release-blocker-old"}' },
+    ],
+    ["an answer that is not JSON", { status: 0, stdout: "<html></html>" }],
+  ])(
+    "refuses when the label lookup succeeds with %s, and does not list",
+    (_label, reply) => {
+      const { run, calls } = fakeRun(reply, { status: 0, stdout: "" });
+      const result = queryReleaseBlockers({ run });
+      expect(result.ok).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(evaluateReleaseBlockers(result).message).toContain(
+        "could not verify release blockers",
+      );
+    },
+  );
+
+  it("takes the label whatever its capitals, as GitHub does", () => {
+    const { run } = fakeRun(
+      { status: 0, stdout: '{"name":"Release-Blocker"}' },
+      { status: 0, stdout: "" },
+    );
+    expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
+  });
+
+  it.each([
+    ["a state it does not know", { state: "draft" }],
+    ["a state in other capitals", { state: "OPEN" }],
+    ["a pull request marker that is a list", { pull_request: [] }],
+    ["a pull request marker that is a text", { pull_request: "yes" }],
+  ])("refuses a row with %s instead of dropping it", (_label, fields) => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: `${issue({ number: 7, ...fields })}\n`,
+    });
+    const result = queryReleaseBlockers({ run });
+    expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+    expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+  });
+
+  it("still leaves out a closed issue and a pull request, and counts the open issue", () => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: [
+        issue({ number: 3, state: "closed" }),
+        issue({ number: 9, pull_request: { url: "x" } }),
+        issue({ number: 5 }),
+      ].join("\n"),
+    });
+    expect(queryReleaseBlockers({ run })).toMatchObject({
+      ok: true,
+      blockers: [{ number: 5 }],
+    });
+  });
+});

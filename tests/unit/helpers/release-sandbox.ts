@@ -24,7 +24,7 @@ export const PRODUCTION_SCRIPT = path.join(
 );
 const PRE_PUSH_SCRIPT = path.join(REPO_ROOT, "scripts/git/pre-push.mjs");
 
-export type HookKind = "release" | "silent" | "none";
+export type HookKind = "release" | "proof-removed" | "none";
 
 export function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
@@ -34,16 +34,20 @@ export function which(name: string): string {
   throw new Error(`${name} not found on PATH`);
 }
 
-export function writeFakeGit(bin: string, pushUrl: string = CORE_PUSH_URL) {
+export function writeFakeGit(bin: string, address: string = CORE_PUSH_URL) {
   const file = path.join(bin, "git");
   writeFileSync(
     file,
     [
       "#!/usr/bin/env node",
+      'const fs = require("node:fs");',
       'const { spawnSync } = require("node:child_process");',
       "const args = process.argv.slice(2);",
+      "if (process.env.RELEASE_TEST_GIT_LOG) {",
+      '  fs.appendFileSync(process.env.RELEASE_TEST_GIT_LOG, JSON.stringify(args) + "\\n");',
+      "}",
       'if (args[0] === "remote" && args[1] === "get-url") {',
-      `  process.stdout.write(${JSON.stringify(`${pushUrl}\n`)});`,
+      `  process.stdout.write(${JSON.stringify(`${address}\n`)});`,
       "  process.exit(0);",
       "}",
       `const result = spawnSync(${JSON.stringify(which("git"))}, args, { stdio: "inherit" });`,
@@ -59,11 +63,11 @@ export function installPrePushHook(work: string, kind: HookKind = "release") {
   const hooks = path.join(work, ".git", "hooks");
   mkdirSync(hooks, { recursive: true });
   const file = path.join(hooks, "pre-push");
+  const remove =
+    kind === "proof-removed" ? 'rm -f "$ASYM_RELEASE_PRODUCTION_PROOF"\n' : "";
   writeFileSync(
     file,
-    kind === "silent"
-      ? "#!/bin/sh\nexit 0\n"
-      : `#!/bin/sh\nexec node "${PRE_PUSH_SCRIPT}" "$@"\n`,
+    `#!/bin/sh\n${remove}exec node "${PRE_PUSH_SCRIPT}" "$@"\n`,
   );
   chmodSync(file, 0o755);
 }
@@ -90,6 +94,10 @@ if (args[1] && args[1] === process.env.RELEASE_TEST_MOVE_HEAD_AT) {
 process.exit(args[1] && args[1] === process.env.RELEASE_TEST_FAILING_SCRIPT ? 1 : 0);
 `;
 
+const fakeSsh = (hostname: string) => `#!/usr/bin/env node
+process.stdout.write("user git\\nhostname ${hostname}\\nport 22\\nproxycommand none\\n");
+`;
+
 const roots: string[] = [];
 
 export function removeReleaseSandboxes() {
@@ -100,14 +108,16 @@ export function removeReleaseSandboxes() {
 
 export function createReleaseSandbox({
   hook = "release",
-  pushUrl = CORE_PUSH_URL,
+  address = CORE_PUSH_URL,
   failingScript = "",
   moveHeadAt = "",
+  sshConnectsTo = "",
 }: {
   hook?: HookKind;
-  pushUrl?: string;
+  address?: string;
   failingScript?: string;
   moveHeadAt?: string;
+  sshConnectsTo?: string;
 } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "release-sandbox-"));
   roots.push(root);
@@ -116,16 +126,21 @@ export function createReleaseSandbox({
   const origin = path.join(root, "origin.git");
   mkdirSync(bin);
   mkdirSync(work);
-  writeFakeGit(bin, pushUrl);
+  writeFakeGit(bin, address);
   symlinkSync(process.execPath, path.join(bin, "node"));
   for (const [name, body] of [
     ["bun", FAKE_BUN],
     ["gh", FAKE_GH],
+    ...(sshConnectsTo ? [["ssh", fakeSsh(sshConnectsTo)] as const] : []),
   ] as const) {
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
   }
+  for (const tool of ["sh", "rm"]) {
+    symlinkSync(which(tool), path.join(bin, tool));
+  }
   const bunLog = path.join(root, "bun.log");
+  const gitLog = path.join(root, "git.log");
   const env: Record<string, string> = {
     PATH: bin,
     HOME: root,
@@ -155,13 +170,20 @@ export function createReleaseSandbox({
   git(work, "push", "-q", "origin", "production", "develop");
   installPrePushHook(work, hook);
   const productionBefore = git(origin, "rev-parse", "production");
+  const lines = (file: string) =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as string[])
+      : [];
   return {
     head: git(work, "rev-parse", "HEAD"),
     productionBefore,
-    release(...args: string[]) {
+    release(args: string[] = [], more: Record<string, string> = {}) {
       const result = spawnSync(process.execPath, [PRODUCTION_SCRIPT, ...args], {
         cwd: work,
-        env,
+        env: { ...env, RELEASE_TEST_GIT_LOG: gitLog, ...more },
         encoding: "utf8",
         timeout: 120_000,
       });
@@ -170,13 +192,8 @@ export function createReleaseSandbox({
         output: `${result.stdout}\n${result.stderr}`,
       };
     },
-    bunCalls: () =>
-      existsSync(bunLog)
-        ? readFileSync(bunLog, "utf8")
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => JSON.parse(line) as string[])
-        : [],
+    bunCalls: () => lines(bunLog),
+    gitCalls: () => lines(gitLog),
     production: () => git(origin, "rev-parse", "production"),
   };
 }

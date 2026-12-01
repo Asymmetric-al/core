@@ -55,11 +55,15 @@ type Facts = {
   runs: Row[];
   jobsByRun: Record<string, Row[]>;
   checkRuns: Row[];
+  attemptsNow: Record<string, number>;
+  pullNow: Row | null;
 };
 
 const pull = (number: number, more: Row = {}) => ({
   number,
+  state: "open",
   created_at: OPENED,
+  closed_at: null,
   head_sha: COMMIT,
   head_ref: BRANCH,
   head_repo: REPO,
@@ -86,6 +90,7 @@ const job = (name: string, more: Row = {}) => ({
   status: "completed",
   conclusion: "success",
   html_url: `https://github.com/${REPO}/actions/runs/1/job/${name}`,
+  run_attempt: 1,
   ...more,
 });
 const check = (name: string, more: Row = {}) => ({
@@ -94,6 +99,7 @@ const check = (name: string, more: Row = {}) => ({
   conclusion: "success",
   html_url: `https://github.com/${REPO}/runs/${name}`,
   app: "github-actions",
+  app_id: 15368,
   ...more,
 });
 
@@ -130,6 +136,8 @@ function green(): Facts {
       check("e2e-gate", { conclusion: "skipped" }),
       check("test-unit (1)", { conclusion: "failure" }),
     ],
+    attemptsNow: { "11": 1, "12": 1, "13": 1 },
+    pullNow: pull(2950),
   };
 }
 
@@ -223,13 +231,6 @@ describe("the release is read from exactly one open pull request into production
         facts.pulls.push(pull(2951, { head_ref: "develop" }));
       },
       /more than one open pull request into production has this commit as its head \(#2950, #2951\)/,
-    ],
-    [
-      "another open pull request from the same branch into another base, naming it",
-      (facts) => {
-        facts.branchPulls.push(pull(2952, { base_ref: "develop" }));
-      },
-      /the branch release\/2026-12-03 has another open pull request \(#2952 into develop\)/,
     ],
   ])("refuses %s", (_label, change, message) => {
     expect(problems(change)).toContainEqual(expect.stringMatching(message));
@@ -444,7 +445,9 @@ describe("the scan of every check of a required name on the commit fails closed"
     expect(
       problems((facts) => {
         facts.checkRuns = facts.checkRuns.map((row) =>
-          row.name === "migrate" ? { ...row, app: "another-app" } : row,
+          row.name === "migrate"
+            ? { ...row, app: "another-app", app_id: 99 }
+            : row,
         );
       }),
     ).toEqual([
@@ -533,8 +536,18 @@ function fakeGh(facts: Facts, overrides: Record<string, Reply> = {}) {
       }
     }
     const jobs = /\/actions\/runs\/(\d+)\/jobs\?/u.exec(endpoint);
+    const runNow = /\/actions\/runs\/(\d+)$/u.exec(endpoint);
     let stdout = "";
     if (jobs) stdout = lines(facts.jobsByRun[jobs[1]!] ?? []);
+    else if (runNow)
+      stdout = lines([
+        {
+          id: Number(runNow[1]),
+          run_attempt: facts.attemptsNow[runNow[1]!] ?? 1,
+        },
+      ]);
+    else if (/\/pulls\/\d+$/u.test(endpoint))
+      stdout = lines(facts.pullNow ? [facts.pullNow] : []);
     else if (endpoint.includes("/pulls?") && endpoint.includes("base="))
       stdout = lines(facts.pulls);
     else if (endpoint.includes("/pulls?")) stdout = lines(facts.branchPulls);
@@ -555,12 +568,16 @@ describe("the release's read: what it asks GitHub, and what it does when it cann
       calls.map((args) => args.find((arg) => arg.startsWith("repos/"))),
     ).toEqual([
       `repos/${REPO}/pulls?state=open&base=production&per_page=100`,
-      `repos/${REPO}/pulls?state=open&head=Asymmetric-al:release%2F2026-12-03&per_page=100`,
+      `repos/${REPO}/pulls?state=all&head=Asymmetric-al:release%2F2026-12-03&per_page=100`,
       `repos/${REPO}/actions/runs?head_sha=${COMMIT}&per_page=100`,
       `repos/${REPO}/actions/runs/11/jobs?filter=latest&per_page=100`,
       `repos/${REPO}/actions/runs/12/jobs?filter=latest&per_page=100`,
       `repos/${REPO}/actions/runs/13/jobs?filter=latest&per_page=100`,
+      `repos/${REPO}/actions/runs/11`,
+      `repos/${REPO}/actions/runs/12`,
+      `repos/${REPO}/actions/runs/13`,
       `repos/${REPO}/commits/${COMMIT}/check-runs?filter=latest&per_page=100`,
+      `repos/${REPO}/pulls/2950`,
     ]);
     for (const args of calls) {
       expect(args.slice(0, 4)).toEqual([
@@ -713,6 +730,264 @@ describe("the release's read: what it asks GitHub, and what it does when it cann
   });
 });
 
+describe("the reader refuses where it cannot be sure (AL-2671, fix round 2, R5b)", () => {
+  const EARLIER_PULL = {
+    state: "closed",
+    created_at: "2026-12-03T03:00:00Z",
+  };
+
+  it("counts no run that started before the pull request was opened, by any margin: there is no grace period", () => {
+    expect(
+      problems((facts) => {
+        runWith(facts, 11).created_at = "2026-12-03T03:59:59Z";
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /no pull_request run of \.github\/workflows\/ci\.yml belongs to pull request #2950 on this commit \(1 started before it was opened at 2026-12-03T04:00:00Z and belong to an earlier pull request\)/,
+      ),
+    ]);
+  });
+
+  it("refuses a run that may be a predecessor's: another pull request into production from the branch closed less than five minutes before the run started", () => {
+    expect(
+      problems((facts) => {
+        facts.branchPulls.push(
+          pull(2940, { ...EARLIER_PULL, closed_at: "2026-12-03T03:59:30Z" }),
+        );
+      }),
+    ).toEqual(
+      [11, 12, 13].map((id) =>
+        expect.stringMatching(
+          new RegExp(
+            `cannot tell whether .*runs/${id} is a run of pull request #2950 or of #2940, which went into production from the same branch and closed at 2026-12-03T03:59:30Z`,
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("counts the run when the predecessor closed more than five minutes before it started", () => {
+    expect(
+      problems((facts) => {
+        facts.branchPulls.push(
+          pull(2940, { ...EARLIER_PULL, closed_at: "2026-12-03T03:55:00Z" }),
+        );
+      }),
+    ).toEqual([]);
+  });
+
+  it.each<[string, (facts: Facts) => void]>([
+    [
+      "the second reading shows it closed",
+      (facts) => {
+        facts.branchPulls = [pull(2950, { state: "closed", closed_at: AFTER })];
+      },
+    ],
+    [
+      "the second reading does not list it",
+      (facts) => {
+        facts.branchPulls = [];
+      },
+    ],
+    [
+      "the second reading shows another head",
+      (facts) => {
+        facts.branchPulls = [pull(2950, { head_sha: OTHER })];
+      },
+    ],
+    [
+      "the second reading shows another base",
+      (facts) => {
+        facts.branchPulls = [pull(2950, { base_ref: "develop" })];
+      },
+    ],
+    [
+      "the last reading shows it closed",
+      (facts) => {
+        facts.pullNow = pull(2950, { state: "closed", closed_at: AFTER });
+      },
+    ],
+    [
+      "the last reading shows it merged away",
+      (facts) => {
+        facts.pullNow = null;
+      },
+    ],
+  ])(
+    "reads the pull request once and refuses when a later answer differs: %s",
+    (_label, change) => {
+      expect(problems(change)).toContainEqual(
+        expect.stringMatching(
+          /pull request #2950 changed while its checks were being read \(it was open into production at c{12}; a later answer shows it /,
+        ),
+      );
+    },
+  );
+
+  it("refuses another open pull request into production from the branch that only the second reading shows", () => {
+    expect(
+      problems((facts) => {
+        facts.branchPulls.push(
+          pull(2952, { head_sha: OTHER, created_at: BEFORE }),
+        );
+      }),
+    ).toContainEqual(
+      expect.stringMatching(
+        /the branch release\/2026-12-03 has another open pull request into production \(#2952\)/,
+      ),
+    );
+  });
+
+  it.each<[string, (facts: Facts) => void]>([
+    [
+      "the run's attempt, read again after its jobs, is a later one",
+      (facts) => {
+        facts.attemptsNow["12"] = 2;
+      },
+    ],
+    [
+      "the jobs read are those of a later attempt",
+      (facts) => {
+        for (const row of facts.jobsByRun["12"]!) row.run_attempt = 2;
+      },
+    ],
+  ])(
+    "refuses a re-run that started between two answers: %s",
+    (_label, change) => {
+      const result = read(change);
+      expect(result.problems).toEqual([
+        expect.stringMatching(
+          /runs\/12 was re-run while its jobs were being read \(attempt 1 in the list of runs, attempt 2 after it\)/,
+        ),
+      ]);
+      expect(result.verdict.runs[1]).toEqual({
+        workflow: CII,
+        event: "pull_request",
+        id: 12,
+        attempt: 1,
+      });
+    },
+  );
+
+  it("reads each bound run again after its jobs, and the pull request again last", () => {
+    const facts = green();
+    facts.attemptsNow["13"] = 3;
+    const { gh, calls } = fakeGh(facts);
+    const verdict = evaluateRequiredChecks(
+      readRequiredChecks({ commit: COMMIT, run: gh }),
+      COMMIT,
+    );
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.message).toMatch(/runs\/13 was re-run/);
+    const endpoints = calls.map(
+      (args) => args.find((arg) => arg.startsWith("repos/")) ?? "",
+    );
+    const at = (fragment: string) =>
+      endpoints.findIndex((endpoint) => endpoint.endsWith(fragment));
+    expect(at("/actions/runs/13")).toBeGreaterThan(
+      at("/actions/runs/13/jobs?filter=latest&per_page=100"),
+    );
+    expect(at("/pulls/2950")).toBe(endpoints.length - 1);
+  });
+});
+
+describe("the reader does not refuse a healthy release (AL-2671, fix round 2, R5c)", () => {
+  const siblingRuns = (facts: Facts, created_at: string, more: Row = {}) => {
+    facts.runs.push(
+      run(41, CI, "pull_request", { created_at, ...more }),
+      run(42, CII, "pull_request", { created_at, ...more }),
+    );
+    facts.jobsByRun["41"] = [job("lint"), job("ci-gate")];
+    facts.jobsByRun["42"] = [
+      job("migrate"),
+      job("smoke"),
+      job("e2e-smoke-gate"),
+      job("e2e-gate", { conclusion: "skipped" }),
+    ];
+    facts.checkRuns.push(
+      check("ci-gate"),
+      check("migrate"),
+      check("smoke"),
+      check("e2e-smoke-gate"),
+      check("e2e-gate", { conclusion: "skipped" }),
+    );
+  };
+
+  it("passes with a sibling pull request into another base that was opened later and closed: its newer run, which skips e2e-gate, is not the production pull request's", () => {
+    const result = read((facts) => {
+      facts.branchPulls.push(
+        pull(2952, {
+          base_ref: "develop",
+          state: "closed",
+          created_at: "2026-12-03T05:00:00Z",
+          closed_at: "2026-12-03T05:30:00Z",
+        }),
+      );
+      siblingRuns(facts, "2026-12-03T05:00:07Z", { pull_requests: [] });
+    });
+    expect(result.problems).toEqual([]);
+    expect(result.verdict.runs[1]).toEqual({
+      workflow: CII,
+      event: "pull_request",
+      id: 12,
+      attempt: 1,
+    });
+  });
+
+  it("passes with a sibling pull request into another base that is open at the same time, whose runs GitHub lists under both", () => {
+    const both = [
+      { number: 2950, base_ref: "production" },
+      { number: 2952, base_ref: "develop" },
+    ];
+    const result = read((facts) => {
+      facts.branchPulls.push(
+        pull(2952, { base_ref: "develop", created_at: BEFORE }),
+      );
+      for (const row of facts.runs) {
+        if (row.head_branch === BRANCH) row.pull_requests = both;
+      }
+      siblingRuns(facts, "2026-12-03T04:00:08Z", { pull_requests: both });
+    });
+    expect(result.problems).toEqual([]);
+    expect(result.verdict.runs[1]!.id).toBe(12);
+  });
+
+  it("still refuses when only the sibling's run is there: a run that skips e2e-gate is never taken for the production pull request's", () => {
+    expect(
+      problems((facts) => {
+        facts.branchPulls.push(
+          pull(2952, { base_ref: "develop", created_at: BEFORE }),
+        );
+        jobIn(facts, "12", "e2e-gate").conclusion = "skipped";
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /no pull_request run of \.github\/workflows\/ci-integration\.yml belongs to pull request #2950 on this commit \(1 skipped e2e-gate and were taken for #2952 into develop, from the same branch\)/,
+      ),
+    ]);
+  });
+
+  it("passes with a failed check of a required name that another app reported: only GitHub Actions' rows decide, as branch protection selects that app", () => {
+    expect(
+      problems((facts) => {
+        facts.checkRuns.push(
+          check("migrate", {
+            conclusion: "failure",
+            app: "another-ci",
+            app_id: 4242,
+          }),
+          check("ci-gate", {
+            status: "in_progress",
+            conclusion: null,
+            app: null,
+            app_id: null,
+          }),
+        );
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("the last read compares itself with the first", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -747,6 +1022,8 @@ describe("the last read compares itself with the first", () => {
       "a run was re-run and is green again",
       (facts) => {
         runWith(facts, 12).run_attempt = 2;
+        facts.attemptsNow["12"] = 2;
+        for (const row of facts.jobsByRun["12"]!) row.run_attempt = 2;
       },
     ],
     [
@@ -754,6 +1031,7 @@ describe("the last read compares itself with the first", () => {
       (facts) => {
         facts.pulls = [pull(2960)];
         facts.branchPulls = [pull(2960)];
+        facts.pullNow = pull(2960);
         for (const row of facts.runs) {
           if (row.head_branch === BRANCH) {
             row.pull_requests = [{ number: 2960, base_ref: "production" }];
@@ -807,8 +1085,11 @@ function cli(facts: Facts | null, args: string[], env: Row = {}) {
         "fs.appendFileSync(process.env.REQUIRED_CHECKS_HOSTS, (process.env.GH_HOST || '') + ' ' + args[args.indexOf('--hostname') + 1] + '\\n');",
         "const endpoint = args.find((arg) => arg.startsWith('repos/')) || '';",
         "const jobs = /\\/actions\\/runs\\/(\\d+)\\/jobs\\?/.exec(endpoint);",
+        "const runNow = /\\/actions\\/runs\\/(\\d+)$/.exec(endpoint);",
         "let rows;",
         "if (jobs) rows = facts.jobsByRun[jobs[1]] || [];",
+        "else if (runNow) rows = [{ id: Number(runNow[1]), run_attempt: facts.attemptsNow[runNow[1]] || 1 }];",
+        "else if (/\\/pulls\\/\\d+$/.test(endpoint)) rows = facts.pullNow ? [facts.pullNow] : [];",
         "else if (endpoint.includes('/pulls?') && endpoint.includes('base=')) rows = facts.pulls;",
         "else if (endpoint.includes('/pulls?')) rows = facts.branchPulls;",
         "else if (endpoint.includes('/actions/runs?')) rows = facts.runs;",
@@ -855,7 +1136,7 @@ describe("bun run verify:release-required-checks", () => {
       expect(result.output).toMatch(
         /required checks on cccccccccccc: .* are green/,
       );
-      expect(result.hosts).toHaveLength(7);
+      expect(result.hosts).toHaveLength(11);
       expect(new Set(result.hosts)).toEqual(new Set(["github.com github.com"]));
     },
   );
@@ -899,6 +1180,38 @@ describe("bun run verify:release-required-checks", () => {
         expect(result.status, result.output).toBe(1);
         expect(result.output).toMatch(/--commit <full 40-character sha>/);
       }
+    },
+  );
+
+  it.skipIf(!linux).each([
+    ["--same-as", ["--commit", COMMIT, "--same-as"]],
+    ["--write-verdict", ["--commit", COMMIT, "--write-verdict"]],
+    ["--same-as", ["--same-as", "--commit", COMMIT]],
+    [
+      "--write-verdict",
+      ["--commit", COMMIT, "--write-verdict", "--same-as", "v.json"],
+    ],
+  ])(
+    "R8: refuses %s given without a value, although every check is green, and reads nothing",
+    (option, args) => {
+      const result = cli(green(), args);
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(`${option} is given without a value`);
+      expect(result.output).toMatch(/Usage: node scripts\/release/);
+      expect(result.output).not.toMatch(/are green/);
+      expect(result.hosts).toEqual([]);
+      expect(existsSync(path.join(result.root, "v.json"))).toBe(false);
+    },
+  );
+
+  it.skipIf(!linux)(
+    "R8: refuses an argument it does not know, and still takes a check-only call",
+    () => {
+      const unknown = cli(green(), ["--commit", COMMIT, "--verbose"]);
+      expect(unknown.status, unknown.output).toBe(1);
+      expect(unknown.output).toContain("unknown argument --verbose");
+      const plain = cli(green(), ["--", "--commit", COMMIT]);
+      expect(plain.status, plain.output).toBe(0);
     },
   );
 });

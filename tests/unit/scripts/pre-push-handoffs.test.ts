@@ -53,16 +53,12 @@ describe("feature branch handoffs", () => {
     const env = {
       ASYM_RELEASE_PRODUCTION_PUSH: "1",
       ASYM_RELEASE_PRODUCTION_REASON: "release checkpoint",
-      ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
-      ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
     };
     expect(
       runPrePush({
         input: `refs/heads/develop ${"a".repeat(40)} refs/heads/production ${"b".repeat(40)}\n`,
         env,
         runCommand,
-        checkReleaseBlockers: () => {},
-        readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -130,8 +126,6 @@ describe("feature branch handoffs", () => {
       PATH: "/fixture-bin",
       ASYM_RELEASE_PRODUCTION_PUSH: "1",
       ASYM_RELEASE_PRODUCTION_REASON: "isolated release fixture",
-      ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
-      ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
     });
     const runCommand = vi.fn(
       (_command: string, _args: string[], _options: SpawnSyncOptions) => ({
@@ -144,8 +138,6 @@ describe("feature branch handoffs", () => {
         input: `refs/heads/develop ${"a".repeat(40)} refs/heads/production ${"b".repeat(40)}\n`,
         env,
         runCommand,
-        checkReleaseBlockers: () => {},
-        readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -157,8 +149,6 @@ describe("feature branch handoffs", () => {
           PATH: "/fixture-bin",
           ASYM_RELEASE_PRODUCTION_PUSH: "1",
           ASYM_RELEASE_PRODUCTION_REASON: "isolated release fixture",
-          ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
-          ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
         },
       }),
     );
@@ -232,8 +222,6 @@ describe("pre-push profile selection", () => {
   const RELEASE = {
     ASYM_RELEASE_PRODUCTION_PUSH: "1",
     ASYM_RELEASE_PRODUCTION_REASON: "release checkpoint",
-    ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
-    ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
   };
 
   it("names the selector the factory sets", () => {
@@ -273,15 +261,7 @@ describe("pre-push profile selection", () => {
     (profile) => {
       const runCommand = vi.fn(() => ({ status: 0 }));
       const env = { ...RELEASE, ASYM_PRE_PUSH_PROFILE: profile };
-      expect(
-        runPrePush({
-          input: PRODUCTION_PUSH,
-          env,
-          runCommand,
-          checkReleaseBlockers: () => {},
-          readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
-        }),
-      ).toBe(0);
+      expect(runPrePush({ input: PRODUCTION_PUSH, env, runCommand })).toBe(0);
       expect(runCommand).toHaveBeenCalledWith(
         "bun",
         ["run", "ci:preflight", "--", "--full"],
