@@ -103,6 +103,20 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: [
+      "apps/admin/src/cms/publish-endpoints.ts",
+      "tests/**",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": appRestrictedImports({
+        exclude: ["fulfilPublish"],
+        extraPaths: tableEngineImportRestriction,
+      }),
+    },
+  },
+  {
     // ADR-3 sanctioned exceptions: the boundary modules are the only places
     // allowed to import the engine (the shared data-table's tanstack.ts and,
     // for grids on the vendored ReUI data-grid, data-grid-engine.ts), types.ts
