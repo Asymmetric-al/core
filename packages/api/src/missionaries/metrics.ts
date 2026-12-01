@@ -367,7 +367,9 @@ export async function readMissionaryGiftHistory(
         const isAnonymous =
           "is_anonymous" in line ? Boolean(line.is_anonymous) : false;
         const postedAt =
-          "posted_at" in line && line.posted_at
+          "posted_at" in line &&
+          typeof line.posted_at === "string" &&
+          line.posted_at.length > 0
             ? line.posted_at
             : `${line.gift_date}T00:00:00.000Z`;
         const existing = byGift.get(line.posted_gift_id);
