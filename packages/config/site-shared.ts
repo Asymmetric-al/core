@@ -3,9 +3,9 @@ export const DEFAULT_SITE_URL = "https://givehope.org";
 export const siteConfigShared = {
   name: "GiveHope",
   shortName: "GH",
-  tagline: "Direct Aid to Frontline Missionaries",
+  tagline: "Missionary support",
   description:
-    "Support verified field missionaries with 100% direct-to-field giving. Transparent, efficient, and impactful humanitarian aid platform.",
+    "Meet missionaries, read their ministry updates and choose whom to support.",
   ogImage: "/og-image.png",
   logo: "/logo.png",
   favicon: "/favicon.ico",
@@ -77,9 +77,9 @@ export const siteConfigShared = {
 
   nav: {
     main: [
-      { label: "Mission", href: "/about" },
-      { label: "Deployments", href: "/workers" },
-      { label: "Transparency", href: "/financials" },
+      { label: "About", href: "/about" },
+      { label: "Missionaries", href: "/workers" },
+      { label: "Financials", href: "/financials" },
       { label: "Ways to Give", href: "/ways-to-give" },
     ],
     cta: { label: "Give Now", href: "/workers" },

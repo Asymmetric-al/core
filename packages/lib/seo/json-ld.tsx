@@ -38,7 +38,7 @@ const donateActionJsonLdJsonLd = {
     name: `${siteConfig.name} Field Workers`,
   },
   description:
-    "Support verified field missionaries with tax-deductible donations.",
+    "Choose a missionary from the directory to support their ministry.",
   potentialAction: {
     "@type": "DonateAction",
     target: `${SITE_URL}/workers`,

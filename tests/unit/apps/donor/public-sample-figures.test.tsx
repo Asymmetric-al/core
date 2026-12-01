@@ -18,12 +18,44 @@ const SAMPLE = "Sample figures for this demo organization, not live totals.";
 const repoRoot = path.resolve(__dirname, "../../../..");
 
 describe("donor public site figures", () => {
-  it("labels the impact ledger and project progress as sample figures", () => {
+  it("labels illustrative totals and links each featured missionary to their own public profile", () => {
     render(<homeSections.HomeStats />);
     expect(screen.getByText(SAMPLE)).toBeTruthy();
     cleanup();
-    render(<homeSections.HomeFeatured />);
-    expect(screen.getByText(SAMPLE)).toBeTruthy();
+    render(
+      <homeSections.HomeFeatured
+        workers={[
+          {
+            id: "missionary-one",
+            title: "First missionary",
+            location: "Bangkok, Thailand",
+            image: "/sample.jpg",
+            category: "Education",
+          },
+          {
+            id: "missionary-two",
+            title: "Second missionary",
+            location: "Nairobi, Kenya",
+            image: "/sample.jpg",
+            category: "Health",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/sample missionary profiles/i)).toBeTruthy();
+    for (const [name, id] of [
+      ["First missionary", "missionary-one"],
+      ["Second missionary", "missionary-two"],
+    ]) {
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        `/workers/${id}`,
+      );
+    }
+    expect(
+      screen
+        .getByRole("link", { name: "View all missionaries" })
+        .getAttribute("href"),
+    ).toBe("/workers");
   });
 
   it("has no invented live activity", () => {

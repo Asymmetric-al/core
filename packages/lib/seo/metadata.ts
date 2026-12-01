@@ -130,33 +130,33 @@ export const pageMetadata = {
 
   about: createMetadata({
     title: "About Our Mission",
-    description: `Learn about ${siteConfig.name}'s mission to connect global capital with frontline courage. Our direct-to-field model ensures 100% of program donations reach verified missionaries.`,
+    description: `Learn how ${siteConfig.name} connects missionaries with the people who support their work.`,
     path: "/about",
   }),
 
   workers: createMetadata({
     title: "Missionary Directory - Support Field Workers",
     description:
-      "Browse our verified roster of frontline missionaries and field workers. Partner with individuals serving in humanitarian aid, education, healthcare, and community development.",
+      "Find missionaries by name, location or ministry and read about their work.",
     path: "/workers",
   }),
 
   faq: createMetadata({
     title: "Frequently Asked Questions",
-    description: `Find answers about donations, tax deductions, financial accountability, and how ${siteConfig.name} supports verified field missionaries with transparent giving.`,
+    description: `Find answers about giving through ${siteConfig.name}, gift receipts and donor accounts.`,
     path: "/faq",
   }),
 
   financials: createMetadata({
-    title: "Financial Transparency & Annual Reports",
-    description: `View ${siteConfig.name}'s financial reports, expense allocation, and accountability standards. 85% of all expenses go directly to program services.`,
+    title: "Financial information",
+    description: `Explore sample financial figures and reporting information for the ${siteConfig.name} demo organization.`,
     path: "/financials",
   }),
 
   waysToGive: createMetadata({
     title: "Ways to Give - Stocks, Crypto, Legacy Giving",
     description:
-      "Explore giving options including credit card, stocks, cryptocurrency, employer matching, and legacy giving. All donations are tax-deductible.",
+      "Learn about giving options, including online gifts, employer matching and legacy giving.",
     path: "/ways-to-give",
   }),
 

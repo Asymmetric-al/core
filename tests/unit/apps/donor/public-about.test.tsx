@@ -67,7 +67,7 @@ describe("public About route", () => {
     expect(container.querySelector('a[href="#main-content"]')).not.toBeNull();
   });
 
-  it("preserves the five sections, editorial content and checkout destination", () => {
+  it("introduces the ministry and its demo team, then connects people to profiles and giving options", () => {
     const route = renderAbout().querySelector(
       '[data-testid="about-route-shell"]',
     )!;
@@ -77,11 +77,11 @@ describe("public About route", () => {
         node.textContent?.replace(/\s+/g, " ").trim(),
       ),
     ).toEqual([
-      "Engineered Restoration.",
-      "Hope as Infrastructure.",
-      "Operational Principles.",
-      "Trustees of Hope.",
-      "Join the Method.",
+      "About GiveHope",
+      "Missionary partnerships",
+      "Our approach",
+      "Leadership team",
+      "Support a missionary",
     ]);
     expect(
       [...route.querySelectorAll("h3")].map((node) => node.textContent),
@@ -94,16 +94,17 @@ describe("public About route", () => {
       "Marcus Chen",
       "Sarah O'Connell",
     ]);
-    expect(route.textContent).toContain("100% Direct-");
+    expect(route.textContent).toContain("Sample leadership profiles");
+    expect(route.textContent).toContain("Review the recipient and amount");
     expect(
       [...route.querySelectorAll("a")].map((node) => [
         node.textContent,
         node.getAttribute("href"),
       ]),
     ).toEqual([
-      ["Explore the Frontlines", "/workers"],
-      ["View Directory", "/workers"],
-      ["Choose who to support", "/workers"],
+      ["Meet the missionaries", "/workers"],
+      ["Find a missionary", "/workers"],
+      ["Ways to give", "/ways-to-give"],
     ]);
     const breadcrumb = JSON.parse(
       route.querySelector('script[type="application/ld+json"]')!.textContent!,

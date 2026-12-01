@@ -15,12 +15,12 @@ const rigActive = process.env.INSTANT_NAV_RIG === "1";
 
 const NAV_TARGETS = [
   {
-    link: "Deployments",
+    link: "Missionaries",
     path: "/workers",
     shellTestId: "workers-route-shell",
   },
   {
-    link: "Mission",
+    link: "About",
     path: "/about",
     shellTestId: "about-route-shell",
     // Alone among these markers, /about's carries `min-h-screen`
@@ -28,10 +28,10 @@ const NAV_TARGETS = [
     // child tree renders nothing — `toBeVisible()` cannot tell an empty shell
     // from a full one. Pin real shell content too. The other three markers are
     // bare divs that collapse to 0px when empty, so visibility is enough.
-    shellHeading: /engineered/i,
+    shellHeading: /^About GiveHope$/,
   },
   {
-    link: "Transparency",
+    link: "Financials",
     path: "/financials",
     shellTestId: "financials-route-shell",
   },
