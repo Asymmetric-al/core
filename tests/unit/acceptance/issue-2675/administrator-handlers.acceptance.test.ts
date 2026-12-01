@@ -103,8 +103,8 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
+import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { POST as replayPOST } from "../../../../packages/api/src/admin/contributions/replay";
-import { POST_APPROVE as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/staged-gifts";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
 import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
@@ -255,9 +255,11 @@ const post = (path: string, body: unknown) =>
   new NextRequest(`https://app.example.test${path}`, {
     method: "POST",
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      cookie: "sb-local-auth-token=session",
+    },
   });
-const GIFT = "00000000-0000-4000-8000-00000000d001";
 
 type Family = [
   family: string,
@@ -322,10 +324,7 @@ const FAMILIES: Family[] = [
   [
     "staged gift approval (plan 5.4: approving posts the gift)",
     "requires contributions.apply_corrections",
-    () =>
-      stagedGiftApprove(
-        post(`/api/admin/contributions/staged-gifts/${GIFT}/approve`, {}),
-      ),
+    () => stagedGiftApprove(post("/api/admin/contributions/approve", {})),
     member("staff", "mobilizer"),
     member("staff", "finance"),
   ],

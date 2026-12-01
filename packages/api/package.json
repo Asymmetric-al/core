@@ -88,7 +88,6 @@
     "./admin/contributions": "./src/admin/contributions/index.ts",
     "./admin/contributions/reconcile": "./src/admin/contributions/reconcile.ts",
     "./admin/contributions/replay": "./src/admin/contributions/replay.ts",
-    "./admin/contributions/staged-gifts": "./src/admin/contributions/staged-gifts.ts",
     "./admin/contributions/posting-commands": "./src/admin/contributions/posting-commands.ts",
     "./admin/contributions/summary": "./src/admin/contributions/summary.ts",
     "./admin/contributions/types": "./src/admin/contributions/types.ts",

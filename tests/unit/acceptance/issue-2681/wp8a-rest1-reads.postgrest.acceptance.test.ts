@@ -22,12 +22,12 @@ import {
   type Fixture,
 } from "./wp8a-rest1-harness";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import { reviewPOST } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
 import {
   listAdminContributions,
   summarizeAdminContributions,
 } from "../../../../packages/api/src/admin/contributions/service";
-import { PATCH as patchStagedGift } from "../../../../packages/api/src/admin/contributions/staged-gifts";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
 import { loadLineBasedGiftLines } from "../../../../packages/api/src/shared/line-based-gifts";
@@ -43,11 +43,23 @@ const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+const s = vi.hoisted(() => ({
+  auth: null as unknown,
+  session: null as unknown,
+}));
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (orig) => ({
+    ...(await orig<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: async () => s.session,
+  }),
+);
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
   return {
@@ -183,6 +195,7 @@ describe.skipIf(!ready)(
       logins.alice = await signedIn("alice");
       logins.missionary = await signedIn("missionary");
       logins.staffer = await signedIn("staffer");
+      logins.finance = await signedIn("finance");
       await commit(async () => {
         ids.login = logins.alice!.id;
         ids.aliceEmail = `rest1-reads-donor-${randomUUID().slice(0, 8)}@example.test`;
@@ -339,6 +352,11 @@ describe.skipIf(!ready)(
           "staff",
           "development",
         );
+        assignments.finance = await membership(
+          logins.finance!.id,
+          "staff",
+          "finance",
+        );
 
         ids.carol = (
           await db.query(
@@ -430,11 +448,11 @@ describe.skipIf(!ready)(
 
     const financeFor = (tenant: string): AuthContext =>
       ({
-        userId: logins.staffer!.id,
+        userId: logins.finance!.id,
         email: null,
         tenantId: tenant,
         role: "staff",
-        profileId: logins.staffer!.id,
+        profileId: logins.finance!.id,
         isAuthenticated: true,
         memberships: [
           {
@@ -446,8 +464,8 @@ describe.skipIf(!ready)(
           },
         ],
         assignment: {
-          assignmentId: "00000000-0000-4000-8000-000000000002",
-          userId: logins.staffer!.id,
+          assignmentId: assignments.finance!,
+          userId: logins.finance!.id,
           tenantId: tenant,
           revision: "1",
           membershipRole: "staff",
@@ -674,7 +692,7 @@ describe.skipIf(!ready)(
       });
     });
 
-    it("F7: finance reviews a fee-covered line-based gift through PATCH /api/admin/contributions/staged-gifts/:id: keeping the fee-cover line as stored is admitted, its fund named in any letter case (issue 2857 item 10); changing it or leaving it out is refused 400 with no allocation, metadata or audit event written (item 12)", async () => {
+    it("F7: finance reviews a fee-covered line-based gift through POST /api/admin/contributions/review (D-18 WP8b 2b: legacy staged-gifts PATCH retired): keeping the fee-cover line as stored is admitted, its fund named in any letter case (issue 2857 item 10); changing it or leaving it out is refused 409 with no allocation, metadata or audit event written (item 12)", async () => {
       const allocationsOf = async () =>
         (
           await db.query(
@@ -684,49 +702,60 @@ describe.skipIf(!ready)(
             [ids.feeGift],
           )
         ).rows;
-      const review = async (allocations: unknown[]) => {
-        s.auth = financeFor(fx.A.tenant);
-        const response = await patchStagedGift(
-          new Request(
-            `http://localhost/api/admin/contributions/staged-gifts/${ids.feeGift}`,
-            {
-              method: "PATCH",
-              headers: {
-                "content-type": "application/json",
-                cookie: "sb-local-auth-token=session",
-                "x-asym-tenant": fx.A.tenant,
-              },
-              body: JSON.stringify({ allocations }),
-            },
-          ) as never,
-        );
-        return response.status;
-      };
       const giftState = async () =>
         (
           await db.query(
             `SELECT g.status, g.review_reason, g.updated_at,
-                    (SELECT count(*)::int FROM public.staged_gift_audit_events AS e
-                      WHERE e.staged_gift_id = g.id) AS audits
+                    (SELECT count(*)::int FROM public.crm_command_logs AS c
+                      WHERE c.resource_id = g.id::text) AS commands,
+                    (SELECT count(*)::int FROM public.audit_logs AS a
+                      WHERE a.resource_id = g.id::text) AS audits
                FROM public.staged_gifts AS g WHERE g.id = $1`,
             [ids.feeGift],
           )
-        ).rows[0];
+        ).rows[0] as {
+          status: string;
+          review_reason: string | null;
+          updated_at: Date;
+          commands: number;
+          audits: number;
+        };
       const before = await allocationsOf();
       const stateBefore = await giftState();
+      const review = async (allocations: unknown[]) => {
+        s.auth = financeFor(fx.A.tenant);
+        s.session = asUser("finance");
+        const response = await reviewPOST(
+          new Request("http://localhost/api/admin/contributions/review", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              cookie: "sb-local-auth-token=session",
+              "x-asym-tenant": fx.A.tenant,
+            },
+            body: JSON.stringify({
+              stagedGiftId: ids.feeGift,
+              expectedUpdatedAt: stateBefore.updated_at.toISOString(),
+              reason: "review fee-covered gift allocations",
+              allocations,
+            }),
+          }) as never,
+        );
+        return response.status;
+      };
       expect(
         await review([
-          { fundId: fx.A.fund, amount: 10100 },
-          { fundId: ids.feeFund, amount: 200 },
+          { fund_id: fx.A.fund, amount: 10100 },
+          { fund_id: ids.feeFund, amount: 200 },
         ]),
-      ).toBe(400);
-      expect(await review([{ fundId: fx.A.fund, amount: 10300 }])).toBe(400);
+      ).toBe(409);
+      expect(await review([{ fund_id: fx.A.fund, amount: 10300 }])).toBe(409);
       expect(await allocationsOf()).toEqual(before);
       expect(await giftState()).toEqual(stateBefore);
       expect(
         await review([
-          { fundId: fx.A.fund, amount: 10000, memo: "reviewed" },
-          { fundId: ids.feeFund!.toUpperCase(), amount: 300 },
+          { fund_id: fx.A.fund, amount: 10000, memo: "reviewed" },
+          { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
         ]),
       ).toBe(200);
       expect(await allocationsOf()).toEqual([
@@ -745,12 +774,16 @@ describe.skipIf(!ready)(
         }),
       ]);
       await db.query(
-        "DELETE FROM public.staged_gift_audit_events WHERE staged_gift_id = $1",
-        [ids.feeGift],
+        "DELETE FROM public.crm_command_logs WHERE tenant_id = $1 AND resource_id = $2",
+        [fx.A.tenant, ids.feeGift],
+      );
+      await db.query(
+        "DELETE FROM public.audit_logs WHERE tenant_id = $1 AND resource_id = $2",
+        [fx.A.tenant, ids.feeGift],
       );
     });
 
-    it("issue 2857 item 8: lifetime given and the gift count cover every settled gift of the person, not the newest 250 the list shows", async () => {
+    it("issue 2857 item 8: lifetime given and the gift count cover every settled legacy gift past the 250-row cap while excluding unposted line-based gifts awaiting review (D-18 WP8b 2b never line 6)", async () => {
       const { status, body } = await portal(fx.A.tenant, ids.carol);
       expect(status).toBe(200);
       const portalBody = body.portal as {
@@ -759,8 +792,8 @@ describe.skipIf(!ready)(
       };
       expect(portalBody.donations).toHaveLength(250);
       expect(portalBody.summary).toMatchObject({
-        lifetimeGivenCents: 251 * 1000 + amounts.carolLine!,
-        giftCount: 252,
+        lifetimeGivenCents: 251 * 1000,
+        giftCount: 251,
       });
     });
 
