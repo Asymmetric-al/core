@@ -87,7 +87,7 @@ function proofAccounts(): GivingAccounts {
   };
 }
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: LEVEL_2 ? "serial" : "default" });
 
 test.beforeAll(async () => {
   test.skip(
