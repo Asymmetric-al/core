@@ -11,6 +11,7 @@ import {
 import { joinDnsTxtChunks } from "./host-validator";
 import { readAuthSender } from "../auth/auth-mail";
 
+import type { ExpectedProjectKey } from "./host-validator";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
 import type { TLSSocket } from "node:tls";
@@ -39,7 +40,7 @@ export type HostingAttachmentReadback =
 export interface HostingProjectReadbackPort {
   readAttachment(
     host: string,
-    expectedProject: "donor",
+    expectedProject: ExpectedProjectKey,
   ): Promise<HostingAttachmentReadback>;
 }
 
