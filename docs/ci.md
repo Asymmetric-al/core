@@ -26,7 +26,7 @@ Current workflow semantics:
   only when all three succeeded; `integration-gate` summarizes `migrate`,
   `smoke`, and that gate. A skipped need never passes either gate (fail closed).
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
-  first non-success need in dependency order, so an upstream `migrate` or
+  first non-success need in dependency order, so an upstream `migrate` o
   `smoke` failure is not reported as an E2E failure. See § Branch protection
   for the dated live required-context inventory.
 - Every event that runs `test-e2e`, production PRs and pushes included, uses
@@ -71,7 +71,7 @@ The exact live required-check sets are recorded only in § Branch protection.
 - **Lockfile format:** `bun.lock` remains `"lockfileVersion": 1` with `"configVersion": 1` (isolated linker). Bun 1.4 writes lockfileVersion 2 for _new_ lockfiles, but does not bump an existing v1 file on re-save ([oven-sh/bun#31602](https://github.com/oven-sh/bun/pull/31602)). Do not regenerate `bun.lock` just to pick up v2, and do not run `bun install --save-text-lockfile` — that rewrite can retarget nested resolutions without a manifest change. Core preserves the qualified v1 dependency graph until a separate lockfile-format migration is verified. `bun run verify:bun-lock-drift` fails closed on any `lockfileVersion` other than `0` or `1` and tells operators to keep or restore that ceiling — not to run `bun install`, which on Bun 1.4 can rewrite a v1 lock to v2. If a future install rewrites `bun.lock` to lockfileVersion 2 or 3, copy the tree (do not rewrite the committed lock in place) and require both of these to pass on the installed turbo before accepting that lock:
 
 ```sh
-bunx --no-install turbo prune @asym/donor --docker
+bunx --no-install turbo prune @asym/donor --docke
 (cd out/json && bun install --frozen-lockfile)
 ```
 
@@ -95,7 +95,7 @@ The local preflight has two profiles in one script
 
 ### Full profile
 
-`bun run ci:preflight` mirrors the blocking GitHub checks in the stage order
+`bun run ci:preflight` mirrors the blocking GitHub checks in the stage orde
 below and prints `==> PASS ci:preflight` only when every stage passed (the
 factory reads that line). Its build stage is conditional under the same
 development policy as `.github/workflows/ci.yml`; app-specific build inputs
@@ -137,7 +137,7 @@ A push that does not target `production` runs the fast profile unless the
 pushing environment sets `ASYM_PRE_PUSH_PROFILE=full`. Any other value of that
 variable blocks the push. The fast profile checks what the branch changed
 against `origin/develop` (working tree included), in the full profile's
-order. Stages marked _scoped_ run only when the push changes one of their
+order. Stages marked _scoped_ run only when the push changes one of thei
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
 When the branch diff cannot be read, every stage runs on the whole
 repository; when it is empty, every scoped stage runs. Every stage runs
@@ -355,7 +355,7 @@ This check runs unit tests and fails if blocked warning patterns are present in 
 - _Timing:_ Unsharded, the job took 795–1,222 s on the last five develop pushes (test step median about 971 s, with the acceptance directory). Modelled from the per-file times of three of those runs, each shard job takes about 5–7.5 minutes, of which setup (checkout, canvas packages, Node, Bun, install) is about 1.3–1.5 minutes, against about 12–18 minutes for one job without the acceptance directory. Each shard repeats the setup and GitHub rounds each job up to a whole minute, so billed minutes for `test-unit` rise from about 12–18 to about 17–23 per run; the repository is public, so hosted minutes are free. Real timings come from the first PR run.
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
-- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/`. `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
+- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/` (on POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`). `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
 
 Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:unit:cms`.
 
@@ -423,8 +423,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   gate still blames `migrate` first.
 - _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs `migrate` and
   `smoke`; `integration-gate` summarizes that gate. Both gates fail when any
-  need is skipped, failed, or cancelled, and log one `Root cause:` line for
-  the first non-success (`migrate`, then `smoke`, then `test-e2e-smoke` or
+  need is skipped, failed, or cancelled, and log one `Root cause:` line fo
+  the first non-success (`migrate`, then `smoke`, then `test-e2e-smoke` o
   `e2e-smoke-gate`). See § Branch protection for which contexts GitHub
   currently requires.
 - _Debug locally:_ Run `bun run test:e2e:smoke` after `bun run test:e2e:auth-preflight` with donor on port 3005.
@@ -440,7 +440,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
      The job has a 35-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
-  `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporter
+  `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporte
   streams each test's progress and writes an atomic, bounded
   `<stage>-run-status.json` beside each HTML-owned stage directory. The default
   local path is `playwright-report-run-status.json`. Initialization invalidates
@@ -495,7 +495,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 - _`api-contract` and PostgREST:_ the registry token is never on disk, in the
   environment or on a command line while code from the pull request runs. Its
   first step rejects a fork's pull request; its second, before checkout,
-  calls tools by absolute path only, logs in to a throwaway Docker
+  calls tools by absolute path only, logs in to a throwaway Docke
   configuration with the token on standard input, pulls the PostgREST digest
   and logs out and deletes that configuration on any exit. `stack.mjs` then
   runs the image with `--pull never` and stops if it is missing.
@@ -621,7 +621,7 @@ contracts.
   donors and audit rows. The auth-mail browser job signs in to search CRM
   records in each organization, read relationships, and create and read a note.
 - _Platform operator second factor (WP2c):_ `node scripts/e2e/run-operator-mfa.mjs`
-  tests TOTP enrolment and challenge against local Auth, the caller's operator
+  tests TOTP enrolment and challenge against local Auth, the caller's operato
   check through PostgREST, and the operator CLI against the same database.
   After a successful stack start it runs even if the auth-mail journeys fail,
   unless the job was cancelled. Missing stack values fail the proof.
@@ -658,7 +658,7 @@ of anonymously from a public registry.
   the ref it is dispatched from, so a person with write access to this
   repository can dispatch a changed copy from their own branch, with
   `packages: write` on the organization's packages. They cannot change what
-  `develop`'s jobs pull, since those pin a digest, and a fork or an outsider
+  `develop`'s jobs pull, since those pin a digest, and a fork or an outside
   cannot dispatch at all. Such a run shows as a package version whose digest
   is not in `.github/ci-images.json` (compare
   `gh api /orgs/Asymmetric-al/packages/container/<package>/versions` with the
@@ -694,7 +694,7 @@ Verified through the GitHub branch-protection API on 2026-09-23:
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
   `develop` requires zero approving reviews and resolved conversations;
-  `production` requires resolved conversations and uses the release path rather
+  `production` requires resolved conversations and uses the release path rathe
   than a PR-review requirement.
 - `integration-gate` remains a workflow summary job but is not currently a
   required branch-protection context.
@@ -720,13 +720,13 @@ native branch protection control repository writes and merges.
 - Owners are people only: Blake (`@II-ricky-bobby-II`) and Conrad
   (`@cobmojo`). GitHub Apps cannot be code owners, so factory roles are not
   listed; per-role identities are tracked in #2156.
-- `*` defaults to both owners. Explicit entries name the same owners for
+- `*` defaults to both owners. Explicit entries name the same owners fo
   `.github/workflows/`, `.github/CODEOWNERS`, `docs/ai/skills/`,
   `supabase/migrations/` and `apps/admin/src/migrations/`.
 - The document-cutover entries (#2067) come last because the last matching
   pattern wins: Blake or Conrad own the allowlist, and only Blake owns
   committed proofs.
-- CODEOWNERS routes review requests. `develop` does not require code-owner
+- CODEOWNERS routes review requests. `develop` does not require code-owne
   review, so ownership entries do not block merges by themselves.
 
 ---
