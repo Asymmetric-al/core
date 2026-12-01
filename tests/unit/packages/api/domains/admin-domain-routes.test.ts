@@ -877,4 +877,40 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     });
     expect("projectId" in (routingCall?.[0].evidence ?? {})).toBe(false);
   });
+
+  it("A1: addPOST calls start_domain_verification without supplying a challenge token or digest", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        resumed: false,
+        attempt: {
+          id: ATTEMPT_A,
+          host: "a1.hope-missions.org",
+          challenge_record_name: "_asym-verify.a1.hope-missions.org",
+          challenge_token: `asym-verify=${"1".repeat(64)}`,
+          attempt_status: "pending",
+          expires_at: "2026-12-08T00:00:00Z",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.addPOST(
+      post("/api/admin/domains", {
+        host: "a1.hope-missions.org",
+        siteId: SITE_A,
+        surfaces: ["website"],
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(rpc).toHaveBeenCalledWith("start_domain_verification", {
+      p_tenant_id: TENANT_A,
+      p_host: "a1.hope-missions.org",
+      p_site_id: SITE_A,
+      p_surfaces: ["website"],
+      p_environment: "production",
+    });
+  });
 });

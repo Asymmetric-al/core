@@ -417,4 +417,56 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(dnsResolveTxt).not.toHaveBeenCalled();
     expect(h.workerClaim).not.toHaveBeenCalled();
   });
+
+  it("A1: startFirstPOST calls start_first_domain_verification without supplying a challenge token or digest", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      return {
+        data: {
+          resumed: false,
+          attempt: {
+            id: ATTEMPT_A,
+            host: "a1-op.hope-missions.org",
+            challenge_record_name: "_asym-verify.a1-op.hope-missions.org",
+            challenge_token: `asym-verify=${"2".repeat(64)}`,
+            attempt_status: "pending",
+            expires_at: "2026-12-08T00:00:00Z",
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        },
+        error: null,
+      };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.startFirstPOST(
+      opRequest("/api/operator/domains", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "a1-op.hope-missions.org",
+          siteId: SITE_A,
+          surfaces: ["website", "donor_account", "staff", "missionary"],
+          reason: "A1 first home without caller token",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(rpc).toHaveBeenCalledWith("start_first_domain_verification", {
+      p_tenant_id: TENANT_A,
+      p_host: "a1-op.hope-missions.org",
+      p_site_id: SITE_A,
+      p_surfaces: ["website", "donor_account", "staff", "missionary"],
+      p_environment: "production",
+      p_reason: "A1 first home without caller token",
+    });
+  });
 });

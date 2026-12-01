@@ -1558,5 +1558,89 @@ describe.skipIf(!ADMIN_URL)(
           challenge_token: null,
         });
       }));
+
+    it("A1: database generates challenge tokens internally; caller-supplied signatures do not exist and two tenants get distinct tokens", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A1 open A'),($2,'A1 open B')",
+          [id.TA, id.TB],
+        );
+        const host = `a1-db-token-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const chosen = makeChallenge();
+
+        const oldAdminCall = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production','${chosen.token}',${chosen.digestLiteral})`,
+        );
+        expect(oldAdminCall.code).toBe("42883");
+
+        const oldOpCall = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${chosen.token}',${chosen.digestLiteral},'A1 old op sig')`,
+        );
+        expect(oldOpCall.code).toBe("42883");
+
+        const startA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production') as result`,
+          true,
+        );
+        expect(startA.code, startA.message).toBeNull();
+        const attemptA = (
+          startA.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+        expect(attemptA.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
+        expect(attemptA.challenge_token).not.toBe(chosen.token);
+
+        const startB = await runAs(
+          "authenticated",
+          BADM,
+          `select public.start_domain_verification('${id.TB}','${host}','${id.siteB}',array['website']::text[],'production') as result`,
+          true,
+        );
+        expect(startB.code, startB.message).toBeNull();
+        const attemptB = (
+          startB.rows[0]!.result as {
+            attempt: { id: string; challenge_token: string };
+          }
+        ).attempt;
+        expect(attemptB.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
+        expect(attemptB.challenge_token).not.toBe(attemptA.challenge_token);
+
+        const hashes = await db.query(
+          "select id, encode(challenge_sha256, 'hex') as sha from public.site_domain_verification_attempts where id in ($1, $2)",
+          [attemptA.id, attemptB.id],
+        );
+        const byId = Object.fromEntries(
+          hashes.rows.map((r) => [String(r.id), String(r.sha)]),
+        );
+        const shaA = createHash("sha256")
+          .update(attemptA.challenge_token, "utf8")
+          .digest("hex");
+        const shaB = createHash("sha256")
+          .update(attemptB.challenge_token, "utf8")
+          .digest("hex");
+        expect(byId[attemptA.id]).toBe(shaA);
+        expect(byId[attemptB.id]).toBe(shaB);
+        expect(shaA).not.toBe(shaB);
+
+        const opHost = `a1-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opStart = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A1 op db token') as result`,
+          true,
+        );
+        expect(opStart.code, opStart.message).toBeNull();
+        const opAttempt = (
+          opStart.rows[0]!.result as { attempt: { challenge_token: string } }
+        ).attempt;
+        expect(opAttempt.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
+      }));
   },
 );
