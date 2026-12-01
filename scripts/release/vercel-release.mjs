@@ -21,6 +21,7 @@ import {
   PROBE_BUDGET_MS,
   SWITCH_ON_SENTENCE,
   describeFailures,
+  checkoutCommit as headOfCheckout,
   probeRoutes,
   releaseRoutes,
 } from "./route-probe.mjs";
@@ -465,6 +466,25 @@ export async function checkDeploymentHealth({
   );
 }
 
+const PROBE_STOPPED =
+  "; not promoted. See docs/ops/release-job.md, If the route probe stops a promotion.";
+
+function routesOrStop(app, routes, ending) {
+  let list;
+  try {
+    list = routes(app);
+  } catch (error) {
+    stop(
+      `${app}: ${String(error?.message ?? error).replace(/\.$/, "")}${ending}`,
+    );
+  }
+  if (list.length === 0)
+    stop(
+      `${app}: the route probe found no route handlers to ask, so it proved nothing${ending}`,
+    );
+  return list;
+}
+
 /** Points production traffic at a staged deployment. Vercel does not rebuild. */
 export async function promoteDeployment({ call, app, deploymentId }) {
   const project = projectFor(app);
@@ -628,6 +648,9 @@ export async function deployRelease({
   }
   const serveUnderPaths = resolveServeUnderPaths(env);
   let probeLeft = PROBE_BUDGET_MS;
+  const asking = Object.fromEntries(
+    apps.map((app) => [app, routesOrStop(app, routes, PROBE_STOPPED)]),
+  );
   const staged = [];
   for (const app of apps) {
     await assertStagingEnabled({ call, app });
@@ -650,7 +673,7 @@ export async function deployRelease({
     const started = Date.now();
     const probed = await probeRoutes({
       url: deployment.url,
-      routes: routes(deployment.app),
+      routes: asking[deployment.app],
       pathPrefix: pathPrefixes[deployment.app],
       bypassSecret: env[BYPASS_SECRETS[deployment.app]],
       request,
@@ -659,7 +682,7 @@ export async function deployRelease({
     probeLeft -= Date.now() - started;
     if (probed.failures.length > 0) {
       stop(
-        `${deployment.app}: the route probe stopped the promotion: ${describeFailures(probed.failures)}; not promoted. See docs/ops/release-job.md, If the route probe stops a promotion.`,
+        `${deployment.app}: the route probe stopped the promotion: ${describeFailures(probed.failures)}${PROBE_STOPPED}`,
       );
     }
     log(
@@ -818,7 +841,14 @@ export async function runCli(
   argv,
   env = process.env,
   log = console.log,
-  { request = fetch, sleep, isAncestor, listChangedFiles, routes } = {},
+  {
+    request = fetch,
+    sleep,
+    isAncestor,
+    listChangedFiles,
+    routes,
+    checkoutCommit,
+  } = {},
 ) {
   const [step, ...rest] = argv;
   if (!STEPS.includes(step))
@@ -925,8 +955,14 @@ export async function runCli(
         `The protection value is sent only over https; ${new URL(url).origin} is not. Nothing was asked.`,
       );
     }
+    const asking = routesOrStop(
+      app,
+      routes ?? releaseRoutes,
+      ". Nothing was asked.",
+    );
+    let reached;
     try {
-      await checkDeploymentHealth({
+      reached = await checkDeploymentHealth({
         url,
         bypassSecret,
         pathPrefix,
@@ -940,7 +976,13 @@ export async function runCli(
         `${app}: the probe could not prove it reached the app (${String(error?.message ?? error).replace(/; not promoted\.$|\.$/, "")}). Nothing was asked.`,
       );
     }
-    const asking = (routes ?? releaseRoutes)(app);
+    const served = reached?.release?.commit ?? null;
+    const checkout = (checkoutCommit ?? headOfCheckout)();
+    if (!served || served !== checkout) {
+      stop(
+        `${app}: the deployment serves ${served ?? "an unknown commit"}, but this checkout is at ${checkout ?? "an unknown commit"}; run the probe from a checkout at the deployment's commit. Nothing was asked.`,
+      );
+    }
     const probed = await probeRoutes({
       url,
       routes: asking,

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,8 +70,10 @@ function filesUnder(root, relative) {
   let entries;
   try {
     entries = readdirSync(path.join(root, relative), { withFileTypes: true });
-  } catch {
-    return [];
+  } catch (error) {
+    throw new Error(
+      `the route probe could not read ${relative} (${error?.code ?? "unknown error"})`,
+    );
   }
   return entries.flatMap((entry) => {
     const child = path.posix.join(relative, entry.name);
@@ -82,6 +85,15 @@ function filesUnder(root, relative) {
 
 export function releaseRoutes(app, { root = ROOT } = {}) {
   return routesFromFiles(filesUnder(root, `apps/${app}/app`), app);
+}
+
+export function checkoutCommit({ root = ROOT } = {}) {
+  const result = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  const commit = result.status === 0 ? result.stdout.trim() : "";
+  return /^[0-9a-f]{40}$/.test(commit) ? commit : null;
 }
 
 export function routeVerdict({ status, contentType, body, vercelError }) {

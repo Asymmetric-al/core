@@ -240,7 +240,9 @@ promotion, the job asks every route handler of each staged app once.
 private folders (`_name`) are skipped, a dynamic segment becomes
 `00000000-0000-0000-0000-000000000000`, and a catch-all becomes one segment,
 `x`. Two files that would be asked on one path stop the job with both named. A
-new route is asked the day it is added. The one reviewed list of routes the
+directory it cannot read, or an app with no route at all, stops the job before
+anything is staged: every app has route handlers, so an empty list is a wrong
+list, never a pass. A new route is asked the day it is added. The one reviewed list of routes the
 probe cannot ask is `UNASKABLE` in `scripts/release/route-probe.mjs`, each with
 its reason; it is empty.
 
@@ -289,8 +291,11 @@ included:
 node scripts/release/vercel-release.mjs probe --app <app> --url <deployment-url>
 ```
 
-Pass that project's bypass secret as `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET`
-and the release's `CORE_SERVE_UNDER_PATHS`. It first proves that it reached the
+Run it from a checkout at the deployment's commit: it reads the route list
+from that checkout, and stops, naming both commits, when the deployment reports
+another. Pass that project's bypass secret as
+`VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` and the release's
+`CORE_SERVE_UNDER_PATHS`. It first proves that it reached the
 app (the migration health route answers with its detail, in the release's
 switch state, as the job's health check requires), and otherwise stops before
 asking any route. With the protection value set, it refuses a `--url` that is
@@ -312,6 +317,11 @@ before any app is promoted. `<what happened>` is one of:
 - `gave no answer`;
 - `was not asked: the probe's time budget was spent`;
 - `resolves outside the deployment's origin; nothing was sent`.
+
+Two stops name no route and come before anything is staged:
+`<app>: the route probe could not read <directory> (<code>); not promoted.` and
+`<app>: the route probe found no route handlers to ask, so it proved nothing; not promoted.`
+The job's checkout is wrong; fix it and dispatch anew.
 
 That is the state a failed health check leaves (step 6: "A failed build or
 check promotes nothing."):
