@@ -14,10 +14,24 @@ export type GuestRpcError = {
   details?: string | null;
 };
 
+export type GuestIntakeCommand =
+  | "take_intake_attempt"
+  | "begin_line_gift"
+  | "check_signed_in_repeat_gift"
+  | "begin_checked_line_gift";
+
 export type GuestIntakeRpc = (
-  fn: "take_intake_attempt" | "begin_line_gift",
+  fn: GuestIntakeCommand,
   args: Record<string, unknown>,
 ) => Promise<{ data: unknown; error: GuestRpcError | null }>;
+
+export type ProviderPaymentReading = {
+  id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  livemode: boolean;
+};
 
 export type GuestActor = {
   user_id: string;
@@ -40,6 +54,10 @@ export type GuestIntakeDeps = {
     account: string;
     paymentIntentId: string;
   }) => Promise<string | null>;
+  readPayment?: (input: {
+    account: string;
+    paymentIntentId: string;
+  }) => Promise<ProviderPaymentReading>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,6 +88,9 @@ const bodySchema = z.object({
     address: z.record(z.string(), z.string().max(500)).nullish(),
   }),
   challengeToken: z.string().nullish(),
+  repeatDecision: z
+    .enum(["confirmed_repeat", "confirmed_unchecked"])
+    .optional(),
   sourceSiteId: z.string().max(100).nullish(),
 });
 
@@ -188,9 +209,64 @@ async function signedInActor(
   return actor ?? json(401, { error: "sign_in_required" });
 }
 
+const repeatSchema = z.union([
+  z.object({ state: z.enum(["existing", "clear"]) }),
+  z.object({
+    state: z.literal("needs_provider"),
+    reads: z
+      .array(
+        z.object({
+          payment_intent: z.string().regex(/^pi_[A-Za-z0-9]+$/),
+          account: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  z.object({
+    state: z.literal("paused"),
+    outcome: z.literal("match_found"),
+    prior_state: z.enum(["paid", "processing"]),
+    prior_amount: z.number().int().positive(),
+    minutes_ago: z.number().int().min(0),
+  }),
+  z.object({
+    state: z.literal("paused"),
+    outcome: z.literal("check_unavailable"),
+  }),
+]);
+
+const RECHECK = new Set([
+  "repeat_check_missing",
+  "repeat_check_expired",
+  "repeat_check_mismatch",
+  "repeat_check_stale",
+]);
+
+async function readings(
+  deps: GuestIntakeDeps,
+  reads: Array<{ payment_intent: string; account: string }>,
+) {
+  const answers = await Promise.all(
+    reads.map(async (read) => {
+      try {
+        if (!deps.readPayment) throw new Error("no provider reader");
+        const reading = await deps.readPayment({
+          account: read.account,
+          paymentIntentId: read.payment_intent,
+        });
+        return [read.payment_intent, reading] as const;
+      } catch {
+        return [read.payment_intent, { fault: true }] as const;
+      }
+    }),
+  );
+  return Object.fromEntries(answers);
+}
+
 async function call(
   rpc: GuestIntakeRpc,
-  fn: "take_intake_attempt" | "begin_line_gift",
+  fn: GuestIntakeCommand,
   args: Record<string, unknown>,
 ) {
   try {
@@ -294,7 +370,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         }).coverAmountCents
       : 0;
 
-    const begun = await call(rpc, "begin_line_gift", {
+    const intakeArgs = {
       p_host: host,
       p_entry_surface: body.surface,
       p_client_key: body.key,
@@ -318,7 +394,80 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         body.sourceSiteId && UUID.test(body.sourceSiteId)
           ? body.sourceSiteId
           : null,
-    });
+    };
+
+    const checkRepeat = async (
+      user: string,
+    ): Promise<Response | "existing" | "clear"> => {
+      const checkArgs = {
+        p_host: host,
+        p_entry_surface: body.surface,
+        p_client_key: body.key,
+        p_lines: intakeArgs.p_lines,
+        p_fee_cover: fee,
+        p_user_id: user,
+        p_provider: {},
+      };
+      let asked = await call(rpc, "check_signed_in_repeat_gift", checkArgs);
+      let parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
+      if (parsed?.success && parsed.data.state === "needs_provider") {
+        asked = await call(rpc, "check_signed_in_repeat_gift", {
+          ...checkArgs,
+          p_provider: await readings(deps, parsed.data.reads),
+        });
+        parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
+      }
+      if (
+        asked.error?.code === "42501" ||
+        asked.error?.code === "22023" ||
+        asked.error?.code === "55000"
+      )
+        return refusal(asked.error);
+      if (!parsed?.success || parsed.data.state === "needs_provider")
+        return notStarted();
+      const checked = parsed.data;
+      if (checked.state !== "paused") return checked.state;
+      const amountCents = giftCents + fee;
+      return json(200, {
+        repeatCheck:
+          checked.outcome === "match_found"
+            ? {
+                state: checked.prior_state,
+                priorAmountCents: checked.prior_amount,
+                minutesAgo: checked.minutes_ago,
+                amountCents,
+              }
+            : { state: "unavailable", amountCents },
+      });
+    };
+
+    const beginChecked = async (user: string) => {
+      if (body.repeatDecision) {
+        const decided = await call(rpc, "begin_checked_line_gift", {
+          ...intakeArgs,
+          p_repeat_check: body.repeatDecision,
+        });
+        if (!(decided.error && RECHECK.has(decided.error.message)))
+          return decided;
+      }
+      const first = await checkRepeat(user);
+      if (first instanceof Response) return first;
+      if (first === "existing") return call(rpc, "begin_line_gift", intakeArgs);
+      const cleared = await call(rpc, "begin_checked_line_gift", {
+        ...intakeArgs,
+        p_repeat_check: "clear",
+      });
+      if (!(cleared.error && RECHECK.has(cleared.error.message)))
+        return cleared;
+      const again = await checkRepeat(user);
+      return again instanceof Response ? again : notStarted();
+    };
+
+    const begunOrPaused = actor
+      ? await beginChecked(actor.user_id)
+      : await call(rpc, "begin_line_gift", intakeArgs);
+    if (begunOrPaused instanceof Response) return begunOrPaused;
+    const begun = begunOrPaused;
     if (begun.error) return refusal(begun.error);
     const intake = intakeSchema.safeParse(begun.data);
     if (!intake.success) return notStarted();
