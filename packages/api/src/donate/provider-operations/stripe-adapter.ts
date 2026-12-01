@@ -189,6 +189,28 @@ function sentAnswer(settled: StripeAnswer, send: OneSend): StripeAnswer {
 
 export type ClassifiedCancel = { payment_intent: string };
 
+function cancelRefusedFor(
+  error: InstanceType<typeof Stripe.errors.StripeError>,
+  request: ClassifiedCancel,
+): PaymentProviderAnswer {
+  const intent: unknown = (error as { payment_intent?: unknown })
+    .payment_intent;
+  if (
+    isRecord(intent) &&
+    intent.object === "payment_intent" &&
+    intent.id === request.payment_intent &&
+    intent.livemode === false
+  ) {
+    if (intent.status === "canceled")
+      return { result: "succeeded", providerObjectId: request.payment_intent };
+    if (intent.status === "succeeded")
+      return { result: "refused", errorCode: "stripe_unexpected_state" };
+    if (intent.status === "processing")
+      return { result: "not_performed", errorCode: "stripe_cancel_in_flight" };
+  }
+  return { result: "not_performed", errorCode: "stripe_unexpected_state" };
+}
+
 export function classifyStripeCancelAnswer(
   answer: StripeAnswer,
   request: ClassifiedCancel,
@@ -203,7 +225,7 @@ export function classifyStripeCancelAnswer(
       error.code === "payment_intent_unexpected_state" &&
       !replayMarked(error.headers, answer.headers)
     )
-      return { result: "refused", errorCode: "stripe_unexpected_state" };
+      return cancelRefusedFor(error, request);
     return classifyRejected(answer.error, answer.status, answer.headers);
   }
   const value = answer.value;

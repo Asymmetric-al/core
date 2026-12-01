@@ -8,7 +8,8 @@
     "./database-url": "./src/database-url.mjs",
     "./front-origin": "./src/front-origin.ts",
     "./operations-names": "./src/operations-names.ts",
-    "./target-env": "./src/target-env.ts"
+    "./target-env": "./src/target-env.ts",
+    "./turnstile-keys": "./src/turnstile-keys.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
