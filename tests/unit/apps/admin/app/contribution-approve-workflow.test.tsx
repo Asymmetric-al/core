@@ -173,7 +173,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       <ContributionDetailSheet
         contribution={contribution}
         onClose={vi.fn()}
-        onApprove={onApprove}
+        onApproveStagedGift={onApprove}
         actionAvailability={[
           {
             actionType: "approve_staged_gift",

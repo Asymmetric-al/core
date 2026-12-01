@@ -252,7 +252,7 @@ function useContributionDetailOverlayActions({
       recoverFromStaleSave(error);
     },
     async onSuccess() {
-      toast.success("Gift queued for finance posting.");
+      toast.success("Gift approved and posted.");
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },

@@ -241,54 +241,53 @@ function makeStalePostingDetail(input: {
   };
 }
 
-const STALE_POSTING_CASES = (
-  ["approve_staged_gift", "retry_staged_gift"] as const
-).flatMap((actionType, actionIndex) =>
-  (["failed", "ready_to_post", "posted"] as const).flatMap(
-    (stagedGiftStatus, statusIndex) =>
-      (
-        [
-          { name: "no failed scope", failedScopes: [] },
-          {
-            name: "a parent failure",
-            failedScopes: [{ scope: "parent" as const }],
-          },
-          {
-            name: "a designation failure",
-            failedScopes: [
-              {
-                scope: "designation" as const,
-                allocationId: `00000000-0000-4000-8000-${String(
-                  actionIndex * 100 + statusIndex * 10 + 1,
-                ).padStart(12, "0")}`,
-              },
-            ],
-          },
-          {
-            name: "mixed parent and designation failures",
-            failedScopes: [
-              { scope: "parent" as const },
-              {
-                scope: "designation" as const,
-                allocationId: `00000000-0000-4000-8000-${String(
-                  actionIndex * 100 + statusIndex * 10 + 2,
-                ).padStart(12, "0")}`,
-              },
-            ],
-          },
-        ] satisfies Array<{
-          name: string;
-          failedScopes: CrmPostFailedScope[];
-        }>
-      ).map((scopeCase, scopeIndex) => ({
-        ...scopeCase,
-        actionType,
-        stagedGiftStatus,
-        donationId: `00000000-0000-4000-8000-${String(
-          actionIndex * 100 + statusIndex * 10 + scopeIndex + 1000,
-        ).padStart(12, "0")}`,
-      })),
-  ),
+const STALE_POSTING_CASES = (["retry_staged_gift"] as const).flatMap(
+  (actionType, actionIndex) =>
+    (["failed", "ready_to_post", "posted"] as const).flatMap(
+      (stagedGiftStatus, statusIndex) =>
+        (
+          [
+            { name: "no failed scope", failedScopes: [] },
+            {
+              name: "a parent failure",
+              failedScopes: [{ scope: "parent" as const }],
+            },
+            {
+              name: "a designation failure",
+              failedScopes: [
+                {
+                  scope: "designation" as const,
+                  allocationId: `00000000-0000-4000-8000-${String(
+                    actionIndex * 100 + statusIndex * 10 + 1,
+                  ).padStart(12, "0")}`,
+                },
+              ],
+            },
+            {
+              name: "mixed parent and designation failures",
+              failedScopes: [
+                { scope: "parent" as const },
+                {
+                  scope: "designation" as const,
+                  allocationId: `00000000-0000-4000-8000-${String(
+                    actionIndex * 100 + statusIndex * 10 + 2,
+                  ).padStart(12, "0")}`,
+                },
+              ],
+            },
+          ] satisfies Array<{
+            name: string;
+            failedScopes: CrmPostFailedScope[];
+          }>
+        ).map((scopeCase, scopeIndex) => ({
+          ...scopeCase,
+          actionType,
+          stagedGiftStatus,
+          donationId: `00000000-0000-4000-8000-${String(
+            actionIndex * 100 + statusIndex * 10 + scopeIndex + 1000,
+          ).padStart(12, "0")}`,
+        })),
+    ),
 );
 
 /**

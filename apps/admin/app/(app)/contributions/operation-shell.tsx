@@ -1267,8 +1267,7 @@ function resolveOperationAvailability({
     retryTargetScopes[0] ??
     null;
   const postingCapabilityBlock =
-    (operation.actionType === "approve_staged_gift" ||
-      operation.actionType === "retry_staged_gift") &&
+    operation.actionType === "retry_staged_gift" &&
     !isContributionCrmPostingSupported()
       ? {
           reason: CRM_POSTING_UNAVAILABLE_REASON,

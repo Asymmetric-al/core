@@ -469,6 +469,7 @@ describe("contribution operations action executor", () => {
       contributionId: "donation_1",
       donorId: "donor_new",
       expectedRevision: "rev_relink",
+      reason: "Merged duplicate donor",
       idempotencyKey: expect.stringMatching(
         /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
       ),

@@ -156,12 +156,13 @@ export const OPERATION_DEFINITIONS: Record<
   },
   approve_staged_gift: {
     actionType: "approve_staged_gift",
-    title: "CRM posting unavailable",
-    description:
-      "Recorded posting state is historical while CRM data is maintained in Asym.",
-    category: "crm",
+    title: "Approve and post gift",
+    description: "Approves this gift and posts it to the contribution ledger.",
+    category: "correction",
     riskCopy: null,
-    downstreamEffects: [],
+    downstreamEffects: [
+      "The gift is posted to the contribution ledger and counted in giving totals.",
+    ],
     requiresReason: false,
     requiresConfirmation: false,
     fields: [],
@@ -227,7 +228,7 @@ const CONTRIBUTION_ACTION_TITLES: Record<ContributionActionType, string> = {
 
 const CONTRIBUTION_ACTION_NAMES: Record<ContributionActionType, string> = {
   ...CONTRIBUTION_ACTION_TITLES,
-  approve_staged_gift: "CRM approval/posting",
+  approve_staged_gift: "Gift approval and posting",
   retry_staged_gift: "CRM posting retry",
 };
 

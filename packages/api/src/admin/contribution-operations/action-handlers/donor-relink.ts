@@ -47,6 +47,7 @@ export async function executeDonorRelink<TContribution>(
     donorId,
     expectedRevision: input.expectedRevision ?? null,
     idempotencyKey: providerIdempotencyKey(input),
+    reason: input.reason ?? null,
   });
   const correctionId = await createCorrectionRecord(
     input,

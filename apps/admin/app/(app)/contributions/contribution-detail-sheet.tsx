@@ -1845,18 +1845,8 @@ function getContributionDetailWorkflow(
     ? new Map(actionAvailability.map((entry) => [entry.actionType, entry]))
     : null;
   const crmPostingSupported = isContributionCrmPostingSupported();
-  const rawApproveEntry =
-    availabilityByAction?.get("approve_staged_gift") ?? null;
+  const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const rawRetryEntry = availabilityByAction?.get("retry_staged_gift") ?? null;
-  const approveEntry =
-    rawApproveEntry && !crmPostingSupported
-      ? {
-          ...rawApproveEntry,
-          available: false,
-          blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-          nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-        }
-      : rawApproveEntry;
   const retryEntry =
     rawRetryEntry && !crmPostingSupported
       ? {
@@ -1907,11 +1897,12 @@ function getContributionDetailWorkflow(
   ];
 
   const canApproveGift = availabilityByAction
-    ? Boolean(crmPostingSupported && stagedGiftId && approveEntry?.available)
-    : stagedGiftId &&
-      crmPostingSupported &&
-      (contribution.stagedGiftStatus === "received" ||
-        contribution.stagedGiftStatus === "needs_review");
+    ? Boolean(stagedGiftId && approveEntry?.available)
+    : Boolean(
+        stagedGiftId &&
+        (contribution.stagedGiftStatus === "received" ||
+          contribution.stagedGiftStatus === "needs_review"),
+      );
   const parentRetryScope =
     crmPostState?.failedScopes.find((scope) => scope.scope === "parent") ??
     null;
@@ -2022,8 +2013,7 @@ function getContributionDetailWorkflow(
 
 function isRetiredCrmEntry(entry: ContributionActionAvailability): boolean {
   return (
-    (entry.actionType === "approve_staged_gift" ||
-      entry.actionType === "retry_staged_gift") &&
+    entry.actionType === "retry_staged_gift" &&
     entry.blockedReason === CRM_POSTING_UNAVAILABLE_REASON
   );
 }

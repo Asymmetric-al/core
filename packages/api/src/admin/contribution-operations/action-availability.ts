@@ -91,14 +91,11 @@ function blockedWithoutStagedGift(
 function approveAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput | null,
 ): ContributionActionAvailability {
-  if (
-    !isContributionCrmPostingSupported() ||
-    !isContributionRouteActionSupported("approve_staged_gift")
-  ) {
+  if (!isContributionRouteActionSupported("approve_staged_gift")) {
     return entry("approve_staged_gift", {
       available: false,
-      blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-      nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
+      blockedReason: "Gift approval is not available on this route.",
+      nextStep: "Refresh the gift detail or contact finance support.",
     });
   }
 

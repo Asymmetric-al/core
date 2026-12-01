@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
@@ -44,12 +45,16 @@ import {
   toErrorResponse,
 } from "../../shared/http-errors";
 import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+  type RequestSessionClient,
+} from "../../shared/request-session-client";
+import {
   withPlatformOperation,
   type OperationRouteContext,
 } from "../../shared/with-operation";
 
 import type { ContributionReceiptDeliveryView } from "./viewer-projection";
-import type { AuthenticatedContext } from "@asym/auth/context";
 
 export { projectContributionActionResultForViewer };
 export {
@@ -189,10 +194,56 @@ export const GET = withPlatformOperation(
   { capability: "admin.gifts.manage" },
 );
 
+function actionRequiresCallerSession(actionType: string): boolean {
+  return actionType === "approve_staged_gift" || actionType === "donor_relink";
+}
+
+async function resolveCallerSessionForAction(input: {
+  actionType: string;
+  request: NextRequest;
+  auth: AuthenticatedContext;
+}): Promise<
+  | { ok: true; sessionClient: RequestSessionClient | undefined }
+  | { ok: false; response: NextResponse }
+> {
+  if (!actionRequiresCallerSession(input.actionType)) {
+    return { ok: true, sessionClient: undefined };
+  }
+  const scope = requestScopeOf(input.auth);
+  if (!scope) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Active assignment required" },
+        { status: 403 },
+      ),
+    };
+  }
+  if (!requestCarriesSupabaseSession(input.request)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
+        { status: 401 },
+      ),
+    };
+  }
+  const sessionClient = await createRequestSessionClient(input.request, scope);
+  return { ok: true, sessionClient };
+}
+
 export const POST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
+      const callerSession = await resolveCallerSessionForAction({
+        actionType: body.actionType,
+        request,
+        auth,
+      });
+      if (!callerSession.ok) {
+        return callerSession.response;
+      }
       const viewerCapabilities = resolveContributionCapabilities(auth);
       const approvalPolicy = await loadCorrectionApprovalPolicy(
         supabaseAdmin,
@@ -212,7 +263,9 @@ export const POST = withPlatformOperation(
         confirmationToken: body.confirmationToken ?? null,
         expectedRevision: body.expectedRevision ?? null,
         idempotencyKey: body.idempotencyKey ?? null,
-        dependencies: createContributionActionDependencies(supabaseAdmin),
+        dependencies: createContributionActionDependencies(supabaseAdmin, {
+          sessionClient: callerSession.sessionClient,
+        }),
       });
 
       if (result.approvalStatus === "applied" && !result.idempotentReplay) {
@@ -266,6 +319,7 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
       );
 
       const body = decisionRequestSchema.parse(await ensureJsonBody(request));
+      let sessionClient: RequestSessionClient | undefined;
       if (body.decision === "approve") {
         const correctionRequest = await loadContributionCorrectionRequest({
           supabaseAdmin,
@@ -273,6 +327,15 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           requestId: correctionRequestId,
         });
         assertContributionRouteActionSupported(correctionRequest.actionType);
+        const callerSession = await resolveCallerSessionForAction({
+          actionType: correctionRequest.actionType,
+          request,
+          auth,
+        });
+        if (!callerSession.ok) {
+          return callerSession.response;
+        }
+        sessionClient = callerSession.sessionClient;
       }
 
       const viewerCapabilities = resolveContributionCapabilities(auth);
@@ -288,7 +351,9 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
         receiptDelivery: body.receiptDelivery ?? null,
         deciderProfileId: auth.profileId,
         deciderCapabilities: viewerCapabilities,
-        dependencies: createContributionActionDependencies(supabaseAdmin),
+        dependencies: createContributionActionDependencies(supabaseAdmin, {
+          sessionClient,
+        }),
         recordOutcome: recordCorrectionApprovalOutcome,
       });
 

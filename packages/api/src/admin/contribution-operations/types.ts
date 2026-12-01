@@ -170,6 +170,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     stagedGiftId: string;
     actorProfileId: string | null;
     note?: string | null;
+    idempotencyKey?: string | null;
   }) => Promise<unknown>;
   retryStagedGift?: (input: {
     tenantId: string;
@@ -197,6 +198,8 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     donorId: string;
     expectedRevision?: string | null;
     idempotencyKey: string;
+    reason?: string | null;
+    stagedGiftId?: string | null;
   }) => Promise<{
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;

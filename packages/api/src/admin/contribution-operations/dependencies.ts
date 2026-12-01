@@ -1,3 +1,5 @@
+import { createHash, randomUUID } from "node:crypto";
+
 import { ensureCorrectionApprovalWorkflow } from "./approval-notifications";
 import { createContributionCorrectionRequestInSupabase } from "./correction-requests";
 import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
@@ -10,17 +12,201 @@ import {
   loadContributionDetailFromSupabase,
 } from "./store";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
+import { ApiHttpError } from "../../shared/http-errors";
+import { asString, isRecord } from "../../shared/json-coerce";
 import { reconcileStripeRefundByProviderId } from "../../stripe/refunds";
 
 import type { ContributionActionDependencies } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_APPROVAL_REASON = "Approved and posted from Mission Control";
+
+type RpcQueryError = { code?: string; message: string } | null;
+
+interface PostingSessionRpcClient {
+  rpc(
+    fn: "approve_and_post_staged_gift" | "relink_staged_gift_donor",
+    args: Record<string, unknown>,
+  ): Promise<{ data: Record<string, unknown> | null; error: RpcQueryError }>;
+}
+
+function mapPostingRpcStatus(code: string | undefined): number {
+  if (code === "42501") return 403;
+  if (code === "P0002") return 404;
+  if (
+    code === "22023" ||
+    code === "22P02" ||
+    code === "22007" ||
+    code === "22008"
+  ) {
+    return 400;
+  }
+  if (
+    code === "40001" ||
+    code === "23505" ||
+    code === "23514" ||
+    code === "55000"
+  ) {
+    return 409;
+  }
+  return 500;
+}
+
+function throwPostingRpcError(
+  error: { code?: string; message: string },
+  fallback: string,
+): never {
+  const status = mapPostingRpcStatus(error.code);
+  throw new ApiHttpError(status, status >= 500 ? fallback : error.message);
+}
+
+function normalizeApproveIdempotencyKey(
+  rawKey: string | null | undefined,
+  tenantId: string,
+  stagedGiftId: string,
+): string {
+  const trimmed = rawKey?.trim() ?? "";
+  if (!trimmed) {
+    return randomUUID();
+  }
+  if (UUID_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+  const hex = createHash("sha256")
+    .update(`approve_staged_gift:${tenantId}:${stagedGiftId}:${trimmed}`)
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function loadStagedGiftForPostingCommand(input: {
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+  contributionId: string;
+  stagedGiftId?: string | null;
+}): Promise<{ id: string; donorId: string | null; updatedAt: string }> {
+  let query = input.supabaseAdmin
+    .from("staged_gifts")
+    .select("id, donor_id, updated_at")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId);
+  if (input.stagedGiftId) {
+    query = query.eq("id", input.stagedGiftId);
+  }
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    throw new ApiHttpError(500, "Failed to load staged gift.");
+  }
+  const row = isRecord(data) ? data : null;
+  const id = asString(row?.id);
+  const updatedAt = asString(row?.updated_at);
+  if (!id || !updatedAt) {
+    throw new ApiHttpError(404, "Staged gift not found for contribution.");
+  }
+  return {
+    id,
+    donorId: asString(row?.donor_id),
+    updatedAt,
+  };
+}
+
+export interface CreateContributionActionDependenciesOptions {
+  sessionClient?: RequestSessionClient;
+}
 
 export function createContributionActionDependencies(
   supabaseAdmin: AdminSupabaseClient,
+  options: CreateContributionActionDependenciesOptions = {},
 ): ContributionActionDependencies {
+  const sessionRpc = options.sessionClient
+    ? (options.sessionClient as unknown as PostingSessionRpcClient)
+    : null;
+
   return {
     sendReceipt: ({ stagedGiftId, tenantId }) =>
       sendStagedGiftReceipt({ supabaseAdmin, stagedGiftId, tenantId }),
+    ...(sessionRpc
+      ? {
+          approveStagedGift: async ({
+            tenantId,
+            contributionId,
+            stagedGiftId,
+            note,
+            idempotencyKey,
+          }) => {
+            const staged = await loadStagedGiftForPostingCommand({
+              supabaseAdmin,
+              tenantId,
+              contributionId,
+              stagedGiftId,
+            });
+            const trimmedNote = note?.trim() ?? "";
+            const reason =
+              trimmedNote.length > 0 ? trimmedNote : DEFAULT_APPROVAL_REASON;
+            const { data, error } = await sessionRpc.rpc(
+              "approve_and_post_staged_gift",
+              {
+                p_tenant_id: tenantId,
+                p_staged_gift_id: staged.id,
+                p_expected_updated_at: staged.updatedAt,
+                p_idempotency_key: normalizeApproveIdempotencyKey(
+                  idempotencyKey,
+                  tenantId,
+                  staged.id,
+                ),
+                p_reason: reason,
+              },
+            );
+            if (error) {
+              throwPostingRpcError(
+                error,
+                "Failed to approve and post staged gift.",
+              );
+            }
+            return data;
+          },
+          relinkDonor: async ({
+            tenantId,
+            contributionId,
+            donorId,
+            reason,
+            stagedGiftId,
+          }) => {
+            const staged = await loadStagedGiftForPostingCommand({
+              supabaseAdmin,
+              tenantId,
+              contributionId,
+              stagedGiftId,
+            });
+            const trimmedReason = reason?.trim() ?? "";
+            if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+              throw new ApiHttpError(
+                400,
+                "A reason of 3 to 500 characters is required.",
+              );
+            }
+            const { error } = await sessionRpc.rpc("relink_staged_gift_donor", {
+              p_tenant_id: tenantId,
+              p_staged_gift_id: staged.id,
+              p_donor_id: donorId,
+              p_expected_updated_at: staged.updatedAt,
+              p_reason: trimmedReason,
+            });
+            if (error) {
+              throwPostingRpcError(
+                error,
+                "Failed to relink staged gift donor.",
+              );
+            }
+            return {
+              before: { donorId: staged.donorId },
+              after: { donorId },
+            };
+          },
+        }
+      : {}),
     applyCorrection: (correctionInput) =>
       applyContributionCorrection({ supabaseAdmin, ...correctionInput }),
     refundContribution: (refundInput) =>

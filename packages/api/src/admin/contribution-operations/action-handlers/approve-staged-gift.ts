@@ -38,13 +38,14 @@ export async function executeApproveStagedGift<TContribution>(
     stagedGiftId,
     actorProfileId: input.actorProfileId,
     note: input.reason ?? null,
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   });
   const auditEventId = await appendAuditEvent(
     input,
     auditInput(input, {
       stagedGiftId,
       downstreamEffects: {
-        stagedGiftStatus: "queued_for_posting",
+        stagedGiftStatus: "posted",
       },
     }),
   );

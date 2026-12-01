@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/auth/context", () => ({
+  contextCapabilities: (auth: { capabilities?: string[] }) =>
+    auth.capabilities ?? [],
   getAuthContext: mocks.getAuthContext,
   requireAuth: mocks.requireAuth,
   requireCapability: mocks.requireCapability,
@@ -182,23 +184,29 @@ function makeAdminStub(options: {
       }
       if (table === "contribution_operation_audit_events") {
         const chain = makeTableChain({
-          data: { id: "audit-1" },
+          data: [],
           error: null,
         });
         chain.insert = vi.fn((payload: Record<string, unknown>) => {
           auditInserts.push(payload);
-          return chain;
+          return makeTableChain({
+            data: { id: "audit-1" },
+            error: null,
+          });
         });
         return chain;
       }
       if (table === "contribution_corrections") {
         const chain = makeTableChain({
-          data: { id: "corr-1" },
+          data: [],
           error: null,
         });
         chain.insert = vi.fn((payload: Record<string, unknown>) => {
           correctionInserts.push(payload);
-          return chain;
+          return makeTableChain({
+            data: { id: "corr-1" },
+            error: null,
+          });
         });
         return chain;
       }
@@ -462,7 +470,8 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       ),
     );
 
-    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("approve_and_post_staged_gift", {
       p_tenant_id: TENANT_ID,
@@ -508,7 +517,8 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       ),
     );
 
-    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
