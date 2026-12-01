@@ -478,3 +478,106 @@ describe.each(MODES)(
     );
   },
 );
+
+describe.each(MODES)(
+  "AL-2671 N6 PR 1, invariant 4: the admin proxy's admission of /api/operator/*, switch $name",
+  (mode) => {
+    const origin = `http://${OPS}`;
+    const sameOrigin = { origin, "sec-fetch-site": "same-origin" };
+    const json = { ...sameOrigin, "content-type": "application/json" };
+
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it.each([
+      ["GET", "/api/operator/mfa", sameOrigin],
+      ["GET", "/api/operator/history", sameOrigin],
+      ["POST", "/api/operator/mfa/enrol", json],
+      ["POST", "/api/operator/mfa/verify", json],
+      ["POST", "/api/operator/mfa/remove", json],
+    ])(
+      "admits an operator's %s %s, uncached, with every x-asym-* request header removed",
+      async (method, path, headers) => {
+        state.user = { id: USER };
+        const response = await proxy(
+          request(mode, path, {
+            method,
+            headers: { ...headers, "x-asym-tenant": TENANT },
+          }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-middleware-next")).toBe("1");
+        expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+        expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(
+          [...response.headers.keys()].filter((name) =>
+            name.startsWith("x-middleware-request-x-asym-"),
+          ),
+        ).toEqual([]);
+        expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
+      },
+    );
+
+    it("answers a signed-out request 401, uncached, and never a redirect to sign-in", async () => {
+      const response = await proxy(request(mode, "/api/operator/mfa"));
+      expect(response.status).toBe(401);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+    });
+
+    it("refuses an unlisted host before any session read", async () => {
+      for (const path of ["/api/operator/mfa", "/api/operator/history"]) {
+        await expectSameAs(
+          await proxy(request(mode, path, { host: "unlisted.example" })),
+          mode.name === "on" ? frontRefusal() : frontNotFound(),
+        );
+      }
+      expectNoSessionRead();
+    });
+
+    it.each([
+      `/${TENANT}/api/operator/mfa`,
+      `/${TENANT}~finance/api/operator/history`,
+      `/${TENANT}/api/%6Fperator/mfa`,
+    ])(
+      "refuses the routes inside a tenant address (%s) with frontNotFound(), before any session read",
+      async (path) => {
+        await expectSameAs(await proxy(request(mode, path)), frontNotFound());
+        expectNoSessionRead();
+      },
+    );
+
+    it("refuses a write from another site with 403 before any session read", async () => {
+      state.user = { id: USER };
+      const response = await proxy(
+        request(mode, "/api/operator/mfa/verify", {
+          method: "POST",
+          headers: {
+            origin: "https://evil.example",
+            "sec-fetch-site": "cross-site",
+            "content-type": "application/json",
+          },
+        }),
+      );
+      expect(response.status).toBe(403);
+      expectNoSessionRead();
+    });
+
+    it.each(["PUT", "PATCH", "DELETE"])(
+      "refuses %s with frontNotFound() before any session read",
+      async (method) => {
+        state.user = { id: USER };
+        await expectSameAs(
+          await proxy(
+            request(mode, "/api/operator/mfa", { method, headers: json }),
+          ),
+          frontNotFound(),
+        );
+        expectNoSessionRead();
+      },
+    );
+  },
+);
