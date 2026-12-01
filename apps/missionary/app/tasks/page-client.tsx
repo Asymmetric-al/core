@@ -214,6 +214,14 @@ function SummaryFigure({
 type ViewFilter =
   "all" | "active" | "completed" | "overdue" | "today" | "deferred";
 type ViewMode = "list" | "board";
+const emptyTaskTitles: Record<ViewFilter, string> = {
+  all: "No tasks yet",
+  active: "All caught up",
+  completed: "No completed tasks",
+  overdue: "No overdue tasks",
+  today: "No tasks due today",
+  deferred: "No deferred tasks",
+};
 type TaskCompletionOrigin = TaskCompletionControl | "board";
 type TasksPageState = {
   viewFilter: ViewFilter;
@@ -354,6 +362,7 @@ function TasksStatsGrid({ stats }: { stats: TasksStats }) {
 }
 
 type TasksFilterBarProps = {
+  searchRef: React.RefObject<HTMLInputElement | null>;
   viewMode: ViewMode;
   viewFilter: ViewFilter;
   searchTerm: string;
@@ -370,6 +379,7 @@ type TasksFilterBarProps = {
 };
 
 function TasksFilterBar({
+  searchRef,
   viewMode,
   viewFilter,
   searchTerm,
@@ -385,6 +395,7 @@ function TasksFilterBar({
   return (
     <FilterBar
       search={{
+        inputRef: searchRef,
         value: searchTerm,
         onChange: setSearchTerm,
         placeholder: "Search tasks…",
@@ -473,6 +484,9 @@ function TasksFilterBar({
 }
 
 type TasksContentProps = {
+  hasRefinements: boolean;
+  hasTasks: boolean;
+  clearRefinements: () => void;
   error: string | null;
   loading: boolean;
   displayedTasks: Task[];
@@ -517,6 +531,9 @@ function DeferredTasksNote({
 }
 
 function TasksContent({
+  hasTasks,
+  hasRefinements,
+  clearRefinements,
   error,
   loading,
   displayedTasks,
@@ -582,6 +599,25 @@ function TasksContent({
           {/* Overlay uses captured bones + fixture; keep children minimal to avoid duplicating the full task list. */}
           <div />
         </BoneyardSkeleton>
+      ) : displayedTasks.length === 0 && hasRefinements ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ListFilter aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle role="heading" aria-level={2}>
+              No matching tasks
+            </EmptyTitle>
+            <EmptyDescription>
+              Try a different search or clear your filters.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={clearRefinements}>
+              Clear search and filters
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : viewMode === "board" ? (
         <motion.div
           key="board-view"
@@ -637,10 +673,12 @@ function TasksContent({
               <CheckCircle2 aria-hidden />
             </EmptyMedia>
             <EmptyTitle role="heading" aria-level={2}>
-              All caught up
+              {hasTasks ? emptyTaskTitles[viewFilter] : emptyTaskTitles.all}
             </EmptyTitle>
             <EmptyDescription>
-              No tasks found for the current filters.
+              {!hasTasks || viewFilter === "all"
+                ? "Add a task to plan your next partner follow-up."
+                : "Choose All to see tasks in other views."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -1129,6 +1167,7 @@ function useTasksPageController() {
   };
   return {
     viewMode,
+    hasTasks: filteredTasks.length > 0,
     loading,
     refresh,
     addTaskRef,
@@ -1176,9 +1215,11 @@ function useTasksPageController() {
 }
 
 function TasksPageView() {
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const {
     notSetUp,
     viewMode,
+    hasTasks,
     loading,
     refresh,
     addTaskRef,
@@ -1274,6 +1315,7 @@ function TasksPageView() {
                 {showStats && <TasksStatsGrid stats={stats} />}
 
                 <TasksFilterBar
+                  searchRef={searchRef}
                   viewMode={viewMode}
                   viewFilter={viewFilter}
                   searchTerm={searchTerm}
@@ -1288,6 +1330,18 @@ function TasksPageView() {
                 />
 
                 <TasksContent
+                  hasTasks={hasTasks}
+                  hasRefinements={
+                    Boolean(searchTerm) ||
+                    typeFilter !== "all" ||
+                    priorityFilter !== "all"
+                  }
+                  clearRefinements={() => {
+                    setSearchTerm("");
+                    setTypeFilter("all");
+                    setPriorityFilter("all");
+                    searchRef.current?.focus();
+                  }}
                   error={error}
                   loading={loading}
                   displayedTasks={displayedTasks}

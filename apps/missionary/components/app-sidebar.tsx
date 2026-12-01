@@ -100,6 +100,7 @@ export function AppSidebar({
       <SidebarHeader className="p-3">
         <Link
           href="/"
+          aria-label={`${tenantName} home`}
           onClick={closeOnMobile}
           className="group flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
