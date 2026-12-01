@@ -503,9 +503,7 @@ BEGIN
    WHERE t.id = p_tenant_id
      FOR SHARE;
 
-  IF v_actor_kind = 'human' THEN
-    v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
-  END IF;
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   IF v_actor_kind = 'human' AND v_assignment_id IS NOT NULL THEN
     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
@@ -566,10 +564,11 @@ BEGIN
     RAISE EXCEPTION 'claim_site_domain: organization is not active' USING ERRCODE = '42501';
   END IF;
 
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'claim_site_domain: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
+  END IF;
+
   IF v_actor_kind = 'human' THEN
-    IF v_onboarding_enabled IS NOT TRUE THEN
-      RAISE EXCEPTION 'claim_site_domain: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
-    END IF;
     IF v_actor_id IS NULL
        OR v_assignment_found IS NOT TRUE
        OR v_assignment.user_id IS DISTINCT FROM v_actor_id
@@ -746,9 +745,7 @@ BEGIN
    WHERE t.id = p_tenant_id
      FOR SHARE;
 
-  IF p_observed_by_kind = 'human' THEN
-    v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
-  END IF;
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   IF p_observed_by_kind = 'human' AND p_observed_assignment_id IS NOT NULL THEN
     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
@@ -787,10 +784,11 @@ BEGIN
     RAISE EXCEPTION 'record_site_domain_check: organization is not active' USING ERRCODE = '42501';
   END IF;
 
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'record_site_domain_check: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
+  END IF;
+
   IF p_observed_by_kind = 'human' THEN
-    IF v_onboarding_enabled IS NOT TRUE THEN
-      RAISE EXCEPTION 'record_site_domain_check: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
-    END IF;
     IF v_assignment_found IS NOT TRUE
        OR v_assignment.user_id IS DISTINCT FROM p_observed_by
        OR v_assignment.tenant_id IS DISTINCT FROM p_tenant_id
@@ -2006,6 +2004,7 @@ DECLARE
   v_reason text;
   v_host text;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_home public.donor_portal_hosts;
   v_home_found boolean;
   v_site_found boolean := false;
@@ -2038,12 +2037,14 @@ BEGIN
     RAISE EXCEPTION 'platform: invalid surfaces or Site binding' USING ERRCODE = '22023';
   END IF;
 
-  -- Lock order: tenants -> platform_operators -> donor_portal_hosts -> sites -> attempts.
+  -- Lock order: tenants -> domain_onboarding_enabled_tenants -> platform_operators -> donor_portal_hosts -> sites -> attempts.
   SELECT t.status
     INTO v_tenant_status
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   PERFORM 1
      FROM authz.platform_operators AS o
@@ -2082,6 +2083,9 @@ BEGIN
   END IF;
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'platform: organization is not active' USING ERRCODE = '42501';
+  END IF;
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'platform: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
   END IF;
   IF v_home_found IS NOT TRUE THEN
     RAISE EXCEPTION 'platform: organization has no home record' USING ERRCODE = 'P0002';
@@ -2241,6 +2245,7 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_home_primary text;
   v_attempt public.site_domain_verification_attempts;
   v_found boolean;
@@ -2255,6 +2260,8 @@ BEGIN
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   PERFORM 1
      FROM authz.platform_operators AS o
@@ -2278,6 +2285,9 @@ BEGIN
 
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'platform: organization is not active' USING ERRCODE = '42501';
+  END IF;
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'platform: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
   END IF;
   IF v_found IS NOT TRUE THEN
     RAISE EXCEPTION 'platform: verification attempt not found' USING ERRCODE = 'P0002';
@@ -2340,6 +2350,7 @@ DECLARE
   v_reason text;
   v_host text;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_domain public.site_domains;
   v_found boolean;
   v_attached_at timestamptz;
@@ -2353,12 +2364,14 @@ BEGIN
   END IF;
   v_host := private.validate_domain_host(p_host);
 
-  -- Lock order: tenants -> platform_operators -> site_domains.
+  -- Lock order: tenants -> domain_onboarding_enabled_tenants -> platform_operators -> site_domains.
   SELECT t.status
     INTO v_tenant_status
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   PERFORM 1
      FROM authz.platform_operators AS o
@@ -2376,6 +2389,9 @@ BEGIN
 
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'platform: organization is not active' USING ERRCODE = '42501';
+  END IF;
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'platform: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
   END IF;
   IF v_found IS NOT TRUE THEN
     RAISE EXCEPTION 'platform: claimed domain not found for organization' USING ERRCODE = 'P0002';
@@ -2443,6 +2459,7 @@ DECLARE
   v_reason text;
   v_host text;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_home public.donor_portal_hosts;
   v_home_found boolean;
   v_domain public.site_domains;
@@ -2457,12 +2474,14 @@ BEGIN
   END IF;
   v_host := private.validate_domain_host(p_host);
 
-  -- Lock order: tenants -> platform_operators -> donor_portal_hosts -> site_domains.
+  -- Lock order: tenants -> domain_onboarding_enabled_tenants -> platform_operators -> donor_portal_hosts -> site_domains.
   SELECT t.status
     INTO v_tenant_status
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   PERFORM 1
      FROM authz.platform_operators AS o
@@ -2487,6 +2506,9 @@ BEGIN
 
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'platform: organization is not active' USING ERRCODE = '42501';
+  END IF;
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'platform: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
   END IF;
   IF v_home_found IS NOT TRUE THEN
     RAISE EXCEPTION 'platform: organization has no home record' USING ERRCODE = 'P0002';
@@ -2537,6 +2559,7 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_home_primary text;
   v_sites jsonb;
   v_domains jsonb;
@@ -2551,6 +2574,8 @@ BEGIN
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
 
   PERFORM 1
      FROM authz.platform_operators AS o
@@ -2667,6 +2692,7 @@ BEGIN
      );
 
   RETURN pg_catalog.jsonb_build_object(
+    'onboarding_enabled', v_onboarding_enabled,
     'tenant_status', v_tenant_status,
     'home_primary_domain', v_home_primary,
     'sites', v_sites,

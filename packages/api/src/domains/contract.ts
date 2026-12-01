@@ -82,6 +82,7 @@ export const operatorSiteSummarySchema = z.object({
 });
 
 export const operatorDomainOnboardingRpcSchema = z.object({
+  onboarding_enabled: z.boolean().optional().default(false),
   tenant_status: z.string(),
   home_primary_domain: z.string().nullable(),
   sites: z.array(operatorSiteSummarySchema),

@@ -43,6 +43,16 @@ function mapOperatorCommandError(
   requestId: string,
 ): NextResponse {
   if (error.code === "42501") {
+    if (error.message?.includes("domain onboarding is not enabled")) {
+      return NextResponse.json(
+        {
+          error: "Domain onboarding is not enabled for this organization yet.",
+          code: "ONBOARDING_CLOSED",
+          requestId,
+        },
+        { status: 403 },
+      );
+    }
     return NextResponse.json(
       { error: "Operator permission denied.", code: "FORBIDDEN", requestId },
       { status: 403 },
@@ -150,6 +160,7 @@ export function createOperatorDomainRouteHandlers(options?: {
       if (!read.ok) return read.response;
       return NextResponse.json(
         {
+          onboarding_enabled: read.data.onboarding_enabled,
           tenant_status: read.data.tenant_status,
           home_primary_domain: read.data.home_primary_domain,
           sites: read.data.sites,
@@ -274,6 +285,17 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
       if (!read.ok) return read.response;
+      if (!read.data.onboarding_enabled) {
+        return NextResponse.json(
+          {
+            error:
+              "Domain onboarding is not enabled for this organization yet.",
+            code: "ONBOARDING_CLOSED",
+            requestId,
+          },
+          { status: 403 },
+        );
+      }
 
       const normalizedHost = body.data.host
         ? normalizeDomainHost(body.data.host)

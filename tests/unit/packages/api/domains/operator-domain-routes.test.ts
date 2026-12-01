@@ -232,6 +232,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
+            onboarding_enabled: true,
             tenant_status: "active",
             home_primary_domain: "first.hope-missions.org",
             sites: [],
@@ -368,6 +369,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
+            onboarding_enabled: true,
             tenant_status: "active",
             home_primary_domain: null,
             sites: [

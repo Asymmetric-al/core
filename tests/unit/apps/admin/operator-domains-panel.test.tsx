@@ -40,6 +40,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
         url === `/api/operator/domains?tenantId=${TENANT_A}`
       ) {
         return jsonResponse({
+          onboarding_enabled: true,
           tenant_status: "active",
           home_primary_domain: null,
           sites: [

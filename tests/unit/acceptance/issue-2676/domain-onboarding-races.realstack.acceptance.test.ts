@@ -270,6 +270,14 @@ describe.skipIf(!ADMIN_URL)(
       const raceHost = `race-${orgA.tenantId.slice(0, 8)}.hope-missions.org`;
 
       try {
+        await observer.query("begin");
+        await observer.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason)
+           values ($1, 'race a'), ($2, 'race b')`,
+          [orgA.tenantId, orgB.tenantId],
+        );
+        await observer.query("commit");
+
         await s1.query("begin");
         await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
         const attemptA = (
@@ -379,8 +387,8 @@ describe.skipIf(!ADMIN_URL)(
         await observer.query("begin");
         await observer.query(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason)
-           values ($1, 'race demote'), ($2, 'race suspend')`,
-          [orgDemote.tenantId, orgSuspend.tenantId],
+           values ($1, 'race demote'), ($2, 'race suspend'), ($3, 'race op')`,
+          [orgDemote.tenantId, orgSuspend.tenantId, orgOp.tenantId],
         );
         await observer.query("commit");
 
@@ -571,8 +579,14 @@ describe.skipIf(!ADMIN_URL)(
         await observer.query("begin");
         await observer.query(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason)
-           values ($1, 'race h1'), ($2, 'race h2'), ($3, 'race h3')`,
-          [orgH1.tenantId, orgH2.tenantId, orgH3.tenantId],
+           values ($1, 'race h1'), ($2, 'race h2'), ($3, 'race h3'), ($4, 'race op1'), ($5, 'race op2')`,
+          [
+            orgH1.tenantId,
+            orgH2.tenantId,
+            orgH3.tenantId,
+            orgOp1.tenantId,
+            orgOp2.tenantId,
+          ],
         );
         await observer.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
@@ -829,6 +843,14 @@ describe.skipIf(!ADMIN_URL)(
       const opRev = await createOperator();
 
       try {
+        await observer.query("begin");
+        await observer.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason)
+           values ($1, 'r8 a'), ($2, 'r8 b'), ($3, 'r8 op')`,
+          [orgA.tenantId, orgB.tenantId, orgOp.tenantId],
+        );
+        await observer.query("commit");
+
         const raceHost = `r8-rev-${orgB.tenantId.slice(0, 8)}.hope-missions.org`;
 
         await s1.query("begin");

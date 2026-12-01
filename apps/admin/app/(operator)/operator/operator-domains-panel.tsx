@@ -52,6 +52,7 @@ interface OperatorSiteItem {
 }
 
 interface OperatorDomainState {
+  onboarding_enabled?: boolean;
   tenant_status: string;
   home_primary_domain: string | null;
   sites: OperatorSiteItem[];
@@ -200,90 +201,180 @@ export function OperatorDomainsPanel() {
         ) : null}
 
         {state && loadedTenantId ? (
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Badge variant="outline">Status: {state.tenant_status}</Badge>
-              <Badge variant="secondary">
-                Home: {state.home_primary_domain ?? "Not designated"}
-              </Badge>
-            </div>
-
-            {state.home_primary_domain === null &&
-            state.domains.length === 0 ? (
-              <div className="flex flex-col gap-3 rounded-lg border p-3">
-                <p className="text-sm font-medium">
-                  Start first domain verification
-                </p>
-                <Field>
-                  <FieldLabel htmlFor={hostInputId}>First host</FieldLabel>
-                  <Input
-                    id={hostInputId}
-                    dir="ltr"
-                    value={firstHost}
-                    onChange={(event) => setFirstHost(event.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={startReasonId}>Reason</FieldLabel>
-                  <Input
-                    id={startReasonId}
-                    value={startReason}
-                    onChange={(event) => setStartReason(event.target.value)}
-                  />
-                </Field>
-                <div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={
-                      busy ||
-                      firstHost.trim().length === 0 ||
-                      startReason.trim().length === 0
-                    }
-                    onClick={() =>
-                      void postAction(
-                        "/api/operator/domains",
-                        {
-                          tenantId: loadedTenantId,
-                          host: firstHost.trim(),
-                          siteId: defaultSiteId,
-                          surfaces: [
-                            "website",
-                            "donor_account",
-                            "staff",
-                            "missionary",
-                          ],
-                          reason: startReason,
-                        },
-                        "Started first domain verification.",
-                      )
-                    }
-                  >
-                    Start first challenge
-                  </Button>
-                </div>
+          state.onboarding_enabled !== true ? (
+            <p className="text-sm text-muted-foreground">
+              Domain onboarding is not enabled for this organization yet.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge variant="outline">Status: {state.tenant_status}</Badge>
+                <Badge variant="secondary">
+                  Home: {state.home_primary_domain ?? "Not designated"}
+                </Badge>
               </div>
-            ) : null}
 
-            {state.attempts
-              .filter((item) => item.attempt_status === "pending")
-              .map((attempt) => (
+              {state.home_primary_domain === null &&
+              state.domains.length === 0 ? (
+                <div className="flex flex-col gap-3 rounded-lg border p-3">
+                  <p className="text-sm font-medium">
+                    Start first domain verification
+                  </p>
+                  <Field>
+                    <FieldLabel htmlFor={hostInputId}>First host</FieldLabel>
+                    <Input
+                      id={hostInputId}
+                      dir="ltr"
+                      value={firstHost}
+                      onChange={(event) => setFirstHost(event.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={startReasonId}>Reason</FieldLabel>
+                    <Input
+                      id={startReasonId}
+                      value={startReason}
+                      onChange={(event) => setStartReason(event.target.value)}
+                    />
+                  </Field>
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={
+                        busy ||
+                        firstHost.trim().length === 0 ||
+                        startReason.trim().length === 0
+                      }
+                      onClick={() =>
+                        void postAction(
+                          "/api/operator/domains",
+                          {
+                            tenantId: loadedTenantId,
+                            host: firstHost.trim(),
+                            siteId: defaultSiteId,
+                            surfaces: [
+                              "website",
+                              "donor_account",
+                              "staff",
+                              "missionary",
+                            ],
+                            reason: startReason,
+                          },
+                          "Started first domain verification.",
+                        )
+                      }
+                    >
+                      Start first challenge
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {state.attempts
+                .filter((item) => item.attempt_status === "pending")
+                .map((attempt) => (
+                  <div
+                    key={attempt.id}
+                    className="flex flex-col gap-2 rounded-lg border p-3"
+                  >
+                    <code dir="ltr" className="font-mono text-sm font-semibold">
+                      {attempt.host}
+                    </code>
+                    <code dir="ltr" className="break-all font-mono text-xs">
+                      {attempt.challenge_record_name}
+                    </code>
+                    {attempt.challenge_token ? (
+                      <>
+                        <code dir="ltr" className="break-all font-mono text-xs">
+                          {attempt.challenge_token}
+                        </code>
+                        <div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              void postAction(
+                                "/api/operator/domains/check",
+                                {
+                                  tenantId: loadedTenantId,
+                                  attemptId: attempt.id,
+                                  host: attempt.host,
+                                },
+                                `Checked TXT record for ${attempt.host}.`,
+                              )
+                            }
+                          >
+                            Check TXT
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Pending verification challenge; TXT value is hidden from
+                        platform operators.
+                      </p>
+                    )}
+                  </div>
+                ))}
+
+              {state.domains.map((domain) => (
                 <div
-                  key={attempt.id}
-                  className="flex flex-col gap-2 rounded-lg border p-3"
+                  key={domain.host}
+                  className="flex flex-col gap-3 rounded-lg border p-3"
                 >
-                  <code dir="ltr" className="font-mono text-sm font-semibold">
-                    {attempt.host}
-                  </code>
-                  <code dir="ltr" className="break-all font-mono text-xs">
-                    {attempt.challenge_record_name}
-                  </code>
-                  {attempt.challenge_token ? (
-                    <>
-                      <code dir="ltr" className="break-all font-mono text-xs">
-                        {attempt.challenge_token}
-                      </code>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code dir="ltr" className="font-mono text-sm font-semibold">
+                      {domain.host}
+                    </code>
+                    <Badge variant="secondary">{domain.state}</Badge>
+                  </div>
+
+                  {domain.attached_at === null ? (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Awaiting manual attachment to the hosting project.
+                      </p>
+                      <Field>
+                        <FieldLabel
+                          htmlFor={`${attachReasonId}-${domain.host}`}
+                        >
+                          Attachment reason
+                        </FieldLabel>
+                        <Input
+                          id={`${attachReasonId}-${domain.host}`}
+                          value={attachReason}
+                          onChange={(event) =>
+                            setAttachReason(event.target.value)
+                          }
+                        />
+                      </Field>
                       <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy || attachReason.trim().length === 0}
+                          onClick={() =>
+                            void postAction(
+                              "/api/operator/domains/attach",
+                              {
+                                tenantId: loadedTenantId,
+                                host: domain.host,
+                                reason: attachReason,
+                              },
+                              `Recorded manual attachment for ${domain.host}.`,
+                            )
+                          }
+                        >
+                          Record manual attachment
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -294,147 +385,66 @@ export function OperatorDomainsPanel() {
                               "/api/operator/domains/check",
                               {
                                 tenantId: loadedTenantId,
-                                attemptId: attempt.id,
-                                host: attempt.host,
+                                host: domain.host,
+                                generation: domain.generation,
+                                checkStaffLogin:
+                                  domain.is_home &&
+                                  domain.surfaces.includes("staff"),
                               },
-                              `Checked TXT record for ${attempt.host}.`,
+                              `Verified proofs for ${domain.host}.`,
                             )
                           }
                         >
-                          Check TXT
+                          Check proofs
                         </Button>
                       </div>
-                    </>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Pending verification challenge; TXT value is hidden from
-                      platform operators.
-                    </p>
+
+                      {state.home_primary_domain === null &&
+                      (domain.state === "ready" ||
+                        domain.state === "active") ? (
+                        <div className="flex flex-col gap-2">
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`${homeReasonId}-${domain.host}`}
+                            >
+                              First home reason
+                            </FieldLabel>
+                            <Input
+                              id={`${homeReasonId}-${domain.host}`}
+                              value={homeReason}
+                              onChange={(event) =>
+                                setHomeReason(event.target.value)
+                              }
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busy || homeReason.trim().length === 0}
+                              onClick={() =>
+                                void postAction(
+                                  "/api/operator/domains/first-home",
+                                  {
+                                    tenantId: loadedTenantId,
+                                    host: domain.host,
+                                    reason: homeReason,
+                                  },
+                                  `Designated ${domain.host} as first home.`,
+                                )
+                              }
+                            >
+                              Designate first home
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   )}
                 </div>
               ))}
-
-            {state.domains.map((domain) => (
-              <div
-                key={domain.host}
-                className="flex flex-col gap-3 rounded-lg border p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <code dir="ltr" className="font-mono text-sm font-semibold">
-                    {domain.host}
-                  </code>
-                  <Badge variant="secondary">{domain.state}</Badge>
-                </div>
-
-                {domain.attached_at === null ? (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      Awaiting manual attachment to the hosting project.
-                    </p>
-                    <Field>
-                      <FieldLabel htmlFor={`${attachReasonId}-${domain.host}`}>
-                        Attachment reason
-                      </FieldLabel>
-                      <Input
-                        id={`${attachReasonId}-${domain.host}`}
-                        value={attachReason}
-                        onChange={(event) =>
-                          setAttachReason(event.target.value)
-                        }
-                      />
-                    </Field>
-                    <div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy || attachReason.trim().length === 0}
-                        onClick={() =>
-                          void postAction(
-                            "/api/operator/domains/attach",
-                            {
-                              tenantId: loadedTenantId,
-                              host: domain.host,
-                              reason: attachReason,
-                            },
-                            `Recorded manual attachment for ${domain.host}.`,
-                          )
-                        }
-                      >
-                        Record manual attachment
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() =>
-                          void postAction(
-                            "/api/operator/domains/check",
-                            {
-                              tenantId: loadedTenantId,
-                              host: domain.host,
-                              generation: domain.generation,
-                              checkStaffLogin:
-                                domain.is_home &&
-                                domain.surfaces.includes("staff"),
-                            },
-                            `Verified proofs for ${domain.host}.`,
-                          )
-                        }
-                      >
-                        Check proofs
-                      </Button>
-                    </div>
-
-                    {state.home_primary_domain === null &&
-                    (domain.state === "ready" || domain.state === "active") ? (
-                      <div className="flex flex-col gap-2">
-                        <Field>
-                          <FieldLabel
-                            htmlFor={`${homeReasonId}-${domain.host}`}
-                          >
-                            First home reason
-                          </FieldLabel>
-                          <Input
-                            id={`${homeReasonId}-${domain.host}`}
-                            value={homeReason}
-                            onChange={(event) =>
-                              setHomeReason(event.target.value)
-                            }
-                          />
-                        </Field>
-                        <div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={busy || homeReason.trim().length === 0}
-                            onClick={() =>
-                              void postAction(
-                                "/api/operator/domains/first-home",
-                                {
-                                  tenantId: loadedTenantId,
-                                  host: domain.host,
-                                  reason: homeReason,
-                                },
-                                `Designated ${domain.host} as first home.`,
-                              )
-                            }
-                          >
-                            Designate first home
-                          </Button>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+            </div>
+          )
         ) : null}
       </CardContent>
     </Card>

@@ -505,6 +505,11 @@ describe.skipIf(!ADMIN_URL)(
         const freshSite = defaultSiteRow.rows[0]!.id as string;
         expect(defaultSiteRow.rows[0]!.primary_domain).toBeNull();
 
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open')",
+          [freshTenant],
+        );
+
         const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
         expect(await resolveAsAnon(db, primaryHost)).toEqual([]);
@@ -733,11 +738,6 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": freshAdminMembership,
           },
         };
-
-        await db.query(
-          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open')",
-          [freshTenant],
-        );
 
         const journeyProbeKey = randomBytes(32).toString("hex").slice(0, 32);
         const journeyEnv = {
@@ -1051,6 +1051,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R1: documented Downs of 20261201040000 and 20261201040100 refuse with 55000 while a claimed name, attempt, or proof row exists", () =>
       fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'R1 down guard open')",
+          [id.TA],
+        );
         const host = `down-guard-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const started = await runAs(
           "authenticated",
@@ -1247,26 +1251,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(startAfterClose.code).toBe("42501");
 
         const opHost = `r2-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
-        const opStart = await runAs(
+        const opStartClosed = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','Operator works while self-service closed') as result`,
-          true,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','Operator also gated while closed') as result`,
         );
-        expect(opStart.code, opStart.message).toBeNull();
-        const opAttemptId = (
-          opStart.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
-        const opClaim = await runAs(
-          "service_role",
-          {},
-          `select public.claim_verified_domain('${opAttemptId}', null, '{}'::jsonb) as result`,
-          true,
-        );
-        expect(opClaim.code, opClaim.message).toBeNull();
-        expect((opClaim.rows[0]!.result as { claimed: boolean }).claimed).toBe(
-          true,
-        );
+        expect(opStartClosed.code).toBe("42501");
       }));
 
     it("R3: refuses forged caller time and evidence on activate_domain, refuses stale proofs older than 10 minutes, and refuses future-dated observations at recording", () =>
