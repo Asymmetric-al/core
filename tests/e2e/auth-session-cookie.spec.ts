@@ -131,7 +131,7 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
   }
 });
 
-test("a sign-out in a second tab clears the tab signal, and the first tab gives way when the person returns to it (AL-2671 N6 PR 1)", async ({
+test("a sign-out in a second tab clears the tab signal, and the first tab gives way when the person returns to it (AL-2671 N6 PR 1; D-18, addendum 2: the tab may already be giving way when the focus is dispatched)", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -163,7 +163,11 @@ test("a sign-out in a second tab clears the tab signal, and the first tab gives 
     ).toBe(false);
 
     await page.bringToFront();
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page
+      .evaluate(() => window.dispatchEvent(new Event("focus")))
+      .catch((error: Error) => {
+        if (!/Execution context was destroyed/.test(error.message)) throw error;
+      });
     await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
     await second.close();
   } finally {
