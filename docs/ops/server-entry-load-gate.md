@@ -23,8 +23,8 @@ exits `1` on any failure.
 `process.env.NODE_ENV` defined as `production`, as the production build defines
 it, then loads each once with `node --no-experimental-require-module`:
 
-- every export of `packages/api`, and each module a wildcard export reaches
-  (the Support Hub reads and mutations);
+- every export of `packages/api`, and each module a wildcard export reaches,
+  at any depth (the Support Hub reads and mutations);
 - the three `@asym/lib` server entries: the post link policy, the HTML
   sanitizer and `SafeHtml`;
 - every route file under `apps/admin/app`, `apps/donor/app` and
@@ -33,7 +33,8 @@ it, then loads each once with `node --no-experimental-require-module`:
 An export it cannot load fails by its name; none is dropped. A missing file
 fails as `MISSING_FILE`, a wildcard that matches no file as `NO_MATCH`, and a
 target that is not one TypeScript file (a conditional object, a JSON file) as
-`UNSUPPORTED_EXPORT`.
+`UNSUPPORTED_EXPORT`. A build that fails is reported beside the exports refused
+before it.
 
 ## What it keeps external, and how it loads it
 
@@ -42,10 +43,12 @@ so the gate keeps it external too. The list is:
 
 - Next's own (`next/dist/lib/server-external-packages.jsonc`), with `next`,
   `react` and `react-dom`;
-- what each app lists itself in `serverExternalPackages`. Comments are ignored;
-  a value the gate cannot read as a plain list of string literals (a spread, a
-  name, a call) fails the gate, naming the app;
-- what the wrappers each app's `next.config.ts` imports add: `withSentryConfig`
+- what each app lists itself in `serverExternalPackages`, read with the
+  TypeScript parser, so comments are ignored. Anything but one array of string
+  literals (a spread, a name, a call, a `.concat`) fails the gate, naming the
+  app;
+- what the wrappers each app's `next.config.ts` imports (by its import
+  declarations) add: `withSentryConfig`
   (all three apps) and `withPayload` (admin). The gate asks the wrappers
   themselves, as for a production build whatever `NODE_ENV` it runs under, so an
   upgrade that changes their lists changes the gate's.
@@ -54,8 +57,8 @@ It builds all entries at once with the three apps' lists together: an entry of
 donor or missionary is then held to Payload's list as well, which is stricter,
 never weaker.
 
-The bundle writes no path of an external. Each use of one becomes a call that
-the loader answers:
+The two shims write no path of an external: each use of one becomes a call that
+the loader answers. A `require.resolve` is the exception, below.
 
 - **Resolving and loading:** the loader's own Node resolves the package from the
   importing file's directory as `require()` resolves it (`require`, `node` and
@@ -68,20 +71,32 @@ the loader answers:
   entries load, as hosting imports it.
 - **Interop:** an entry receives the external's own value, untouched. A default
   import is the `require()` value itself, its `default` when the value sets
-  `__esModule`, or an ES module's own default. A named import reads the value's
-  own property. A namespace import has the value's own property names and
-  `default`.
+  `__esModule`, or an ES module's own default. A named import, and a namespace
+  import's names, follow Turbopack's interop: the value's own and inherited
+  properties, without `__esModule` and, for a function, without its `length`,
+  `name` and `prototype`.
 - **Failures:** an external that fails to load fails every entry that reaches
   it, whether or not another entry caught the throw.
 - **`require.resolve`:** a `require.resolve` of an external is answered when the
-  bundle is built, by the loader's own Node, from the importing directory.
+  bundle is built, by the loader's own Node, from the importing directory, and
+  that path is written into the bundle.
 
 Where this differs from hosting:
 
 - Turbopack decides at build time whether an external is required or imported;
   the gate decides at load time, from the same resolution.
-- A named import of a property the value inherits rather than owns is
-  `undefined` here; Turbopack reads it.
+- A dynamic `import()` of an external gets the value's own properties and the
+  whole value as its `default`, so for a module marked `__esModule`, or an ES
+  module, that default is not a static import's (a limit).
+- A namespace import of an ES module that has no default export still has a
+  `default` key, `undefined` (a limit).
+- A JSON file that a package exports for `import` only fails with
+  `ERR_IMPORT_ATTRIBUTE_MISSING`.
+- A module marked `__esModule` that has no `default` gives `undefined` as its
+  default import; Turbopack gives the whole value.
+- An ES module's default is read once, at load, not live.
+- A CommonJS module whose `Symbol.toStringTag` is `"Module"` gives its `default`
+  property as its default.
 - Bun, not Turbopack, bundles everything that is not external. The build
   defines `process.env.NODE_ENV` as a production build does, but not the other
   values a Next production build defines: `process.env.NEXT_RUNTIME`,
@@ -114,8 +129,10 @@ The loader writes its result to a file, so an entry that prints while it loads
 cannot break the report; `wrote` names each such entry.
 
 The loader has 180 seconds (`LOAD_LIMIT_MS`); a normal run takes a few seconds.
-When the time runs out the loader is ended, and the entry it was loading fails
-as `LOAD_TIMEOUT`.
+When the time runs out the loader is ended with every process it started (its
+process group; on Windows, the loader itself), and the entry it was loading
+fails as `LOAD_TIMEOUT`. The report keeps what the loader had recorded: the
+entries it loaded or failed, and those that printed.
 
 ## What it does not cover
 
@@ -143,8 +160,9 @@ A change in one of these can still pass the gate and fail on hosting:
 - `file-type@22`: ES modules only, kept external by `withPayload`. Payload
   imports it from ES module code, and an import of an ES module is allowed.
 
-A package that moves onto an external list is loaded by `require()` from then
-on, and fails the gate if its CommonJS graph requires an ES module.
+A package that moves onto an external list and has a CommonJS entry is loaded
+by `require()` from then on, and fails the gate if its CommonJS graph requires
+an ES module.
 
 ## The `jsdom` pin
 
