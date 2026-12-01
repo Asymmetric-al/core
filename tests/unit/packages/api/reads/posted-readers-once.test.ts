@@ -977,6 +977,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             email: "jordan@example.test",
           },
         ],
+        missionaries: [
+          { id: WORKER_1, tenant_id: TENANT, profile_id: workerProfileId },
+        ],
         account_links: [
           { tenant_id: TENANT, user_id: "user-r7", party_id: "party-r7" },
         ],
@@ -998,6 +1001,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
+        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1005,15 +1009,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_portal_login_lifetime: () => [{ given_cents: 0, gift_count: 0 }],
         line_based_gift_lines: () => giftLines,
         posted_gift_effective_lines_for_tenant: () => [],
-        missionary_workspace_record: () => ({
-          id: WORKER_1,
-          phone: null,
-          mission_field: "Field",
-          location: "City",
-          social_links: {},
-          worker_public_profile: null,
-        }),
-        missionary_workspace_tasks: () => [],
       },
     );
 
@@ -1060,6 +1055,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             email: "jordan@example.test",
           },
         ],
+        missionaries: [
+          { id: WORKER_1, tenant_id: TENANT, profile_id: workerProfileId },
+        ],
         account_links: [
           { tenant_id: TENANT, user_id: "user-r7", party_id: "party-r7" },
         ],
@@ -1081,6 +1079,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
+        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1091,15 +1090,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         line_based_gift_lines: () => giftLines,
         posted_gift_effective_lines_for_tenant: (args) =>
           filterPostedLines([postedLineRow], args),
-        missionary_workspace_record: () => ({
-          id: WORKER_1,
-          phone: null,
-          mission_field: "Field",
-          location: "City",
-          social_links: {},
-          worker_public_profile: null,
-        }),
-        missionary_workspace_tasks: () => [],
       },
     );
 
@@ -1128,13 +1118,13 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(missionaryAfter.recentGifts).toHaveLength(1);
     expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10000);
 
-    const metricsAfter = await readMissionaryGiftHistory(afterClient, {
-      tenantId: TENANT,
-      missionaryId: WORKER_1,
-      from: "2026-11-01",
-      to: "2026-11-30",
-      mode: "service",
-    });
-    expect(metricsAfter.map((row) => row.amount)).toEqual([10000]);
+    const metricsAfter = await readMissionaryGiftHistory(
+      afterClient,
+      WORKER_1,
+      "2026-11-01T00:00:00.000Z",
+      { tenantId: TENANT },
+    );
+    expect(metricsAfter.error).toBeNull();
+    expect((metricsAfter.data ?? []).map((row) => row.amount)).toEqual([10000]);
   });
 });

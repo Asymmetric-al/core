@@ -486,10 +486,13 @@ export function buildDonorPortalSnapshot(input: {
   );
   for (const [postedGiftId, lines] of postedByGiftId) {
     const first = lines[0]!;
-    const effectiveCents = lines.reduce(
+    const designatedCents = lines.reduce(
       (sum, line) => sum + Math.max(0, line.effective_amount_cents),
       0,
     );
+    const feeCoverCents = Math.max(0, first.fee_cover_amount_cents ?? 0);
+    const effectiveCents =
+      designatedCents > 0 ? designatedCents + feeCoverCents : 0;
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
       continue;
@@ -573,8 +576,15 @@ export function buildDonorPortalSnapshot(input: {
       date,
       amountCents,
       amount: centsToDollars(amountCents),
-      refundedAmountCents: Math.max(0, donation.refund_amount ?? 0),
-      refundedAmount: centsToDollars(Math.max(0, donation.refund_amount ?? 0)),
+      refundedAmountCents:
+        postedCents !== undefined
+          ? 0
+          : Math.max(0, donation.refund_amount ?? 0),
+      refundedAmount: centsToDollars(
+        postedCents !== undefined
+          ? 0
+          : Math.max(0, donation.refund_amount ?? 0),
+      ),
       currency: normalizeCurrency(donation.currency),
       status,
       type: donationType(donation),

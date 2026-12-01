@@ -698,7 +698,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         expect(afterLifetime).toEqual([
-          { given_cents: "12500", gift_count: "2" },
+          { given_cents: "12800", gift_count: "2" },
         ]);
         expect(afterSummary).toEqual([
           { total_received: "12500", successful_count: "2" },
@@ -730,7 +730,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         expect(afterPartialRefundLifetime).toEqual([
-          { given_cents: "10500", gift_count: "2" },
+          { given_cents: "10800", gift_count: "2" },
         ]);
         expect(afterPartialRefundSummary).toEqual([
           { total_received: "10500", successful_count: "2" },

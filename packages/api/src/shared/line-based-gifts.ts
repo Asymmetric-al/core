@@ -121,6 +121,7 @@ export type PostedEffectiveLineForStaff = {
 export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
   donation_id: string | null;
   is_anonymous: boolean;
+  fee_cover_amount_cents?: number;
   posted_at: string;
 };
 
@@ -229,6 +230,7 @@ export async function loadPostedEffectiveLinesForTenant(
         donation_id:
           typeof row.donation_id === "string" ? row.donation_id : null,
         is_anonymous: Boolean(row.is_anonymous),
+        fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
         posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
       });
     }

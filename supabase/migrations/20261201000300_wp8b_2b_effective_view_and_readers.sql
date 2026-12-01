@@ -208,6 +208,7 @@ RETURNS TABLE (
   gift_date DATE,
   currency TEXT,
   effective_amount_cents BIGINT,
+  fee_cover_amount_cents BIGINT,
   recorded_outside_asym BOOLEAN,
   posted_at TIMESTAMPTZ
 )
@@ -227,6 +228,7 @@ AS $fn$
          v.gift_date,
          v.currency,
          v.effective_amount_cents,
+         g.fee_cover_amount_cents,
          v.recorded_outside_asym,
          g.posted_at
     FROM public.posted_gift_effective_lines AS v
@@ -415,11 +417,21 @@ AS $fn$
   ),
   posted_per_gift AS (
     SELECT v.posted_gift_id,
-           COALESCE(pg_catalog.sum(v.effective_amount_cents), 0)::BIGINT AS gift_cents
+           CASE
+             WHEN COALESCE(pg_catalog.sum(v.effective_amount_cents), 0)::BIGINT > 0
+             THEN (
+               COALESCE(pg_catalog.sum(v.effective_amount_cents), 0)::BIGINT
+               + COALESCE(g.fee_cover_amount_cents, 0)::BIGINT
+             )::BIGINT
+             ELSE 0::BIGINT
+           END AS gift_cents
       FROM public.posted_gift_effective_lines AS v
+      JOIN public.posted_gifts AS g
+        ON g.tenant_id = v.tenant_id
+       AND g.id = v.posted_gift_id
      WHERE v.tenant_id = p_tenant_id
        AND v.donor_id = p_donor_id
-     GROUP BY v.posted_gift_id
+     GROUP BY v.posted_gift_id, g.fee_cover_amount_cents
   ),
   posted_settled AS (
     SELECT COALESCE(pg_catalog.sum(p.gift_cents), 0)::BIGINT AS given_cents,
