@@ -236,6 +236,27 @@ function checkSessionPerson(): void {
   }
 }
 
+function sessionChangedSinceFixed(): boolean {
+  const now = readBrowserSessionSignal();
+  if (now === undefined || fixedScope === null) return false;
+  const baseline =
+    fixedSessionUser === undefined
+      ? sessionBaseline(fixedScope, now)
+      : fixedSessionUser;
+  return now !== baseline;
+}
+
+let retirementQueued = false;
+
+function retireAfterRender(): void {
+  if (retirementQueued) return;
+  retirementQueued = true;
+  queueMicrotask(() => {
+    retirementQueued = false;
+    checkSessionPerson();
+  });
+}
+
 let sessionWatchInstalled = false;
 
 /** Checks again when the person returns to this tab (JB1). */
@@ -423,16 +444,26 @@ export function useDocumentScope(): DocumentScope | null {
 }
 
 /**
- * The document's scope for code outside React, such as the browser client
- * and the fetch wrapper. Browser only: always `null` on the server, `null`
- * until a signed-in page has rendered its provider, and `null` while the
- * address is outside that scope's segment, so a page outside it never acts
- * in the document's tenant, even before the crossing's document load. The
- * address only withholds the scope; it never supplies one.
+ * The document's scope, read without changing anything, so a render may call
+ * it (a query's key hash, a storage key): a session that changed answers
+ * `null` and the retirement runs once the render is over. Browser only:
+ * always `null` on the server, `null` until a signed-in page has rendered its
+ * provider, and `null` while the address is outside that scope's segment, so
+ * a page outside it never acts in the document's tenant, even before the
+ * crossing's document load. The address only withholds the scope; it never
+ * supplies one.
  */
 export function getDocumentScope(): DocumentScope | null {
-  const state = readDocumentScopeForSend();
-  return state.kind === "scoped" ? state.scope : null;
+  if (typeof window === "undefined" || fixedScope === null || retired) {
+    return null;
+  }
+  if (sessionChangedSinceFixed()) {
+    retireAfterRender();
+    return null;
+  }
+  return fixedSegment?.contains(appPathname(window.location.pathname))
+    ? fixedScope
+    : null;
 }
 
 /**
