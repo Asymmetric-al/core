@@ -1270,22 +1270,7 @@ BEGIN
      WHERE h.tenant_id = NEW.tenant_id
        AND h.status = 'live'
        AND (
-         r.ministry_assignment_id = ANY (v_workers)
-         OR r.referenced_worker_ids && v_workers
-         OR (r.fund_id IS NOT NULL AND EXISTS (
-           SELECT 1
-             FROM public.funds AS f
-            WHERE f.tenant_id = r.tenant_id
-              AND f.id = r.fund_id
-              AND f.missionary_id = ANY (v_workers)
-         ))
-         OR (pg_catalog.cardinality(r.referenced_fund_ids) > 0 AND EXISTS (
-           SELECT 1
-             FROM public.funds AS f
-            WHERE f.tenant_id = r.tenant_id
-              AND f.id = ANY (r.referenced_fund_ids)
-              AND f.missionary_id = ANY (v_workers)
-         ))
+         r.referenced_worker_ids && v_workers
          OR (
            pg_catalog.cardinality(v_withheld_names) > 0
            AND EXISTS (
