@@ -282,10 +282,49 @@ export async function getMissionaryPortalSnapshot(
           })
           .slice(0, 250);
 
+  const postedByDonor = new Map<
+    string,
+    { giftCount: number; lastGiftDate: string | null }
+  >();
+  for (const gift of postedDonations) {
+    if (!gift.donor_id) continue;
+    const giftDate = gift.gift_date || gift.created_at || null;
+    const existing = postedByDonor.get(gift.donor_id);
+    if (!existing) {
+      postedByDonor.set(gift.donor_id, {
+        giftCount: 1,
+        lastGiftDate: giftDate,
+      });
+      continue;
+    }
+    existing.giftCount += 1;
+    if (
+      giftDate &&
+      (!existing.lastGiftDate ||
+        giftDate.localeCompare(existing.lastGiftDate) > 0)
+    ) {
+      existing.lastGiftDate = giftDate;
+    }
+  }
+
   const donors = assertArrayResult(
     donorsResult,
     "Unable to load missionary donor relationships",
-  );
+  ).map((donor) => {
+    const posted = postedByDonor.get(donor.id);
+    if (!posted) return donor;
+    const latestDate =
+      posted.lastGiftDate &&
+      (!donor.last_gift_date ||
+        posted.lastGiftDate.localeCompare(donor.last_gift_date) > 0)
+        ? posted.lastGiftDate
+        : donor.last_gift_date;
+    return {
+      ...donor,
+      gift_count: (donor.gift_count ?? 0) + posted.giftCount,
+      last_gift_date: latestDate,
+    };
+  });
   // Pledges name the missionaries row (not the profile), like donations.
   // Scoping by donor alone would count a partner's recurring gifts to other
   // missionaries as this missionary's support. Read every page: the totals

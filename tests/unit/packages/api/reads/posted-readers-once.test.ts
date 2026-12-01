@@ -20,7 +20,6 @@ import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missi
 import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
-import { getDonorHistory } from "../../../../../packages/api/src/reads/donor-history";
 
 type Row = Record<string, unknown>;
 
@@ -480,37 +479,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(snapshot.summary.yearToDateCents).toBe(23000);
     expect(snapshot.summary.lifetimeGivenCents).toBe(23000);
     expect(snapshot.summary.giftCount).toBe(4);
-  });
-
-  it("donor history read excludes unposted line-based donations and returns each posted gift once alongside legacy gifts", async () => {
-    const { client } = createFakeClient(
-      {
-        donations: MIXED_DONATIONS,
-      },
-      {
-        posted_gift_effective_lines_for_tenant: (args) =>
-          filterPostedLines(POSTED_LINES_TENANT, args),
-      },
-    );
-    getAdminClientMock.mockReturnValue({ client, error: null });
-
-    const history = await getDonorHistory(DONOR, TENANT, {
-      limit: 20,
-      offset: 0,
-    });
-
-    expect(history.total).toBe(4);
-    expect(history.data.map((item) => item.id)).toEqual([
-      "pg-anon",
-      "pg-import",
-      "pg-1",
-      "don-legacy",
-    ]);
-    expect(history.data.find((item) => item.id === "pg-1")?.amount).toBe(10000);
-    expect(history.data.some((item) => item.id === "don-in-review")).toBe(
-      false,
-    );
-    expect(history.data.some((item) => item.id === "don-posted")).toBe(false);
   });
 
   it("missionary portal snapshot reads worker lines from posted_gift_effective_lines_for_tenant, excludes unposted line-based rows, and redacts anonymous posted gifts", async () => {

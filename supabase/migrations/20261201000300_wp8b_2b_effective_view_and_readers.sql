@@ -690,6 +690,62 @@ REVOKE ALL ON FUNCTION public.crm_donor_text_page(UUID, TEXT, BOOLEAN, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.crm_donor_text_page(UUID, TEXT, BOOLEAN, INTEGER) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.missionary_workspace_follower_requests(p_tenant_id UUID, p_assignment_id UUID)
+RETURNS TABLE (
+  id UUID,
+  donor_id UUID,
+  status TEXT,
+  access_level TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  donor_name TEXT,
+  donor_avatar_url TEXT,
+  donor_total_given BIGINT,
+  donor_giving_preferences JSONB,
+  donor_is_restricted_party BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_worker UUID := authz.workspace_assignment(p_tenant_id, p_assignment_id);
+BEGIN
+  IF v_worker IS NULL THEN
+    RAISE EXCEPTION 'Your sign-in isn''t connected to a worker record in this organization yet.'
+      USING ERRCODE = '55000', HINT = 'worker_record_not_set_up';
+  END IF;
+  RETURN QUERY
+  WITH posted_named AS (
+    SELECT v.donor_id,
+           COALESCE(pg_catalog.sum(GREATEST(0::BIGINT, v.effective_amount_cents)), 0)::BIGINT AS posted_cents
+      FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id) AS v
+     WHERE NOT v.is_anonymous
+       AND v.donor_id IS NOT NULL
+     GROUP BY v.donor_id
+  )
+  SELECT request.id, request.donor_id, request.status, request.access_level,
+         request.created_at, request.updated_at,
+         donor.name, donor.avatar_url,
+         (COALESCE(donor.total_given, 0::BIGINT) + COALESCE(pt.posted_cents, 0::BIGINT))::BIGINT,
+         donor.giving_preferences, public.donor_is_restricted_party(donor)
+    FROM public.follower_requests AS request
+    JOIN public.donors AS donor
+      ON donor.id = request.donor_id
+     AND donor.tenant_id = request.tenant_id
+    LEFT JOIN posted_named AS pt
+      ON pt.donor_id = donor.id
+   WHERE request.tenant_id = p_tenant_id
+     AND request.ministry_assignment_id = v_worker;
+END;
+$$;
+
+ALTER FUNCTION public.missionary_workspace_follower_requests(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.missionary_workspace_follower_requests(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.missionary_workspace_follower_requests(UUID, UUID) TO service_role;
+
 COMMIT;
 
 SELECT pg_notify('pgrst', 'reload schema');

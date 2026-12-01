@@ -1044,6 +1044,7 @@ grantees unchanged; it also removes expired pause rows.
 | `public.crm_donors_list(uuid)`                                                      | INVOKER  | `postgres` (owner), `authenticated` |
 | `public.search_crm_donors(uuid, text)`                                              | INVOKER  | `postgres` (owner), `authenticated` |
 | `public.crm_donor_text_page(uuid, text, boolean, integer)`                          | INVOKER  | `postgres` (owner), `authenticated` |
+| `public.missionary_workspace_follower_requests(uuid, uuid)`                         | INVOKER  | `postgres` (owner), `service_role`  |
 
 Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting. Direct `SELECT`

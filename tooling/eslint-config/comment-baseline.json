@@ -735,7 +735,6 @@
   "packages/api/src/public-giving/projection.ts": 8,
   "packages/api/src/public-giving/types.ts": 16,
   "packages/api/src/reads/dashboard-stats.ts": 26,
-  "packages/api/src/reads/donor-history.ts": 5,
   "packages/api/src/reads/settled-donation-statuses.ts": 1,
   "packages/api/src/schemas/admin.ts": 1,
   "packages/api/src/schemas/contributions-offline.ts": 6,
