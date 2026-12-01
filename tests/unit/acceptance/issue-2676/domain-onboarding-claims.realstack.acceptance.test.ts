@@ -1995,5 +1995,51 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(opFirstHomeClosed.code).toBe("42501");
       }));
+
+    it("A9: SQL refuses invalid xn-- labels and public-suffix-only names while admitting valid IDNA A-labels and registrable multi-label domains", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A9 open')",
+          [id.TA],
+        );
+
+        for (const badHost of [
+          "xn--a.ministry.org",
+          "xn--.ministry.org",
+          "xn--abc-.ministry.org",
+          "xn--999999999999999999.ministry.org",
+          "xn--ascii-only.ministry.org",
+          "co.uk",
+          "org.uk",
+          "com.au",
+          "github.io",
+        ]) {
+          const res = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website']::text[],'production')`,
+          );
+          expect(res.code, `SQL must refuse ${badHost} with 22023`).toBe(
+            "22023",
+          );
+        }
+
+        for (const goodHost of [
+          "xn--bcher-kva.org",
+          "xn--e1afmkfd.org",
+          `a9-${id.TA!.slice(0, 8)}.co.uk`,
+          `a9-${id.TA!.slice(0, 8)}.org.au`,
+        ]) {
+          const res = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${goodHost}','${id.siteA}',array['website']::text[],'production') as result`,
+          );
+          expect(
+            res.code,
+            `SQL must accept ${goodHost}: ${res.message}`,
+          ).toBeNull();
+        }
+      }));
   },
 );

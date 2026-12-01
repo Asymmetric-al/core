@@ -7,6 +7,7 @@ import { EXPECTED_PROJECTS } from "../../../scripts/verify/vercel-build-controls
 import {
   EXPECTED_PROJECT_IDS,
   RESERVED_DOMAIN_SUFFIXES,
+  expectedPointingRecords,
   isBlankDomainReason,
   isReservedDomainHost,
   joinDnsTxtChunks,
@@ -234,6 +235,63 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
         normalizeDomainHost(invalidALabel).ok,
         `must refuse invalid A-label ${invalidALabel}`,
       ).toBe(false);
+    }
+  });
+
+  it("A9: DNS pointing instructions show full record names without guessing zone boundaries and public-suffix-only names are refused while descendants are admitted", () => {
+    const multiLabelApex = expectedPointingRecords("hope.co.uk");
+    expect(multiLabelApex.length).toBeGreaterThan(0);
+    for (const record of multiLabelApex) {
+      expect(record.name).toBe("hope.co.uk");
+      expect(record.name).not.toBe("hope");
+      expect(record.name).not.toBe("@");
+    }
+    expect(multiLabelApex.some((r) => r.type === "A")).toBe(true);
+
+    const subRecords = expectedPointingRecords("www.hope-missions.org");
+    expect(subRecords.length).toBeGreaterThan(0);
+    for (const record of subRecords) {
+      expect(record.name).toBe("www.hope-missions.org");
+    }
+
+    const apexRecords = expectedPointingRecords("hope-missions.org");
+    expect(apexRecords).toEqual([
+      expect.objectContaining({
+        type: "A",
+        name: "hope-missions.org",
+        value: "76.76.21.21",
+      }),
+    ]);
+
+    for (const suffixOnly of [
+      "co.uk",
+      "org.uk",
+      "com.au",
+      "org.au",
+      "co.nz",
+      "com.br",
+      "co.jp",
+      "co.za",
+      "github.io",
+      "pages.dev",
+    ]) {
+      expect(
+        validateDomainHostForOnboarding(suffixOnly).ok,
+        `public suffix only must be refused: ${suffixOnly}`,
+      ).toBe(false);
+    }
+
+    for (const registrable of [
+      "hope.co.uk",
+      "www.hope.co.uk",
+      "give.ministry.org.au",
+      "mission.co.nz",
+      "church.com.br",
+    ]) {
+      expect(
+        validateDomainHostForOnboarding(registrable),
+        `registrable domain under multi-label suffix must pass: ${registrable}`,
+      ).toEqual({ ok: true, host: registrable });
     }
   });
 });
