@@ -8,7 +8,11 @@ import {
 import { hasValidStampKey } from "@asym/auth/front-stamp";
 
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
-import { claimVerifiedDomain, recordDomainProof } from "../identity/domains";
+import {
+  claimVerifiedDomain,
+  recordDomainProof,
+  type DomainWorkerRpcClient,
+} from "../identity/domains";
 
 import type { DomainAttemptRecord, DomainRecord } from "./contract";
 import type { DomainOnboardingPorts } from "./ports";
@@ -230,6 +234,7 @@ export async function verifyAndRecordLiveProofs(input: {
   checkStaffLogin?: boolean;
   env?: Record<string, string | undefined>;
   now?: number;
+  workerClient?: DomainWorkerRpcClient;
 }): Promise<DomainCheckOutcome> {
   const { domain, actor, ports } = input;
   const env = input.env ?? process.env;
@@ -403,24 +408,12 @@ export async function verifyAndRecordLiveProofs(input: {
     staffLoginChecked = true;
   }
 
-  const floors = [
-    domain.attached_at,
-    domain.routing_proved_at,
-    domain.https_proved_at,
-    domain.sign_in_ready_at,
-  ];
-  const routingAt = nextMonotonicTimestamp(floors, 1, nowMs);
-  const httpsAt = nextMonotonicTimestamp([...floors, routingAt], 1, nowMs);
-  const signInAt = nextMonotonicTimestamp([...floors, httpsAt], 1, nowMs);
-
   const steps: Array<{
     step: "routing" | "https" | "sign_in_ready";
-    observedAt: string;
     evidence: Record<string, unknown>;
   }> = [
     {
       step: "routing",
-      observedAt: routingAt,
       evidence: {
         projectId: attachment.projectId,
         aCount: dnsAddresses.a.length,
@@ -430,7 +423,6 @@ export async function verifyAndRecordLiveProofs(input: {
     },
     {
       step: "https",
-      observedAt: httpsAt,
       evidence: {
         tlsValid: true,
         tlsHostMatched: true,
@@ -439,7 +431,6 @@ export async function verifyAndRecordLiveProofs(input: {
     },
     {
       step: "sign_in_ready",
-      observedAt: signInAt,
       evidence: {
         probePath: ADMIN_DOMAIN_PROBE_PATH,
         staffLoginChecked,
@@ -450,15 +441,18 @@ export async function verifyAndRecordLiveProofs(input: {
   let latestDomain: Record<string, unknown> = domain;
   for (const item of steps) {
     try {
-      const recorded = await recordDomainProof({
+      const payload = {
         generation: domain.generation,
         proofStep: item.step,
-        observedAt: item.observedAt,
+        observedAt: null,
         observedByKind: actor.kind,
         observedBy: actor.userId,
         observedAssignmentId: actor.assignmentId,
         evidence: item.evidence,
-      });
+      } as const;
+      const recorded = input.workerClient
+        ? await recordDomainProof(payload, input.workerClient)
+        : await recordDomainProof(payload);
       if (!recorded.recorded) {
         return {
           ok: false,

@@ -22,7 +22,7 @@
 -- no existing table is altered or scanned. SET LOCAL lock_timeout = '5s'.
 --
 -- Recovery: a second run stops on the first CREATE FUNCTION (42723) and rolls back.
--- Committed when to_regprocedure('public.activate_domain(uuid,text,timestamptz,jsonb)') IS NOT NULL
+-- Committed when to_regprocedure('public.activate_domain(uuid,text)') IS NOT NULL
 -- AND to_regprocedure('public.claim_verified_domain(uuid,timestamptz,jsonb)') IS NOT NULL
 -- AND to_regprocedure('public.designate_first_home(uuid,text,text)') IS NOT NULL
 -- AND to_regprocedure('private.is_domain_onboarding_enabled(uuid)') IS NOT NULL.
@@ -119,7 +119,7 @@
 --     public.cancel_domain_verification(uuid, uuid),
 --     public.touch_domain_verification_check(uuid, uuid),
 --     public.read_tenant_domain_onboarding(uuid),
---     public.activate_domain(uuid, text, timestamptz, jsonb),
+--     public.activate_domain(uuid, text),
 --     public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text),
 --     public.touch_operator_domain_verification_check(uuid, uuid),
 --     public.record_domain_attachment(uuid, text, text),
@@ -131,7 +131,7 @@
 --     tenant_guard.cancel_domain_verification(uuid, uuid),
 --     tenant_guard.touch_domain_verification_check(uuid, uuid),
 --     tenant_guard.read_tenant_domain_onboarding(uuid),
---     tenant_guard.activate_domain(uuid, text, timestamptz, jsonb),
+--     tenant_guard.activate_domain(uuid, text),
 --     tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb),
 --     tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb),
 --     platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text),
@@ -139,7 +139,7 @@
 --     platform.record_domain_attachment(uuid, text, text),
 --     platform.designate_first_home(uuid, text, text),
 --     platform.read_operator_domain_onboarding(uuid),
---     private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb),
+--     private.activate_site_domain(uuid, text, uuid, uuid),
 --     private.record_site_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb),
 --     private.claim_site_domain(uuid, uuid, timestamptz, jsonb),
 --     private.is_domain_onboarding_enabled(uuid),
@@ -411,6 +411,9 @@ BEGIN
     RAISE EXCEPTION 'claim_site_domain: bound Site not found' USING ERRCODE = 'P0002';
   END IF;
 
+  IF p_observed_at IS NOT NULL AND p_observed_at > v_now THEN
+    RAISE EXCEPTION 'claim_site_domain: observation time cannot be in the future' USING ERRCODE = '23514';
+  END IF;
   v_control_at := COALESCE(p_observed_at, v_now);
   IF v_control_at < v_attempt.created_at THEN
     RAISE EXCEPTION 'claim_site_domain: control proof cannot pre-date verification attempt' USING ERRCODE = '23514';
@@ -506,11 +509,13 @@ DECLARE
   v_assignment_found boolean := false;
   v_operator_found boolean := false;
   v_domain public.site_domains;
+  v_now timestamptz := pg_catalog.now();
+  v_observed_at timestamptz;
   v_last_observed timestamptz;
   v_evidence jsonb := COALESCE(p_evidence, '{}'::jsonb);
 BEGIN
-  IF p_tenant_id IS NULL OR p_generation IS NULL OR p_observed_at IS NULL THEN
-    RAISE EXCEPTION 'record_site_domain_proof: tenant, generation and observation time are required' USING ERRCODE = '22004';
+  IF p_tenant_id IS NULL OR p_generation IS NULL THEN
+    RAISE EXCEPTION 'record_site_domain_proof: tenant and generation are required' USING ERRCODE = '22004';
   END IF;
   IF p_proof_step NOT IN ('routing', 'https', 'sign_in_ready') THEN
     RAISE EXCEPTION 'record_site_domain_proof: invalid proof step' USING ERRCODE = '22023';
@@ -521,6 +526,10 @@ BEGIN
   IF pg_catalog.jsonb_typeof(v_evidence) <> 'object' THEN
     RAISE EXCEPTION 'record_site_domain_proof: evidence must be a JSON object' USING ERRCODE = '22023';
   END IF;
+  IF p_observed_at IS NOT NULL AND p_observed_at > v_now THEN
+    RAISE EXCEPTION 'record_site_domain_proof: observation time cannot be in the future' USING ERRCODE = '23514';
+  END IF;
+  v_observed_at := COALESCE(p_observed_at, v_now);
 
   -- Lock order: tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators -> site_domains.
   SELECT t.status
@@ -587,43 +596,43 @@ BEGIN
      AND e.host = v_domain.host
      AND e.generation = v_domain.generation
      AND e.proof_step = p_proof_step;
-  IF v_last_observed IS NOT NULL AND p_observed_at < v_last_observed THEN
+  IF v_last_observed IS NOT NULL AND v_observed_at < v_last_observed THEN
     RAISE EXCEPTION 'record_site_domain_proof: cannot back-date proof evidence' USING ERRCODE = '23514';
   END IF;
 
   IF p_proof_step = 'routing' THEN
-    IF v_domain.attached_at IS NULL OR p_observed_at < v_domain.attached_at THEN
+    IF v_domain.attached_at IS NULL OR v_observed_at < v_domain.attached_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: routing requires prior attachment without back-dating' USING ERRCODE = '23514';
     END IF;
-    IF v_domain.routing_proved_at IS NOT NULL AND p_observed_at < v_domain.routing_proved_at THEN
+    IF v_domain.routing_proved_at IS NOT NULL AND v_observed_at < v_domain.routing_proved_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: cannot back-date routing proof' USING ERRCODE = '23514';
     END IF;
     UPDATE public.site_domains
-       SET routing_proved_at = COALESCE(routing_proved_at, p_observed_at)
+       SET routing_proved_at = COALESCE(routing_proved_at, v_observed_at)
      WHERE tenant_id = p_tenant_id
        AND generation = p_generation
     RETURNING * INTO STRICT v_domain;
   ELSIF p_proof_step = 'https' THEN
-    IF v_domain.routing_proved_at IS NULL OR p_observed_at < v_domain.routing_proved_at THEN
+    IF v_domain.routing_proved_at IS NULL OR v_observed_at < v_domain.routing_proved_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: https requires prior routing proof without back-dating' USING ERRCODE = '23514';
     END IF;
-    IF v_domain.https_proved_at IS NOT NULL AND p_observed_at < v_domain.https_proved_at THEN
+    IF v_domain.https_proved_at IS NOT NULL AND v_observed_at < v_domain.https_proved_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: cannot back-date https proof' USING ERRCODE = '23514';
     END IF;
     UPDATE public.site_domains
-       SET https_proved_at = COALESCE(https_proved_at, p_observed_at)
+       SET https_proved_at = COALESCE(https_proved_at, v_observed_at)
      WHERE tenant_id = p_tenant_id
        AND generation = p_generation
     RETURNING * INTO STRICT v_domain;
   ELSIF p_proof_step = 'sign_in_ready' THEN
-    IF v_domain.https_proved_at IS NULL OR p_observed_at < v_domain.https_proved_at THEN
+    IF v_domain.https_proved_at IS NULL OR v_observed_at < v_domain.https_proved_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: sign-in ready requires prior https proof without back-dating' USING ERRCODE = '23514';
     END IF;
-    IF v_domain.sign_in_ready_at IS NOT NULL AND p_observed_at < v_domain.sign_in_ready_at THEN
+    IF v_domain.sign_in_ready_at IS NOT NULL AND v_observed_at < v_domain.sign_in_ready_at THEN
       RAISE EXCEPTION 'record_site_domain_proof: cannot back-date sign-in ready proof' USING ERRCODE = '23514';
     END IF;
     UPDATE public.site_domains
-       SET sign_in_ready_at = COALESCE(sign_in_ready_at, p_observed_at)
+       SET sign_in_ready_at = COALESCE(sign_in_ready_at, v_observed_at)
      WHERE tenant_id = p_tenant_id
        AND generation = p_generation
     RETURNING * INTO STRICT v_domain;
@@ -637,7 +646,7 @@ BEGIN
     v_domain.host,
     v_domain.generation,
     p_proof_step,
-    p_observed_at,
+    v_observed_at,
     p_observed_by,
     v_evidence
   );
@@ -652,7 +661,7 @@ BEGIN
     pg_catalog.jsonb_build_object(
       'generation', v_domain.generation,
       'proof_step', p_proof_step,
-      'observed_at', p_observed_at,
+      'observed_at', v_observed_at,
       'actor_kind', p_observed_by_kind,
       'assignment_id', p_observed_assignment_id
     )
@@ -673,9 +682,7 @@ CREATE FUNCTION private.activate_site_domain(
   p_tenant_id uuid,
   p_host text,
   p_actor_id uuid,
-  p_assignment_id uuid,
-  p_observed_at timestamptz,
-  p_evidence jsonb
+  p_assignment_id uuid
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -685,21 +692,23 @@ SET search_path = ''
 AS $$
 DECLARE
   v_host text;
+  v_now timestamptz := pg_catalog.now();
+  v_fresh_after timestamptz := v_now - INTERVAL '10 minutes';
   v_domain public.site_domains;
   v_site public.sites;
+  v_routing_at timestamptz;
+  v_https_at timestamptz;
+  v_sign_in_ready_at timestamptz;
   v_mail_ready boolean := false;
   v_bound_primary boolean := false;
-  v_evidence jsonb := COALESCE(p_evidence, '{}'::jsonb);
+  v_evidence jsonb;
 BEGIN
-  IF p_tenant_id IS NULL OR p_actor_id IS NULL OR p_observed_at IS NULL THEN
-    RAISE EXCEPTION 'activate_site_domain: tenant, actor and observation time are required' USING ERRCODE = '22004';
-  END IF;
-  IF pg_catalog.jsonb_typeof(v_evidence) <> 'object' THEN
-    RAISE EXCEPTION 'activate_site_domain: evidence must be a JSON object' USING ERRCODE = '22023';
+  IF p_tenant_id IS NULL OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'activate_site_domain: tenant and actor are required' USING ERRCODE = '22004';
   END IF;
   v_host := private.validate_domain_host(p_host);
 
-  -- Caller (tenant_guard.activate_domain) already holds tenants FOR SHARE and memberships FOR SHARE.
+  -- Caller (tenant_guard.activate_domain) already holds tenants, domain_onboarding_enabled_tenants, and memberships FOR SHARE.
   -- Continue strict lock order: donor_portal_hosts -> site_domains -> sites.
   PERFORM 1
      FROM public.donor_portal_hosts AS h
@@ -728,11 +737,53 @@ BEGIN
     END IF;
   END IF;
 
-  IF v_domain.sign_in_ready_at IS NULL OR p_observed_at < v_domain.sign_in_ready_at THEN
-    RAISE EXCEPTION 'activate_site_domain: activation requires prior sign-in ready proof without back-dating' USING ERRCODE = '23514';
-  END IF;
   IF v_domain.activation_proved_at IS NOT NULL THEN
     RAISE EXCEPTION 'activate_site_domain: domain is already active' USING ERRCODE = '55000';
+  END IF;
+
+  SELECT pg_catalog.max(e.observed_at) FILTER (WHERE e.proof_step = 'routing'),
+         pg_catalog.max(e.observed_at) FILTER (WHERE e.proof_step = 'https'),
+         pg_catalog.max(e.observed_at) FILTER (WHERE e.proof_step = 'sign_in_ready')
+    INTO v_routing_at, v_https_at, v_sign_in_ready_at
+    FROM public.site_domain_proof_evidence AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.host = v_domain.host
+     AND e.generation = v_domain.generation
+     AND e.proof_step IN ('routing', 'https', 'sign_in_ready');
+
+  IF v_domain.control_proved_at IS NULL
+     OR v_domain.attached_at IS NULL
+     OR v_domain.routing_proved_at IS NULL
+     OR v_domain.https_proved_at IS NULL
+     OR v_domain.sign_in_ready_at IS NULL
+     OR v_routing_at IS NULL
+     OR v_https_at IS NULL
+     OR v_sign_in_ready_at IS NULL THEN
+    RAISE EXCEPTION 'activate_site_domain: activation requires recorded routing, https and sign-in ready proof evidence'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_routing_at > v_now
+     OR v_https_at > v_now
+     OR v_sign_in_ready_at > v_now
+     OR v_domain.sign_in_ready_at > v_now THEN
+    RAISE EXCEPTION 'activate_site_domain: proof evidence cannot be dated in the future'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_routing_at < v_fresh_after
+     OR v_https_at < v_fresh_after
+     OR v_sign_in_ready_at < v_fresh_after THEN
+    RAISE EXCEPTION 'activate_site_domain: routing, https and sign-in ready proofs must be refreshed within 10 minutes before activation'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_routing_at < v_domain.attached_at
+     OR v_https_at < v_routing_at
+     OR v_sign_in_ready_at < v_https_at
+     OR v_now < v_domain.sign_in_ready_at THEN
+    RAISE EXCEPTION 'activate_site_domain: proof evidence ordering is invalid for activation'
+      USING ERRCODE = '23514';
   END IF;
 
   SELECT EXISTS (
@@ -750,7 +801,7 @@ BEGIN
   END IF;
 
   UPDATE public.site_domains
-     SET activation_proved_at = p_observed_at,
+     SET activation_proved_at = v_now,
          activation_proved_by = p_actor_id
    WHERE tenant_id = p_tenant_id
      AND host = v_host
@@ -764,6 +815,15 @@ BEGIN
     v_bound_primary := true;
   END IF;
 
+  v_evidence := pg_catalog.jsonb_build_object(
+    'source', 'database_verified',
+    'freshness_window_seconds', 600,
+    'routing_observed_at', v_routing_at,
+    'https_observed_at', v_https_at,
+    'sign_in_ready_observed_at', v_sign_in_ready_at,
+    'mail_ready', true
+  );
+
   INSERT INTO public.site_domain_proof_evidence (
     tenant_id, host, generation, proof_step, observed_at, observed_by, evidence
   )
@@ -772,7 +832,7 @@ BEGIN
     v_domain.host,
     v_domain.generation,
     'activation',
-    p_observed_at,
+    v_now,
     p_actor_id,
     v_evidence
   );
@@ -798,9 +858,9 @@ BEGIN
   );
 END;
 $$;
-ALTER FUNCTION private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb) TO tenant_guard;
+ALTER FUNCTION private.activate_site_domain(uuid, text, uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.activate_site_domain(uuid, text, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.activate_site_domain(uuid, text, uuid, uuid) TO tenant_guard;
 
 -- =============================================================================
 -- Human entry points (tenant_guard, authenticated, sites.manage)
@@ -1281,9 +1341,7 @@ $$;
 
 CREATE FUNCTION tenant_guard.activate_domain(
   p_tenant_id uuid,
-  p_host text,
-  p_observed_at timestamptz,
-  p_evidence jsonb
+  p_host text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1341,9 +1399,7 @@ BEGIN
     v_ctx.tenant_id,
     p_host,
     v_ctx.actor_id,
-    v_ctx.assignment_id,
-    p_observed_at,
-    p_evidence
+    v_ctx.assignment_id
   );
 END;
 $$;
@@ -1427,7 +1483,7 @@ REVOKE ALL ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, 
 REVOKE ALL ON FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION tenant_guard.activate_domain(uuid, text, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.activate_domain(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -1435,7 +1491,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.start_domain_verification(uuid, text, uui
 GRANT EXECUTE ON FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION tenant_guard.activate_domain(uuid, text, timestamptz, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.activate_domain(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) TO service_role;
 
@@ -1444,7 +1500,7 @@ ALTER FUNCTION tenant_guard.start_domain_verification(uuid, text, uuid, text[], 
 ALTER FUNCTION tenant_guard.cancel_domain_verification(uuid, uuid) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.touch_domain_verification_check(uuid, uuid) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.activate_domain(uuid, text, timestamptz, jsonb) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.activate_domain(uuid, text) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) OWNER TO tenant_guard;
 
@@ -2183,12 +2239,10 @@ AS $$ SELECT tenant_guard.read_tenant_domain_onboarding(p_tenant_id); $$;
 
 CREATE FUNCTION public.activate_domain(
   p_tenant_id uuid,
-  p_host text,
-  p_observed_at timestamptz,
-  p_evidence jsonb
+  p_host text
 )
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
-AS $$ SELECT tenant_guard.activate_domain(p_tenant_id, p_host, p_observed_at, p_evidence); $$;
+AS $$ SELECT tenant_guard.activate_domain(p_tenant_id, p_host); $$;
 
 CREATE FUNCTION public.start_first_domain_verification(
   p_tenant_id uuid,
@@ -2274,7 +2328,7 @@ ALTER FUNCTION public.start_domain_verification(uuid, text, uuid, text[], text, 
 ALTER FUNCTION public.cancel_domain_verification(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.touch_domain_verification_check(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.read_tenant_domain_onboarding(uuid) OWNER TO postgres;
-ALTER FUNCTION public.activate_domain(uuid, text, timestamptz, jsonb) OWNER TO postgres;
+ALTER FUNCTION public.activate_domain(uuid, text) OWNER TO postgres;
 ALTER FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) OWNER TO postgres;
 ALTER FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) OWNER TO postgres;
 ALTER FUNCTION public.record_domain_attachment(uuid, text, text) OWNER TO postgres;
@@ -2287,7 +2341,7 @@ REVOKE ALL ON FUNCTION public.start_domain_verification(uuid, text, uuid, text[]
 REVOKE ALL ON FUNCTION public.cancel_domain_verification(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.touch_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.read_tenant_domain_onboarding(uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.activate_domain(uuid, text, timestamptz, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.activate_domain(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.record_domain_attachment(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
@@ -2300,7 +2354,7 @@ GRANT EXECUTE ON FUNCTION public.start_domain_verification(uuid, text, uuid, tex
 GRANT EXECUTE ON FUNCTION public.cancel_domain_verification(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.touch_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.read_tenant_domain_onboarding(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.activate_domain(uuid, text, timestamptz, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.activate_domain(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.touch_operator_domain_verification_check(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_domain_attachment(uuid, text, text) TO authenticated;

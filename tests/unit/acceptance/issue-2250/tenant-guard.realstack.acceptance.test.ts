@@ -119,7 +119,7 @@ const GUARD_REACH = [
   "private.account_claim_donor(uuid,text) EXECUTE",
   "private.account_claim_donor_by_id(uuid,uuid) EXECUTE",
   "private.account_claim_token_lifetime() EXECUTE",
-  "private.activate_site_domain(uuid,text,uuid,uuid,timestamp with time zone,jsonb) EXECUTE",
+  "private.activate_site_domain(uuid,text,uuid,uuid) EXECUTE",
   "private.address_change_admits(uuid,uuid,text) EXECUTE",
   "private.advance_login_link_epoch(uuid) EXECUTE",
   "private.approve_profile_revision(uuid,uuid,uuid,uuid) EXECUTE",

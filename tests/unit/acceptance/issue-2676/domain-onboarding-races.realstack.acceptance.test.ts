@@ -609,6 +609,19 @@ describe.skipIf(!ADMIN_URL)(
            values ($1,true,true,'enc','noreply@hope-missions.org')`,
           [orgH1.tenantId],
         );
+        const h1Gen = (
+          await observer.query(
+            "select generation from public.site_domains where tenant_id = $1 and host = $2",
+            [orgH1.tenantId, readyHost1],
+          )
+        ).rows[0]!.generation as number;
+        await observer.query(
+          `insert into public.site_domain_proof_evidence(tenant_id,host,generation,proof_step,observed_at,observed_by,evidence)
+           values ($1,$2,$3,'routing',now(),$4,'{}'::jsonb),
+                  ($1,$2,$3,'https',now(),$4,'{}'::jsonb),
+                  ($1,$2,$3,'sign_in_ready',now(),$4,'{}'::jsonb)`,
+          [orgH1.tenantId, readyHost1, h1Gen, orgH1.userId],
+        );
         await observer.query("commit");
 
         await s2.query("begin");
@@ -628,7 +641,7 @@ describe.skipIf(!ADMIN_URL)(
         let errAct: { code?: string } | undefined;
         const pAct = s1
           .query(
-            `select public.activate_domain('${orgH1.tenantId}','${readyHost1}',now() + interval '1 minute','{}'::jsonb)`,
+            `select public.activate_domain('${orgH1.tenantId}','${readyHost1}')`,
           )
           .then(
             () => {

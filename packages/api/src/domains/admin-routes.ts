@@ -30,6 +30,7 @@ import {
   type OperationRouteContext,
 } from "../shared/with-operation";
 
+import type { DomainWorkerRpcClient } from "../identity/domains";
 import type { NextRequest } from "next/server";
 
 const SITES_CAPABILITY = "sites.manage" as const;
@@ -134,6 +135,112 @@ async function readTenantOnboarding(
     };
   }
   return { ok: true as const, data: parsed.data };
+}
+
+export async function executeAdminActivateDomain(input: {
+  auth: {
+    tenantId: string;
+    userId: string;
+    assignmentId: string | null;
+  };
+  host: string;
+  client: DomainRpcClient;
+  ports: DomainOnboardingPorts;
+  env: Record<string, string | undefined>;
+  requestId: string;
+  workerClient?: DomainWorkerRpcClient;
+}): Promise<NextResponse> {
+  const hostCheck = validateDomainHostForOnboarding(input.host, input.env);
+  if (!hostCheck.ok) {
+    return NextResponse.json(
+      {
+        error: hostCheck.message,
+        code: hostCheck.code,
+        requestId: input.requestId,
+      },
+      { status: 400 },
+    );
+  }
+
+  const read = await readTenantOnboarding(
+    input.client,
+    input.auth.tenantId,
+    input.requestId,
+  );
+  if (!read.ok) return read.response;
+  if (!read.data.onboarding_enabled) {
+    return NextResponse.json(
+      {
+        error: "Domain onboarding is not enabled for this organization yet.",
+        code: "ONBOARDING_CLOSED",
+        requestId: input.requestId,
+      },
+      { status: 403 },
+    );
+  }
+
+  const domain = read.data.domains.find((item) => item.host === hostCheck.host);
+  if (!domain) {
+    return NextResponse.json(
+      {
+        error: "Claimed domain not found.",
+        code: "NOT_FOUND",
+        requestId: input.requestId,
+      },
+      { status: 404 },
+    );
+  }
+
+  const mailReady = await input.ports.authMail.isTenantMailReady(
+    input.auth.tenantId,
+  );
+  if (!mailReady) {
+    return NextResponse.json(
+      {
+        error:
+          "Connect and authenticate this organization's own email sender before activating a domain.",
+        code: "MAIL_SENDER_NOT_READY",
+        requestId: input.requestId,
+      },
+      { status: 409 },
+    );
+  }
+
+  const liveCheck = await verifyAndRecordLiveProofs({
+    domain,
+    actor: {
+      kind: "human",
+      userId: input.auth.userId,
+      assignmentId: input.auth.assignmentId,
+    },
+    ports: input.ports,
+    env: input.env,
+    workerClient: input.workerClient,
+  });
+  if (!liveCheck.ok) {
+    return NextResponse.json(
+      {
+        error: liveCheck.message,
+        code: liveCheck.code,
+        missingProof: liveCheck.missingProof,
+        ...(liveCheck.hostingProviderVerification
+          ? {
+              hostingProviderVerification:
+                liveCheck.hostingProviderVerification,
+            }
+          : {}),
+        requestId: input.requestId,
+      },
+      { status: 409 },
+    );
+  }
+
+  const { data, error } = await input.client.rpc("activate_domain", {
+    p_tenant_id: input.auth.tenantId,
+    p_host: hostCheck.host,
+  });
+  if (error) return mapCommandError(error, input.requestId);
+  return NextResponse.json(data, { status: 200 });
 }
 
 export function createAdminDomainRouteHandlers(options?: {
@@ -401,108 +508,19 @@ export function createAdminDomainRouteHandlers(options?: {
           requestId,
         );
         if (!body.ok) return body.response;
-        const hostCheck = validateDomainHostForOnboarding(
-          body.data.host,
-          getEnv(),
-        );
-        if (!hostCheck.ok) {
-          return NextResponse.json(
-            { error: hostCheck.message, code: hostCheck.code, requestId },
-            { status: 400 },
-          );
-        }
-
         const client = sessionClient as unknown as DomainRpcClient;
-        const read = await readTenantOnboarding(
-          client,
-          auth.tenantId,
-          requestId,
-        );
-        if (!read.ok) return read.response;
-        if (!read.data.onboarding_enabled) {
-          return NextResponse.json(
-            {
-              error:
-                "Domain onboarding is not enabled for this organization yet.",
-              code: "ONBOARDING_CLOSED",
-              requestId,
-            },
-            { status: 403 },
-          );
-        }
-
-        const domain = read.data.domains.find(
-          (item) => item.host === hostCheck.host,
-        );
-        if (!domain) {
-          return NextResponse.json(
-            {
-              error: "Claimed domain not found.",
-              code: "NOT_FOUND",
-              requestId,
-            },
-            { status: 404 },
-          );
-        }
-
-        const mailReady = await ports.authMail.isTenantMailReady(auth.tenantId);
-        if (!mailReady) {
-          return NextResponse.json(
-            {
-              error:
-                "Connect and authenticate this organization's own email sender before activating a domain.",
-              code: "MAIL_SENDER_NOT_READY",
-              requestId,
-            },
-            { status: 409 },
-          );
-        }
-
-        const liveCheck = await verifyAndRecordLiveProofs({
-          domain,
-          actor: {
-            kind: "human",
+        return executeAdminActivateDomain({
+          auth: {
+            tenantId: auth.tenantId,
             userId: auth.userId,
             assignmentId: auth.assignment?.assignmentId ?? null,
           },
+          host: body.data.host,
+          client,
           ports,
           env: getEnv(),
+          requestId,
         });
-        if (!liveCheck.ok) {
-          return NextResponse.json(
-            {
-              error: liveCheck.message,
-              code: liveCheck.code,
-              missingProof: liveCheck.missingProof,
-              ...(liveCheck.hostingProviderVerification
-                ? {
-                    hostingProviderVerification:
-                      liveCheck.hostingProviderVerification,
-                  }
-                : {}),
-              requestId,
-            },
-            { status: 409 },
-          );
-        }
-
-        const updatedSignInReadyAt =
-          typeof liveCheck.domain.sign_in_ready_at === "string"
-            ? liveCheck.domain.sign_in_ready_at
-            : domain.sign_in_ready_at;
-        const floorMs = Math.max(
-          Date.now(),
-          Date.parse(updatedSignInReadyAt ?? "") || 0,
-        );
-        const observedAt = new Date(floorMs + 1_000).toISOString();
-        const { data, error } = await client.rpc("activate_domain", {
-          p_tenant_id: auth.tenantId,
-          p_host: hostCheck.host,
-          p_observed_at: observedAt,
-          p_evidence: { mailReady: true, liveProofsRechecked: true },
-        });
-        if (error) return mapCommandError(error, requestId);
-        return NextResponse.json(data, { status: 200 });
       },
       { capability: SITES_CAPABILITY },
     ),

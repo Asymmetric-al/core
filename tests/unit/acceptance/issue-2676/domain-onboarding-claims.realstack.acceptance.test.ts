@@ -6,13 +6,22 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  ADMIN_DOMAIN_PROBE_PATH,
+  verifyDomainProbe,
+} from "../../../../packages/auth/domain-probe";
+import {
   lookUpVerifiedNameSurfaces,
   type VerifiedNameClient,
 } from "../../../../packages/auth/verified-name";
+import { executeAdminActivateDomain } from "../../../../packages/api/src/domains/admin-routes";
 import {
+  EXPECTED_PROJECT_IDS,
   RESERVED_DOMAIN_SUFFIXES,
   validateDomainHostForOnboarding,
 } from "../../../../packages/api/src/domains/host-validator";
+import type { DomainRpcClient } from "../../../../packages/api/src/domains/contract";
+import type { DomainOnboardingPorts } from "../../../../packages/api/src/domains/ports";
+import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
 import { parseOperationsNames } from "../../../../packages/env/src/operations-names";
 import {
   ALL_SURFACES,
@@ -610,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
         const p3 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz + interval '1 second','operator','${id.UOP}',null,'{"project":"prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL"}'::jsonb) as result`,
+          `select public.record_domain_proof(${gen1},'routing',null,'operator','${id.UOP}',null,'{"attachmentSource":"operator_recorded"}'::jsonb) as result`,
           true,
         );
         expect(p3.code, p3.message).toBeNull();
@@ -618,7 +627,7 @@ describe.skipIf(!ADMIN_URL)(
         const p4 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'https','${attachedRow.attached_at}'::timestamptz + interval '2 seconds','operator','${id.UOP}',null,'{"tls":"valid"}'::jsonb) as result`,
+          `select public.record_domain_proof(${gen1},'https',null,'operator','${id.UOP}',null,'{"tls":"valid"}'::jsonb) as result`,
           true,
         );
         expect(p4.code, p4.message).toBeNull();
@@ -633,7 +642,7 @@ describe.skipIf(!ADMIN_URL)(
         const p5 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'sign_in_ready','${attachedRow.attached_at}'::timestamptz + interval '3 seconds','operator','${id.UOP}',null,'{"probe":"ok"}'::jsonb) as result`,
+          `select public.record_domain_proof(${gen1},'sign_in_ready',null,'operator','${id.UOP}',null,'{"probe":"ok"}'::jsonb) as result`,
           true,
         );
         expect(p5.code, p5.message).toBeNull();
@@ -644,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
         const recheckBackdated = await runAs(
           "service_role",
           {},
-          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz,'operator','${id.UOP}',null,'{}'::jsonb)`,
+          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'{}'::jsonb)`,
         );
         expect(recheckBackdated.code).toBe("23514");
 
@@ -735,12 +744,148 @@ describe.skipIf(!ADMIN_URL)(
           [freshTenant],
         );
 
-        const activateNoMail = await runAs(
+        const journeyProbeKey = randomBytes(32).toString("hex").slice(0, 32);
+        const journeyEnv = {
+          FRONT_STAMP_KEY: journeyProbeKey,
+          OPERATIONS_NAMES: "ops.asymmetric.al",
+        };
+        const journeyAdminClient: DomainRpcClient = {
+          rpc: async (fn, args = {}) => {
+            if (fn === "read_tenant_domain_onboarding") {
+              const res = await runAs(
+                "authenticated",
+                FRESH_ADM,
+                `select public.read_tenant_domain_onboarding('${String(args.p_tenant_id)}') as result`,
+              );
+              return res.code
+                ? {
+                    data: null,
+                    error: { code: res.code, message: res.message },
+                  }
+                : { data: res.rows[0]!.result, error: null };
+            }
+            if (fn === "activate_domain") {
+              const res = await runAs(
+                "authenticated",
+                FRESH_ADM,
+                `select public.activate_domain('${String(args.p_tenant_id)}','${String(args.p_host)}') as result`,
+                true,
+              );
+              return res.code
+                ? {
+                    data: null,
+                    error: { code: res.code, message: res.message },
+                  }
+                : { data: res.rows[0]!.result, error: null };
+            }
+            throw new Error(`unexpected admin rpc: ${fn}`);
+          },
+        };
+        const journeyWorkerClient: DomainWorkerRpcClient = {
+          rpc: async (fn, args = {}) => {
+            if (fn === "record_domain_proof") {
+              const observedSql =
+                args.p_observed_at === null || args.p_observed_at === undefined
+                  ? "null"
+                  : `'${String(args.p_observed_at)}'::timestamptz`;
+              const assignSql =
+                args.p_observed_assignment_id === null ||
+                args.p_observed_assignment_id === undefined
+                  ? "null"
+                  : `'${String(args.p_observed_assignment_id)}'::uuid`;
+              const evidenceJson = JSON.stringify(
+                args.p_evidence ?? {},
+              ).replace(/'/g, "''");
+              const res = await runAs(
+                "service_role",
+                {},
+                `select public.record_domain_proof(${Number(args.p_generation)},'${String(args.p_proof_step)}',${observedSql},'${String(args.p_observed_by_kind)}','${String(args.p_observed_by)}',${assignSql},'${evidenceJson}'::jsonb) as result`,
+                true,
+              );
+              return res.code
+                ? {
+                    data: null,
+                    error: { code: res.code, message: res.message },
+                  }
+                : { data: res.rows[0]!.result, error: null };
+            }
+            throw new Error(`unexpected worker rpc: ${fn}`);
+          },
+        };
+        const journeyPorts: DomainOnboardingPorts = {
+          dns: {
+            resolveTxt: async () => [],
+            resolveAddress: async () => ({
+              a: ["76.76.21.21"],
+              aaaa: [],
+              cname: [],
+            }),
+          },
+          projectReadback: {
+            readAttachment: async () => ({
+              kind: "attached",
+              projectId: EXPECTED_PROJECT_IDS.donor,
+              verificationTxt: null,
+            }),
+          },
+          probeTransport: {
+            fetchSignedProbe: async ({ url, host, probeHeader }) => {
+              const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
+                ? "admin"
+                : "front";
+              const verified = await verifyDomainProbe({
+                host,
+                target,
+                header: probeHeader,
+                keys: { key: journeyProbeKey },
+              });
+              return {
+                ok: true,
+                status: verified.ok ? 200 : 404,
+                digest: verified.ok ? verified.digest : null,
+                tlsValid: true,
+                tlsHostMatched: true,
+              };
+            },
+            checkStaffSignInPage: async () => ({ ok: true, status: 200 }),
+          },
+          authMail: {
+            isTenantMailReady: async (tenantId) => {
+              const res = await db.query(
+                `select 1 from public.tenant_email_settings
+                  where tenant_id = $1 and is_connected and domain_authenticated
+                    and resend_api_key_encrypted is not null and btrim(coalesce(default_from_email, '')) <> ''`,
+                [tenantId],
+              );
+              return res.rows.length > 0;
+            },
+          },
+        };
+
+        const activateNoMailRoute = await executeAdminActivateDomain({
+          auth: {
+            tenantId: freshTenant,
+            userId: freshAdmin,
+            assignmentId: freshAdminMembership,
+          },
+          host: primaryHost,
+          client: journeyAdminClient,
+          ports: journeyPorts,
+          env: journeyEnv,
+          requestId: "journey-no-mail",
+          workerClient: journeyWorkerClient,
+        });
+        expect(activateNoMailRoute.status).toBe(409);
+        expect((await activateNoMailRoute.json()).code).toBe(
+          "MAIL_SENDER_NOT_READY",
+        );
+
+        const activateNoMailDirect = await runAs(
           "authenticated",
           FRESH_ADM,
-          `select public.activate_domain('${freshTenant}','${primaryHost}','${attachedRow.attached_at}'::timestamptz + interval '4 seconds','{}'::jsonb)`,
+          `select public.activate_domain('${freshTenant}','${primaryHost}')`,
         );
-        expect(activateNoMail.code).toBe("55000");
+        expect(activateNoMailDirect.code).toBe("55000");
 
         await db.query(
           `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name)
@@ -748,14 +893,21 @@ describe.skipIf(!ADMIN_URL)(
           [freshTenant],
         );
 
-        const activateOk = await runAs(
-          "authenticated",
-          FRESH_ADM,
-          `select public.activate_domain('${freshTenant}','${primaryHost}','${attachedRow.attached_at}'::timestamptz + interval '4 seconds','{"mail":"ready"}'::jsonb) as result`,
-          true,
-        );
-        expect(activateOk.code, activateOk.message).toBeNull();
-        const activated = activateOk.rows[0]!.result as {
+        const activateRouteRes = await executeAdminActivateDomain({
+          auth: {
+            tenantId: freshTenant,
+            userId: freshAdmin,
+            assignmentId: freshAdminMembership,
+          },
+          host: primaryHost,
+          client: journeyAdminClient,
+          ports: journeyPorts,
+          env: journeyEnv,
+          requestId: "journey-activate-primary",
+          workerClient: journeyWorkerClient,
+        });
+        expect(activateRouteRes.status).toBe(200);
+        const activated = (await activateRouteRes.json()) as {
           domain: { state: string; activation_proved_by: string };
           bound_site_primary: boolean;
         };
@@ -835,30 +987,32 @@ describe.skipIf(!ADMIN_URL)(
           `select public.record_domain_attachment('${freshTenant}','${secondaryHost}','Attach www') as result`,
           true,
         );
-        const att2Time = (att2.rows[0]!.result as { attached_at: string })
-          .attached_at;
-        for (const [offset, step] of [
-          [1, "routing"],
-          [2, "https"],
-          [3, "sign_in_ready"],
-        ] as const) {
+        expect(att2.code, att2.message).toBeNull();
+        for (const step of ["routing", "https", "sign_in_ready"] as const) {
           const res = await runAs(
             "service_role",
             {},
-            `select public.record_domain_proof(${gen2},'${step}','${att2Time}'::timestamptz + interval '${offset} seconds','human','${freshAdmin}','${freshAdminMembership}','{}'::jsonb)`,
+            `select public.record_domain_proof(${gen2},'${step}',null,'human','${freshAdmin}','${freshAdminMembership}','{}'::jsonb)`,
             true,
           );
           expect(res.code, `${step}: ${res.message}`).toBeNull();
         }
-        const activate2 = await runAs(
-          "authenticated",
-          FRESH_ADM,
-          `select public.activate_domain('${freshTenant}','${secondaryHost}','${att2Time}'::timestamptz + interval '4 seconds','{}'::jsonb) as result`,
-          true,
-        );
-        expect(activate2.code, activate2.message).toBeNull();
+        const activate2Res = await executeAdminActivateDomain({
+          auth: {
+            tenantId: freshTenant,
+            userId: freshAdmin,
+            assignmentId: freshAdminMembership,
+          },
+          host: secondaryHost,
+          client: journeyAdminClient,
+          ports: journeyPorts,
+          env: journeyEnv,
+          requestId: "journey-activate-secondary",
+          workerClient: journeyWorkerClient,
+        });
+        expect(activate2Res.status).toBe(200);
         expect(
-          (activate2.rows[0]!.result as { bound_site_primary: boolean })
+          ((await activate2Res.json()) as { bound_site_primary: boolean })
             .bound_site_primary,
         ).toBe(false);
         const siteAfterSecond = await db.query(
@@ -868,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(siteAfterSecond.rows[0]!.primary_domain).toBe(primaryHost);
 
         const evidenceRows = await db.query(
-          "select proof_step from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at",
+          "select proof_step, evidence from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at, ctid",
           [freshTenant, primaryHost],
         );
         expect(evidenceRows.rows.map((r) => r.proof_step)).toEqual([
@@ -877,8 +1031,18 @@ describe.skipIf(!ADMIN_URL)(
           "routing",
           "https",
           "sign_in_ready",
+          "routing",
+          "https",
+          "sign_in_ready",
           "activation",
         ]);
+        expect(
+          evidenceRows.rows[evidenceRows.rows.length - 1]!.evidence,
+        ).toMatchObject({
+          source: "database_verified",
+          freshness_window_seconds: 600,
+          mail_ready: true,
+        });
 
         expect(HOME_SURFACES).toEqual(["donor_account", "staff", "missionary"]);
       }));

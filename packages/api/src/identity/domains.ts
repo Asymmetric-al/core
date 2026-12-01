@@ -1,6 +1,14 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+export interface DomainWorkerRpcClient {
+  rpc(
+    fn: string,
+    args?: Record<string, unknown>,
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+}
 
 export class DomainWorkerCommandError extends Error {
   constructor(
@@ -30,7 +38,7 @@ export interface RecordDomainProofAnswer {
   domain: Record<string, unknown>;
 }
 
-function resolveAdmin(client?: AdminSupabaseClient): AdminSupabaseClient {
+function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
   if (client) return client;
   const admin = getAdminClient();
   if (!admin.client) {
@@ -39,16 +47,16 @@ function resolveAdmin(client?: AdminSupabaseClient): AdminSupabaseClient {
       admin.error ?? "Service client is unavailable.",
     );
   }
-  return admin.client;
+  return admin.client as unknown as DomainWorkerRpcClient;
 }
 
 export async function claimVerifiedDomain(
   input: {
     attemptId: string;
-    observedAt: string;
+    observedAt: string | null;
     evidence: Record<string, unknown>;
   },
-  client?: AdminSupabaseClient,
+  client?: DomainWorkerRpcClient,
 ): Promise<ClaimVerifiedDomainAnswer> {
   const admin = resolveAdmin(client);
   const { data, error } = await admin.rpc("claim_verified_domain", {
@@ -59,7 +67,7 @@ export async function claimVerifiedDomain(
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
-      error.message,
+      error.message ?? "Domain claim failed.",
     );
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -72,13 +80,13 @@ export async function recordDomainProof(
   input: {
     generation: number;
     proofStep: "routing" | "https" | "sign_in_ready";
-    observedAt: string;
+    observedAt: string | null;
     observedByKind: "human" | "operator";
     observedBy: string;
     observedAssignmentId: string | null;
     evidence: Record<string, unknown>;
   },
-  client?: AdminSupabaseClient,
+  client?: DomainWorkerRpcClient,
 ): Promise<RecordDomainProofAnswer> {
   const admin = resolveAdmin(client);
   const { data, error } = await admin.rpc("record_domain_proof", {
@@ -93,7 +101,7 @@ export async function recordDomainProof(
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
-      error.message,
+      error.message ?? "Domain proof write failed.",
     );
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {

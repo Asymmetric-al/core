@@ -1015,7 +1015,7 @@ owner, security and grantees unchanged.
 | `public.cancel_domain_verification(uuid, uuid)`                                               | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.touch_domain_verification_check(uuid, uuid)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_tenant_domain_onboarding(uuid)`                                                  | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.activate_domain(uuid, text, timestamptz, jsonb)`                                      | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.activate_domain(uuid, text)`                                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text)`   | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.touch_operator_domain_verification_check(uuid, uuid)`                                 | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.record_domain_attachment(uuid, text, text)`                                           | INVOKER  | `postgres` (owner), `authenticated`     |
@@ -1027,7 +1027,7 @@ owner, security and grantees unchanged.
 | `tenant_guard.cancel_domain_verification(uuid, uuid)`                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.touch_domain_verification_check(uuid, uuid)`                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_tenant_domain_onboarding(uuid)`                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.activate_domain(uuid, text, timestamptz, jsonb)`                                | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.activate_domain(uuid, text)`                                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb)`                          | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb)`  | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `platform.start_first_domain_verification(uuid, text, uuid, text[], text, text, bytea, text)` | DEFINER  | `postgres` (owner), `authenticated`     |
@@ -1040,7 +1040,7 @@ owner, security and grantees unchanged.
 | `private.is_domain_onboarding_enabled(uuid)`                                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.claim_site_domain(uuid, uuid, timestamptz, jsonb)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.record_site_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb)`  | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb)`                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.activate_site_domain(uuid, text, uuid, uuid)`                                        | DEFINER  | `postgres` (owner), `tenant_guard`      |
 
 Migrations `20261201040000` and `20261201040100` revoke `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting. `public.site_domains`
