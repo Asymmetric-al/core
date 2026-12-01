@@ -85,6 +85,14 @@ export function OperatorDomainsPanel() {
   async function loadTenant(targetTenantId: string) {
     const trimmed = targetTenantId.trim();
     if (!trimmed) return;
+    if (trimmed !== loadedTenantId) {
+      setLoadedTenantId(null);
+      setState(null);
+      setFirstHost("");
+      setStartReason("");
+      setAttachReason("");
+      setHomeReason("");
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
