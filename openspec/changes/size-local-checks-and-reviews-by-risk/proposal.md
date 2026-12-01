@@ -57,8 +57,8 @@ review of it:
 - In pull requests of their own: the full browser job starts after the
   browser smoke; the Local Supabase Stack job, the full browser job and the
   guest-giving journeys report every failure in one run; the release command
-  reads GitHub's required checks instead of running the full profile a second
-  time.
+  reads GitHub's required checks early and runs the full profile once, and
+  its push no longer runs that profile a second time.
 
 ## Capabilities
 
@@ -94,5 +94,5 @@ rule or the name of a required check.
 - The CI changes (every failure in one run, the full browser job after the
   browser smoke): revert the workflow commit. A job then stops at its first
   failure again; the required checks keep their names.
-- The release command: revert its pull request. The command then runs the
-  full local profile itself again and the push repeats it, as before.
+- The release command: revert its pull request. The push then repeats the
+  command's full local profile, as before.

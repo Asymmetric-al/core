@@ -136,7 +136,8 @@ independent review.
 A production release SHALL be cut from a chosen commit of `develop` through a
 pull request whose head branch stays at that commit. The release command SHALL
 refuse unless the checks `production` requires are green on that exact commit,
-and the full local preflight profile SHALL run once per release, at the push.
+and the full local preflight profile SHALL run once per release, in the
+release command, before the push.
 
 #### Scenario: Merges continue during a release
 
@@ -157,11 +158,17 @@ and the full local preflight profile SHALL run once per release, at the push.
   head, or the release branch has another open pull request
 - **THEN** the release command refuses before the push and names them
 
-#### Scenario: The push would run no local profile
+#### Scenario: No pre-push hook runs for the release's push
 
-- **WHEN** the pre-push hook does not answer for a push from the release
-  checkout
-- **THEN** the release command refuses before the push
+- **WHEN** the release checkout has no pre-push hook, or its hooks are off
+- **THEN** the release command has still run the full profile once before
+  the push
+
+#### Scenario: The hook meets the command's own push
+
+- **WHEN** the release command pushes the commit its full profile passed on
+- **THEN** the pre-push hook does not run the profile a second time
+- **AND** every other push to any branch runs what it ran before
 
 #### Scenario: The commit, the pull request or its runs change during the release
 

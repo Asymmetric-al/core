@@ -78,9 +78,9 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   change calls for one. It needs the network only
   for the shadcn upstream review, which runs for a push that changes one of
   its inputs, an empty or unreadable branch diff, or a review baseline or
-  tsconfig chain that cannot be read. A push to `production` runs
-  `-- --full`, and `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for
-  any push.
+  tsconfig chain that cannot be read. A release to `production` runs
+  `-- --full`, and so does any other authorized push to it;
+  `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
 - A failed stage prints the command that re-runs it alone; run that, fix,
   then rerun the whole profile.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live

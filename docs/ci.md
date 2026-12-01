@@ -90,7 +90,7 @@ The local preflight has two profiles in one script
 | ------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
 | `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production`                             |
 | `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
-| `bun run ci:preflight -- --full`            | full, every app compiled        | Every authorized push to `production`, in the pre-push hook                                   |
+| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
 
 ### Local checks before a handback
