@@ -64,6 +64,24 @@ export const FORBIDDEN_RUNTIME_ENV_NAMES = Object.freeze([
   "POSTGRES_PASSWORD",
 ]);
 
+const TURNSTILE_KEY_NAMES = [
+  "TURNSTILE_SECRET_KEY",
+  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+];
+const TURNSTILE_TESTING_KEY = /^[1-3]x0{20,}[A-Z]{2}$/;
+
+export function turnstileTestingEnv(envValues) {
+  return TURNSTILE_KEY_NAMES.filter(
+    (key) =>
+      typeof envValues[key] === "string" &&
+      TURNSTILE_TESTING_KEY.test(envValues[key].trim()),
+  ).map((key) => ({
+    key,
+    reason:
+      "is one of Cloudflare's published Turnstile testing keys, which pass every challenge",
+  }));
+}
+
 const required = (key, reason = "must be set", validate = isNonEmpty) => ({
   key,
   reason,
@@ -496,11 +514,10 @@ export function summarizeProjectReadiness({
       requirements,
     ),
   ]);
-  const invalidEnv = invalidEnvValues(
-    resolvedEnvValues,
-    requirements,
-    resolvedEnvTypes,
-  );
+  const invalidEnv = [
+    ...invalidEnvValues(resolvedEnvValues, requirements, resolvedEnvTypes),
+    ...turnstileTestingEnv(resolvedEnvValues),
+  ];
   const unreadableEnv = hiddenEnvValues(
     resolvedEnvKeys,
     resolvedEnvValues,

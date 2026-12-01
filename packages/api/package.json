@@ -136,7 +136,6 @@
     "./missionary-portal/task": "./src/missionary-portal/task.ts",
     "./reads/dashboard-stats": "./src/reads/dashboard-stats.ts",
     "./reads/donor-history": "./src/reads/donor-history.ts",
-    "./reads/tenant-contributions": "./src/reads/tenant-contributions.ts",
     "./shared/http-errors": "./src/shared/http-errors.ts",
     "./shared/cache-tags": "./src/shared/cache-tags.ts",
     "./shared/request-session-client": "./src/shared/request-session-client.ts",

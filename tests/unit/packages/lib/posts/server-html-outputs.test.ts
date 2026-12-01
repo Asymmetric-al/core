@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import { sanitizeRichTextHtml } from "../../../../../packages/lib/html/sanitize";
@@ -8,29 +6,12 @@ import {
   normalizeStoredPostContent,
   withholdPostImages,
 } from "../../../../../packages/lib/posts/link-policy";
+import RECORDED from "../../../../fixtures/posts/server-html-outputs.json";
 
-type Recorded = {
-  input: string;
-  withheld: string;
-  normalized: string;
-  text: string;
-  sanitized: string;
-};
-
-const RECORDED = JSON.parse(
-  readFileSync(
-    new URL(
-      "../../../../fixtures/posts/server-html-outputs.json",
-      import.meta.url,
-    ),
-    "utf8",
-  ),
-) as Recorded[];
-
-describe("AL-2671 hotfix: the server's post HTML answers exactly as release 9 recorded it, on the existing fixtures and a hostile set", () => {
+describe("AL-2671 hotfix: the server's post HTML answers exactly as release 9 recorded it, on the existing fixtures, a hostile set and the review's ten hostile inputs (issue 2874 item 32, point 5)", () => {
   it("runs on the server path, with no browser document", () => {
     expect(typeof document).toBe("undefined");
-    expect(RECORDED.length).toBe(100);
+    expect(RECORDED.length).toBe(118);
   });
 
   it.each(RECORDED.map((record, index) => [index, record] as const))(

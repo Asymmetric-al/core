@@ -279,6 +279,12 @@ export default function PaymentAccountsPage() {
               </Button>
             </div>
 
+            <p className="text-sm text-muted-foreground">
+              Gifts are direct charges on each connected Stripe account, so that
+              account&apos;s Radar settings decide which payments are screened
+              or blocked.
+            </p>
+
             {entities.length === 0 ? (
               <Card>
                 <CardHeader>

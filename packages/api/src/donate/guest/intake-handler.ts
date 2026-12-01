@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
 import {
+  normalizeRequestHost,
   verifyGuestChallenge,
   type ChallengeVerdict,
   type VerifyChallengeInput,
@@ -28,6 +29,7 @@ export type GuestIntakeDeps = {
   enabled: () => boolean;
   challengeSecret: () => string | undefined;
   verifyChallenge?: (input: VerifyChallengeInput) => Promise<ChallengeVerdict>;
+  testingChallengeAllowed?: () => boolean;
   rpc: () => GuestIntakeRpc | null;
   isHomeHost: (host: string) => Promise<boolean>;
   resolveActor?: (request: Request) => Promise<GuestActor | null>;
@@ -90,7 +92,7 @@ const intakeSchema = z.object({
     .string()
     .regex(/^pi_[A-Za-z0-9]+$/)
     .nullable(),
-  gift_state: z.enum(["open", "closed", "paid"]),
+  gift_state: z.enum(["open", "closed", "unconfirmed", "paid"]),
 });
 
 const INPUT_REFUSALS = new Set([
@@ -114,6 +116,7 @@ const unavailable = () => json(503, { error: "giving_unavailable" });
 const notStarted = () =>
   json(503, { error: "payment_not_started", retry: true });
 const invalid = () => json(400, { error: "invalid_request" });
+const challengeFailed = () => json(400, { error: "challenge_failed" });
 
 function clientAddress(request: Request): string | null {
   const first = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -142,6 +145,14 @@ function refusal(error: GuestRpcError): Response {
       : invalid();
   if (error.code === "42501" || error.code === "55000") return unavailable();
   return notStarted();
+}
+
+function testingAllowed(deps: GuestIntakeDeps): boolean {
+  try {
+    return deps.testingChallengeAllowed?.() === true;
+  } catch {
+    return false;
+  }
 }
 
 async function settled<T>(work: () => Promise<T>): Promise<T | null> {
@@ -201,8 +212,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     }));
     if (!ready?.secret || !ready.rpc) return unavailable();
     const { secret, rpc } = ready;
-    const host = request.headers.get("host")?.trim();
-    if (!host) return unavailable();
+    const rawHost = request.headers.get("host");
+    const expectedHost = normalizeRequestHost(rawHost);
+    if (!rawHost || !expectedHost) return challengeFailed();
+    const host = rawHost.trim();
     const address = clientAddress(request);
     if (!address) return unavailable();
 
@@ -222,12 +235,18 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     if (!body.challengeToken?.trim())
       return json(400, { error: "challenge_required" });
     const verdict = (await settled(() =>
-      verify({ token: body.challengeToken, remoteIp: address, secret }),
+      verify({
+        token: body.challengeToken,
+        remoteIp: address,
+        secret,
+        expectedHost: host,
+        allowTestingSecret: testingAllowed(deps),
+      }),
     )) ?? { ok: false as const, reason: "unavailable" as const };
     if (!verdict.ok)
       return verdict.reason === "unavailable"
         ? notStarted()
-        : json(400, { error: "challenge_failed" });
+        : challengeFailed();
 
     let actor: GuestActor | null = null;
     if (body.mode === "signed_in") {
@@ -307,6 +326,8 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       return json(409, { error: "gift_already_completed" });
     if (intake.data.gift_state === "closed")
       return json(409, { error: "gift_closed" });
+    if (intake.data.gift_state === "unconfirmed")
+      return json(409, { error: "payment_unconfirmed" });
 
     let paymentIntentId = intake.data.payment_intent;
     if (!paymentIntentId) {

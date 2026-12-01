@@ -698,5 +698,131 @@
     "normalized": "{\"type\":\"paragraph\",\"content\":[]}",
     "text": "{\"type\":\"paragraph\",\"content\":[]}",
     "sanitized": "{\"type\":\"paragraph\",\"content\":[]}"
+  },
+  {
+    "input": "<form><input name=\"parentNode\"><input name=\"nodeName\"><input name=\"attributes\"><img src=x onerror=alert(1)></form>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<form><input><input><input><img src=\"x\"></form>"
+  },
+  {
+    "input": "<form id=\"x\"><output name=\"removeChild\"></output><input name=\"innerHTML\"></form>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<form id=\"x\"><output></output><input></form>"
+  },
+  {
+    "input": "<a id=\"defaultStatus\" name=\"body\" href=\"https://example.org/\">x</a>",
+    "withheld": "<a href=\"https://example.org/\">x</a>",
+    "normalized": "<a href=\"https://example.org/\">x</a>",
+    "text": "x",
+    "sanitized": "<a id=\"defaultStatus\" href=\"https://example.org/\">x</a>"
+  },
+  {
+    "input": "<div><template shadowrootmode=\"open\"><script>alert(1)</script><img src=x onerror=alert(1)></template></div>",
+    "withheld": "<div></div>",
+    "normalized": "<div></div>",
+    "text": "",
+    "sanitized": "<div><template><img src=\"x\"></template></div>"
+  },
+  {
+    "input": "<template><template><img src=x onerror=alert(1)></template></template>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<math><mtext><option><FAKEFAKE><option></option><mglyph><svg><mtext><style><a title=\"</style><img src=x onerror=alert(1)>\">",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<svg><desc><option><style><img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<form><math><mtext></form><form><mglyph><style></math><img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<form></form>"
+  },
+  {
+    "input": "<!--><script>alert(1)</script>-->",
+    "withheld": "--&gt;",
+    "normalized": "--&gt;",
+    "text": "-->",
+    "sanitized": "--&gt;"
+  },
+  {
+    "input": "<!-- --!><img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<img src=\"x\">"
+  },
+  {
+    "input": "<a href=\"&#0000106&#0000097&#0000118&#0000097&#0000115&#0000099&#0000114&#0000105&#0000112&#0000116&#0000058alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\"&#x01;javascript:alert(1)\">j</a>",
+    "withheld": "<a>j</a>",
+    "normalized": "<a>j</a>",
+    "text": "j",
+    "sanitized": "<a>j</a>"
+  },
+  {
+    "input": "<a href=\"vbscript:msgbox(1)\">v</a>",
+    "withheld": "<a>v</a>",
+    "normalized": "<a>v</a>",
+    "text": "v",
+    "sanitized": "<a>v</a>"
+  },
+  {
+    "input": "<img src=\"data:image/svg+xml,<svg onload=alert(1)>\">",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<img src=\"data:image/svg+xml,<svg onload=alert(1)>\">"
+  },
+  {
+    "input": "<video poster=\"https://evil.example/p.png\"></video>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": "<video poster=\"https://evil.example/p.png\"></video>"
+  },
+  {
+    "input": "<form action=\"javascript:alert(1)\"><button>go</button></form>",
+    "withheld": "go",
+    "normalized": "go",
+    "text": "go",
+    "sanitized": "<form><button>go</button></form>"
+  },
+  {
+    "input": "<noembed><img src=x onerror=alert(1)></noembed>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
+  },
+  {
+    "input": "<plaintext><img src=x onerror=alert(1)>",
+    "withheld": "",
+    "normalized": "",
+    "text": "",
+    "sanitized": ""
   }
 ]

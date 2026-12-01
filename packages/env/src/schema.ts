@@ -8,6 +8,7 @@ import {
   resolveDeploymentEnvironment,
   resolvePublicVercelClientSignals,
 } from "./target-env";
+import { turnstileTestingKeyProblem } from "./turnstile-keys";
 
 const optionalBoolean = z
   .enum(["true", "false"])
@@ -499,6 +500,16 @@ if (
   throw new Error(
     "E2E_AUTH_BYPASS must not be enabled in protected deployments.",
   );
+}
+
+const turnstileKeyProblem = turnstileTestingKeyProblem({
+  VERCEL_ENV: runtimeContext.VERCEL_ENV,
+  VERCEL_TARGET_ENV: runtimeContext.VERCEL_TARGET_ENV,
+  TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+});
+if (!process.env.SKIP_ENV_VALIDATION && turnstileKeyProblem) {
+  throw new Error(turnstileKeyProblem);
 }
 
 type ClientEnvKey = Extract<keyof typeof env, `NEXT_PUBLIC_${string}`>;
