@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_URL,
+  GUARD_TEST_REVOKES,
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
@@ -13,14 +14,21 @@ import {
   giftOf,
   inTx,
   pay,
+  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
   uniqueEmail,
   worker,
+  type Fixture,
   type Side,
   type Staff,
 } from "./wp8a-rest1-harness";
+import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
+
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -728,5 +736,427 @@ describe.skipIf(!ADMIN_URL)(
           { total_received: "10500", successful_count: "2" },
         ]);
       }));
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b PR 2b R2 & R5: two-session stale revision checks through contribution dependencies (real stack, both orders)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack R2 test");
+      });
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      await db.end();
+    });
+
+    async function withTwoSessions<T>(
+      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+    ): Promise<T> {
+      const fx = await seedTwoTenants(db);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+        [fx.A.entity],
+      );
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([s1.connect(), s2.connect()]);
+      try {
+        return await fn(s1, s2, fx);
+      } finally {
+        await Promise.allSettled([s1.end(), s2.end()]);
+        await removeTwoTenants(db, fx);
+      }
+    }
+
+    async function prepareCallerTx(client: pg.Client, who: Staff) {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [
+          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            "x-asym-tenant": who.tenant,
+            "x-asym-assignment": who.assignment,
+          }),
+        ],
+      );
+      await client.query("SET LOCAL ROLE authenticated");
+    }
+
+    async function committedPaidGift(side: Side, donorEmail: string) {
+      await role(db, null);
+      await db.query("BEGIN");
+      try {
+        const intake = await giftIntake(db, side, {
+          contact: { email: donorEmail, first: "Initial", last: "Donor" },
+          lines: [{ amount: 5000 }],
+        });
+        await pay(db, intake);
+        await role(db, null);
+        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        await db.query("COMMIT");
+        const gift = (await giftOf(db, intake.donationId))!;
+        const rev = (
+          await db.query(
+            "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [gift.id],
+          )
+        ).rows[0]!.updated_at as string;
+        return {
+          donationId: intake.donationId,
+          stagedGiftId: gift.id as string,
+          rev,
+        };
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      }
+    }
+
+    function makeLiveAdminClient(adminDb: pg.Client): AdminSupabaseClient {
+      return {
+        from: (table: string) => {
+          const filters: Array<{ col: string; val: unknown }> = [];
+          const chain: Record<string, unknown> = {
+            select: () => chain,
+            eq: (col: string, val: unknown) => {
+              filters.push({ col, val });
+              return chain;
+            },
+            maybeSingle: async () => {
+              if (table !== "staged_gifts") {
+                return { data: null, error: null };
+              }
+              const tenantId = filters.find((f) => f.col === "tenant_id")?.val;
+              const donationId = filters.find(
+                (f) => f.col === "donation_id",
+              )?.val;
+              const stagedGiftId = filters.find((f) => f.col === "id")?.val;
+              const result = stagedGiftId
+                ? await adminDb.query(
+                    "SELECT id, donor_id, updated_at::text AS updated_at FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2 AND id = $3",
+                    [tenantId, donationId, stagedGiftId],
+                  )
+                : await adminDb.query(
+                    "SELECT id, donor_id, updated_at::text AS updated_at FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2",
+                    [tenantId, donationId],
+                  );
+              return { data: result.rows[0] ?? null, error: null };
+            },
+          };
+          return chain;
+        },
+      } as unknown as AdminSupabaseClient;
+    }
+
+    function makeSessionRpcClient(client: pg.Client): RequestSessionClient {
+      return {
+        rpc: async (fn: string, args: Record<string, unknown>) => {
+          try {
+            if (fn === "relink_staged_gift_donor") {
+              const res = await client.query(
+                "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5) AS r",
+                [
+                  args.p_tenant_id,
+                  args.p_staged_gift_id,
+                  args.p_donor_id,
+                  args.p_expected_updated_at,
+                  args.p_reason,
+                ],
+              );
+              return { data: res.rows[0]?.r ?? null, error: null };
+            }
+            if (fn === "approve_and_post_staged_gift") {
+              const res = await client.query(
+                "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+                [
+                  args.p_tenant_id,
+                  args.p_staged_gift_id,
+                  args.p_expected_updated_at,
+                  args.p_idempotency_key,
+                  args.p_reason,
+                ],
+              );
+              return { data: res.rows[0]?.r ?? null, error: null };
+            }
+            throw new Error(`Unexpected RPC ${fn}`);
+          } catch (error) {
+            const pgError = error as { code?: string; message?: string };
+            return {
+              data: null,
+              error: {
+                code: pgError.code,
+                message: pgError.message ?? String(error),
+              },
+            };
+          }
+        },
+      } as unknown as RequestSessionClient;
+    }
+
+    for (const order of ["s1_first", "s2_first"] as const) {
+      it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const financeA = await staff(db, fx.A, "finance");
+          const email1 = uniqueEmail("d1");
+          const d1 = await existingDonor(db, fx.A, {
+            name: "Initial Donor",
+            email: email1,
+          });
+          const d2 = await existingDonor(db, fx.A, {
+            name: "Donor 2",
+            email: uniqueEmail("d2"),
+          });
+          const d3 = await existingDonor(db, fx.A, {
+            name: "Donor 3",
+            email: uniqueEmail("d3"),
+          });
+          const gift = await committedPaidGift(fx.A, email1);
+
+          const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const followerPid = await pidOf(follower);
+          const leaderDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(leader) },
+          );
+          const followerDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(follower) },
+          );
+
+          await prepareCallerTx(leader, financeA);
+          const leadOutcome = await leaderDeps.relinkDonor!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            donorId: d2,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            idempotencyKey: `lead-relink-${order}`,
+            reason: "Reviewer B relinks to D2",
+          } as Parameters<NonNullable<typeof leaderDeps.relinkDonor>>[0]);
+          expect(leadOutcome.before).toEqual({ donorId: d1 });
+
+          await prepareCallerTx(follower, financeA);
+          const followerPromise = followerDeps.relinkDonor!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            donorId: d3,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            idempotencyKey: `follow-relink-${order}`,
+            reason: "Reviewer A stale relink to D3",
+          } as Parameters<
+            NonNullable<typeof followerDeps.relinkDonor>
+          >[0]).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followOutcome = await followerPromise;
+          await follower.query("ROLLBACK");
+
+          expect(waited).toBe(true);
+          expect(followOutcome.ok).toBe(false);
+          if (!followOutcome.ok) {
+            expect(followOutcome.error).toMatchObject({ status: 409 });
+            expect((followOutcome.error as Error).message).toMatch(
+              /another person changed this gift/i,
+            );
+          }
+
+          const currentDonor = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
+              [gift.stagedGiftId],
+            )
+          ).rows[0]!.donor_id as string;
+          expect(currentDonor).toBe(d2);
+
+          await prepareCallerTx(follower, financeA);
+          const sequentialStale = await followerDeps.relinkDonor!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            donorId: d3,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            idempotencyKey: `seq-stale-relink-${order}`,
+            reason: "Stale page relinks after commit",
+          } as Parameters<
+            NonNullable<typeof followerDeps.relinkDonor>
+          >[0]).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+          await follower.query("ROLLBACK");
+
+          expect(sequentialStale.ok).toBe(false);
+          if (!sequentialStale.ok) {
+            expect(sequentialStale.error).toMatchObject({ status: 409 });
+            expect((sequentialStale.error as Error).message).toMatch(
+              /another person changed this gift/i,
+            );
+          }
+          const donorAfterSequential = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id = $1",
+              [gift.stagedGiftId],
+            )
+          ).rows[0]!.donor_id as string;
+          expect(donorAfterSequential).toBe(d2);
+        }));
+
+      it(`approve after concurrent relink (${order}): stale approve refuses 409 in plain words and never posts`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const financeA = await staff(db, fx.A, "finance");
+          const email1 = uniqueEmail("a1");
+          await existingDonor(db, fx.A, {
+            name: "Initial Donor",
+            email: email1,
+          });
+          const d2 = await existingDonor(db, fx.A, {
+            name: "Donor 2",
+            email: uniqueEmail("a2"),
+          });
+          const gift = await committedPaidGift(fx.A, email1);
+
+          const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const leaderDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(leader) },
+          );
+          const followerDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(follower) },
+          );
+
+          await prepareCallerTx(leader, financeA);
+          await leaderDeps.relinkDonor!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            donorId: d2,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            idempotencyKey: `relink-before-approve-${order}`,
+            reason: "Relink donor before approval",
+          } as Parameters<NonNullable<typeof leaderDeps.relinkDonor>>[0]);
+          await leader.query("COMMIT");
+
+          await prepareCallerTx(follower, financeA);
+          const approveOutcome = await followerDeps.approveStagedGift!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            actorProfileId: financeA.user,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            note: "Approve from stale page",
+            idempotencyKey: randomUUID(),
+          } as Parameters<
+            NonNullable<typeof followerDeps.approveStagedGift>
+          >[0]).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+          await follower.query("ROLLBACK");
+
+          expect(approveOutcome.ok).toBe(false);
+          if (!approveOutcome.ok) {
+            expect(approveOutcome.error).toMatchObject({ status: 409 });
+            expect((approveOutcome.error as Error).message).toMatch(
+              /another person changed this gift/i,
+            );
+          }
+
+          const postedCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
+              [fx.A.tenant, gift.stagedGiftId],
+            )
+          ).rows[0]!.n as number;
+          expect(postedCount).toBe(0);
+        }));
+
+      it(`approve vs approve (${order}): one posts, second refuses 409 in plain words`, () =>
+        withTwoSessions(async (s1, s2, fx) => {
+          const financeA = await staff(db, fx.A, "finance");
+          const email1 = uniqueEmail("p1");
+          await existingDonor(db, fx.A, {
+            name: "Initial Donor",
+            email: email1,
+          });
+          const gift = await committedPaidGift(fx.A, email1);
+
+          const [leader, follower] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const followerPid = await pidOf(follower);
+          const leaderDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(leader) },
+          );
+          const followerDeps = createContributionActionDependencies(
+            makeLiveAdminClient(db),
+            { sessionClient: makeSessionRpcClient(follower) },
+          );
+
+          await prepareCallerTx(leader, financeA);
+          await leaderDeps.approveStagedGift!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            actorProfileId: financeA.user,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            note: "Leader approves",
+            idempotencyKey: randomUUID(),
+          } as Parameters<NonNullable<typeof leaderDeps.approveStagedGift>>[0]);
+
+          await prepareCallerTx(follower, financeA);
+          const followerPromise = followerDeps.approveStagedGift!({
+            tenantId: fx.A.tenant,
+            contributionId: gift.donationId,
+            stagedGiftId: gift.stagedGiftId,
+            actorProfileId: financeA.user,
+            expectedStagedGiftUpdatedAt: gift.rev,
+            note: "Follower stale approve",
+            idempotencyKey: randomUUID(),
+          } as Parameters<
+            NonNullable<typeof followerDeps.approveStagedGift>
+          >[0]).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+
+          const waited = await blockedBy(db, followerPid);
+          await leader.query("COMMIT");
+          const followOutcome = await followerPromise;
+          await follower.query("ROLLBACK");
+
+          expect(waited).toBe(true);
+          expect(followOutcome.ok).toBe(false);
+          if (!followOutcome.ok) {
+            expect(followOutcome.error).toMatchObject({ status: 409 });
+            expect((followOutcome.error as Error).message).toMatch(
+              /another person (already posted|changed) this gift/i,
+            );
+          }
+
+          const postedCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
+              [fx.A.tenant, gift.stagedGiftId],
+            )
+          ).rows[0]!.n as number;
+          expect(postedCount).toBe(1);
+        }));
+    }
   },
 );
