@@ -784,12 +784,25 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => admin.connect());
     afterAll(async () => {
-      for (const name of [upgradeDbName, seededDbName]) {
-        await admin
-          .query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
-          .catch(() => {});
+      const cleanupErrors: Error[] = [];
+      try {
+        for (const name of [upgradeDbName, seededDbName]) {
+          try {
+            await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+          } catch (error) {
+            cleanupErrors.push(
+              error instanceof Error ? error : new Error(String(error)),
+            );
+          }
+        }
+      } finally {
+        await admin.end();
       }
-      await admin.end();
+      if (cleanupErrors.length > 0) {
+        throw new Error(
+          `Cleanup failed: ${cleanupErrors.map((e) => e.message).join("; ")}`,
+        );
+      }
     });
 
     it("upgrades pre-WP8d seeded rows with zero errors, keeps every pre-migration checkout-eligible fund accepted, turns zero existing rows into organization funds, and matches a freshly seeded stack row for row", async () => {
@@ -799,9 +812,14 @@ describe.skipIf(!ADMIN_URL)(
       const wp8dIndex = allMigrations.findIndex((f) =>
         f.startsWith("20261203010000_"),
       );
+      const wp8dEndIndex = allMigrations.findIndex((f) =>
+        f.startsWith("20261203010100_"),
+      );
       expect(wp8dIndex).toBeGreaterThan(0);
+      expect(wp8dEndIndex).toBe(wp8dIndex + 1);
       const beforeWp8d = allMigrations.slice(0, wp8dIndex);
-      const fromWp8d = allMigrations.slice(wp8dIndex);
+      const fromWp8d = allMigrations.slice(wp8dIndex, wp8dEndIndex + 1);
+      const migrationsThroughWp8d = allMigrations.slice(0, wp8dEndIndex + 1);
 
       await admin.query(`CREATE DATABASE ${upgradeDbName}`);
       await admin.query(`CREATE DATABASE ${seededDbName}`);
@@ -1095,7 +1113,7 @@ describe.skipIf(!ADMIN_URL)(
 
         runMigrations(seedUrl, [
           bootstrapFile,
-          ...allMigrations.map((f) => path.join(migDir, f)),
+          ...migrationsThroughWp8d.map((f) => path.join(migDir, f)),
           SEED_PATH,
         ]);
 
@@ -1203,9 +1221,43 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
         "lock_not_available",
       );
       expect(text, `${name} reports 55P03 when busy`).toContain("55P03");
+      expect(text, `${name} emits retry notice`).toContain("wp8d_1_lock_retry");
     }
     expect(rollbackSql).toContain("lock_not_available");
     expect(rollbackSql).toContain("55P03");
+    expect(rollbackSql).toContain("wp8d_1_lock_retry");
+
+    expect(m1Sql, "H4(a): M1 locks field_policies EXCLUSIVE NOWAIT").toMatch(
+      /LOCK\s+TABLE\s+public\.field_policies\s+IN\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
+    );
+    expect(m2Sql, "H4(b): M2 locks currency_metadata EXCLUSIVE NOWAIT").toMatch(
+      /LOCK\s+TABLE\s+public\.currency_metadata\s+IN\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
+    );
+    expect(m2Sql, "H4(c): M2 locks missionaries ROW SHARE NOWAIT").toMatch(
+      /LOCK\s+TABLE\s+public\.missionaries\s+IN\s+ROW\s+SHARE\s+MODE\s+NOWAIT/i,
+    );
+    for (const tbl of [
+      "public.site_domains",
+      "public.sites",
+      "public.donor_portal_hosts",
+      "public.payment_account_bindings",
+    ]) {
+      const re = new RegExp(
+        `LOCK\\s+TABLE\\s+${tbl.replace(".", "\\.")}\\s+IN\\s+ACCESS\\s+SHARE\\s+MODE\\s+NOWAIT`,
+        "i",
+      );
+      expect(m2Sql, `H4(c): M2 locks ${tbl} ACCESS SHARE NOWAIT`).toMatch(re);
+      expect(
+        rollbackSql,
+        `H4(c): Down locks ${tbl} ACCESS SHARE NOWAIT`,
+      ).toMatch(re);
+    }
+    expect(
+      rollbackSql,
+      "H4(c): Down locks missionaries ACCESS SHARE NOWAIT",
+    ).toMatch(
+      /LOCK\s+TABLE\s+public\.missionaries\s+IN\s+ACCESS\s+SHARE\s+MODE\s+NOWAIT/i,
+    );
   });
 });
 
@@ -1268,10 +1320,18 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => admin.connect());
     afterAll(async () => {
-      await admin
-        .query(`DROP DATABASE IF EXISTS ${downDbName} WITH (FORCE)`)
-        .catch(() => {});
-      await admin.end();
+      let cleanupError: Error | null = null;
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${downDbName} WITH (FORCE)`);
+      } catch (error) {
+        cleanupError =
+          error instanceof Error ? error : new Error(String(error));
+      } finally {
+        await admin.end();
+      }
+      if (cleanupError) {
+        throw cleanupError;
+      }
     });
 
     it("refuses rollback on money ref, org-fund audit, hidden non-starter, modified org fund, and later migration; restores every replaced function identically to pre-Up on unused DB and re-applies Up", async () => {
@@ -1281,9 +1341,14 @@ describe.skipIf(!ADMIN_URL)(
       const wp8dIdx = allMigrations.findIndex((f) =>
         f.startsWith("20261203010000_"),
       );
+      const wp8dEndIdx = allMigrations.findIndex((f) =>
+        f.startsWith("20261203010100_"),
+      );
       expect(wp8dIdx).toBeGreaterThan(0);
+      expect(wp8dEndIdx).toBe(wp8dIdx + 1);
       const beforeWp8d = allMigrations.slice(0, wp8dIdx);
-      const wp8dPair = allMigrations.slice(wp8dIdx);
+      const wp8dPair = allMigrations.slice(wp8dIdx, wp8dEndIdx + 1);
+      const migrationsThroughWp8d = allMigrations.slice(0, wp8dEndIdx + 1);
 
       await admin.query(`CREATE DATABASE ${downDbName}`);
       const downUrl = dbUrlFor(downDbName);
@@ -1374,8 +1439,10 @@ describe.skipIf(!ADMIN_URL)(
           wp8dPair.map((f) => path.join(MIG_DIR, f)),
         );
 
-        const allVersions = allMigrations.map((f) => f.slice(0, 14));
-        for (const v of allVersions) {
+        const versionsThroughWp8d = migrationsThroughWp8d.map((f) =>
+          f.slice(0, 14),
+        );
+        for (const v of versionsThroughWp8d) {
           await client.query(
             "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING",
             [v],
@@ -1585,7 +1652,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((r: { version: string }) => r.version);
         const orderAfterDown = checkMigrationOrder({
           ledger: "supabase",
-          source: allVersions,
+          source: versionsThroughWp8d,
           applied: appliedAfterDown,
         });
         expect(orderAfterDown.ok).toBe(true);
@@ -1741,7 +1808,12 @@ describe.skipIf(!ADMIN_URL)(
       runBatch(targetUrl, [files[foundationIdx]!], true);
       runBatch(targetUrl, files.slice(foundationIdx + 1));
     };
-    const spawnPsqlFile = (targetUrl: string, filePath: string) => {
+    const spawnPsqlFile = (
+      targetUrl: string,
+      filePath: string,
+      appName: string,
+      timeoutMs = 30_000,
+    ) => {
       const child = spawn(
         psqlBin,
         [
@@ -1755,10 +1827,27 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           filePath,
         ],
-        { stdio: ["ignore", "pipe", "pipe"] },
+        {
+          stdio: ["ignore", "pipe", "pipe"],
+          env: { ...process.env, PGAPPNAME: appName },
+        },
       );
       let stdout = "";
       let stderr = "";
+      let closed = false;
+      const killByPid = () => {
+        if (closed) return;
+        const pid = child.pid;
+        if (pid) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+              throw error;
+            }
+          }
+        }
+      };
       child.stdout.on("data", (d: Buffer) => {
         stdout += d.toString("utf8");
       });
@@ -1769,20 +1858,93 @@ describe.skipIf(!ADMIN_URL)(
         code: number | null;
         stdout: string;
         stderr: string;
-      }>((resolve) => {
-        child.on("close", (code) => resolve({ code, stdout, stderr }));
+      }>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          killByPid();
+          reject(
+            new Error(
+              `psql child pid=${child.pid ?? "unknown"} (${appName}, ${path.basename(filePath)}) timed out after ${timeoutMs}ms; stderr=${stderr}`,
+            ),
+          );
+        }, timeoutMs);
+        child.on("error", (err) => {
+          closed = true;
+          clearTimeout(timer);
+          reject(err);
+        });
+        child.on("close", (code) => {
+          closed = true;
+          clearTimeout(timer);
+          resolve({ code, stdout, stderr });
+        });
       });
-      return { child, done };
+      return {
+        child,
+        done,
+        getStderr: () => stderr,
+        isClosed: () => closed,
+        terminate: async () => {
+          if (closed) return;
+          killByPid();
+          await done.catch(() => {});
+        },
+      };
     };
-    const sleep = (ms: number) =>
-      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    const waitForContention = async (
+      observer: pg.Client,
+      dbName: string,
+      appName: string,
+      proc: ReturnType<typeof spawnPsqlFile>,
+      label: string,
+      deadlineMs = 15_000,
+    ) => {
+      const start = Date.now();
+      while (Date.now() - start < deadlineMs) {
+        if (proc.isClosed()) {
+          throw new Error(
+            `${label}: psql child (${appName}) exited before contention was observed; stderr=${proc.getStderr()}`,
+          );
+        }
+        const activeRows = (
+          await observer.query(
+            `SELECT pid, state, wait_event_type
+               FROM pg_stat_activity
+              WHERE datname = $1 AND application_name = $2`,
+            [dbName, appName],
+          )
+        ).rows as Array<{
+          pid: number;
+          state: string;
+          wait_event_type: string | null;
+        }>;
+        if (
+          activeRows.length > 0 &&
+          proc.getStderr().includes("wp8d_1_lock_retry")
+        ) {
+          return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error(
+        `${label}: timed out after ${deadlineMs}ms waiting for ${appName} contention (retry notice + pg_stat_activity); stderr=${proc.getStderr()}`,
+      );
+    };
 
     beforeAll(() => admin.connect());
     afterAll(async () => {
-      await admin
-        .query(`DROP DATABASE IF EXISTS ${d1DbName} WITH (FORCE)`)
-        .catch(() => {});
-      await admin.end();
+      let cleanupError: Error | null = null;
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${d1DbName} WITH (FORCE)`);
+      } catch (error) {
+        cleanupError =
+          error instanceof Error ? error : new Error(String(error));
+      } finally {
+        await admin.end();
+      }
+      if (cleanupError) {
+        throw cleanupError;
+      }
     });
 
     it("D1(b) M2 vs staff tax-ID edit and D1(a) Down vs guest checkout: live writer always completes without deadlock, and migration/Down finishes cleanly after it", async () => {
@@ -1804,6 +1966,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const live = new pg.Client({ connectionString: d1Url });
       await live.connect();
+      const activeProcs: Array<ReturnType<typeof spawnPsqlFile>> = [];
       try {
         const tenantId = randomUUID();
         const entityId = randomUUID();
@@ -1822,8 +1985,10 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.legal_entities WHERE id = $1::uuid FOR UPDATE",
           [entityId],
         );
-        const m2Proc = spawnPsqlFile(d1Url, M2_PATH);
-        await sleep(700);
+        const m2App = `wp8d_d1_m2_${suffix}`;
+        const m2Proc = spawnPsqlFile(d1Url, M2_PATH, m2App);
+        activeProcs.push(m2Proc);
+        await waitForContention(admin, d1DbName, m2App, m2Proc, "D1(b) M2");
         await live.query(
           "UPDATE public.legal_entities SET tax_id = '12-3456789' WHERE id = $1::uuid",
           [entityId],
@@ -1850,8 +2015,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await live.query("BEGIN");
         await live.query("LOCK TABLE public.donations IN ROW EXCLUSIVE MODE");
-        const downProc = spawnPsqlFile(d1Url, ROLLBACK_PATH);
-        await sleep(700);
+        const downApp = `wp8d_d1_down_${suffix}`;
+        const downProc = spawnPsqlFile(d1Url, ROLLBACK_PATH, downApp);
+        activeProcs.push(downProc);
+        await waitForContention(
+          admin,
+          d1DbName,
+          downApp,
+          downProc,
+          "D1(a) Down",
+        );
         await live.query(
           "LOCK TABLE public.donation_saga_outbox IN ROW EXCLUSIVE MODE",
         );
@@ -1871,6 +2044,9 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].t;
         expect(downTableGone).toBeNull();
       } finally {
+        for (const proc of activeProcs) {
+          await proc.terminate();
+        }
         await live.query("ROLLBACK").catch(() => {});
         await live.end();
       }
