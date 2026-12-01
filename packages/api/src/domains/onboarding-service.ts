@@ -355,7 +355,9 @@ export async function verifyAndRecordLiveProofs(input: {
       status: 200,
       code: "HTTPS_PROOF_MISSING",
       missingProof: "https",
-      message: "HTTPS certificate and front routing probe did not verify yet.",
+      message: !frontAnswer.ok
+        ? frontAnswer.reason
+        : "HTTPS certificate and front routing probe did not verify yet.",
       staffLoginChecked: false,
     };
   }
@@ -384,7 +386,9 @@ export async function verifyAndRecordLiveProofs(input: {
       status: 200,
       code: "SIGN_IN_READY_PROOF_MISSING",
       missingProof: "sign_in_ready",
-      message: "Sign-in route probe did not verify yet.",
+      message: !adminAnswer.ok
+        ? adminAnswer.reason
+        : "Sign-in route probe did not verify yet.",
       staffLoginChecked: false,
     };
   }
