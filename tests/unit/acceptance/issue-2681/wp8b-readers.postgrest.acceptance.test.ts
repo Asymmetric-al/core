@@ -638,5 +638,143 @@ describe.skipIf(!ready)(
         }),
       ).rejects.toMatchObject({ status: 404 });
     });
+
+    it("7. A4 household attribution hold: guest gift sharing account holder email is hidden from both people until Finance settles ownership", async () => {
+      const spouseLogin = await signedIn("spouse-a");
+      let spouseDonorId = "";
+      let heldDonationId = "";
+      let heldStagedGiftId = "";
+      let holdId = "";
+
+      try {
+        await commit(async () => {
+          await role(db, null);
+          const spouseParty = (
+            await db.query(
+              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Pat Spouse') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0].id as string;
+          await db.query(
+            "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
+            [fx.A.tenant, spouseLogin.id, spouseParty],
+          );
+          spouseDonorId = (
+            await db.query(
+              `INSERT INTO public.donors
+                 (tenant_id, party_id, name, email, status, total_given, gift_count)
+               VALUES ($1, $2, 'Pat Spouse', $3, 'active', 0, 0)
+               RETURNING id`,
+              [fx.A.tenant, spouseParty, spouseLogin.email],
+            )
+          ).rows[0].id as string;
+
+          const guestIntake = await giftIntake(db, fx.A, {
+            contact: {
+              email: logins.donorA!.email,
+              first: "Pat",
+              last: "Spouse",
+            },
+            lines: [{ fund: fx.A.fund, amount: 6500 }],
+          });
+          await pay(db, guestIntake);
+          heldDonationId = guestIntake.donationId;
+          const sg = (await giftOf(db, heldDonationId))!;
+          heldStagedGiftId = sg.id;
+
+          await role(db, null);
+          const holdRows = (
+            await db.query(
+              `SELECT id, reason, resolved_at
+                 FROM public.staged_gift_holds
+                WHERE tenant_id = $1 AND staged_gift_id = $2`,
+              [fx.A.tenant, heldStagedGiftId],
+            )
+          ).rows as Array<{
+            id: string;
+            reason: string;
+            resolved_at: string | null;
+          }>;
+          expect(holdRows.map((h) => h.reason)).toContain("name_mismatch");
+          holdId = holdRows.find((h) => h.reason === "name_mismatch")!.id;
+        });
+
+        const holderBefore = await getDonorPortalSnapshot({
+          supabaseAdmin: admin() as never,
+          profileId: logins.donorA!.id,
+          tenantId: fx.A.tenant,
+        });
+        const spouseBefore = await getDonorPortalSnapshot({
+          supabaseAdmin: admin() as never,
+          profileId: spouseLogin.id,
+          tenantId: fx.A.tenant,
+        });
+        expect(
+          holderBefore.donations.some((d) => d.id === heldDonationId),
+        ).toBe(false);
+        expect(holderBefore.summary.lifetimeGivenCents).toBe(12800);
+        expect(spouseBefore.donations).toEqual([]);
+        expect(spouseBefore.summary.lifetimeGivenCents).toBe(0);
+
+        await commit(async () => {
+          const financeCaller = {
+            user: logins.financeA!.id,
+            tenant: fx.A.tenant,
+            assignment: assignments.financeA!,
+          };
+          await role(db, null);
+          const rev = (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [heldStagedGiftId],
+            )
+          ).rows[0]!.updated_at as string;
+          const relinked = await asCaller(
+            db,
+            financeCaller,
+            "SELECT public.relink_staged_gift_donor($1, $2, $3, $4::timestamptz, $5) AS r",
+            [
+              fx.A.tenant,
+              heldStagedGiftId,
+              spouseDonorId,
+              rev,
+              "Confirmed gift belongs to Pat Spouse",
+            ],
+          );
+          expect(relinked.ok).toBe(true);
+
+          const resolved = await asCaller(
+            db,
+            financeCaller,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [fx.A.tenant, holdId, "Relinked to spouse donor"],
+          );
+          expect(resolved.ok).toBe(true);
+        });
+
+        const holderAfter = await getDonorPortalSnapshot({
+          supabaseAdmin: admin() as never,
+          profileId: logins.donorA!.id,
+          tenantId: fx.A.tenant,
+        });
+        const spouseAfter = await getDonorPortalSnapshot({
+          supabaseAdmin: admin() as never,
+          profileId: spouseLogin.id,
+          tenantId: fx.A.tenant,
+        });
+        expect(holderAfter.donations.some((d) => d.id === heldDonationId)).toBe(
+          false,
+        );
+        expect(holderAfter.summary.lifetimeGivenCents).toBe(12800);
+        expect(spouseAfter.donations.map((d) => d.id)).toEqual([
+          heldDonationId,
+        ]);
+      } finally {
+        await role(db, null);
+        await db.query("DELETE FROM auth.users WHERE id = $1", [
+          spouseLogin.id,
+        ]);
+      }
+    });
   },
 );

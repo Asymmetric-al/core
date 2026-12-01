@@ -958,6 +958,179 @@ describe.skipIf(!ADMIN_URL)(
         expect(byDonor.get(namedDonor)).toBe(10000);
       }));
 
+    it("A5: missionary_workspace_follower_requests marks donor_total_given > 0 only for named posted gifts designated to THIS missionary (two-missionary case)", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+          [fx.A.entity],
+        );
+
+        const mkWorker = async (label: string) => {
+          const userId = randomUUID();
+          const partyId = randomUUID();
+          const workerId = randomUUID();
+          const assignmentId = randomUUID();
+          const email = uniqueEmail(`a5-${label}`);
+          await db.query(
+            "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+            [userId, email],
+          );
+          await db.query(
+            "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+            [userId, email],
+          );
+          await db.query(
+            "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, $3)",
+            [partyId, fx.A.tenant, `Worker ${label}`],
+          );
+          await db.query(
+            "INSERT INTO public.missionaries (id, tenant_id, legal_entity_id, profile_id, party_id) VALUES ($1, $2, $3, $4, $5)",
+            [workerId, fx.A.tenant, fx.A.entity, userId, partyId],
+          );
+          await db.query(
+            "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
+            [fx.A.tenant, userId, partyId],
+          );
+          await db.query(
+            "INSERT INTO authz.memberships (id, user_id, tenant_id, role, is_active) VALUES ($1, $2, $3, 'missionary', true)",
+            [assignmentId, userId, fx.A.tenant],
+          );
+          return { userId, workerId, assignmentId };
+        };
+
+        const workerA = await mkWorker("A");
+        const workerB = await mkWorker("B");
+
+        const mkDonor = async (label: string) => {
+          const email = uniqueEmail(`a5-${label}`);
+          const id = await existingDonor(db, fx.A, {
+            name: `Donor ${label}`,
+            email,
+          });
+          return { id, email };
+        };
+
+        const donorOnlyB = await mkDonor("OnlyB");
+        const donorOnlyFund = await mkDonor("OnlyFund");
+        const donorAnonA = await mkDonor("AnonA");
+        const donorInReviewA = await mkDonor("InReviewA");
+        const donorNamedA = await mkDonor("NamedA");
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donors SET total_given = 9000 WHERE id = $1",
+          [donorOnlyB.id],
+        );
+
+        for (const d of [
+          donorOnlyB,
+          donorOnlyFund,
+          donorAnonA,
+          donorInReviewA,
+          donorNamedA,
+        ]) {
+          await db.query(
+            "INSERT INTO public.follower_requests (tenant_id, missionary_id, donor_id, status) VALUES ($1, $2, $3, 'pending')",
+            [fx.A.tenant, workerA.userId, d.id],
+          );
+        }
+        await db.query(
+          "INSERT INTO public.follower_requests (tenant_id, missionary_id, donor_id, status) VALUES ($1, $2, $3, 'pending')",
+          [fx.A.tenant, workerB.userId, donorOnlyB.id],
+        );
+
+        const postGift = async (
+          email: string,
+          first: string,
+          last: string,
+          line: { missionary?: string; fund?: string; amount: number },
+          anonymous = false,
+        ) => {
+          const intake = await giftIntake(db, fx.A, {
+            contact: { email, first, last },
+            anonymous,
+            lines: [line],
+          });
+          await pay(db, intake);
+          const sg = (await giftOf(db, intake.donationId))!;
+          const res = await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              sg.id,
+              await stagedUpdatedAt(sg.id),
+              randomUUID(),
+              `Approve A5 ${last}`,
+            ],
+          );
+          expect(res.ok).toBe(true);
+        };
+
+        await postGift(donorOnlyB.email, "Donor", "OnlyB", {
+          missionary: workerB.workerId,
+          amount: 12000,
+        });
+        await postGift(donorOnlyFund.email, "Donor", "OnlyFund", {
+          fund: fx.A.fund,
+          amount: 8000,
+        });
+        await postGift(
+          donorAnonA.email,
+          "Donor",
+          "AnonA",
+          { missionary: workerA.workerId, amount: 7500 },
+          true,
+        );
+        await postGift(donorNamedA.email, "Donor", "NamedA", {
+          missionary: workerA.workerId,
+          amount: 10000,
+        });
+
+        const inReviewIntake = await giftIntake(db, fx.A, {
+          contact: {
+            email: donorInReviewA.email,
+            first: "Donor",
+            last: "InReviewA",
+          },
+          lines: [{ missionary: workerA.workerId, amount: 5000 }],
+        });
+        await pay(db, inReviewIntake);
+
+        await role(db, "service_role");
+        const rowsA = (
+          await db.query(
+            "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
+            [fx.A.tenant, workerA.assignmentId],
+          )
+        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        const rowsB = (
+          await db.query(
+            "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
+            [fx.A.tenant, workerB.assignmentId],
+          )
+        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        await role(db, null);
+
+        const mapA = new Map(
+          rowsA.map((r) => [r.donor_id, Number(r.donor_total_given)]),
+        );
+        const mapB = new Map(
+          rowsB.map((r) => [r.donor_id, Number(r.donor_total_given)]),
+        );
+
+        expect(mapA.get(donorOnlyB.id)).toBe(0);
+        expect(mapA.get(donorOnlyFund.id)).toBe(0);
+        expect(mapA.get(donorAnonA.id)).toBe(0);
+        expect(mapA.get(donorInReviewA.id)).toBe(0);
+        expect(mapA.get(donorNamedA.id)).toBe(10000);
+        expect(mapB.get(donorOnlyB.id)).toBe(12000);
+      }));
+
     it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant carry frozen fee_cover_amount_cents while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);

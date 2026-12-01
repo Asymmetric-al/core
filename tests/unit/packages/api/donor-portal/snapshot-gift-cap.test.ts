@@ -181,3 +181,183 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
     ]);
   });
 });
+
+describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is hidden from all donors until settled", () => {
+  it("hides a provisionally matched line-based gift with an open name_mismatch hold before review and shows it to the settled owner after review", async () => {
+    let giftDonorId = "donor-holder";
+    let holdResolvedAt: string | null = null;
+
+    const makeClient = (caller: {
+      profileId: string;
+      userId: string;
+      partyId: string;
+      donorId: string;
+    }) => {
+      const client = {
+        rpc: (fn: string) => {
+          if (fn === "posted_gift_effective_lines_for_tenant") {
+            return { range: () => Promise.resolve({ data: [], error: null }) };
+          }
+          if (fn === "line_based_gift_lines") {
+            const chain = {
+              order: () => chain,
+              range: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      donation_id: "gift-held-1",
+                      line_number: 1,
+                      fund_id: "fund-1",
+                      fund_name: "General Fund",
+                      missionary_id: null,
+                      worker_public_name: null,
+                      is_fee_cover: false,
+                      amount: 6500,
+                    },
+                  ],
+                  error: null,
+                }),
+            };
+            return chain;
+          }
+          return Promise.resolve({
+            data:
+              fn === "donor_portal_login_lifetime"
+                ? [{ given_cents: 0, gift_count: 0 }]
+                : [],
+            error: null,
+          });
+        },
+        from(table: string) {
+          let isNullFilter: string | null = null;
+          const answer = () => {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: caller.profileId,
+                  display_name: caller.donorId,
+                  user_id: caller.userId,
+                },
+                error: null,
+              };
+            }
+            if (table === "account_links") {
+              return { data: { party_id: caller.partyId }, error: null };
+            }
+            if (table === "donors") {
+              return {
+                data: [{ id: caller.donorId, tenant_id: "t-1" }],
+                error: null,
+              };
+            }
+            if (table === "donations") {
+              return {
+                data:
+                  giftDonorId === caller.donorId
+                    ? [
+                        {
+                          id: "gift-held-1",
+                          amount: 6500,
+                          currency: "usd",
+                          status: "completed",
+                          intake_format: "line_based",
+                          gift_date: "2026-12-01",
+                          created_at: "2026-12-01T00:00:00.000Z",
+                        },
+                      ]
+                    : [],
+                error: null,
+              };
+            }
+            if (table === "staged_gifts") {
+              return {
+                data: [{ donation_id: "gift-held-1", status: "needs_review" }],
+                error: null,
+              };
+            }
+            if (table === "staged_gift_holds") {
+              const open = holdResolvedAt === null;
+              return {
+                data:
+                  isNullFilter === "resolved_at" && !open
+                    ? []
+                    : [
+                        {
+                          donation_id: "gift-held-1",
+                          reason: "name_mismatch",
+                          resolved_at: holdResolvedAt,
+                        },
+                      ],
+                error: null,
+              };
+            }
+            if (table === "donor_pledges") {
+              return { data: [], error: null };
+            }
+            return { data: null, error: null };
+          };
+          const query: Row = {
+            select: () => query,
+            eq: () => query,
+            in: () => query,
+            is: (col: string) => {
+              isNullFilter = col;
+              return query;
+            },
+            or: () => query,
+            order: () => query,
+            limit: () => query,
+            single: () => Promise.resolve(answer()),
+            maybeSingle: () => Promise.resolve(answer()),
+            then: (ok: (value: unknown) => unknown) =>
+              Promise.resolve(answer()).then(ok),
+          };
+          return query;
+        },
+      };
+      return client as never;
+    };
+
+    const holder = {
+      profileId: "p-holder",
+      userId: "u-holder",
+      partyId: "party-holder",
+      donorId: "donor-holder",
+    };
+    const guest = {
+      profileId: "p-guest",
+      userId: "u-guest",
+      partyId: "party-guest",
+      donorId: "donor-guest",
+    };
+
+    const holderBefore = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(holder),
+      profileId: holder.profileId,
+      tenantId: "t-1",
+    });
+    const guestBefore = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(guest),
+      profileId: guest.profileId,
+      tenantId: "t-1",
+    });
+    expect(holderBefore.donations).toEqual([]);
+    expect(guestBefore.donations).toEqual([]);
+
+    giftDonorId = guest.donorId;
+    holdResolvedAt = "2026-12-01T01:00:00.000Z";
+
+    const holderAfter = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(holder),
+      profileId: holder.profileId,
+      tenantId: "t-1",
+    });
+    const guestAfter = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(guest),
+      profileId: guest.profileId,
+      tenantId: "t-1",
+    });
+    expect(holderAfter.donations).toEqual([]);
+    expect(guestAfter.donations.map((d) => d.id)).toEqual(["gift-held-1"]);
+  });
+});

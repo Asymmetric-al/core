@@ -865,4 +865,62 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(stripeMock.charges.retrieve).not.toHaveBeenCalled();
     expect(stripeMock.refunds.create).not.toHaveBeenCalled();
   });
+
+  it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted", async () => {
+    const unpostedDetail = buildTestDetail({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+    });
+    const unpostedProjected = projectContributionDetailForViewer(
+      unpostedDetail,
+      ALL_CAPABILITIES,
+    );
+    const unpostedReceipt = unpostedProjected.actionAvailability.find(
+      (entry) => entry.actionType === "resend_receipt",
+    );
+    expect(unpostedReceipt?.available).toBe(false);
+    expect(unpostedReceipt?.blockedReason).toMatch(/approved and posted/i);
+
+    const postedDetail = buildTestDetail({
+      intakeFormat: "line_based",
+      stagedStatus: "posted",
+    });
+    const postedProjected = projectContributionDetailForViewer(
+      postedDetail,
+      ALL_CAPABILITIES,
+    );
+    const postedReceipt = postedProjected.actionAvailability.find(
+      (entry) => entry.actionType === "resend_receipt",
+    );
+    expect(postedReceipt?.available).toBe(true);
+
+    const unpostedAdmin = makeAdminStub({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+      hasPostedGiftRow: false,
+    });
+    mocks.getAdminClient.mockReturnValue({
+      client: unpostedAdmin.client,
+      error: null,
+    });
+    const resp = await POST(
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actionType: "resend_receipt",
+            contributionId: DONATION_ID,
+            stagedGiftId: STAGED_GIFT_ID,
+            sourceSurface: "contribution_hub",
+            payload: { stagedGiftId: STAGED_GIFT_ID },
+          }),
+        },
+      ),
+    );
+    const body = (await resp.json()) as { error?: string };
+    expect(resp.status, JSON.stringify(body)).toBe(409);
+    expect(body.error).toMatch(/approved and posted/i);
+  });
 });

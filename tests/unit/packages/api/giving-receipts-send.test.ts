@@ -349,3 +349,51 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "log-1", status: "sent" });
   });
 });
+
+describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unposted line-based gifts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "msg-a6",
+      correlationId: "corr-a6",
+      recipientCount: 1,
+      retryCount: 0,
+      errors: [],
+    });
+  });
+
+  it("refuses with 409 before sending mail when a line-based staged gift is not posted, and sends once posted", async () => {
+    loadStagedGiftByIdMock.mockResolvedValueOnce({
+      ...gift,
+      intakeFormat: "line_based",
+      status: "needs_review",
+    });
+    const admin = buildAdmin();
+    await expect(
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.supabaseAdmin,
+        tenantId: "tenant-1",
+        stagedGiftId: "staged-gift-1",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/approved and posted/i),
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    loadStagedGiftByIdMock.mockResolvedValueOnce({
+      ...gift,
+      intakeFormat: "line_based",
+      status: "posted",
+    });
+    const sent = await sendStagedGiftReceipt({
+      supabaseAdmin: admin.supabaseAdmin,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
+    });
+    expect(sent.status).toBe("sent");
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+  });
+});
