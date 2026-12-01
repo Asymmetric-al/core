@@ -6,6 +6,10 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  lookUpVerifiedNameSurfaces,
+  type VerifiedNameClient,
+} from "../../../../packages/auth/verified-name";
+import {
   RESERVED_DOMAIN_SUFFIXES,
   validateDomainHostForOnboarding,
 } from "../../../../packages/api/src/domains/host-validator";
@@ -665,6 +669,40 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        const realFrontClient: VerifiedNameClient = {
+          rpc: (_fn, args) => ({
+            abortSignal: async () => {
+              const rows = await resolveAsAnon(db, args.p_host);
+              return {
+                data: rows.map((row) => ({
+                  ...row,
+                  generation: Number(row.generation),
+                })),
+                error: null,
+              };
+            },
+          }),
+        };
+
+        const readyAdmission = await lookUpVerifiedNameSurfaces(
+          primaryHost,
+          ["website", "donor_account", "staff", "missionary"],
+          realFrontClient,
+        );
+        expect(readyAdmission).toEqual({
+          kind: "resolved",
+          decisions: {
+            website: { kind: "refused", reason: "not_ready" },
+            donor_account: { kind: "refused", reason: "not_ready" },
+            staff: {
+              kind: "admitted",
+              tenantId: freshTenant,
+              generation: Number(gen1),
+            },
+            missionary: { kind: "refused", reason: "not_ready" },
+          },
+        });
+
         const freshAdmin = randomUUID();
         const freshAdminMembership = randomUUID();
         id.UFRESH = freshAdmin;
@@ -726,6 +764,37 @@ describe.skipIf(!ADMIN_URL)(
             is_home: true,
           },
         ]);
+
+        const activeAdmission = await lookUpVerifiedNameSurfaces(
+          primaryHost,
+          ["website", "donor_account", "staff", "missionary"],
+          realFrontClient,
+        );
+        expect(activeAdmission).toEqual({
+          kind: "resolved",
+          decisions: {
+            website: {
+              kind: "admitted",
+              tenantId: freshTenant,
+              generation: Number(gen1),
+            },
+            donor_account: {
+              kind: "admitted",
+              tenantId: freshTenant,
+              generation: Number(gen1),
+            },
+            staff: {
+              kind: "admitted",
+              tenantId: freshTenant,
+              generation: Number(gen1),
+            },
+            missionary: {
+              kind: "admitted",
+              tenantId: freshTenant,
+              generation: Number(gen1),
+            },
+          },
+        });
 
         const ch2 = makeChallenge();
         const start2 = await runAs(

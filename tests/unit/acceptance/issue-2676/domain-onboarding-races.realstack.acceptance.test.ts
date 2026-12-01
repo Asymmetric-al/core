@@ -799,5 +799,279 @@ describe.skipIf(!ADMIN_URL)(
         await cleanup([orgH1, orgH2, orgH3, orgOp1, orgOp2], [op1, op2]);
       }
     });
+
+    it("R8: runs claim race and authority/suspension/operator-removal races in the reverse lock-acquisition order (B wins claim; command locks before revoker)", async () => {
+      const orgA = await createOrg("r8a");
+      const orgB = await createOrg("r8b");
+      const orgRev = await createOrg("r8rev");
+      const orgSus = await createOrg("r8sus");
+      const orgOp = await createOrg("r8op");
+      const op1 = await createOperator();
+      const op2 = await createOperator();
+      const opRev = await createOperator();
+
+      try {
+        const raceHost = `r8-rev-${orgB.tenantId.slice(0, 8)}.hope-missions.org`;
+        const chA = makeChallenge();
+        const chB = makeChallenge();
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
+        const attemptA = (
+          (
+            await s1.query(
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chA.token}',${chA.digestLiteral},'r8 op1') as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s1.query("commit");
+
+        await s2.query("begin");
+        await setCallerSession(s2, "authenticated", { sub: op2, aal: "aal2" });
+        const attemptB = (
+          (
+            await s2.query(
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chB.token}',${chB.digestLiteral},'r8 op2') as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s2.query("commit");
+
+        await s2.query("begin");
+        await setCallerSession(s2, "service_role", {});
+        const winB = (
+          await s2.query(
+            `select public.claim_verified_domain('${attemptB}', null, '{"winner":"B"}'::jsonb) as result`,
+          )
+        ).rows[0]!.result as {
+          claimed: boolean;
+          domain: { tenant_id: string };
+        };
+        expect(winB.claimed).toBe(true);
+        expect(winB.domain.tenant_id).toBe(orgB.tenantId);
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        let s1Done = false;
+        let s1Outcome: Record<string, unknown> | undefined;
+        let s1Err: unknown;
+        const s1Pending = s1
+          .query(
+            `select public.claim_verified_domain('${attemptA}', null, '{"loser":"A"}'::jsonb) as result`,
+          )
+          .then(
+            (r) => {
+              s1Done = true;
+              s1Outcome = r.rows[0]!.result as Record<string, unknown>;
+            },
+            (e: unknown) => {
+              s1Done = true;
+              s1Err = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => s1Done, s1Pending);
+        await s2.query("commit");
+        await s1Pending;
+        if (s1Err) throw s1Err;
+        await s1.query("commit");
+        expect(s1Outcome).toEqual({
+          claimed: false,
+          code: "DOMAIN_UNAVAILABLE",
+          tenant_id: orgA.tenantId,
+        });
+
+        await observer.query("begin");
+        await observer.query(
+          `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason)
+           values ($1, 'r8 rev'), ($2, 'r8 sus')`,
+          [orgRev.tenantId, orgSus.tenantId],
+        );
+        await observer.query("commit");
+
+        const chRev = makeChallenge();
+        const revHost = `r8-dem-${orgRev.tenantId.slice(0, 8)}.hope-missions.org`;
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: orgRev.userId,
+          headers: {
+            "x-asym-tenant": orgRev.tenantId,
+            "x-asym-assignment": orgRev.membershipId,
+          },
+        });
+        const revAttemptId = (
+          (
+            await s1.query(
+              `select public.start_domain_verification('${orgRev.tenantId}','${revHost}','${orgRev.siteId}',array['website']::text[],'production','${chRev.token}',${chRev.digestLiteral}) as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s1.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        const revClaim = (
+          await s1.query(
+            `select public.claim_verified_domain('${revAttemptId}', null, '{}'::jsonb) as result`,
+          )
+        ).rows[0]!.result as { claimed: boolean };
+        expect(revClaim.claimed).toBe(true);
+
+        await s2.query("begin");
+        let demoteDone = false;
+        let demoteErr: unknown;
+        const demotePending = s2
+          .query(
+            "update authz.memberships set is_tenant_admin = false where id = $1",
+            [orgRev.membershipId],
+          )
+          .then(
+            () => {
+              demoteDone = true;
+            },
+            (e: unknown) => {
+              demoteDone = true;
+              demoteErr = e;
+            },
+          );
+        await waitForBlocker(
+          observer,
+          pid2,
+          pid1,
+          () => demoteDone,
+          demotePending,
+        );
+        await s1.query("commit");
+        await demotePending;
+        if (demoteErr) throw demoteErr;
+        await s2.query("commit");
+
+        const chSus = makeChallenge();
+        const susHost = `r8-sus-${orgSus.tenantId.slice(0, 8)}.hope-missions.org`;
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: orgSus.userId,
+          headers: {
+            "x-asym-tenant": orgSus.tenantId,
+            "x-asym-assignment": orgSus.membershipId,
+          },
+        });
+        const susAttemptId = (
+          (
+            await s1.query(
+              `select public.start_domain_verification('${orgSus.tenantId}','${susHost}','${orgSus.siteId}',array['website']::text[],'production','${chSus.token}',${chSus.digestLiteral}) as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s1.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        const susClaim = (
+          await s1.query(
+            `select public.claim_verified_domain('${susAttemptId}', null, '{}'::jsonb) as result`,
+          )
+        ).rows[0]!.result as { claimed: boolean };
+        expect(susClaim.claimed).toBe(true);
+
+        await s2.query("begin");
+        let suspendDone = false;
+        let suspendErr: unknown;
+        const suspendPending = s2
+          .query(
+            "update public.tenants set status = 'suspended' where id = $1",
+            [orgSus.tenantId],
+          )
+          .then(
+            () => {
+              suspendDone = true;
+            },
+            (e: unknown) => {
+              suspendDone = true;
+              suspendErr = e;
+            },
+          );
+        await waitForBlocker(
+          observer,
+          pid2,
+          pid1,
+          () => suspendDone,
+          suspendPending,
+        );
+        await s1.query("commit");
+        await suspendPending;
+        if (suspendErr) throw suspendErr;
+        await s2.query("commit");
+
+        const opHost = `r8-op-${orgOp.tenantId.slice(0, 8)}.hope-missions.org`;
+        await observer.query("begin");
+        await observer.query(
+          `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at)
+           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now())`,
+          [opHost, orgOp.tenantId, orgOp.siteId],
+        );
+        await observer.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: opRev,
+          aal: "aal2",
+        });
+        await s1.query(
+          `select public.record_domain_attachment('${orgOp.tenantId}','${opHost}','r8 command-first attach')`,
+        );
+
+        await s2.query("begin");
+        let opDelDone = false;
+        let opDelErr: unknown;
+        const opDelPending = s2
+          .query("delete from authz.platform_operators where user_id = $1", [
+            opRev,
+          ])
+          .then(
+            () => {
+              opDelDone = true;
+            },
+            (e: unknown) => {
+              opDelDone = true;
+              opDelErr = e;
+            },
+          );
+        await waitForBlocker(
+          observer,
+          pid2,
+          pid1,
+          () => opDelDone,
+          opDelPending,
+        );
+        await s1.query("commit");
+        await opDelPending;
+        if (opDelErr) throw opDelErr;
+        await s2.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: opRev,
+          aal: "aal2",
+        });
+        let postDelCode: string | undefined;
+        try {
+          await s1.query(
+            `select public.designate_first_home('${orgOp.tenantId}','${opHost}','after operator removal')`,
+          );
+        } catch (e) {
+          postDelCode = (e as { code?: string }).code;
+        }
+        await s1.query("rollback");
+        expect(postDelCode).toBe("42501");
+      } finally {
+        await observer
+          .query(
+            `delete from private.domain_onboarding_enabled_tenants where tenant_id = any($1::uuid[])`,
+            [[orgRev.tenantId, orgSus.tenantId]],
+          )
+          .catch(() => {});
+        await cleanup([orgA, orgB, orgRev, orgSus, orgOp], [op1, op2, opRev]);
+      }
+    });
   },
 );

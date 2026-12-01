@@ -209,4 +209,31 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       ),
     ).toEqual(["unseeded-platform-host.net"]);
   });
+
+  it("R8: accepts valid IDNA A-labels starting with xn-- and refuses invalid xn-- labels", () => {
+    expect(normalizeDomainHost("xn--bcher-kva.org")).toEqual({
+      ok: true,
+      host: "xn--bcher-kva.org",
+    });
+    expect(normalizeDomainHost("xn--e1afmkfd.org")).toEqual({
+      ok: true,
+      host: "xn--e1afmkfd.org",
+    });
+
+    for (const invalidALabel of [
+      "xn--.org",
+      "xn---.org",
+      "xn--abc-.org",
+      "xn--invalid---.org",
+      "xn--999999999999999999.org",
+      "xn--a.org",
+      "xn--ascii-only.org",
+      "sub.xn---bad.org",
+    ]) {
+      expect(
+        normalizeDomainHost(invalidALabel).ok,
+        `must refuse invalid A-label ${invalidALabel}`,
+      ).toBe(false);
+    }
+  });
 });
