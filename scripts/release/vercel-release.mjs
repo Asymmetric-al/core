@@ -292,7 +292,6 @@ export async function stageDeployment({
         commitSha: sha,
         remoteUrl: `https://github.com/${REPOSITORY}`,
       },
-      ...(app === "admin" ? { buildMachine: "turbo" } : {}),
     },
   );
   const id = created?.id;
