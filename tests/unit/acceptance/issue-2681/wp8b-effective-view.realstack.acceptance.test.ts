@@ -1992,6 +1992,113 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
     }
+
+    it("A7: S1 claims A1, then S2 commits A2, claims and sends -> send-time check rejects A1 as superseded and keeps A2 current", () =>
+      withTwoSessions(async (s1, s2, fx, donationId) => {
+        const adj1 = randomUUID();
+        const adj2 = randomUUID();
+        await db.query(
+          `INSERT INTO public.contribution_adjustments
+             (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at)
+           VALUES
+             ($1, $2, $3, 'amount_correction', 'applied', '{"amount":20000}'::jsonb, 'a7-first', 'contribution_hub', '2026-06-01T10:00:00.000100+00:00'::timestamptz)`,
+          [adj1, fx.A.tenant, donationId],
+        );
+
+        await beginServiceTx(s1);
+        const claim1 = await claimInTx(
+          s1,
+          fx.A.tenant,
+          donationId,
+          adj1,
+          "email",
+        );
+        await s1.query("COMMIT");
+        expect(claim1.outcome).toBe("proceed");
+        expect(claim1.snapshot_id).toBeTruthy();
+
+        await db.query(
+          `INSERT INTO public.contribution_adjustments
+             (id, tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface, created_at)
+           VALUES
+             ($1, $2, $3, 'amount_correction', 'applied', '{"amount":18000}'::jsonb, 'a7-second', 'contribution_hub', '2026-06-01T10:00:00.000200+00:00'::timestamptz)`,
+          [adj2, fx.A.tenant, donationId],
+        );
+
+        await beginServiceTx(s2);
+        const claim2 = await claimInTx(
+          s2,
+          fx.A.tenant,
+          donationId,
+          adj2,
+          "email",
+        );
+        await s2.query("COMMIT");
+        expect(claim2.outcome).toBe("proceed");
+        expect(claim2.snapshot_id).toBeTruthy();
+
+        await db.query(
+          `INSERT INTO public.email_send_logs
+             (tenant_id, idempotency_key, correlation_id, status, metadata, requested_at, sent_at)
+           VALUES
+             ($1, $2, $3, 'sent', jsonb_build_object('receiptSnapshotId', $4::text), now(), now())`,
+          [
+            fx.A.tenant,
+            `a7-sent-${claim2.snapshot_id}`,
+            `corr-${claim2.snapshot_id}`,
+            claim2.snapshot_id,
+          ],
+        );
+
+        await beginServiceTx(s1);
+        const a1Current = (
+          await s1.query(
+            `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
+            [fx.A.tenant, donationId, adj1, claim1.snapshot_id],
+          )
+        ).rows[0]!.current as boolean;
+        await s1.query("COMMIT");
+        expect(a1Current).toBe(false);
+
+        await beginServiceTx(s2);
+        const a2Current = (
+          await s2.query(
+            `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid) AS current`,
+            [fx.A.tenant, donationId, adj2, claim2.snapshot_id],
+          )
+        ).rows[0]!.current as boolean;
+        await s2.query("COMMIT");
+        expect(a2Current).toBe(true);
+
+        await beginServiceTx(s1);
+        const a1ReplayClaim = await claimInTx(
+          s1,
+          fx.A.tenant,
+          donationId,
+          adj1,
+          "email",
+          true,
+        );
+        await s1.query("COMMIT");
+        expect(a1ReplayClaim.outcome).toBe("superseded");
+
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE authenticated");
+        const authDenied = await s1
+          .query(
+            `SELECT public.check_correction_receipt_claim_current($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+            [fx.A.tenant, donationId, adj1, claim1.snapshot_id],
+          )
+          .then(
+            () => ({ ok: true as const }),
+            (err: { code?: string }) => ({
+              ok: false as const,
+              code: err.code,
+            }),
+          );
+        await s1.query("ROLLBACK");
+        expect(authDenied).toEqual({ ok: false, code: "42501" });
+      }));
   },
 );
 
