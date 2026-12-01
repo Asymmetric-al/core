@@ -262,4 +262,35 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
     });
     expect(results[1]).toMatchObject({ result: "unknown" });
   });
+
+  it("issue 2857 item 101: a replayed refusal that says the PaymentIntent is already cancelled is the confirmation, since a cancelled PaymentIntent never changes again; a replayed refusal for one that succeeded stays unknown", async () => {
+    const replays: Record<string, unknown> = {};
+    for (const status of ["canceled", "succeeded"]) {
+      const fake = createStripeProviderFake();
+      fake.script(
+        unexpectedState({
+          intent: { id: PI, object: "payment_intent", livemode: false, status },
+        }),
+      );
+      const results: unknown[] = [];
+      for (const attempt of [1, 2]) {
+        const { rpc, calls } = rpcFor(claimed({ attempt }));
+        await runProviderOperation({
+          rpc,
+          adapter: createStripePaymentAdapter({
+            secretKey: TEST_KEY,
+            transport: fake.transport,
+          }),
+          operationId: OPERATION,
+        });
+        results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
+      }
+      replays[status] = results[1];
+    }
+    expect(replays.canceled).toEqual({
+      result: "succeeded",
+      provider_object_id: PI,
+    });
+    expect(replays.succeeded).toMatchObject({ result: "unknown" });
+  });
 });
