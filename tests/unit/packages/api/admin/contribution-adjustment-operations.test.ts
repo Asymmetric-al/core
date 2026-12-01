@@ -330,6 +330,9 @@ function createStub(state: StubState): AdminSupabaseClient {
           error: null,
         };
       }
+      if (name === "check_correction_receipt_claim_current") {
+        return { data: true, error: null };
+      }
       if (name !== "claim_correction_receipt_snapshot") {
         return { data: null, error: null };
       }

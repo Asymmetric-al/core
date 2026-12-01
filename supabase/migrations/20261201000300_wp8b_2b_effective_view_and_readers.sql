@@ -4,6 +4,7 @@
 --   public.posted_gift_effective_lines_for_staff,
 --   public.posted_gift_effective_lines_for_tenant,
 --   public.crm_donors_list, public.claim_correction_receipt_snapshot,
+--   public.check_correction_receipt_claim_current,
 --   public.claim_contribution_refund_attempt_locked, and
 --   public.apply_contribution_adjustment_locked;
 --   CREATE OR REPLACE FUNCTION public.line_based_gift_lines,
@@ -21,6 +22,7 @@
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)') IS NOT NULL
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
+--     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
 --     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)') IS NOT NULL
 --   ) AS applied;
@@ -905,6 +907,11 @@ BEGIN
       RETURN;
     END IF;
 
+    IF v_last_status IS NULL AND v_has_newer THEN
+      RETURN QUERY SELECT 'superseded'::TEXT, NULL::UUID, NULL::TIMESTAMPTZ, NULL::JSONB, NULL::TEXT, true;
+      RETURN;
+    END IF;
+
     IF v_last_status IS NULL OR v_last_status = 'pending' THEN
       v_in_flight := (v_now - v_snap.created_at) < v_in_flight_interval;
     ELSE
@@ -974,6 +981,96 @@ ALTER FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, 
 REVOKE ALL ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER)
+  TO service_role;
+
+CREATE FUNCTION public.check_correction_receipt_claim_current(
+  p_tenant_id UUID,
+  p_donation_id UUID,
+  p_adjustment_id UUID,
+  p_snapshot_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_locked UUID;
+  v_own_created_at TIMESTAMPTZ;
+  v_snap_exists BOOLEAN := false;
+  v_has_newer BOOLEAN := false;
+BEGIN
+  SELECT d.id
+    INTO v_locked
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donation_id
+   FOR UPDATE;
+
+  IF v_locked IS NULL THEN
+    RETURN false;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.contribution_receipt_snapshots AS s
+     WHERE s.tenant_id = p_tenant_id
+       AND s.donation_id = p_donation_id
+       AND s.id = p_snapshot_id
+       AND s.kind = 'email'
+       AND (p_adjustment_id IS NULL OR s.adjustment_id = p_adjustment_id)
+  ) INTO v_snap_exists;
+
+  IF NOT v_snap_exists THEN
+    RETURN false;
+  END IF;
+
+  IF p_adjustment_id IS NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+        FROM public.contribution_adjustments AS a
+       WHERE a.tenant_id = p_tenant_id
+         AND a.donation_id = p_donation_id
+         AND a.status = 'applied'
+    ) INTO v_has_newer;
+    RETURN NOT v_has_newer;
+  END IF;
+
+  SELECT a.created_at
+    INTO v_own_created_at
+    FROM public.contribution_adjustments AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.donation_id = p_donation_id
+     AND a.id = p_adjustment_id
+     AND a.status = 'applied';
+
+  IF v_own_created_at IS NULL THEN
+    RETURN false;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.contribution_adjustments AS other
+     WHERE other.tenant_id = p_tenant_id
+       AND other.donation_id = p_donation_id
+       AND other.status = 'applied'
+       AND other.id <> p_adjustment_id
+       AND (
+         other.created_at > v_own_created_at
+         OR (other.created_at = v_own_created_at AND other.id > p_adjustment_id)
+       )
+  ) INTO v_has_newer;
+
+  RETURN NOT v_has_newer;
+END;
+$fn$;
+
+ALTER FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
   TO service_role;
 
 CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(

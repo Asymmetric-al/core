@@ -1135,6 +1135,14 @@ function emailReceiptOutcome(
   status: string,
   snapshotId: string,
 ): ReceiptDeliveryOutcome {
+  if (status === "superseded") {
+    return {
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
+      snapshotId: null,
+    };
+  }
   if (status === "bounced") {
     return {
       ...base,
@@ -1233,9 +1241,37 @@ async function claimCorrectionReceiptSnapshot(input: {
   };
 }
 
+async function checkCorrectionReceiptClaimCurrent(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
+  snapshotId: string;
+}): Promise<boolean> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as {
+      rpc: (
+        fn: "check_correction_receipt_claim_current",
+        args: Record<string, unknown>,
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("check_correction_receipt_claim_current", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_id: input.adjustmentId,
+    p_snapshot_id: input.snapshotId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data === true;
+}
+
 async function deliverClaimedEmailReceipt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
   stagedGiftId: string | null;
   base: Pick<
     ReceiptDeliveryOutcome,
@@ -1331,14 +1367,23 @@ async function deliverClaimedEmailReceipt(input: {
       "The stored receipt snapshot of this correction cannot be read, so it was not sent again.",
     );
   }
+  const snapshotId = claim.snapshot.id;
   const receipt = await sendUpdatedReceiptSnapshotEmail({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
-    snapshotId: claim.snapshot.id,
+    snapshotId,
     content: claim.snapshot.content,
+    beforeSend: () =>
+      checkCorrectionReceiptClaimCurrent({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        contributionId: input.contributionId,
+        adjustmentId: input.adjustmentId,
+        snapshotId,
+      }),
   });
-  return emailReceiptOutcome(base, receipt.status, claim.snapshot.id);
+  return emailReceiptOutcome(base, receipt.status, snapshotId);
 }
 
 async function runReceiptDelivery(input: {
@@ -1415,6 +1460,8 @@ async function runReceiptDelivery(input: {
   return deliverClaimedEmailReceipt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
+    contributionId: input.contributionId,
+    adjustmentId: input.adjustmentId,
     stagedGiftId: input.stagedGiftId,
     base,
     claim,
@@ -1534,6 +1581,8 @@ async function replayReceipt(input: {
     return deliverClaimedEmailReceipt({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
       stagedGiftId: input.stagedGiftId,
       base,
       claim,

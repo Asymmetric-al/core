@@ -840,6 +840,22 @@ async function runClaimCorrectionReceiptSnapshotStub(
       };
     }
 
+    if (lastStatus === null && hasNewer) {
+      return {
+        data: [
+          {
+            outcome: "superseded",
+            snapshot_id: null,
+            snapshot_created_at: null,
+            snapshot_content: null,
+            last_send_status: null,
+            is_superseded: true,
+          },
+        ],
+        error: null,
+      };
+    }
+
     const snapCreatedMs =
       typeof snap.created_at === "string"
         ? Date.parse(snap.created_at)
@@ -1062,6 +1078,56 @@ export function stub(state: State): AdminSupabaseClient {
       }
       if (name === "claim_correction_receipt_snapshot") {
         return runClaimCorrectionReceiptSnapshotStub(state, args);
+      }
+      if (name === "check_correction_receipt_claim_current") {
+        const tenantId = String(args.p_tenant_id ?? "");
+        const donationId = String(args.p_donation_id ?? "");
+        const adjustmentId =
+          typeof args.p_adjustment_id === "string"
+            ? args.p_adjustment_id
+            : null;
+        const snapshotId = String(args.p_snapshot_id ?? "");
+        const snapExists = state.snapshots.some(
+          (row) =>
+            row.tenant_id === tenantId &&
+            row.donation_id === donationId &&
+            row.id === snapshotId &&
+            row.kind === "email" &&
+            (adjustmentId === null || row.adjustment_id === adjustmentId),
+        );
+        if (!snapExists) return { data: false, error: null };
+        if (adjustmentId === null) {
+          const anyApplied = state.adjustments.some(
+            (row) =>
+              row.tenant_id === tenantId &&
+              row.donation_id === donationId &&
+              row.status === "applied",
+          );
+          return { data: !anyApplied, error: null };
+        }
+        const own = state.adjustments.find(
+          (row) =>
+            row.tenant_id === tenantId &&
+            row.donation_id === donationId &&
+            row.id === adjustmentId &&
+            row.status === "applied",
+        );
+        if (!own) return { data: false, error: null };
+        const ownNs = parseStubTimestampNs(own.created_at);
+        const hasNewer = state.adjustments.some((other) => {
+          if (
+            other.tenant_id !== tenantId ||
+            other.donation_id !== donationId ||
+            other.status !== "applied" ||
+            other.id === adjustmentId
+          ) {
+            return false;
+          }
+          const otherNs = parseStubTimestampNs(other.created_at);
+          if (otherNs !== ownNs) return otherNs > ownNs;
+          return String(other.id) > adjustmentId;
+        });
+        return { data: !hasNewer, error: null };
       }
       return { data: null, error: null };
     },
