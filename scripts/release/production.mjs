@@ -66,6 +66,7 @@ Runs the hard-gated production release path for Asymmetric.al.
 
 Options:
   --dry-run          Run every gate and print the push that would happen
+                     (the full local profile runs in the push itself)
   --remote <name>    Git remote to push to. Default: ${DEFAULT_REMOTE}
   -h, --help         Show this help
 
@@ -200,11 +201,12 @@ async function main() {
     "run",
     "verify:deployment-discipline",
   ]);
-  runGate("run full CI preflight", "bun", [
+  runGate("read the required checks on this exact commit", "bun", [
     "run",
-    "ci:preflight",
+    "verify:release-required-checks",
     "--",
-    "--full",
+    "--commit",
+    commit,
   ]);
 
   assertReleaseSourceIsOnDevelop(args.remote, commit);

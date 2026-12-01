@@ -3,10 +3,12 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { assertNoReleaseBlockers } from "../release/release-blockers.mjs";
 import { repositoryGitEnvironment } from "./environment.mjs";
 import {
   evaluatePrePushGuard,
   parsePrePushUpdates,
+  RELEASE_PUSH_ENV,
   targetsBranch,
 } from "./pre-push-guard.mjs";
 
@@ -41,6 +43,7 @@ export function runPrePush({
   env = process.env,
   input,
   runCommand = spawnSync,
+  checkReleaseBlockers = assertNoReleaseBlockers,
 }) {
   const updates = parsePrePushUpdates(input);
   const guardResult = evaluatePrePushGuard({ updates, env });
@@ -76,7 +79,20 @@ export function runPrePush({
     return 1;
   }
 
-  return result.status ?? 1;
+  const status = result.status ?? 1;
+  if (
+    status === 0 &&
+    env[RELEASE_PUSH_ENV] === "1" &&
+    updates.some((update) => targetsBranch(update))
+  ) {
+    try {
+      checkReleaseBlockers({ stage: "after the push's full profile" });
+    } catch (error) {
+      console.error(`[pre-push] blocked: ${error.message}`);
+      return 1;
+    }
+  }
+  return status;
 }
 
 function runCli() {

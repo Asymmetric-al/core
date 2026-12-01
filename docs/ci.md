@@ -214,9 +214,27 @@ the production release command:
 bun run release:production
 ```
 
-The release command checks deployment discipline, full local CI preflight, and that
-`HEAD` is already reachable from fetched `develop`, then summarizes deployment
-impact before pushing to `origin/production`. The push starts the Release
+The release command checks deployment discipline, reads GitHub's required
+checks on the exact commit and checks that `HEAD` is already reachable from
+fetched `develop`, then summarizes deployment impact before pushing to
+`origin/production`. It runs no local preflight of its own (AL-2671): the push
+runs the full profile once, in the pre-push hook, which then reads release
+blockers a last time before the push leaves the machine.
+
+The read (`bun run verify:release-required-checks -- --commit <sha>`,
+`scripts/release/required-checks.mjs`) takes the six checks `production`
+requires from the own runs of the open pull request into `production` whose
+head is that commit: `ci-gate` from `ci.yml`, `e2e-gate`, `e2e-smoke-gate`,
+`migrate` and `smoke` from `ci-integration.yml` (event `pull_request`), and
+`release-source-gate` from `release-source.yml` (event `pull_request_target`),
+each on the pull request's head branch and the exact commit, in its latest
+attempt. Only `success` passes: a missing, queued, running, cancelled, skipped
+or neutral check refuses, so the skipped `e2e-gate` of a push run on `develop`
+is never taken for the real one. It also refuses while a check of one of those
+six names is unfinished, failed or cancelled anywhere on the commit, because
+branch protection counts it. It fails closed when it cannot read GitHub, and it
+uses the releaser's own `gh` login: the repository holds no token and the
+script reads none. The push starts the Release
 workflow, which is the only thing that deploys production; Vercel's Git
 integration deploys no branch (`apps/*/vercel.json`).
 Emergency bypasses require an explicit reason:
@@ -758,7 +776,7 @@ Vercel's Git integration deploys no branch in any of the three app configs; prod
 
 The existing same-repository, non-draft, `qa:smoke` gate is retained. The preview helper pins Vercel CLI, checks the selected Core app/team, pulls preview settings from the monorepo root, builds locally, and uploads prebuilt output. It removes local `.vercel` state before each app and in a finalizer, and suppresses raw CLI output that could contain environment values. Build output and downloaded environment files must never become diagnostic artifacts.
 
-Production branch protections and source ancestry checks are unchanged. `release:production` always uses `ci:preflight -- --full`, including when its source is `develop`.
+Production branch protections and source ancestry checks are unchanged. A push to `production` always runs `ci:preflight -- --full` in the pre-push hook, including when its source is `develop`. Since AL-2671 `release:production` does not run that profile a second time itself; it reads the required checks on the commit instead (see "Production release guard" above).
 
 ## Self-hosted runner security
 

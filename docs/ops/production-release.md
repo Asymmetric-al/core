@@ -38,15 +38,26 @@ unless the repo is in a release-ready state:
 
 - current branch is `develop` or `production`
 - working tree is clean
-- no open issue carries the `release-blocker` label (checked before the
-  preflight and again right before the push; see [Release blockers](#release-blockers))
+- no open issue carries the `release-blocker` label (checked at the start,
+  again right before the push, and a third time by the push itself; see
+  [Release blockers](#release-blockers))
 - deployment discipline verifier passes
-- full local `ci:preflight` passes
+- GitHub's six required checks are green on the exact commit, read from the
+  own runs of the open pull request into `production`, with no unfinished,
+  failed or cancelled check of those names on the commit
+  (`bun run verify:release-required-checks -- --commit <sha>`; details in
+  [docs/ci.md](../ci.md#production-release-guard))
 - release HEAD is already reachable from the fetched `develop` branch
 - deployment impact is summarized before pushing `HEAD` to `origin/production`
 
 The command sets an internal release env var so the pre-push hook can tell a
 checked production release apart from an accidental direct push.
+
+The command runs no local `ci:preflight` of its own (AL-2671). The push it
+makes runs the full profile once, in the pre-push hook, with every app
+compiled; when that profile has passed, the hook reads release blockers a last
+time before the push leaves the machine. Until 2 December 2026 the command ran
+the same profile itself first, so a release ran it twice.
 
 ## Guardrails
 
@@ -69,9 +80,11 @@ release to production until this is closed". Apply the label to the issue to
 block releases; close the issue or remove the label to lift the block. Pull
 requests and closed issues carrying the label are ignored.
 
-`bun run release:production` checks for blockers twice: right after the branch
-and clean-worktree checks (before the slow gates), and again right before the
-push, so a label applied during the preflight still stops the release. When
+`bun run release:production` checks for blockers right after the branch and
+clean-worktree checks (before the other gates) and again right before the
+push. The push's own full profile takes about twenty minutes, so the pre-push
+hook reads the label a third time when that profile has passed: a label
+applied while it ran still stops the release. When
 blockers exist it prints each issue's number, title and URL and exits non-zero
 without pushing. The logic lives in `scripts/release/release-blockers.mjs`.
 
@@ -82,7 +95,8 @@ error, a timeout, unparseable output, or a missing `release-blocker` label.
 - **Auth:** the check uses your existing `gh` CLI login. Run `gh auth status`
   before releasing. The repo holds no token and the script never reads one.
 - **Dry runs:** `--dry-run` is gated the same way and refuses while a blocker is
-  open.
+  open. It reads the required checks too; it runs no full profile, which
+  belongs to the push.
 - **No override:** there is no override flag or variable. The only way past a
   blocker is to close the issue or remove the label, both visible in the issue
   timeline.
