@@ -614,7 +614,7 @@ describe.skipIf(!ready)(
         asStaffSession("financeA"),
         fx.A.tenant,
         parseAdminCrmParams(
-          new URLSearchParams({ sortBy: "lifetimeGiving", sortDir: "desc" }),
+          new URLSearchParams({ sort: "lifetimeGiving", dir: "desc" }),
         ),
       );
       expect(

@@ -2,6 +2,7 @@
 -- Issue: AL-2681 (WP8b PR 2b — effective-amount view, reviewed readers, item 17, never line 6)
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
 --   public.posted_gift_effective_lines_for_staff,
+--   public.posted_gift_anonymity_for_staff,
 --   public.posted_gift_effective_lines_for_tenant,
 --   public.crm_donor_posted_summaries, public.crm_donors_list,
 --   public.claim_correction_receipt_snapshot,
@@ -20,6 +21,7 @@
 --   SELECT (
 --     to_regclass('public.posted_gift_effective_lines') IS NOT NULL
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)') IS NOT NULL
+--     AND to_regprocedure('public.posted_gift_anonymity_for_staff(uuid[])') IS NOT NULL
 --     AND to_regprocedure('public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)') IS NOT NULL
 --     AND to_regprocedure('public.crm_donor_posted_summaries(uuid,uuid[])') IS NOT NULL
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
@@ -209,6 +211,31 @@ ALTER FUNCTION public.posted_gift_effective_lines_for_staff(UUID, UUID, UUID, DA
 REVOKE ALL ON FUNCTION public.posted_gift_effective_lines_for_staff(UUID, UUID, UUID, DATE, DATE)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.posted_gift_effective_lines_for_staff(UUID, UUID, UUID, DATE, DATE) TO authenticated;
+
+CREATE FUNCTION public.posted_gift_anonymity_for_staff(
+  p_posted_gift_ids UUID[]
+)
+RETURNS TABLE (
+  posted_gift_id UUID,
+  is_anonymous BOOLEAN
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+  SELECT g.id AS posted_gift_id,
+         g.is_anonymous
+    FROM public.posted_gifts AS g
+   WHERE g.tenant_id = (SELECT authz.current_tenant_id())
+     AND (SELECT authz.staff_read())
+     AND g.id = ANY(COALESCE(p_posted_gift_ids, ARRAY[]::UUID[]));
+$fn$;
+
+ALTER FUNCTION public.posted_gift_anonymity_for_staff(UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.posted_gift_anonymity_for_staff(UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.posted_gift_anonymity_for_staff(UUID[]) TO authenticated;
 
 CREATE FUNCTION public.posted_gift_effective_lines_for_tenant(
   p_tenant_id UUID,

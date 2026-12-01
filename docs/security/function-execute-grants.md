@@ -1037,6 +1037,7 @@ grantees unchanged; it also removes expired pause rows.
 | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
 | `public.posted_gift_effective_lines` (view)                                                                            | Definer-rights view (`security_invoker = false`) | `postgres` (owner) only (no API SELECT grant) |
 | `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`                                           | DEFINER                                          | `postgres` (owner), `authenticated`           |
+| `public.posted_gift_anonymity_for_staff(uuid[])`                                                                       | DEFINER                                          | `postgres` (owner), `authenticated`           |
 | `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)`                                    | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.line_based_gift_lines(uuid, uuid[])`                                                                           | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                                                 | DEFINER                                          | `postgres` (owner), `service_role`            |
@@ -1057,6 +1058,7 @@ Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLI
 `public.posted_gift_effective_lines` is created without `security_invoker` (a
 definer-rights view owned by `postgres`), and direct `SELECT` on it is revoked from
 every API role; staff sessions read through `public.posted_gift_effective_lines_for_staff`
+and `public.posted_gift_anonymity_for_staff`
 gated by `authz.current_tenant_id()` and `authz.staff_read()`, and server services read
 through `public.posted_gift_effective_lines_for_tenant` (`service_role` only).
 `public.claim_correction_receipt_snapshot`, `public.check_correction_receipt_claim_current`,

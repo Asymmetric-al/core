@@ -43,6 +43,7 @@ interface DonationRow {
   amount: number | string | null;
   refund_amount: number | string | null;
   status: string | null;
+  is_anonymous?: boolean | null;
   gift_date?: string | null;
   created_at: string | null;
 }
@@ -73,6 +74,7 @@ interface ReportGift {
   donorId: string | null;
   createdAt: string | null;
   netAmountCents: number;
+  isAnonymous?: boolean;
   lines: ReportGiftLine[];
 }
 
@@ -149,7 +151,7 @@ async function fetchDonations(
     let query = sessionClient
       .from("donations")
       .select(
-        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, gift_date, created_at",
+        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, is_anonymous, gift_date, created_at",
       )
       .eq("tenant_id", tenantId)
       .neq("intake_format", "line_based");
@@ -354,6 +356,7 @@ function toReportGifts(
       createdAt: donation.created_at,
       donorId: donation.donor_id,
       id: donation.id,
+      isAnonymous: donation.is_anonymous === true,
       lines: designations.map((line, index) => ({
         amountCents: shares[index] ?? 0,
         fundId: line.fundId,
@@ -523,6 +526,44 @@ export async function buildAdminCrmExportGroups(input: ReportInput) {
   };
 }
 
+async function fetchPostedGiftAnonymity(
+  sessionClient: RequestSessionClient,
+  postedGiftIds: string[],
+): Promise<Map<string, boolean>> {
+  const result = new Map<string, boolean>();
+  for (
+    let start = 0;
+    start < postedGiftIds.length;
+    start += CRM_LOOKUP_CHUNK_SIZE
+  ) {
+    const chunk = postedGiftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
+    const { data, error } = await (
+      sessionClient as unknown as {
+        rpc: (
+          fn: "posted_gift_anonymity_for_staff",
+          args: { p_posted_gift_ids: string[] },
+        ) => PromiseLike<{
+          data: Array<{ posted_gift_id: string; is_anonymous: boolean }> | null;
+          error: { message?: string } | null;
+        }>;
+      }
+    ).rpc("posted_gift_anonymity_for_staff", {
+      p_posted_gift_ids: chunk,
+    });
+    assertNoError(error, "Failed to load posted gift anonymity flags.");
+    for (const row of data ?? []) {
+      result.set(row.posted_gift_id, row.is_anonymous === true);
+    }
+  }
+  if (postedGiftIds.some((id) => !result.has(id))) {
+    throw new ApiHttpError(
+      500,
+      "A posted gift anonymity record could not be resolved for export.",
+    );
+  }
+  return result;
+}
+
 async function fetchPostedReportGifts(
   sessionClient: RequestSessionClient,
   params: AdminCrmReportParams,
@@ -666,6 +707,18 @@ async function buildReport(
   );
   recordLookupCompleteness(ids, donors);
   if (anonymousDonors) {
+    const postedAnonymity = await fetchPostedGiftAnonymity(
+      input.sessionClient,
+      uniq(postedGifts.map((gift) => gift.id)),
+    );
+    for (const gift of gifts) {
+      if (
+        gift.donorId &&
+        (gift.isAnonymous === true || postedAnonymity.get(gift.id) === true)
+      ) {
+        anonymousDonors.add(gift.donorId);
+      }
+    }
     for (const donor of donors.values()) {
       const prefs = donor.giving_preferences;
       if (
