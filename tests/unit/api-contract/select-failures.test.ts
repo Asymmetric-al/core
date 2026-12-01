@@ -2,7 +2,12 @@
  * #2708: a known-defects entry explains one specific failing select and
  * nothing else. Pure: no stack.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
+
+import { inventorySelects } from "../../integration/api-contract/select-inventory";
 
 import {
   KNOWN_SELECT_DEFECTS,
@@ -185,6 +190,37 @@ describe("verifySessionSelects", () => {
     for (const s of SESSION_READ_SELECTS) {
       expect(s.match.trim().length, s.file).toBeGreaterThan(3);
       expect(s.reason.trim().length, s.file).toBeGreaterThan(10);
+    }
+  });
+
+  it("R4: sweeps Web Studio publish head, release, default-reach, and live-head selects through packages/api/src and SESSION_READ_SELECTS", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const sites = inventorySelects({
+      repoRoot,
+      roots: ["packages/api/src"],
+    }).filter((s) => s.file === "packages/api/src/cms/publish/reads.ts");
+
+    const tables = sites.map((s) => s.table).sort();
+    expect(tables).toEqual([
+      "publication_reach_defaults",
+      "site_release_heads",
+      "site_release_heads",
+      "site_releases",
+    ]);
+
+    const registered = SESSION_READ_SELECTS.filter(
+      (entry) => entry.file === "packages/api/src/cms/publish/reads.ts",
+    );
+    expect(registered).toHaveLength(4);
+
+    for (const rel of [
+      "apps/admin/src/cms/publish-endpoints.ts",
+      "apps/admin/src/cms/tenancy/core-session.ts",
+    ]) {
+      const text = readFileSync(path.join(repoRoot, rel), "utf8");
+      expect(text, rel).not.toMatch(
+        /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
+      );
     }
   });
 });
