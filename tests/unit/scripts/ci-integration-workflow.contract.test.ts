@@ -125,7 +125,7 @@ describe("ci-integration workflow contract", () => {
     // starts its own servers, so it starts beside migrate (#2711); the gate
     // still needs and reads all three jobs.
     expect(testE2eSmoke).not.toMatch(/^\s+needs:/m);
-    expect(testE2e).toContain("needs: [smoke, test-e2e-smoke]");
+    expect(testE2e).toContain("needs: [test-e2e-smoke]");
     expect(testE2e).toContain("fetch-depth: 0");
     expect(testE2eSmoke).toContain('E2E_AUTH_BYPASS: "true"');
     expect(testE2eSmoke).toContain(
