@@ -26,15 +26,135 @@
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with version 20261203010000.
 --
--- Down (operator last resort, BEFORE any real money row references an
--- organization-level fund; after real gifts flow, forward-fix only because
--- giving_target_entity_locks restricts drops):
---   After Down of 20261203010100, delete unreferenced starter org funds,
---   restore platform.provision_tenant from 20261125070000, drop
---   private.create_legal_entity_with_starter_funds, restore tenant_guard
---   grants/policy on public.funds to SELECT-only, revert field_policies for
---   funds.name and delete the 5 new field_policies keys, drop constraints,
---   index, and the 5 columns from public.funds.
+-- Down. Once any organization-level fund has been created, edited, hidden,
+-- pinned, closed, or referenced by money or audit rows, the way back is a
+-- forward fix. This Down is an operator last resort for an UNUSED release
+-- only, run AFTER the Down of 20261203010100, in one transaction. Each
+-- \lines line stands for those lines of that migration file, verbatim.
+-- Down begins
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;
+--   LOCK TABLE public.legal_entities IN SHARE ROW EXCLUSIVE MODE;
+--   LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE;
+--   DO $$
+--   DECLARE
+--     v_money_refs BIGINT;
+--     v_audit_refs BIGINT;
+--     v_hidden_non_starter BIGINT;
+--     v_non_starter_org BIGINT;
+--   BEGIN
+--     SELECT (
+--       (SELECT count(*) FROM public.donations AS d JOIN public.funds AS f ON f.id = d.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donation_intake_lines AS l JOIN public.funds AS f ON f.id = l.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.staged_gifts AS g JOIN public.funds AS f ON f.id = g.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.staged_gift_allocations AS a JOIN public.funds AS f ON f.id = a.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.posted_gift_lines AS pl JOIN public.funds AS f ON f.id = pl.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donor_pledges AS dp JOIN public.funds AS f ON f.id = dp.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donation_saga_outbox AS o JOIN public.funds AS f ON f.id = o.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.giving_target_entity_locks AS lk JOIN public.funds AS f ON f.id = lk.fund_id WHERE f.fund_kind = 'organization')
+--     ) INTO v_money_refs;
+--     IF v_money_refs > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % money row(s) reference an organization-level fund; use a forward fix instead.', v_money_refs
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_audit_refs
+--       FROM public.audit_logs AS al
+--      WHERE al.action IN (
+--        'organization_fund_created',
+--        'organization_fund_updated',
+--        'organization_fund_visibility_changed',
+--        'organization_fund_shortcuts_updated',
+--        'organization_fund_pinned',
+--        'organization_fund_closed'
+--      );
+--     IF v_audit_refs > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % organization-fund audit row(s) exist; use a forward fix instead.', v_audit_refs
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_hidden_non_starter
+--       FROM public.funds AS f
+--      WHERE f.public_visibility = 'hidden'
+--        AND f.system_purpose IS DISTINCT FROM 'fee_cover'
+--        AND NOT (
+--          f.fund_kind = 'organization'
+--          AND f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
+--          AND f.name = 'General Fund'
+--          AND f.restriction_class = 'unrestricted'
+--          AND f.public_note IS NULL
+--          AND f.shortcut_rank IS NULL
+--          AND f.is_active IS TRUE
+--        );
+--     IF v_hidden_non_starter > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % fund(s) are hidden beyond migration-created fee-cover and untouched starter funds; use a forward fix instead.', v_hidden_non_starter
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_non_starter_org
+--       FROM public.funds AS f
+--      WHERE f.fund_kind = 'organization'
+--        AND NOT (
+--          f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
+--          AND f.name = 'General Fund'
+--          AND f.public_visibility = 'hidden'
+--          AND f.restriction_class = 'unrestricted'
+--          AND f.public_note IS NULL
+--          AND f.shortcut_rank IS NULL
+--          AND f.is_active IS TRUE
+--        );
+--     IF v_non_starter_org > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % non-starter or modified organization-level fund(s) exist; use a forward fix instead.', v_non_starter_org
+--         USING ERRCODE = '55000';
+--     END IF;
+--   END;
+--   $$;
+--   DELETE FROM public.funds WHERE fund_kind = 'organization';
+--   DROP FUNCTION platform.provision_tenant(text, text, text, text, text, text);
+--   \lines 135-325 of 20261125070000_wp3a2_tenant_provisioning.sql
+--   DROP FUNCTION private.create_legal_entity_with_starter_funds(uuid, text, text, text, text);
+--   DROP TRIGGER funds_default_fund_kind ON public.funds;
+--   DROP FUNCTION private.funds_default_fund_kind();
+--   DROP POLICY tenant_guard_isolation ON public.funds;
+--   CREATE POLICY tenant_guard_isolation
+--     ON public.funds
+--     FOR SELECT
+--     TO tenant_guard
+--     USING (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+--   REVOKE INSERT, UPDATE ON TABLE public.funds FROM tenant_guard;
+--   REVOKE SELECT (
+--     fund_kind, public_visibility, restriction_class, public_note, shortcut_rank,
+--     currency, missionary_id, system_purpose, created_at, updated_at
+--   ) ON TABLE public.funds FROM tenant_guard;
+--   UPDATE public.field_policies
+--      SET visible = false
+--    WHERE record_type = 'funds'
+--      AND field_key = 'name'
+--      AND surface IN ('donor', 'public')
+--      AND tenant_id IS NULL;
+--   DELETE FROM public.field_policies
+--    WHERE record_type = 'funds'
+--      AND field_key IN ('fund_kind', 'public_visibility', 'restriction_class', 'public_note', 'shortcut_rank')
+--      AND tenant_id IS NULL;
+--   DROP INDEX public.funds_tenant_org_active_idx;
+--   ALTER TABLE public.funds
+--     DROP CONSTRAINT funds_tenant_shortcut_rank_key,
+--     DROP CONSTRAINT funds_public_note_length_check,
+--     DROP CONSTRAINT funds_shortcut_rank_active_org_check,
+--     DROP CONSTRAINT funds_shortcut_rank_range_check,
+--     DROP CONSTRAINT funds_restriction_class_check,
+--     DROP CONSTRAINT funds_reserved_hidden_check,
+--     DROP CONSTRAINT funds_public_visibility_check,
+--     DROP CONSTRAINT funds_missionary_kind_check,
+--     DROP CONSTRAINT funds_system_kind_check,
+--     DROP CONSTRAINT funds_organization_kind_check,
+--     DROP CONSTRAINT funds_fund_kind_check,
+--     DROP COLUMN shortcut_rank,
+--     DROP COLUMN public_note,
+--     DROP COLUMN restriction_class,
+--     DROP COLUMN public_visibility,
+--     DROP COLUMN fund_kind;
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
+-- Down ends
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -55,7 +175,8 @@ UPDATE public.funds
          WHEN system_purpose IS NOT NULL THEN 'system'
          WHEN missionary_id IS NOT NULL THEN 'missionary'
          WHEN start_date IS NOT NULL OR end_date IS NOT NULL THEN 'campaign'
-         ELSE 'project'
+         WHEN COALESCE(goal_amount, 0) > 0 THEN 'project'
+         ELSE 'other'
        END,
        public_visibility = CASE
          WHEN system_purpose IS NOT NULL THEN 'hidden'
@@ -65,7 +186,6 @@ UPDATE public.funds
 
 ALTER TABLE public.funds
   ALTER COLUMN fund_kind SET NOT NULL,
-  ALTER COLUMN fund_kind SET DEFAULT 'project',
   ALTER COLUMN public_visibility SET NOT NULL,
   ALTER COLUMN public_visibility SET DEFAULT 'hidden',
   ALTER COLUMN restriction_class SET NOT NULL,
@@ -73,11 +193,13 @@ ALTER TABLE public.funds
 
 ALTER TABLE public.funds
   ADD CONSTRAINT funds_fund_kind_check
-    CHECK (fund_kind IN ('organization', 'missionary', 'project', 'campaign', 'system')),
+    CHECK (fund_kind IN ('organization', 'missionary', 'project', 'campaign', 'other', 'system')),
   ADD CONSTRAINT funds_organization_kind_check
     CHECK (fund_kind <> 'organization' OR (missionary_id IS NULL AND system_purpose IS NULL)),
   ADD CONSTRAINT funds_system_kind_check
-    CHECK (fund_kind <> 'system' OR system_purpose IS NOT NULL),
+    CHECK ((system_purpose IS NOT NULL) = (fund_kind = 'system')),
+  ADD CONSTRAINT funds_missionary_kind_check
+    CHECK ((missionary_id IS NOT NULL) = (fund_kind = 'missionary')),
   ADD CONSTRAINT funds_public_visibility_check
     CHECK (public_visibility IN ('listed', 'direct_link_only', 'hidden')),
   ADD CONSTRAINT funds_reserved_hidden_check
@@ -93,6 +215,36 @@ ALTER TABLE public.funds
   ADD CONSTRAINT funds_tenant_shortcut_rank_key
     UNIQUE (tenant_id, shortcut_rank)
     DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION private.funds_default_fund_kind()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.fund_kind IS NULL THEN
+    NEW.fund_kind := CASE
+      WHEN NEW.system_purpose IS NOT NULL THEN 'system'
+      WHEN NEW.missionary_id IS NOT NULL THEN 'missionary'
+      WHEN NEW.start_date IS NOT NULL OR NEW.end_date IS NOT NULL THEN 'campaign'
+      WHEN COALESCE(NEW.goal_amount, 0) > 0 THEN 'project'
+      ELSE 'other'
+    END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.funds_default_fund_kind() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.funds_default_fund_kind()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER funds_default_fund_kind
+  BEFORE INSERT ON public.funds
+  FOR EACH ROW
+  EXECUTE FUNCTION private.funds_default_fund_kind();
 
 CREATE INDEX funds_tenant_org_active_idx
   ON public.funds (tenant_id, shortcut_rank ASC NULLS LAST, id)

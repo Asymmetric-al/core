@@ -69,6 +69,7 @@ export function deriveFundType(
   }
   switch (fund.fund_kind) {
     case "organization":
+    case "other":
     case "system":
       return "general";
     case "missionary":

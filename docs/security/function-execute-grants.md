@@ -1035,6 +1035,7 @@ grantees unchanged; it also removes expired pause rows.
 
 | Function                                                                       | Security | EXECUTE grantees (exact)                    |
 | ------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
+| `private.funds_default_fund_kind()`                                            | INVOKER  | `postgres` (owner)                          |
 | `private.create_legal_entity_with_starter_funds(uuid, text, text, text, text)` | INVOKER  | `postgres` (owner)                          |
 | `private.normalize_fund_text(text)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`          |
 | `private.fund_has_money_history(uuid, uuid)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`          |

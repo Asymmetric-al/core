@@ -19,13 +19,127 @@
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with version 20261203010100.
 --
--- Down (operator last resort, before Down of 20261203010000):
---   Drop the six public.* and tenant_guard.* org-fund commands,
---   public.list_public_organization_funds, private.normalize_fund_text, and
---   private.fund_has_money_history; restore public.checkout_giving_config from
---   20261129040000, tenant_guard.begin_line_gift from 20261201000100, and
---   tenant_guard.review_staged_gift_allocations /
---   tenant_guard.approve_and_post_staged_gift from 20261130051200.
+-- Down. Once any organization-level fund has been created, edited, hidden,
+-- pinned, closed, or referenced by money or audit rows, the way back is a
+-- forward fix. This Down is an operator last resort for an UNUSED release
+-- only, run BEFORE the Down of 20261203010000, in one transaction. Each
+-- \lines line stands for those lines of that migration file, verbatim.
+-- Down begins
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE;
+--   DO $$
+--   DECLARE
+--     v_money_refs BIGINT;
+--     v_audit_refs BIGINT;
+--     v_hidden_non_starter BIGINT;
+--     v_non_starter_org BIGINT;
+--   BEGIN
+--     SELECT (
+--       (SELECT count(*) FROM public.donations AS d JOIN public.funds AS f ON f.id = d.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donation_intake_lines AS l JOIN public.funds AS f ON f.id = l.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.staged_gifts AS g JOIN public.funds AS f ON f.id = g.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.staged_gift_allocations AS a JOIN public.funds AS f ON f.id = a.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.posted_gift_lines AS pl JOIN public.funds AS f ON f.id = pl.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donor_pledges AS dp JOIN public.funds AS f ON f.id = dp.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.donation_saga_outbox AS o JOIN public.funds AS f ON f.id = o.fund_id WHERE f.fund_kind = 'organization') +
+--       (SELECT count(*) FROM public.giving_target_entity_locks AS lk JOIN public.funds AS f ON f.id = lk.fund_id WHERE f.fund_kind = 'organization')
+--     ) INTO v_money_refs;
+--     IF v_money_refs > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % money row(s) reference an organization-level fund; use a forward fix instead.', v_money_refs
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_audit_refs
+--       FROM public.audit_logs AS al
+--      WHERE al.action IN (
+--        'organization_fund_created',
+--        'organization_fund_updated',
+--        'organization_fund_visibility_changed',
+--        'organization_fund_shortcuts_updated',
+--        'organization_fund_pinned',
+--        'organization_fund_closed'
+--      );
+--     IF v_audit_refs > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % organization-fund audit row(s) exist; use a forward fix instead.', v_audit_refs
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_hidden_non_starter
+--       FROM public.funds AS f
+--      WHERE f.public_visibility = 'hidden'
+--        AND f.system_purpose IS DISTINCT FROM 'fee_cover'
+--        AND NOT (
+--          f.fund_kind = 'organization'
+--          AND f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
+--          AND f.name = 'General Fund'
+--          AND f.restriction_class = 'unrestricted'
+--          AND f.public_note IS NULL
+--          AND f.shortcut_rank IS NULL
+--          AND f.is_active IS TRUE
+--        );
+--     IF v_hidden_non_starter > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % fund(s) are hidden beyond migration-created fee-cover and untouched starter funds; use a forward fix instead.', v_hidden_non_starter
+--         USING ERRCODE = '55000';
+--     END IF;
+--     SELECT count(*) INTO v_non_starter_org
+--       FROM public.funds AS f
+--      WHERE f.fund_kind = 'organization'
+--        AND NOT (
+--          f.id = md5(f.legal_entity_id::TEXT || ':starter_org_fund')::UUID
+--          AND f.name = 'General Fund'
+--          AND f.public_visibility = 'hidden'
+--          AND f.restriction_class = 'unrestricted'
+--          AND f.public_note IS NULL
+--          AND f.shortcut_rank IS NULL
+--          AND f.is_active IS TRUE
+--        );
+--     IF v_non_starter_org > 0 THEN
+--       RAISE EXCEPTION 'Down refused: % non-starter or modified organization-level fund(s) exist; use a forward fix instead.', v_non_starter_org
+--         USING ERRCODE = '55000';
+--     END IF;
+--   END;
+--   $$;
+--   DROP FUNCTION public.list_public_organization_funds(TEXT);
+--   DROP FUNCTION public.close_organization_fund(UUID, UUID, TEXT);
+--   DROP FUNCTION public.pin_organization_fund(UUID, UUID);
+--   DROP FUNCTION public.set_organization_fund_shortcuts(UUID, UUID[]);
+--   DROP FUNCTION public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
+--   DROP FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT);
+--   DROP FUNCTION public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.close_organization_fund(UUID, UUID, TEXT);
+--   DROP FUNCTION tenant_guard.pin_organization_fund(UUID, UUID);
+--   DROP FUNCTION tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]);
+--   DROP FUNCTION tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
+--   DROP FUNCTION private.fund_has_money_history(UUID, UUID);
+--   DROP FUNCTION private.normalize_fund_text(TEXT);
+--   \lines 83-200 of 20261129040000_wp8a2_rest2c0_item_zero.sql
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+--   SET LOCAL ROLE tenant_guard;
+--   \lines 1350-1878 of 20261201000100_wp8c1_fourth_decline.sql
+--   DROP FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT);
+--   \lines 151-584 of 20261130051200_wp8b_2a_review_relink_approve_commands.sql
+--   REVOKE ALL ON FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION tenant_guard.review_staged_gift_allocations(UUID, UUID, JSONB, TIMESTAMPTZ, TEXT)
+--     TO authenticated;
+--   DROP FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT);
+--   \lines 822-1413 of 20261130051200_wp8b_2a_review_relink_approve_commands.sql
+--   REVOKE ALL ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, TIMESTAMPTZ, UUID, TEXT)
+--     TO authenticated;
+--   DROP FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB);
+--   \lines 187-593 of 20261201000200_wp8a_repeat_gift_check.sql
+--   REVOKE ALL ON FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION tenant_guard.check_signed_in_repeat_gift(UUID, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB)
+--     TO service_role;
+--   RESET ROLE;
+--   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+--   COMMIT;
+--   SELECT pg_notify('pgrst', 'reload schema');
+-- Down ends
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -755,28 +755,45 @@ describe.skipIf(!ADMIN_URL)(
       parsed.pathname = `/${name}`;
       return parsed.href;
     };
-    const runFile = (targetUrl: string, filePath: string) => {
-      const res = spawnSync(
-        psqlBin,
-        [
-          targetUrl,
-          "-X",
-          "-q",
-          "-v",
-          "ON_ERROR_STOP=1",
-          ...(filePath.endsWith("/20260214090000_foundation_1_schema.sql")
-            ? ["--single-transaction"]
-            : []),
-          "-f",
-          filePath,
-        ],
-        { encoding: "utf8", timeout: 120_000 },
-      );
+    const runBatch = (
+      targetUrl: string,
+      files: string[],
+      singleTransaction = false,
+    ) => {
+      if (files.length === 0) return;
+      const args = [
+        targetUrl,
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        ...(singleTransaction ? ["--single-transaction"] : []),
+      ];
+      for (const filePath of files) {
+        args.push("-f", filePath);
+      }
+      const res = spawnSync(psqlBin, args, {
+        encoding: "utf8",
+        timeout: 180_000,
+      });
       if (res.status !== 0) {
         throw new Error(
-          `psql failed on ${path.basename(filePath)}: ${res.stderr || res.stdout}`,
+          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
         );
       }
+    };
+
+    const runMigrations = (targetUrl: string, files: string[]) => {
+      const foundationIdx = files.findIndex((f) =>
+        f.endsWith("/20260214090000_foundation_1_schema.sql"),
+      );
+      if (foundationIdx < 0) {
+        runBatch(targetUrl, files);
+        return;
+      }
+      runBatch(targetUrl, files.slice(0, foundationIdx));
+      runBatch(targetUrl, [files[foundationIdx]!], true);
+      runBatch(targetUrl, files.slice(foundationIdx + 1));
     };
 
     beforeAll(() => admin.connect());
@@ -805,8 +822,10 @@ describe.skipIf(!ADMIN_URL)(
       const upgUrl = dbUrlFor(upgradeDbName);
       const seedUrl = dbUrlFor(seededDbName);
 
-      runFile(upgUrl, bootstrapFile);
-      for (const f of beforeWp8d) runFile(upgUrl, path.join(migDir, f));
+      runMigrations(upgUrl, [
+        bootstrapFile,
+        ...beforeWp8d.map((f) => path.join(migDir, f)),
+      ]);
 
       const upgClient = new pg.Client({ connectionString: upgUrl });
       await upgClient.connect();
@@ -968,7 +987,10 @@ describe.skipIf(!ADMIN_URL)(
         }
         expect(acceptedBefore).toHaveLength(10);
 
-        for (const f of fromWp8d) runFile(upgUrl, path.join(migDir, f));
+        runMigrations(
+          upgUrl,
+          fromWp8d.map((f) => path.join(migDir, f)),
+        );
 
         const acceptedAfter: string[] = [];
         for (const fundId of preIds) {
@@ -1059,9 +1081,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-        runFile(seedUrl, bootstrapFile);
-        for (const f of allMigrations) runFile(seedUrl, path.join(migDir, f));
-        runFile(seedUrl, SEED_PATH);
+        runMigrations(seedUrl, [
+          bootstrapFile,
+          ...allMigrations.map((f) => path.join(migDir, f)),
+          SEED_PATH,
+        ]);
 
         const seedClient = new pg.Client({ connectionString: seedUrl });
         await seedClient.connect();
@@ -1124,28 +1148,45 @@ describe.skipIf(!ADMIN_URL)(
       parsed.pathname = `/${name}`;
       return parsed.href;
     };
-    const runFile = (targetUrl: string, filePath: string) => {
-      const res = spawnSync(
-        psqlBin,
-        [
-          targetUrl,
-          "-X",
-          "-q",
-          "-v",
-          "ON_ERROR_STOP=1",
-          ...(filePath.endsWith("/20260214090000_foundation_1_schema.sql")
-            ? ["--single-transaction"]
-            : []),
-          "-f",
-          filePath,
-        ],
-        { encoding: "utf8", timeout: 120_000 },
-      );
+    const runBatch = (
+      targetUrl: string,
+      files: string[],
+      singleTransaction = false,
+    ) => {
+      if (files.length === 0) return;
+      const args = [
+        targetUrl,
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        ...(singleTransaction ? ["--single-transaction"] : []),
+      ];
+      for (const filePath of files) {
+        args.push("-f", filePath);
+      }
+      const res = spawnSync(psqlBin, args, {
+        encoding: "utf8",
+        timeout: 180_000,
+      });
       if (res.status !== 0) {
         throw new Error(
-          `psql failed on ${path.basename(filePath)}: ${res.stderr || res.stdout}`,
+          `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
         );
       }
+    };
+
+    const runMigrations = (targetUrl: string, files: string[]) => {
+      const foundationIdx = files.findIndex((f) =>
+        f.endsWith("/20260214090000_foundation_1_schema.sql"),
+      );
+      if (foundationIdx < 0) {
+        runBatch(targetUrl, files);
+        return;
+      }
+      runBatch(targetUrl, files.slice(0, foundationIdx));
+      runBatch(targetUrl, [files[foundationIdx]!], true);
+      runBatch(targetUrl, files.slice(foundationIdx + 1));
     };
 
     beforeAll(() => admin.connect());
@@ -1162,8 +1203,10 @@ describe.skipIf(!ADMIN_URL)(
         .sort();
       await admin.query(`CREATE DATABASE ${downDbName}`);
       const downUrl = dbUrlFor(downDbName);
-      runFile(downUrl, bootstrapFile);
-      for (const f of allMigrations) runFile(downUrl, path.join(MIG_DIR, f));
+      runMigrations(downUrl, [
+        bootstrapFile,
+        ...allMigrations.map((f) => path.join(MIG_DIR, f)),
+      ]);
 
       const downM2 = extractDownSql(M2_PATH);
       const downM1 = extractDownSql(M1_PATH);
@@ -1176,7 +1219,7 @@ describe.skipIf(!ADMIN_URL)(
         const starterId = (
           await client.query(
             `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
-             VALUES (md5($2::text || ':starter_org_fund')::uuid, $1, $2, 'General Fund', 'usd', 'organization', 'hidden', 'unrestricted', true)
+             VALUES (md5($2::text || ':starter_org_fund')::uuid, $1::uuid, $2::uuid, 'General Fund', 'usd', 'organization', 'hidden', 'unrestricted', true)
              RETURNING id`,
             [fx.A.tenant, fx.A.entity],
           )
