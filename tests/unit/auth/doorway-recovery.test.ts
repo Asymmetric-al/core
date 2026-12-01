@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   advance: vi.fn(),
   redeem: vi.fn(),
   clear: vi.fn(),
+  host: "localhost:3000",
+  proto: "http",
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -32,6 +34,8 @@ vi.mock("next/headers", () => ({
       else h.jar.delete(name);
     },
   }),
+  headers: async () =>
+    new Headers({ host: h.host, "x-forwarded-proto": h.proto }),
 }));
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
@@ -201,7 +205,7 @@ const landingCleared = (response: Response) =>
 const authCookies = () =>
   Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
 
-function holdSession(method: string) {
+function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
   const held = {
     access_token: jwt(method),
     token_type: "bearer",
@@ -211,7 +215,7 @@ function holdSession(method: string) {
     user: USER,
   };
   h.jar.set(
-    "sb-doorway-fixture-auth-token",
+    name,
     `base64-${Buffer.from(JSON.stringify(held)).toString("base64url")}`,
   );
 }
@@ -223,6 +227,8 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.jar.clear();
   h.sets.length = 0;
+  h.host = "localhost:3000";
+  h.proto = "http";
   for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
     fn.mockReset();
   h.confirm.mockResolvedValue(true);
@@ -568,6 +574,57 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
       options: { path: "/", maxAge: 0, expires: new Date(0) },
     });
     expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671 N6 PR 1, invariant 2: the doorway's clearer takes the session cookie from the one module", () => {
+  it("over HTTPS, the not-ended path removes the host-only __Host- session cookie and the tab signal with Secure, Path=/ and Max-Age=0, and keeps the doorway's own cookies", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { AuthClient } = await import("@supabase/supabase-js");
+    vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
+      new Error("sign-out failed"),
+    );
+    h.host = "a.example.test";
+    h.proto = "https";
+    provider();
+    holdSession("recovery", "__Host-sb-doorway-fixture-auth-token");
+    h.jar.set("__Host-asym-session", "signal");
+    h.jar.set("asym_doorway_csrf", "c".repeat(43));
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.confirm.mockResolvedValue(false);
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(410);
+    expect(h.sets).toContainEqual({
+      name: "__Host-sb-doorway-fixture-auth-token",
+      value: "",
+      options: {
+        path: "/",
+        sameSite: "lax",
+        httpOnly: true,
+        secure: true,
+        maxAge: 0,
+        expires: new Date(0),
+      },
+    });
+    expect(h.sets).toContainEqual({
+      name: "__Host-asym-session",
+      value: "",
+      options: {
+        path: "/",
+        sameSite: "lax",
+        httpOnly: false,
+        secure: true,
+        maxAge: 0,
+        expires: new Date(0),
+      },
+    });
+    expect(authCookies()).toEqual([]);
+    expect(h.jar.has("__Host-asym-session")).toBe(false);
+    expect(h.jar.get("asym_doorway_csrf")).toBe("c".repeat(43));
   });
 });
 
