@@ -1,0 +1,773 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ALL_SURFACES,
+  HOME_SURFACES,
+  caller,
+  resolveAsAnon,
+  snapshot,
+} from "./site-fixture";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  type Caller,
+  fixtureIds,
+  fixtureSql,
+} from "../issue-2675/harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+function makeChallenge() {
+  const hex = randomBytes(32).toString("hex");
+  const token = `asym-verify=${hex}`;
+  const digest = createHash("sha256").update(token, "utf8").digest("hex");
+  return { token, digestLiteral: `'\\x${digest}'::bytea` };
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "N5 PR 1 domain onboarding claims and proofs",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const id = fixtureIds();
+    for (const key of [
+      "UBADM",
+      "mBAdm",
+      "UOP",
+      "siteA",
+      "siteA2",
+      "siteB",
+      "homeA",
+      "homeB",
+    ]) {
+      id[key] = randomUUID();
+    }
+    const run = caller(db, id);
+    const ADM: Caller = {
+      sub: "UADM",
+      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+    };
+    const DEV: Caller = {
+      sub: "UDEV",
+      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+    };
+    const BADM: Caller = {
+      sub: "UBADM",
+      headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+    };
+    const OP2: Caller = { sub: "UOP", aal: "aal2" };
+    const OP1: Caller = { sub: "UOP", aal: "aal1" };
+
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function runAs(role: string, who: Caller, sql: string, keep = false) {
+      await db.query("savepoint n5_call");
+      try {
+        await db.query(`set local role ${role}`);
+        const claims = who.sub
+          ? JSON.stringify({
+              sub: id[who.sub],
+              role,
+              ...(who.aal ? { aal: who.aal } : {}),
+            })
+          : "";
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true)`,
+          [claims, who.headers ? JSON.stringify(who.headers) : ""],
+        );
+        const result = await db.query(sql);
+        await db.query("reset role");
+        if (keep) await db.query("release savepoint n5_call");
+        else await db.query("rollback to savepoint n5_call");
+        return {
+          rows: result.rows as Record<string, unknown>[],
+          code: null as string | null,
+          message: "",
+        };
+      } catch (error) {
+        await db.query("rollback to savepoint n5_call");
+        const err = error as { code?: string; message?: string };
+        return {
+          rows: [] as Record<string, unknown>[],
+          code: err.code ?? "?",
+          message: err.message ?? String(error),
+        };
+      }
+    }
+
+    async function fixture(test: () => Promise<void>) {
+      await db.query("begin");
+      try {
+        await db.query(fixtureSql(id));
+        await db.query("insert into auth.users(id) values ($1),($2)", [
+          id.UBADM,
+          id.UOP,
+        ]);
+        await db.query(
+          "delete from authz.memberships where user_id in ($1,$2)",
+          [id.UBADM, id.UOP],
+        );
+        await db.query(
+          "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','development',true,true)",
+          [id.mBAdm, id.UBADM, id.TB],
+        );
+        await db.query(
+          "insert into authz.platform_operators(user_id,added_by,reason) values ($1,'n5-1 fixture','n5-1 fixture')",
+          [id.UOP],
+        );
+        await db.query(
+          "insert into public.sites(id,tenant_id,name,is_default) values ($1,$2,'Default A',true),($3,$2,'Second A',false),($4,$5,'Default B',true)",
+          [id.siteA, id.TA, id.siteA2, id.siteB, id.TB],
+        );
+        await db.query(
+          "insert into public.donor_portal_hosts(id,tenant_id) values ($1,$2),($3,$4)",
+          [id.homeA, id.TA, id.homeB, id.TB],
+        );
+        await db.query(
+          "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Brand A'),($2,'Brand B')",
+          [id.TA, id.TB],
+        );
+        await db.query("set constraints all immediate");
+        await test();
+      } finally {
+        await db.query("rollback");
+      }
+    }
+
+    it("keeps TXT attempts tenant-private, supports concurrent cross-tenant attempts, resume, supersede, cancel and expiry", () =>
+      fixture(async () => {
+        const sharedHost = `shared-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const cA = makeChallenge();
+        const cB = makeChallenge();
+
+        const startA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${cA.token}',${cA.digestLiteral}) as result`,
+          true,
+        );
+        expect(startA.code, startA.message).toBeNull();
+        const resA = startA.rows[0]!.result as {
+          resumed: boolean;
+          attempt: Record<string, unknown>;
+        };
+        expect(resA.resumed).toBe(false);
+        expect(resA.attempt.host).toBe(sharedHost);
+        expect(resA.attempt.expected_project).toBe("donor");
+        expect(resA.attempt.challenge_record_name).toBe(
+          `_asym-verify.${sharedHost}`,
+        );
+        expect(resA.attempt.attempt_status).toBe("pending");
+        const createdMs = Date.parse(String(resA.attempt.created_at));
+        const expiresMs = Date.parse(String(resA.attempt.expires_at));
+        expect(expiresMs - createdMs).toBe(7 * 24 * 60 * 60 * 1000);
+
+        const startB = await runAs(
+          "authenticated",
+          BADM,
+          `select public.start_domain_verification('${id.TB}','${sharedHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','${cB.token}',${cB.digestLiteral}) as result`,
+          true,
+        );
+        expect(startB.code, startB.message).toBeNull();
+        const resB = startB.rows[0]!.result as {
+          resumed: boolean;
+          attempt: Record<string, unknown>;
+        };
+        expect(resB.resumed).toBe(false);
+        expect(resB.attempt.id).not.toBe(resA.attempt.id);
+
+        const claimedCount = await db.query(
+          "select count(*)::int as n from public.site_domains where host = $1",
+          [sharedHost],
+        );
+        expect(claimedCount.rows[0]!.n).toBe(0);
+
+        const readA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_tenant_domain_onboarding('${id.TA}') as result`,
+        );
+        expect(readA.code, readA.message).toBeNull();
+        const onboardingA = readA.rows[0]!.result as {
+          attempts: Record<string, unknown>[];
+        };
+        expect(onboardingA.attempts.map((a) => a.id)).toEqual([
+          resA.attempt.id,
+        ]);
+
+        const crossRead = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_tenant_domain_onboarding('${id.TB}') as result`,
+        );
+        expect(crossRead.code).toBe("42501");
+
+        const crossCancel = await runAs(
+          "authenticated",
+          ADM,
+          `select public.cancel_domain_verification('${id.TA}','${resB.attempt.id}') as result`,
+        );
+        expect(crossCancel.code).toBe("P0002");
+
+        const cA2 = makeChallenge();
+        const resumeA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['missionary','staff','donor_account','website']::text[],'production','${cA2.token}',${cA2.digestLiteral}) as result`,
+          true,
+        );
+        expect(resumeA.code, resumeA.message).toBeNull();
+        const resumedA = resumeA.rows[0]!.result as {
+          resumed: boolean;
+          attempt: Record<string, unknown>;
+        };
+        expect(resumedA.resumed).toBe(true);
+        expect(resumedA.attempt.id).toBe(resA.attempt.id);
+        expect(resumedA.attempt.challenge_token).toBe(cA.token);
+
+        const cA3 = makeChallenge();
+        const supersedeA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}',null,array['donor_account','staff','missionary']::text[],'production','${cA3.token}',${cA3.digestLiteral}) as result`,
+          true,
+        );
+        expect(supersedeA.code, supersedeA.message).toBeNull();
+        const supersededRes = supersedeA.rows[0]!.result as {
+          resumed: boolean;
+          attempt: Record<string, unknown>;
+        };
+        expect(supersededRes.resumed).toBe(false);
+        expect(supersededRes.attempt.id).not.toBe(resA.attempt.id);
+
+        const oldAttempt = await db.query(
+          "select attempt_status, challenge_token from public.site_domain_verification_attempts where id = $1",
+          [resA.attempt.id],
+        );
+        expect(oldAttempt.rows[0]).toEqual({
+          attempt_status: "superseded",
+          challenge_token: null,
+        });
+
+        const cancelA = await runAs(
+          "authenticated",
+          ADM,
+          `select public.cancel_domain_verification('${id.TA}','${supersededRes.attempt.id}') as result`,
+          true,
+        );
+        expect(cancelA.code, cancelA.message).toBeNull();
+        expect(
+          (cancelA.rows[0]!.result as Record<string, unknown>).attempt_status,
+        ).toBe("cancelled");
+
+        const claimCancelled = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${supersededRes.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+        );
+        expect(claimCancelled.code).toBe("55000");
+
+        await db.query(
+          "update public.site_domain_verification_attempts set expires_at = created_at + interval '1 second', created_at = now() - interval '8 days' where id = $1",
+          [resB.attempt.id],
+        );
+        const claimExpired = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${resB.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+        );
+        expect(claimExpired.code).toBe("55000");
+      }));
+
+    it("refuses reserved, invalid and owner-listed operations hosts before any write", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.reserved_domain_hosts(host,reason) values ('ops-custom.hope-missions.org','operations host fixture')",
+        );
+        const before = await snapshot(db, [id.TA!]);
+        const refusedHosts = [
+          "asymmetric.al",
+          "sub.asymmetric.al",
+          "foo.vercel.app",
+          "x.supabase.co",
+          "demo.localhost",
+          "a.example",
+          "a.invalid",
+          "a.test",
+          "a.local",
+          "a.internal",
+          "a.arpa",
+          "127.0.0.1",
+          "*.ministry.org",
+          "https://hope-missions.org",
+          "hope-missions.org:443",
+          "UPPER.hope-missions.org",
+          "ops-custom.hope-missions.org",
+          "sub.ops-custom.hope-missions.org",
+        ];
+        for (const badHost of refusedHosts) {
+          const ch = makeChallenge();
+          const human = await runAs(
+            "authenticated",
+            ADM,
+            `select public.start_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+          );
+          expect(human.code, `human ${badHost}: ${human.message}`).toBe(
+            "22023",
+          );
+
+          const op = await runAs(
+            "authenticated",
+            OP2,
+            `select public.start_first_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${ch.token}',${ch.digestLiteral},'initial setup') as result`,
+          );
+          expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
+        }
+        expect(await snapshot(db, [id.TA!])).toEqual(before);
+        const attempts = await db.query(
+          "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
+          [id.TA],
+        );
+        expect(attempts.rows[0]!.n).toBe(0);
+      }));
+
+    it("keeps site_domains and its sequence owner-only, locks worker RPCs to service_role, and takes no host or tenant args on worker wrappers", () =>
+      fixture(async () => {
+        const writePrivs = await db.query(
+          `select role_name, privilege
+           from unnest(array['public','anon','authenticated','service_role','tenant_guard']) role_name
+           cross join unnest(array['INSERT','UPDATE','DELETE','TRUNCATE']) privilege
+          where has_table_privilege(role_name,'public.site_domains',privilege)
+             or (privilege in ('INSERT','UPDATE') and has_any_column_privilege(role_name,'public.site_domains',privilege))`,
+        );
+        expect(writePrivs.rows).toEqual([]);
+
+        const seqPrivs = await db.query(
+          `select role_name, privilege
+           from unnest(array['public','anon','authenticated','service_role','tenant_guard']) role_name
+           cross join unnest(array['USAGE','SELECT','UPDATE']) privilege
+          where has_sequence_privilege(role_name,'public.site_domains_generation_seq',privilege)`,
+        );
+        expect(seqPrivs.rows).toEqual([]);
+
+        for (const role of [
+          "anon",
+          "authenticated",
+          "service_role",
+          "tenant_guard",
+        ]) {
+          const setval = await runAs(
+            role,
+            role === "authenticated" ? ADM : {},
+            "select setval('public.site_domains_generation_seq', 999999)",
+          );
+          expect(setval.code, `${role} setval`).toBe("42501");
+
+          const ins = await runAs(
+            role,
+            role === "authenticated" ? ADM : {},
+            `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at) values ('forged.hope-missions.org','${id.TA}','${id.siteA}',array['website'],'donor',now())`,
+          );
+          expect(ins.code, `${role} insert site_domains`).toBe("42501");
+        }
+
+        for (const role of ["anon", "authenticated"]) {
+          const claimCall = await runAs(
+            role,
+            role === "authenticated" ? ADM : {},
+            `select public.claim_verified_domain('${randomUUID()}', now(), '{}'::jsonb)`,
+          );
+          expect(claimCall.code, `${role} claim_verified_domain`).toBe("42501");
+
+          const proofCall = await runAs(
+            role,
+            role === "authenticated" ? ADM : {},
+            `select public.record_domain_proof(1, 'routing', now(), 'human', '${id.UADM}', '${id.mAdm}', '{}'::jsonb)`,
+          );
+          expect(proofCall.code, `${role} record_domain_proof`).toBe("42501");
+        }
+
+        const wrapperArgs = await db.query(
+          `select p.proname, pg_get_function_identity_arguments(p.oid) as args
+           from pg_proc p
+           join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public'
+            and p.proname in ('claim_verified_domain','record_domain_proof')
+          order by 1`,
+        );
+        expect(wrapperArgs.rows).toEqual([
+          {
+            proname: "claim_verified_domain",
+            args: "p_attempt_id uuid, p_observed_at timestamp with time zone, p_evidence jsonb",
+          },
+          {
+            proname: "record_domain_proof",
+            args: "p_generation bigint, p_proof_step text, p_observed_at timestamp with time zone, p_observed_by_kind text, p_observed_by uuid, p_observed_assignment_id uuid, p_evidence jsonb",
+          },
+        ]);
+        for (const row of wrapperArgs.rows) {
+          expect(String(row.args).toLowerCase()).not.toContain("tenant");
+          expect(String(row.args).toLowerCase()).not.toContain("host");
+        }
+
+        const nonOperator = await runAs(
+          "authenticated",
+          ADM,
+          `select public.read_operator_domain_onboarding('${id.TA}')`,
+        );
+        expect(nonOperator.code).toBe("42501");
+        const aal1Operator = await runAs(
+          "authenticated",
+          OP1,
+          `select public.read_operator_domain_onboarding('${id.TA}')`,
+        );
+        expect(aal1Operator.code).toBe("42501");
+        const nonSitesStaff = await runAs(
+          "authenticated",
+          DEV,
+          `select public.read_tenant_domain_onboarding('${id.TA}')`,
+        );
+        expect(nonSitesStaff.code).toBe("42501");
+      }));
+
+    it("completes the fresh provisioned-tenant journey from empty lookup through proofs 1-6, first home, mail check and activation", () =>
+      fixture(async () => {
+        const slug = `fresh-${id.TA!.slice(0, 8)}`;
+        const provision = await runAs(
+          "authenticated",
+          OP2,
+          `select public.provision_tenant('key-${slug}','Fresh Ministry','${slug}','first-admin@hope-missions.org','development','new org setup') as result`,
+          true,
+        );
+        expect(provision.code, provision.message).toBeNull();
+        const provisioned = provision.rows[0]!.result as { tenant_id: string };
+        const freshTenant = provisioned.tenant_id;
+
+        const defaultSiteRow = await db.query(
+          "select id, primary_domain from public.sites where tenant_id = $1 and is_default",
+          [freshTenant],
+        );
+        const freshSite = defaultSiteRow.rows[0]!.id as string;
+        expect(defaultSiteRow.rows[0]!.primary_domain).toBeNull();
+
+        const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        expect(await resolveAsAnon(db, primaryHost)).toEqual([]);
+
+        const ch1 = makeChallenge();
+        const blankReason = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','${ch1.token}',${ch1.digestLiteral},'   \u200B  ') as result`,
+        );
+        expect(blankReason.code).toBe("22023");
+
+        const opStart = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','${ch1.token}',${ch1.digestLiteral},'First home domain setup') as result`,
+          true,
+        );
+        expect(opStart.code, opStart.message).toBeNull();
+        const attempt1 = (
+          opStart.rows[0]!.result as { attempt: Record<string, unknown> }
+        ).attempt;
+
+        const backdatedClaim = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attempt1.id}', '${attempt1.created_at}'::timestamptz - interval '1 minute', '{}'::jsonb) as result`,
+        );
+        expect(backdatedClaim.code).toBe("23514");
+
+        const claim1 = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attempt1.id}', now(), '{"txt":"matched"}'::jsonb) as result`,
+          true,
+        );
+        expect(claim1.code, claim1.message).toBeNull();
+        const claim1Body = claim1.rows[0]!.result as {
+          claimed: boolean;
+          domain: {
+            host: string;
+            generation: number;
+            state: string;
+            claim_attempt_id: string;
+            control_proved_at: string;
+          };
+        };
+        expect(claim1Body.claimed).toBe(true);
+        expect(claim1Body.domain.state).toBe("claimed");
+        expect(claim1Body.domain.claim_attempt_id).toBe(attempt1.id);
+        const gen1 = claim1Body.domain.generation;
+
+        const replayClaim = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attempt1.id}', now(), '{}'::jsonb) as result`,
+        );
+        expect(replayClaim.code).toBe("55000");
+
+        const skipRouting = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'routing',now(),'operator','${id.UOP}',null,'{}'::jsonb)`,
+        );
+        expect(skipRouting.code).toBe("23514");
+
+        const wrongTenantAttach = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TA}','${primaryHost}','wrong tenant')`,
+        );
+        expect(wrongTenantAttach.code).toBe("P0002");
+
+        const attach1 = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${freshTenant}','${primaryHost}','Attached manually to donor project') as result`,
+          true,
+        );
+        expect(attach1.code, attach1.message).toBeNull();
+        const attachedRow = attach1.rows[0]!.result as {
+          attached_at: string;
+          attached_by: string;
+        };
+        expect(attachedRow.attached_by).toBe(id.UOP);
+
+        const repeatAttach = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${freshTenant}','${primaryHost}','repeat')`,
+        );
+        expect(repeatAttach.code).toBe("55000");
+
+        const backdatedRouting = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'{}'::jsonb)`,
+        );
+        expect(backdatedRouting.code).toBe("23514");
+
+        const skipHttps = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'https',now(),'operator','${id.UOP}',null,'{}'::jsonb)`,
+        );
+        expect(skipHttps.code).toBe("23514");
+
+        const p3 = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz + interval '1 second','operator','${id.UOP}',null,'{"project":"prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL"}'::jsonb) as result`,
+          true,
+        );
+        expect(p3.code, p3.message).toBeNull();
+
+        const p4 = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'https','${attachedRow.attached_at}'::timestamptz + interval '2 seconds','operator','${id.UOP}',null,'{"tls":"valid"}'::jsonb) as result`,
+          true,
+        );
+        expect(p4.code, p4.message).toBeNull();
+
+        const homeBeforeReady = await runAs(
+          "authenticated",
+          OP2,
+          `select public.designate_first_home('${freshTenant}','${primaryHost}','too early')`,
+        );
+        expect(homeBeforeReady.code).toBe("23514");
+
+        const p5 = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'sign_in_ready','${attachedRow.attached_at}'::timestamptz + interval '3 seconds','operator','${id.UOP}',null,'{"probe":"ok"}'::jsonb) as result`,
+          true,
+        );
+        expect(p5.code, p5.message).toBeNull();
+        expect(
+          (p5.rows[0]!.result as { domain: { state: string } }).domain.state,
+        ).toBe("ready");
+
+        const recheckBackdated = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_proof(${gen1},'routing','${attachedRow.attached_at}'::timestamptz,'operator','${id.UOP}',null,'{}'::jsonb)`,
+        );
+        expect(recheckBackdated.code).toBe("23514");
+
+        const firstHome = await runAs(
+          "authenticated",
+          OP2,
+          `select public.designate_first_home('${freshTenant}','${primaryHost}','Initial tenant home') as result`,
+          true,
+        );
+        expect(firstHome.code, firstHome.message).toBeNull();
+        expect(
+          (firstHome.rows[0]!.result as Record<string, unknown>).primary_domain,
+        ).toBe(primaryHost);
+
+        const secondHome = await runAs(
+          "authenticated",
+          OP2,
+          `select public.designate_first_home('${freshTenant}','${primaryHost}','Second attempt')`,
+        );
+        expect(secondHome.code).toBe("55000");
+
+        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+          {
+            tenant_id: freshTenant,
+            site_id: freshSite,
+            generation: String(gen1),
+            surfaces: ALL_SURFACES,
+            state: "ready",
+            is_home: true,
+          },
+        ]);
+
+        const freshAdmin = randomUUID();
+        const freshAdminMembership = randomUUID();
+        id.UFRESH = freshAdmin;
+        await db.query("insert into auth.users(id) values ($1)", [freshAdmin]);
+        await db.query("delete from authz.memberships where user_id = $1", [
+          freshAdmin,
+        ]);
+        await db.query(
+          "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','development',true,true)",
+          [freshAdminMembership, freshAdmin, freshTenant],
+        );
+        const FRESH_ADM: Caller = {
+          sub: "UFRESH",
+          headers: {
+            "x-asym-tenant": freshTenant,
+            "x-asym-assignment": freshAdminMembership,
+          },
+        };
+
+        const activateNoMail = await runAs(
+          "authenticated",
+          FRESH_ADM,
+          `select public.activate_domain('${freshTenant}','${primaryHost}','${attachedRow.attached_at}'::timestamptz + interval '4 seconds','{}'::jsonb)`,
+        );
+        expect(activateNoMail.code).toBe("55000");
+
+        await db.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name)
+         values ($1,true,true,'encrypted-key','noreply@hope-missions.org','Fresh Ministry')`,
+          [freshTenant],
+        );
+
+        const activateOk = await runAs(
+          "authenticated",
+          FRESH_ADM,
+          `select public.activate_domain('${freshTenant}','${primaryHost}','${attachedRow.attached_at}'::timestamptz + interval '4 seconds','{"mail":"ready"}'::jsonb) as result`,
+          true,
+        );
+        expect(activateOk.code, activateOk.message).toBeNull();
+        const activated = activateOk.rows[0]!.result as {
+          domain: { state: string; activation_proved_by: string };
+          bound_site_primary: boolean;
+        };
+        expect(activated.domain.state).toBe("active");
+        expect(activated.domain.activation_proved_by).toBe(freshAdmin);
+        expect(activated.bound_site_primary).toBe(true);
+
+        const boundSite = await db.query(
+          "select primary_domain from public.sites where id = $1",
+          [freshSite],
+        );
+        expect(boundSite.rows[0]!.primary_domain).toBe(primaryHost);
+
+        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+          {
+            tenant_id: freshTenant,
+            site_id: freshSite,
+            state: "active",
+            is_home: true,
+          },
+        ]);
+
+        const ch2 = makeChallenge();
+        const start2 = await runAs(
+          "authenticated",
+          FRESH_ADM,
+          `select public.start_domain_verification('${freshTenant}','${secondaryHost}','${freshSite}',array['website']::text[],'production','${ch2.token}',${ch2.digestLiteral}) as result`,
+          true,
+        );
+        expect(start2.code, start2.message).toBeNull();
+        const attempt2 = (
+          start2.rows[0]!.result as { attempt: Record<string, unknown> }
+        ).attempt;
+        const claim2 = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attempt2.id}', now(), '{}'::jsonb) as result`,
+          true,
+        );
+        const gen2 = (
+          claim2.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+        const att2 = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${freshTenant}','${secondaryHost}','Attach www') as result`,
+          true,
+        );
+        const att2Time = (att2.rows[0]!.result as { attached_at: string })
+          .attached_at;
+        for (const [offset, step] of [
+          [1, "routing"],
+          [2, "https"],
+          [3, "sign_in_ready"],
+        ] as const) {
+          const res = await runAs(
+            "service_role",
+            {},
+            `select public.record_domain_proof(${gen2},'${step}','${att2Time}'::timestamptz + interval '${offset} seconds','human','${freshAdmin}','${freshAdminMembership}','{}'::jsonb)`,
+            true,
+          );
+          expect(res.code, `${step}: ${res.message}`).toBeNull();
+        }
+        const activate2 = await runAs(
+          "authenticated",
+          FRESH_ADM,
+          `select public.activate_domain('${freshTenant}','${secondaryHost}','${att2Time}'::timestamptz + interval '4 seconds','{}'::jsonb) as result`,
+          true,
+        );
+        expect(activate2.code, activate2.message).toBeNull();
+        expect(
+          (activate2.rows[0]!.result as { bound_site_primary: boolean })
+            .bound_site_primary,
+        ).toBe(false);
+        const siteAfterSecond = await db.query(
+          "select primary_domain from public.sites where id = $1",
+          [freshSite],
+        );
+        expect(siteAfterSecond.rows[0]!.primary_domain).toBe(primaryHost);
+
+        const evidenceRows = await db.query(
+          "select proof_step from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at",
+          [freshTenant, primaryHost],
+        );
+        expect(evidenceRows.rows.map((r) => r.proof_step)).toEqual([
+          "control",
+          "attachment",
+          "routing",
+          "https",
+          "sign_in_ready",
+          "activation",
+        ]);
+
+        expect(HOME_SURFACES).toEqual(["donor_account", "staff", "missionary"]);
+      }));
+  },
+);

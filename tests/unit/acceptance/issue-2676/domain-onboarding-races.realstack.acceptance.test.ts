@@ -1,0 +1,803 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+function makeChallenge() {
+  const hex = randomBytes(32).toString("hex");
+  const token = `asym-verify=${hex}`;
+  const digest = createHash("sha256").update(token, "utf8").digest("hex");
+  return { token, digestLiteral: `'\\x${digest}'::bytea` };
+}
+
+async function waitForBlocker(
+  observer: pg.Client,
+  waitingPid: number,
+  blockerPid: number,
+  settled: () => boolean,
+  pending: Promise<unknown>,
+) {
+  const deadline = Date.now() + 10_000;
+  while (!settled() && Date.now() < deadline) {
+    const res = await observer.query<{ blockers: number[] | null }>(
+      "select pg_blocking_pids($1) as blockers",
+      [waitingPid],
+    );
+    const blockers = res.rows[0]?.blockers ?? [];
+    if (blockers.includes(blockerPid)) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 25);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(
+    `expected pid ${waitingPid} to be blocked by pid ${blockerPid}`,
+  );
+}
+
+interface OrgSeed {
+  tenantId: string;
+  userId: string;
+  membershipId: string;
+  siteId: string;
+  homeId: string;
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "N5 PR 1 domain onboarding two-session concurrency races",
+  () => {
+    const s1 = new pg.Client({ connectionString: ADMIN_URL });
+    const s2 = new pg.Client({ connectionString: ADMIN_URL });
+    const observer = new pg.Client({ connectionString: ADMIN_URL });
+
+    let pid1 = 0;
+    let pid2 = 0;
+
+    beforeAll(async () => {
+      await s1.connect();
+      await s2.connect();
+      await observer.connect();
+      pid1 = Number(
+        (await s1.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      );
+      pid2 = Number(
+        (await s2.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      );
+    });
+
+    afterAll(async () => {
+      await s1.end();
+      await s2.end();
+      await observer.end();
+    });
+
+    async function createOrg(label: string): Promise<OrgSeed> {
+      const org: OrgSeed = {
+        tenantId: randomUUID(),
+        userId: randomUUID(),
+        membershipId: randomUUID(),
+        siteId: randomUUID(),
+        homeId: randomUUID(),
+      };
+      await observer.query("begin");
+      try {
+        await observer.query(
+          "insert into public.tenants(id,name,slug,status) values ($1,$2,$3,'active')",
+          [
+            org.tenantId,
+            `Race ${label}`,
+            `race-${label}-${org.tenantId.slice(0, 8)}`,
+          ],
+        );
+        await observer.query("insert into auth.users(id) values ($1)", [
+          org.userId,
+        ]);
+        await observer.query("delete from authz.memberships where user_id=$1", [
+          org.userId,
+        ]);
+        await observer.query(
+          "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','development',true,true)",
+          [org.membershipId, org.userId, org.tenantId],
+        );
+        await observer.query(
+          "insert into public.sites(id,tenant_id,name,is_default) values ($1,$2,$3,true)",
+          [org.siteId, org.tenantId, `Default ${label}`],
+        );
+        await observer.query(
+          "insert into public.donor_portal_hosts(id,tenant_id) values ($1,$2)",
+          [org.homeId, org.tenantId],
+        );
+        await observer.query(
+          "insert into public.donor_account_brands(tenant_id,display_name) values ($1,$2)",
+          [org.tenantId, `Brand ${label}`],
+        );
+        await observer.query("commit");
+      } catch (error) {
+        await observer.query("rollback").catch(() => {});
+        throw error;
+      }
+      return org;
+    }
+
+    async function createOperator(): Promise<string> {
+      const opId = randomUUID();
+      await observer.query("begin");
+      try {
+        await observer.query("insert into auth.users(id) values ($1)", [opId]);
+        await observer.query("delete from authz.memberships where user_id=$1", [
+          opId,
+        ]);
+        await observer.query(
+          "insert into authz.platform_operators(user_id,added_by,reason) values ($1,'race fixture','race fixture')",
+          [opId],
+        );
+        await observer.query("commit");
+      } catch (error) {
+        await observer.query("rollback").catch(() => {});
+        throw error;
+      }
+      return opId;
+    }
+
+    async function cleanup(orgs: OrgSeed[], operators: string[]) {
+      await s1.query("rollback").catch(() => {});
+      await s2.query("rollback").catch(() => {});
+      const tenants = orgs.map((o) => o.tenantId);
+      const users = [...orgs.map((o) => o.userId), ...operators];
+      await observer.query("begin");
+      try {
+        if (tenants.length > 0) {
+          await observer.query(
+            "update public.sites set primary_domain = null where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
+            "update public.donor_portal_hosts set primary_domain = null where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          for (const table of [
+            "public.site_domain_proof_evidence",
+            "public.site_domains",
+            "public.site_domain_verification_attempts",
+          ]) {
+            const exists = await observer.query(
+              "select to_regclass($1) as oid",
+              [table],
+            );
+            if (exists.rows[0]?.oid) {
+              await observer.query(
+                `delete from ${table} where tenant_id = any($1::uuid[])`,
+                [tenants],
+              );
+            }
+          }
+          await observer.query(
+            "delete from public.tenant_email_settings where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
+            "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
+            "delete from public.donor_account_brands where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
+            "delete from public.donor_portal_hosts where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
+            "delete from public.sites where tenant_id = any($1::uuid[])",
+            [tenants],
+          );
+        }
+        if (users.length > 0) {
+          await observer.query(
+            "delete from authz.platform_operators where user_id = any($1::uuid[])",
+            [users],
+          );
+          await observer.query(
+            "delete from authz.memberships where user_id = any($1::uuid[])",
+            [users],
+          );
+          await observer.query(
+            "delete from public.profiles where user_id = any($1::uuid[])",
+            [users],
+          );
+        }
+        if (tenants.length > 0) {
+          await observer.query(
+            "delete from public.tenants where id = any($1::uuid[])",
+            [tenants],
+          );
+        }
+        if (users.length > 0) {
+          await observer.query(
+            "delete from auth.users where id = any($1::uuid[])",
+            [users],
+          );
+        }
+        await observer.query("commit");
+      } catch (error) {
+        await observer.query("rollback").catch(() => {});
+        throw error;
+      }
+    }
+
+    async function setCallerSession(
+      client: pg.Client,
+      role: string,
+      opts: {
+        sub?: string;
+        aal?: string;
+        headers?: Record<string, string>;
+      },
+    ) {
+      await client.query(`set local role ${role}`);
+      const claims = opts.sub
+        ? JSON.stringify({
+            sub: opts.sub,
+            role,
+            ...(opts.aal ? { aal: opts.aal } : {}),
+          })
+        : "";
+      await client.query(
+        `select set_config('request.jwt.claims',$1,true),
+                set_config('request.jwt.claim.sub','',true),
+                set_config('request.headers',$2,true)`,
+        [claims, opts.headers ? JSON.stringify(opts.headers) : ""],
+      );
+    }
+
+    it("serializes two concurrent claims on one host so one wins with generation and audit while the loser receives neutral refusal and writes nothing", async () => {
+      const orgA = await createOrg("a");
+      const orgB = await createOrg("b");
+      const op1 = await createOperator();
+      const op2 = await createOperator();
+      const raceHost = `race-${orgA.tenantId.slice(0, 8)}.hope-missions.org`;
+
+      try {
+        const chA = makeChallenge();
+        const chB = makeChallenge();
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
+        const attemptA = (
+          (
+            await s1.query(
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chA.token}',${chA.digestLiteral},'op1 race') as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s1.query("commit");
+
+        await s2.query("begin");
+        await setCallerSession(s2, "authenticated", { sub: op2, aal: "aal2" });
+        const attemptB = (
+          (
+            await s2.query(
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chB.token}',${chB.digestLiteral},'op2 race') as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s2.query("commit");
+
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        const winRes = (
+          await s1.query(
+            `select public.claim_verified_domain('${attemptA}', now(), '{"winner":"A"}'::jsonb) as result`,
+          )
+        ).rows[0]!.result as {
+          claimed: boolean;
+          domain: {
+            tenant_id: string;
+            generation: number;
+            claim_attempt_id: string;
+          };
+        };
+        expect(winRes.claimed).toBe(true);
+        expect(winRes.domain.tenant_id).toBe(orgA.tenantId);
+        expect(winRes.domain.claim_attempt_id).toBe(attemptA);
+
+        await s2.query("begin");
+        await setCallerSession(s2, "service_role", {});
+        let s2Done = false;
+        let s2Outcome: Record<string, unknown> | undefined;
+        let s2Err: unknown;
+        const s2Pending = s2
+          .query(
+            `select public.claim_verified_domain('${attemptB}', now(), '{"loser":"B"}'::jsonb) as result`,
+          )
+          .then(
+            (r) => {
+              s2Done = true;
+              s2Outcome = r.rows[0]!.result as Record<string, unknown>;
+            },
+            (e: unknown) => {
+              s2Done = true;
+              s2Err = e;
+            },
+          );
+
+        await waitForBlocker(observer, pid2, pid1, () => s2Done, s2Pending);
+        await s1.query("commit");
+        await s2Pending;
+        if (s2Err) throw s2Err;
+        await s2.query("commit");
+
+        expect(s2Outcome).toEqual({
+          claimed: false,
+          code: "DOMAIN_UNAVAILABLE",
+          tenant_id: orgB.tenantId,
+        });
+
+        const stored = await observer.query(
+          "select tenant_id, claim_attempt_id from public.site_domains where host = $1",
+          [raceHost],
+        );
+        expect(stored.rows).toEqual([
+          { tenant_id: orgA.tenantId, claim_attempt_id: attemptA },
+        ]);
+
+        const attemptBAfter = await observer.query(
+          "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
+          [attemptB],
+        );
+        expect(attemptBAfter.rows[0]).toEqual({
+          attempt_status: "pending",
+          consumed_at: null,
+        });
+
+        const auditsB = await observer.query(
+          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and action = 'site_domain_claimed'",
+          [orgB.tenantId],
+        );
+        expect(auditsB.rows[0]!.n).toBe(0);
+      } finally {
+        await cleanup([orgA, orgB], [op1, op2]);
+      }
+    });
+
+    it("refuses a claim with 42501 and leaves the challenge unconsumed when starter loses sites.manage, operator is removed, or tenant is suspended concurrently", async () => {
+      const orgDemote = await createOrg("demote");
+      const orgSuspend = await createOrg("suspend");
+      const orgOp = await createOrg("oprm");
+      const op = await createOperator();
+
+      try {
+        const makeHumanAttempt = async (org: OrgSeed, label: string) => {
+          const ch = makeChallenge();
+          const host = `${label}-${org.tenantId.slice(0, 8)}.hope-missions.org`;
+          await s1.query("begin");
+          await setCallerSession(s1, "authenticated", {
+            sub: org.userId,
+            headers: {
+              "x-asym-tenant": org.tenantId,
+              "x-asym-assignment": org.membershipId,
+            },
+          });
+          const attemptId = (
+            (
+              await s1.query(
+                `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production','${ch.token}',${ch.digestLiteral}) as result`,
+              )
+            ).rows[0]!.result as { attempt: { id: string } }
+          ).attempt.id;
+          await s1.query("commit");
+          return { attemptId, host };
+        };
+
+        const demoteCase = await makeHumanAttempt(orgDemote, "dem");
+        await s2.query("begin");
+        await s2.query(
+          "update authz.memberships set is_tenant_admin = false where id = $1",
+          [orgDemote.membershipId],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        let done1 = false;
+        let err1: { code?: string } | undefined;
+        const pending1 = s1
+          .query(
+            `select public.claim_verified_domain('${demoteCase.attemptId}', now(), '{}'::jsonb)`,
+          )
+          .then(
+            () => {
+              done1 = true;
+            },
+            (e: { code?: string }) => {
+              done1 = true;
+              err1 = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => done1, pending1);
+        await s2.query("commit");
+        await pending1;
+        await s1.query("rollback").catch(() => {});
+        expect(err1?.code).toBe("42501");
+
+        const demoteDomains = await observer.query(
+          "select count(*)::int as n from public.site_domains where host = $1",
+          [demoteCase.host],
+        );
+        expect(demoteDomains.rows[0]!.n).toBe(0);
+        const demoteAttempt = await observer.query(
+          "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
+          [demoteCase.attemptId],
+        );
+        expect(demoteAttempt.rows[0]).toEqual({
+          attempt_status: "pending",
+          consumed_at: null,
+        });
+
+        const suspendCase = await makeHumanAttempt(orgSuspend, "sus");
+        await s2.query("begin");
+        await s2.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [orgSuspend.tenantId],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        let done2 = false;
+        let err2: { code?: string } | undefined;
+        const pending2 = s1
+          .query(
+            `select public.claim_verified_domain('${suspendCase.attemptId}', now(), '{}'::jsonb)`,
+          )
+          .then(
+            () => {
+              done2 = true;
+            },
+            (e: { code?: string }) => {
+              done2 = true;
+              err2 = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => done2, pending2);
+        await s2.query("commit");
+        await pending2;
+        await s1.query("rollback").catch(() => {});
+        expect(err2?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select count(*)::int as n from public.site_domains where host = $1",
+              [suspendCase.host],
+            )
+          ).rows[0]!.n,
+        ).toBe(0);
+        expect(
+          (
+            await observer.query(
+              "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
+              [suspendCase.attemptId],
+            )
+          ).rows[0],
+        ).toEqual({ attempt_status: "pending", consumed_at: null });
+
+        const chOp = makeChallenge();
+        const opHost = `oprm-${orgOp.tenantId.slice(0, 8)}.hope-missions.org`;
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", { sub: op, aal: "aal2" });
+        const opAttemptId = (
+          (
+            await s1.query(
+              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website','donor_account','staff','missionary']::text[],'production','${chOp.token}',${chOp.digestLiteral},'op removal race') as result`,
+            )
+          ).rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+        await s1.query("commit");
+
+        await s2.query("begin");
+        await s2.query(
+          "delete from authz.platform_operators where user_id = $1",
+          [op],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "service_role", {});
+        let done3 = false;
+        let err3: { code?: string } | undefined;
+        const pending3 = s1
+          .query(
+            `select public.claim_verified_domain('${opAttemptId}', now(), '{}'::jsonb)`,
+          )
+          .then(
+            () => {
+              done3 = true;
+            },
+            (e: { code?: string }) => {
+              done3 = true;
+              err3 = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => done3, pending3);
+        await s2.query("commit");
+        await pending3;
+        await s1.query("rollback").catch(() => {});
+        expect(err3?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select count(*)::int as n from public.site_domains where host = $1",
+              [opHost],
+            )
+          ).rows[0]!.n,
+        ).toBe(0);
+        expect(
+          (
+            await observer.query(
+              "select attempt_status, consumed_at from public.site_domain_verification_attempts where id = $1",
+              [opAttemptId],
+            )
+          ).rows[0],
+        ).toEqual({ attempt_status: "pending", consumed_at: null });
+      } finally {
+        await cleanup([orgDemote, orgSuspend, orgOp], [op]);
+      }
+    });
+
+    it("refuses human and operator commands with 42501 under concurrent capability revocation, tenant suspension, or operator removal", async () => {
+      const orgH1 = await createOrg("h1");
+      const orgH2 = await createOrg("h2");
+      const orgH3 = await createOrg("h3");
+      const orgOp1 = await createOrg("op1");
+      const orgOp2 = await createOrg("op2");
+      const op1 = await createOperator();
+      const op2 = await createOperator();
+
+      try {
+        const readyHost1 = `ready1-${orgH1.tenantId.slice(0, 8)}.hope-missions.org`;
+        const readyHost2 = `ready2-${orgH2.tenantId.slice(0, 8)}.hope-missions.org`;
+        const claimedOpHost = `att-${orgOp1.tenantId.slice(0, 8)}.hope-missions.org`;
+        const readyOpHost = `fh-${orgOp2.tenantId.slice(0, 8)}.hope-missions.org`;
+
+        await observer.query("begin");
+        await observer.query(
+          `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
+           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now()),
+                  ($4,$5,$6,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now()),
+                  ($7,$8,$9,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+          [
+            readyHost1,
+            orgH1.tenantId,
+            orgH1.siteId,
+            readyHost2,
+            orgH2.tenantId,
+            orgH2.siteId,
+            readyOpHost,
+            orgOp2.tenantId,
+            orgOp2.siteId,
+          ],
+        );
+        await observer.query(
+          `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at)
+           values ($1,$2,$3,array['website']::text[],'donor',now())`,
+          [claimedOpHost, orgOp1.tenantId, orgOp1.siteId],
+        );
+        await observer.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [orgH1.tenantId],
+        );
+        await observer.query("commit");
+
+        await s2.query("begin");
+        await s2.query(
+          "update authz.memberships set is_tenant_admin = false where id = $1",
+          [orgH1.membershipId],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: orgH1.userId,
+          headers: {
+            "x-asym-tenant": orgH1.tenantId,
+            "x-asym-assignment": orgH1.membershipId,
+          },
+        });
+        let doneAct = false;
+        let errAct: { code?: string } | undefined;
+        const pAct = s1
+          .query(
+            `select public.activate_domain('${orgH1.tenantId}','${readyHost1}',now() + interval '1 minute','{}'::jsonb)`,
+          )
+          .then(
+            () => {
+              doneAct = true;
+            },
+            (e: { code?: string }) => {
+              doneAct = true;
+              errAct = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => doneAct, pAct);
+        await s2.query("commit");
+        await pAct;
+        await s1.query("rollback").catch(() => {});
+        expect(errAct?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select state from public.site_domains where host = $1",
+              [readyHost1],
+            )
+          ).rows[0]!.state,
+        ).toBe("ready");
+
+        await s2.query("begin");
+        await s2.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [orgH2.tenantId],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: orgH2.userId,
+          headers: {
+            "x-asym-tenant": orgH2.tenantId,
+            "x-asym-assignment": orgH2.membershipId,
+          },
+        });
+        let doneHome = false;
+        let errHome: { code?: string } | undefined;
+        const pHome = s1
+          .query(
+            `select public.designate_home('${orgH2.tenantId}','${readyHost2}')`,
+          )
+          .then(
+            () => {
+              doneHome = true;
+            },
+            (e: { code?: string }) => {
+              doneHome = true;
+              errHome = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => doneHome, pHome);
+        await s2.query("commit");
+        await pHome;
+        await s1.query("rollback").catch(() => {});
+        expect(errHome?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
+              [orgH2.tenantId],
+            )
+          ).rows[0]!.primary_domain,
+        ).toBeNull();
+
+        const chH3 = makeChallenge();
+        await s2.query("begin");
+        await s2.query(
+          "update authz.memberships set is_tenant_admin = false where id = $1",
+          [orgH3.membershipId],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", {
+          sub: orgH3.userId,
+          headers: {
+            "x-asym-tenant": orgH3.tenantId,
+            "x-asym-assignment": orgH3.membershipId,
+          },
+        });
+        let doneStart = false;
+        let errStart: { code?: string } | undefined;
+        const pStart = s1
+          .query(
+            `select public.start_domain_verification('${orgH3.tenantId}','new-${orgH3.tenantId.slice(0, 8)}.hope-missions.org','${orgH3.siteId}',array['website']::text[],'production','${chH3.token}',${chH3.digestLiteral})`,
+          )
+          .then(
+            () => {
+              doneStart = true;
+            },
+            (e: { code?: string }) => {
+              doneStart = true;
+              errStart = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => doneStart, pStart);
+        await s2.query("commit");
+        await pStart;
+        await s1.query("rollback").catch(() => {});
+        expect(errStart?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
+              [orgH3.tenantId],
+            )
+          ).rows[0]!.n,
+        ).toBe(0);
+
+        await s2.query("begin");
+        await s2.query(
+          "delete from authz.platform_operators where user_id = $1",
+          [op1],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", { sub: op1, aal: "aal2" });
+        let doneAtt = false;
+        let errAtt: { code?: string } | undefined;
+        const pAtt = s1
+          .query(
+            `select public.record_domain_attachment('${orgOp1.tenantId}','${claimedOpHost}','race attach')`,
+          )
+          .then(
+            () => {
+              doneAtt = true;
+            },
+            (e: { code?: string }) => {
+              doneAtt = true;
+              errAtt = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => doneAtt, pAtt);
+        await s2.query("commit");
+        await pAtt;
+        await s1.query("rollback").catch(() => {});
+        expect(errAtt?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select attached_at from public.site_domains where host = $1",
+              [claimedOpHost],
+            )
+          ).rows[0]!.attached_at,
+        ).toBeNull();
+
+        await s2.query("begin");
+        await s2.query(
+          "delete from authz.platform_operators where user_id = $1",
+          [op2],
+        );
+        await s1.query("begin");
+        await setCallerSession(s1, "authenticated", { sub: op2, aal: "aal2" });
+        let doneFh = false;
+        let errFh: { code?: string } | undefined;
+        const pFh = s1
+          .query(
+            `select public.designate_first_home('${orgOp2.tenantId}','${readyOpHost}','race first home')`,
+          )
+          .then(
+            () => {
+              doneFh = true;
+            },
+            (e: { code?: string }) => {
+              doneFh = true;
+              errFh = e;
+            },
+          );
+        await waitForBlocker(observer, pid1, pid2, () => doneFh, pFh);
+        await s2.query("commit");
+        await pFh;
+        await s1.query("rollback").catch(() => {});
+        expect(errFh?.code).toBe("42501");
+        expect(
+          (
+            await observer.query(
+              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
+              [orgOp2.tenantId],
+            )
+          ).rows[0]!.primary_domain,
+        ).toBeNull();
+      } finally {
+        await cleanup([orgH1, orgH2, orgH3, orgOp1, orgOp2], [op1, op2]);
+      }
+    });
+  },
+);
