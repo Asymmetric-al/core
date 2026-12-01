@@ -686,7 +686,6 @@ PAYLOAD_SECRET="[sensitive]"
       NEXT_PUBLIC_CLOUDINARY_ENABLED: "false",
       STRIPE_SECRET_KEY: "sk_live_fixture",
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_live_fixture",
-      STRIPE_WEBHOOK_SECRET: "whsec_stripe_fixture",
       INNGEST_EVENT_KEY: "evt-key-fixture",
       INNGEST_SIGNING_KEY: "signkey-prod-fixture",
       SENTRY_DSN: "https://key@sentry.example/1",
@@ -797,7 +796,6 @@ PAYLOAD_SECRET="[sensitive]"
         realEntry("NEXT_PUBLIC_CLOUDINARY_ENABLED", "encrypted"),
         realEntry("STRIPE_SECRET_KEY", "sensitive"),
         realEntry("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "encrypted"),
-        realEntry("STRIPE_WEBHOOK_SECRET", "sensitive"),
         realEntry("INNGEST_EVENT_KEY", "sensitive"),
         realEntry("INNGEST_SIGNING_KEY", "sensitive"),
         realEntry("SENTRY_DSN", "encrypted"),
@@ -825,7 +823,6 @@ NEXT_PUBLIC_MAIN_DOMAIN="asymmetric.al"
 NEXT_PUBLIC_CLOUDINARY_ENABLED="false"
 STRIPE_SECRET_KEY="[SENSITIVE]"
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY="pk_test_fixture"
-STRIPE_WEBHOOK_SECRET="[SENSITIVE]"
 INNGEST_EVENT_KEY="[SENSITIVE]"
 INNGEST_SIGNING_KEY="[SENSITIVE]"
 SENTRY_DSN="https://key@sentry.example/1"
@@ -867,7 +864,6 @@ CMS_BASE_URL="https://admin.asymmetric.al"
     expect(readyReport.unreadableEnv).toEqual([
       "SUPABASE_SERVICE_ROLE_KEY",
       "STRIPE_SECRET_KEY",
-      "STRIPE_WEBHOOK_SECRET",
       "INNGEST_EVENT_KEY",
       "INNGEST_SIGNING_KEY",
       "RESEND_API_KEY",
