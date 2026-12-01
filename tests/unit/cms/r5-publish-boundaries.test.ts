@@ -41,6 +41,30 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+function findFulfilBoundaryReferences(
+  entries: ReadonlyArray<{ rel: string; text: string }>,
+): {
+  moduleImporters: string[];
+  dbFunctionCallers: string[];
+} {
+  const moduleImporters: string[] = [];
+  const dbFunctionCallers: string[] = [];
+  for (const { rel, text } of entries) {
+    if (rel === "packages/api/src/cms/publish/fulfil.ts") continue;
+    if (
+      /from\s+["'][^"']*cms\/publish\/fulfil["']/.test(text) ||
+      /\bimport\s*\(\s*["'`][^"'`]*cms\/publish\/fulfil["'`]\s*\)/.test(text) ||
+      /\bfulfilSitePublish\b/.test(text)
+    ) {
+      moduleImporters.push(rel);
+    }
+    if (/\bfulfil_site_publish\b/.test(text)) {
+      dbFunctionCallers.push(rel);
+    }
+  }
+  return { moduleImporters, dbFunctionCallers };
+}
+
 describe("AL-2680 R5d and R5e boundaries", () => {
   it("R5d: MediaNativeEditView follows server-resolved web_studio.publish capability rather than hard-coded role names or bypassing @asym/auth/context", () => {
     const viewSource = readFileSync(
@@ -99,24 +123,47 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     expect(canContainMediaAsset(null)).toBe(false);
   });
 
-  it("R5e: fulfilSitePublish is imported only by apps/admin/src/cms/publish-endpoints.ts and blocked everywhere else by ESLint", () => {
+  it("R5e, A7(c), and B3: fulfilSitePublish and fulfil_site_publish are fenced in application and package code (tests are exempt)", () => {
     const files = [
       ...collectSourceFiles(path.join(repoRoot, "apps")),
       ...collectSourceFiles(path.join(repoRoot, "packages")),
     ];
-    const importers: string[] = [];
-    for (const rel of files) {
-      if (rel === "packages/api/src/cms/publish/fulfil.ts") continue;
-      const text = readFileSync(path.join(repoRoot, rel), "utf8");
-      if (
-        /from\s+["'][^"']*cms\/publish\/fulfil["']/.test(text) ||
-        /import\s*\([^)]*cms\/publish\/fulfil/.test(text) ||
-        /fulfilSitePublish/.test(text)
-      ) {
-        importers.push(rel);
-      }
-    }
-    expect(importers).toEqual(["apps/admin/src/cms/publish-endpoints.ts"]);
+    const scanned = files.map((rel) => ({
+      rel,
+      text: readFileSync(path.join(repoRoot, rel), "utf8"),
+    }));
+    const actual = findFulfilBoundaryReferences(scanned);
+    expect(actual.moduleImporters).toEqual([
+      "apps/admin/src/cms/publish-endpoints.ts",
+    ]);
+    expect(actual.dbFunctionCallers).toEqual([]);
+
+    const planted = findFulfilBoundaryReferences([
+      {
+        rel: "apps/admin/src/cms/rogue-dynamic.ts",
+        text: 'const mod = await import("@asym/api/cms/publish/fulfil");',
+      },
+      {
+        rel: "packages/api/src/cms/rogue-symbol.ts",
+        text: "export const run = () => fulfilSitePublish({} as never);",
+      },
+      {
+        rel: "apps/admin/src/cms/rogue-rpc.ts",
+        text: 'await client.rpc("fulfil_site_publish", {});',
+      },
+      {
+        rel: "packages/api/src/cms/rogue-sql.ts",
+        text: "const sql = `select public.fulfil_site_publish()`;",
+      },
+    ]);
+    expect(planted.moduleImporters).toEqual([
+      "apps/admin/src/cms/rogue-dynamic.ts",
+      "packages/api/src/cms/rogue-symbol.ts",
+    ]);
+    expect(planted.dbFunctionCallers).toEqual([
+      "apps/admin/src/cms/rogue-rpc.ts",
+      "packages/api/src/cms/rogue-sql.ts",
+    ]);
 
     const [, baseRule] = restrictedImports() as [
       string,
@@ -139,6 +186,13 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         ),
     );
     expect(exceptionBlock).toBeDefined();
+
+    const rootEslint = readFileSync(
+      path.join(repoRoot, "eslint.config.mjs"),
+      "utf8",
+    );
+    expect(rootEslint).toContain("apps/admin/src/cms/publish-endpoints.ts");
+    expect(rootEslint).toContain("fulfilPublish");
   });
 
   it("R4: apps/admin/src/cms delegates publish head, release, and default-reach reads to packages/api/src/cms/publish/reads.ts", () => {
