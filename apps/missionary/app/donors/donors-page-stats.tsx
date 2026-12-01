@@ -12,6 +12,7 @@ import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 
 import { formatCurrency } from "./donors-model";
+import styles from "./donors-page-stats.module.css";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 const COMMITTED_UNAVAILABLE =
@@ -53,9 +54,11 @@ function StatCard({
         )}
         <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
           {(loading || reservedDetail !== detail) && (
-            <p aria-hidden="true" className="invisible">
-              {reservedDetail}
-            </p>
+            <span
+              aria-hidden="true"
+              className={styles.reservedDetail}
+              data-reserved-detail={reservedDetail}
+            />
           )}
           {loading ? (
             <Skeleton className="h-5 w-28 max-w-full" />

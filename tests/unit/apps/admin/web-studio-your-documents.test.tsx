@@ -11,17 +11,17 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- The test uses the admin app's React Query instance
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the admin app's React Query instance.
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-// eslint-disable-next-line no-restricted-imports -- Test the Web Studio dashboard's initial render
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the dashboard's initial render.
 import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
-// eslint-disable-next-line no-restricted-imports -- Exercise the app's personal documents widget
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the app's personal documents widget.
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
-// eslint-disable-next-line no-restricted-imports -- Use the widget's fixture type
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the widget's fixture type.
 import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
 
 const fixture = vi.hoisted(() => ({
