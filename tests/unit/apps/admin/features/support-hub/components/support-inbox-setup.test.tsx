@@ -8,12 +8,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Test the inbox with its actual query observers.
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the inbox's React Query context.
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -40,9 +41,22 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   ownApiFetch.mockReset();
   vi.unstubAllGlobals();
 });
+
+function renderInbox() {
+  const client = new QueryClient();
+  onTestFinished(() => client.clear());
+  render(
+    <QueryClientProvider client={client}>
+      <NuqsTestingAdapter>
+        <SupportInbox />
+      </NuqsTestingAdapter>
+    </QueryClientProvider>,
+  );
+}
 
 const access = { agentId: null, canManageAll: true };
 const inboxResponses: Record<string, unknown> = {
@@ -71,14 +85,7 @@ it.each(["agents", "saved-views"])(
       return Response.json(inboxResponses[read]);
     });
 
-    const client = new QueryClient();
-    render(
-      <QueryClientProvider client={client}>
-        <NuqsTestingAdapter>
-          <SupportInbox />
-        </NuqsTestingAdapter>
-      </QueryClientProvider>,
-    );
+    renderInbox();
 
     expect(screen.getByRole("status", { name: "Loading inbox" })).toBeTruthy();
     await waitFor(() => expect(attempts).toBe(2));
@@ -113,6 +120,41 @@ it.each(["agents", "saved-views"])(
     expect(screen.getByRole("combobox", { name: "Status filter" })).toBe(
       statusFilter,
     );
-    client.clear();
   },
 );
+
+it("keeps the inbox mounted when initially paused setup reads start on reconnect", async () => {
+  onlineManager.setOnline(false);
+  const agents = Promise.withResolvers<Response>();
+  ownApiFetch.mockImplementation(async (path) => {
+    const read = path.split("/").at(-1) ?? "";
+    return read === "agents"
+      ? agents.promise
+      : Response.json(inboxResponses[read]);
+  });
+  renderInbox();
+
+  const statusFilter = screen.getByRole("combobox", { name: "Status filter" });
+  expect(ownApiFetch).not.toHaveBeenCalled();
+  act(() => statusFilter.focus());
+
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() =>
+    expect(ownApiFetch).toHaveBeenCalledWith(
+      "/api/admin/support/agents",
+      expect.anything(),
+    ),
+  );
+  expect(await screen.findByRole("combobox", { name: "Status filter" })).toBe(
+    statusFilter,
+  );
+
+  await act(async () => {
+    agents.resolve(Response.json(inboxResponses.agents));
+  });
+  const notice = await screen.findByText("Support agent setup");
+  expect(statusFilter.compareDocumentPosition(notice)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(document.activeElement).toBe(statusFilter);
+});

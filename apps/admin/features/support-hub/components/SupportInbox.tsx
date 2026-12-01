@@ -84,13 +84,15 @@ function SupportInboxSelection() {
     !currentAgentId && agents.isReady && savedViews.isReady;
 
   if (setupNoticePlacement === null) {
-    if (showSetupNotice) {
-      setSetupNoticePlacement("before-stats");
-    } else if (currentAgentId || agents.isError || savedViews.isError) {
-      setSetupNoticePlacement("after-inbox");
-    } else if (agents.isLoading || savedViews.isLoading) {
+    const setupIsLoading =
+      !currentAgentId &&
+      !agents.isError &&
+      !savedViews.isError &&
+      (agents.isLoading || savedViews.isLoading);
+    if (setupIsLoading) {
       return <SupportInboxSkeleton />;
     }
+    setSetupNoticePlacement(showSetupNotice ? "before-stats" : "after-inbox");
   }
 
   return (
