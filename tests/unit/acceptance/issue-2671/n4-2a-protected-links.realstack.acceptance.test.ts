@@ -290,8 +290,8 @@ describe.skipIf(!ADMIN_URL)(
         await redeem(link, g.A, fresh, { existing: planted }),
       ).toMatchObject({ status: "redeemed" });
       const row = await stored(link);
-      expect((row.landing_digest as Buffer).equals(fresh)).toBe(true);
-      expect((row.landing_digest as Buffer).equals(planted)).toBe(false);
+      expect(row.landing_digest?.equals(fresh)).toBe(true);
+      expect(row.landing_digest?.equals(planted)).toBe(false);
 
       const refused = { status: "refused" };
       expect(await seal(link, planted, g.A, [randomBytes(70)])).toEqual(

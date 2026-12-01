@@ -110,6 +110,7 @@ describe("registering on the organization's name, with the switch on (N4 2b, rul
 
 describe("guard: registering with the switch off is unchanged", () => {
   it("still asks for names and a password, and signs up in the browser", () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     render(<RegisterScreen appId="donor" enabled />);
     expect(screen.getByLabelText("First name")).toBeTruthy();
     expect(screen.getByLabelText("Password")).toBeTruthy();

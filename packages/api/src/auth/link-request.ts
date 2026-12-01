@@ -7,6 +7,7 @@ import {
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
 import { after } from "next/server";
+import { z } from "zod";
 
 import { generateProviderToken, type ProviderTokenKind } from "./auth-links";
 import {
@@ -36,6 +37,8 @@ import {
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 const SEND_LEASE_SECONDS = 300;
+
+export const mailedLinkBody = z.object({ email: z.string() });
 
 export function linkOrigin(host: string): string {
   if (host === "localhost" || host.endsWith(".localhost")) {
@@ -179,7 +182,8 @@ export function mailedLinkRoute(link: MailedLink) {
         400,
       );
     }
-    const email = readEmail((body as { email?: unknown } | null)?.email);
+    const parsed = mailedLinkBody.safeParse(body);
+    const email = parsed.success ? readEmail(parsed.data.email) : null;
     if (!email) return noStoreJson(link.answers.invalid, 400);
 
     const name = readNameTenantState(request.headers);

@@ -24,7 +24,7 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   nameHomeGeneration: h.home,
   admitLinkRecipient: h.admit,
-  issueProtectedLink: h.issue,
+  issueInvitationLink: h.issue,
   takeLinkIssuanceLease: h.lease,
   extendLinkIssuanceLease: h.extend,
   releaseLinkIssuanceLease: h.release,
@@ -123,9 +123,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
     expect(issued).toMatchObject({
       nameGeneration: 7,
       surface: "staff",
-      kind: "invitation",
       recipientUserId: USER,
       recipientEmail: "invitee@example.test",
+      invitationSelector: INVITATION.selector,
     });
     const [sender, to, mail, key] = h.send.mock.calls[0]!;
     expect(sender).toEqual(SENDER);

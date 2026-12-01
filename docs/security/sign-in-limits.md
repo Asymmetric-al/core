@@ -65,8 +65,10 @@ recovery. One issuance at a time holds a login's lease
 two minutes), because the provider keeps one recovery token per login: a
 second request while it is held is dropped the same silent way. Just before
 sending, the holder stretches its lease to at most five minutes
-(`public.extend_link_issuance_lease`, N4 2b), so a send that retries still ends
-inside it; a lease lost by then sends nothing. Registration (N4 2b) shares
+(`public.extend_link_issuance_lease`, N4 2b; from N4 2c it reads the clock
+only after it holds the lease's row), so a send that retries still ends
+inside it; a lease lost by then sends nothing. Registration (N4 2b) and the
+change of sign-in e-mail (N4 2c, keyed on the login's current address) share
 these limits and the lease with recovery; a mailed invitation takes the lease
 but not the windows, since staff issue it. With the
 provider's secret key set, the provider's sign-in and link
