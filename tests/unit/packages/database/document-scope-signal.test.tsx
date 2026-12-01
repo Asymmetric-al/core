@@ -13,26 +13,22 @@ vi.mock(
 );
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
+const SIGNAL_A = "session-a-signal-000001";
+const SIGNAL_B = "session-b-signal-000002";
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: `/${TENANT}`,
+  sessionSignal: SIGNAL_A,
 };
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
 const SIGNAL = "asym-session";
 
-async function signalOf(userId: string): Promise<string> {
-  const { sessionSignalOf } =
-    await import("../../../../packages/database/session-cookie");
-  return sessionSignalOf(userId);
-}
-
-async function signalFor(userId: string | null) {
+function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
-  if (userId !== null)
-    document.cookie = `${SIGNAL}=${await signalOf(userId)}; path=/`;
+  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -73,9 +69,9 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-describe("AL-2671 N6 PR 1, invariant 5: the tab signal says who is signed in", () => {
+describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is signed in (D-18, fix round 1, R3: the signal is the session's, and the server hands the page its own)", () => {
   it("a script-visible session cookie of another person beside the signal retires nothing: the signal alone is read", async () => {
-    await signalFor(SCOPE.userId);
+    signalFor(SIGNAL_A);
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
     document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
     await renderPage();
@@ -84,9 +80,9 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says who is signed in", (
   });
 
   it("another tab's sign-in as someone else rewrites the signal, and the tab gives way on return", async () => {
-    await signalFor(SCOPE.userId);
+    signalFor(SIGNAL_A);
     const mod = await renderPage();
-    await signalFor(PERSON_B);
+    signalFor(SIGNAL_B);
     returnToTab();
     expect(mod.getDocumentScope()).toBeNull();
     expect(screen.queryByText("rows of the first organization")).toBeNull();
@@ -94,10 +90,18 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says who is signed in", (
   });
 
   it("another tab's sign-out clears the signal, and the tab gives way on return", async () => {
-    await signalFor(SCOPE.userId);
+    signalFor(SIGNAL_A);
     await renderPage();
-    await signalFor(null);
+    signalFor(null);
     returnToTab();
+    expect(reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-in by another session between the server's render and hydration retires the page: the cookie no longer carries the server's signal", async () => {
+    signalFor(SIGNAL_B);
+    const mod = await renderPage();
+    returnToTab();
+    expect(mod.getDocumentScope()).toBeNull();
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 });

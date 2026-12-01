@@ -41,10 +41,12 @@ import {
   sessionCookieClient,
   sessionCookiePolicy,
   sessionCookiePolicyForRequest,
-  sessionSignalOf,
   type SessionCookieWrite,
 } from "../../../../packages/database/session-cookie";
-import { createClient as createRequestClient } from "../../../../packages/database/supabase/server";
+import {
+  createClient as createRequestClient,
+  readSessionSignal,
+} from "../../../../packages/database/supabase/server";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
@@ -407,7 +409,7 @@ describe("AL-2671 N6 PR 1, invariant 2: every matcher and clearer takes the name
 });
 
 describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
-  it("is written with the session, readable by script, holds no token, no user id and no address, and stays the same across a refresh", async () => {
+  it("is written with the session, readable by script, holds no token, no user id and no address, and stays the same across a refresh (D-18, fix round 1, R3: tied to the session, never computable from the person)", async () => {
     const { client, writes, policy, jar } = serverClientAt(
       "https://admin.ministry.org",
     );
@@ -425,8 +427,8 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
       maxAge: FOUR_HUNDRED_DAYS,
     });
     const value = signal!.value;
-    expect(value).toBe(sessionSignalOf(USER_ID));
-    expect(value).toBe(
+    expect(value).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(value).not.toBe(
       createHash("sha256")
         .update(`asym-session-signal:${USER_ID}`)
         .digest("base64url")
@@ -483,6 +485,42 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
     const quiet = serverClientAt("https://admin.ministry.org");
     await quiet.settle();
     expect(quiet.writes).toEqual([]);
+  });
+});
+
+describe("AL-2671 N6 PR 1 fix round 1, R3: the tab signal is tied to the session, not the person", () => {
+  async function signalOfSignIn(sessionId: string, origin: string) {
+    const { client, writes, policy } = serverClientAt(origin);
+    await client.auth.setSession({
+      access_token: jwt(sessionId),
+      refresh_token: `refresh-${sessionId}`,
+    });
+    return writes.flat().find((c) => c.name === policy.signalName)?.value;
+  }
+
+  it("two sign-ins of one person give two different signals", async () => {
+    const first = await signalOfSignIn("s-1", "https://admin.ministry.org");
+    const second = await signalOfSignIn("s-2", "https://admin.ministry.org");
+    expect(first).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(second).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(first).not.toBe(second);
+  });
+
+  it("the server reads the signal the module writes for the request's own session, so the page can compare like with like", async () => {
+    const client = await createRequestClient(null, { fetch: providerFetch() });
+    await client.auth.setSession({
+      access_token: jwt("s-7"),
+      refresh_token: "refresh-7",
+    });
+    const written = h.sets.find((cookie) =>
+      cookie.name.endsWith("asym-session"),
+    );
+    expect(written?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(await readSessionSignal()).toBe(written?.value);
+  });
+
+  it("the server reads no signal for a request with no session", async () => {
+    expect(await readSessionSignal()).toBeNull();
   });
 });
 
