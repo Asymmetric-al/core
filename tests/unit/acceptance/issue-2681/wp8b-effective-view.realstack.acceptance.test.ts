@@ -957,6 +957,110 @@ describe.skipIf(!ADMIN_URL)(
         expect(byDonor.get(anonDonor)).toBe(0);
         expect(byDonor.get(namedDonor)).toBe(10000);
       }));
+
+    it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant carry frozen fee_cover_amount_cents while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const feeId = await feeFund(db, fx.A);
+        const workerAId = await worker(db, fx.A, "standard");
+        const loginId = randomUUID();
+        const email = uniqueEmail("r7-fee");
+        const donorId = await existingDonor(db, fx.A, {
+          name: "Covered Fee",
+          email,
+        });
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+          [fx.A.entity],
+        );
+
+        const intake = await giftIntake(db, fx.A, {
+          actor: { user: loginId, email, confirmed: true },
+          contact: { email, first: "Covered", last: "Fee" },
+          lines: [
+            { missionary: workerAId, amount: 10000 },
+            { fund: feeId, amount: 300, fee: true },
+          ],
+        });
+        await pay(db, intake);
+        const sg = (await giftOf(db, intake.donationId))!;
+        const approved = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+          [
+            fx.A.tenant,
+            sg.id,
+            await stagedUpdatedAt(sg.id),
+            randomUUID(),
+            "Approve fee-covered gift",
+          ],
+        );
+        expect(approved.ok).toBe(true);
+        const postedGiftId = (approved.rows[0]!.r as Record<string, unknown>)
+          .posted_gift_id as string;
+
+        await role(db, null);
+        const viewCols = (
+          await db.query(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'posted_gift_effective_lines' ORDER BY ordinal_position",
+          )
+        ).rows.map((r) => r.column_name as string);
+        expect(viewCols).toHaveLength(10);
+
+        await role(db, "service_role");
+        const tenantLines = (
+          await db.query(
+            "SELECT effective_amount_cents::text AS effective_amount_cents, fee_cover_amount_cents::text AS fee_cover_amount_cents FROM public.posted_gift_effective_lines_for_tenant($1, $2)",
+            [fx.A.tenant, donorId],
+          )
+        ).rows;
+        const donorLifetime = (
+          await db.query(
+            "SELECT given_cents, gift_count FROM public.donor_portal_login_lifetime($1, $2, $3)",
+            [fx.A.tenant, donorId, loginId],
+          )
+        ).rows;
+        const adminSummary = (
+          await db.query(
+            "SELECT total_received, successful_count FROM public.admin_contributions_summary($1)",
+            [fx.A.tenant],
+          )
+        ).rows;
+        await role(db, null);
+
+        expect(tenantLines).toEqual([
+          { effective_amount_cents: "10000", fee_cover_amount_cents: "300" },
+        ]);
+        expect(donorLifetime).toEqual([
+          { given_cents: "10300", gift_count: "1" },
+        ]);
+        expect(adminSummary).toEqual([
+          { total_received: "10000", successful_count: "1" },
+        ]);
+
+        await db.query(
+          `INSERT INTO public.posted_gift_entries
+             (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
+           VALUES ($1, $2, NULL, $3, 'usd', 'refund_reversal', -10000, 'full-ref-r7')`,
+          [fx.A.tenant, postedGiftId, fx.A.entity],
+        );
+
+        await role(db, "service_role");
+        const afterFullRefundLifetime = (
+          await db.query(
+            "SELECT given_cents, gift_count FROM public.donor_portal_login_lifetime($1, $2, $3)",
+            [fx.A.tenant, donorId, loginId],
+          )
+        ).rows;
+        await role(db, null);
+        expect(afterFullRefundLifetime).toEqual([
+          { given_cents: "0", gift_count: "0" },
+        ]);
+      }));
   },
 );
 

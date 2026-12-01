@@ -910,4 +910,231 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(namedPartner?.last_gift_date).toBe("2026-12-01");
     expect(anonPartner?.last_gift_date).toBeNull();
   });
+
+  it("R7: a gift with a covered fee shows the donor's charged amount before and after posting across history, lifetime and YTD while the missionary's total counts designated lines only", async () => {
+    const giftId = "don-r7-fee";
+    const postedGiftId = "pg-r7-fee";
+    const profileId = "prof-r7";
+    const workerProfileId = "prof-r7-worker";
+    const donationRow: Row = {
+      id: giftId,
+      tenant_id: TENANT,
+      donor_id: DONOR,
+      fund_id: null,
+      missionary_id: null,
+      amount: 10300,
+      refund_amount: 0,
+      currency: "usd",
+      status: "completed",
+      intake_format: "line_based",
+      donation_type: "one_time",
+      payment_method: "card",
+      is_recurring: false,
+      recurring_interval: null,
+      gift_date: "2026-11-20",
+      created_at: "2026-11-20T10:00:00.000Z",
+      updated_at: "2026-11-20T10:00:00.000Z",
+      completed_at: null,
+      processed_at: null,
+      pledge_id: null,
+      refunded_at: null,
+      stripe_payment_intent_id: null,
+      stripe_charge_id: null,
+      fund: null,
+      missionary: null,
+    };
+    const giftLines: Row[] = [
+      {
+        donation_id: giftId,
+        line_number: 1,
+        fund_id: null,
+        fund_name: null,
+        missionary_id: WORKER_1,
+        worker_public_name: "Jordan Hale",
+        is_fee_cover: false,
+        amount: 10000,
+      },
+      {
+        donation_id: giftId,
+        line_number: 2,
+        fund_id: "fund-fee",
+        fund_name: "Fee cover",
+        missionary_id: null,
+        worker_public_name: null,
+        is_fee_cover: true,
+        amount: 300,
+      },
+    ];
+
+    const { client: beforeClient } = createFakeClient(
+      {
+        profiles: [
+          { id: profileId, user_id: "user-r7", display_name: "Ada" },
+          {
+            id: workerProfileId,
+            first_name: "Jordan",
+            last_name: "Hale",
+            email: "jordan@example.test",
+          },
+        ],
+        account_links: [
+          { tenant_id: TENANT, user_id: "user-r7", party_id: "party-r7" },
+        ],
+        donors: [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            party_id: "party-r7",
+            ministry_assignment_id: WORKER_1,
+            name: "Ada",
+            giving_preferences: { defaultAnonymousToRecipient: false },
+            donor_is_restricted_party: false,
+          },
+        ],
+        donations: [donationRow],
+        staged_gifts: [
+          { tenant_id: TENANT, donation_id: giftId, status: "needs_review" },
+        ],
+        funds: [],
+        donor_pledges: [],
+        donor_feed_preferences: [],
+        posts: [],
+      },
+      {
+        actor_gifts_without_donor: () => [],
+        donor_portal_login_lifetime: () => [{ given_cents: 0, gift_count: 0 }],
+        line_based_gift_lines: () => giftLines,
+        posted_gift_effective_lines_for_tenant: () => [],
+        missionary_workspace_record: () => ({
+          id: WORKER_1,
+          phone: null,
+          mission_field: "Field",
+          location: "City",
+          social_links: {},
+          worker_public_profile: null,
+        }),
+        missionary_workspace_tasks: () => [],
+      },
+    );
+
+    const donorBefore = await getDonorPortalSnapshot({
+      supabaseAdmin: beforeClient,
+      profileId,
+      tenantId: TENANT,
+    });
+    expect(donorBefore.donations).toHaveLength(1);
+    expect(donorBefore.donations[0]).toMatchObject({
+      id: giftId,
+      status: "Received",
+      amountCents: 10300,
+      amount: 103,
+    });
+    expect(donorBefore.summary.yearToDateCents).toBe(0);
+    expect(donorBefore.summary.lifetimeGivenCents).toBe(0);
+
+    const postedLineRow: Row = {
+      tenant_id: TENANT,
+      posted_gift_id: postedGiftId,
+      donation_id: giftId,
+      fund_id: null,
+      missionary_id: WORKER_1,
+      legal_entity_id: "entity-1",
+      donor_id: DONOR,
+      is_anonymous: false,
+      gift_date: "2026-11-20",
+      currency: "usd",
+      effective_amount_cents: 10000,
+      fee_cover_amount_cents: 300,
+      recorded_outside_asym: false,
+      posted_at: "2026-11-20T12:00:00.000Z",
+    };
+
+    const { client: afterClient } = createFakeClient(
+      {
+        profiles: [
+          { id: profileId, user_id: "user-r7", display_name: "Ada" },
+          {
+            id: workerProfileId,
+            first_name: "Jordan",
+            last_name: "Hale",
+            email: "jordan@example.test",
+          },
+        ],
+        account_links: [
+          { tenant_id: TENANT, user_id: "user-r7", party_id: "party-r7" },
+        ],
+        donors: [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            party_id: "party-r7",
+            ministry_assignment_id: WORKER_1,
+            name: "Ada",
+            giving_preferences: { defaultAnonymousToRecipient: false },
+            donor_is_restricted_party: false,
+          },
+        ],
+        donations: [donationRow],
+        staged_gifts: [
+          { tenant_id: TENANT, donation_id: giftId, status: "posted" },
+        ],
+        funds: [],
+        donor_pledges: [],
+        donor_feed_preferences: [],
+        posts: [],
+      },
+      {
+        actor_gifts_without_donor: () => [],
+        donor_portal_login_lifetime: () => [
+          { given_cents: 10300, gift_count: 1 },
+        ],
+        line_based_gift_lines: () => giftLines,
+        posted_gift_effective_lines_for_tenant: (args) =>
+          filterPostedLines([postedLineRow], args),
+        missionary_workspace_record: () => ({
+          id: WORKER_1,
+          phone: null,
+          mission_field: "Field",
+          location: "City",
+          social_links: {},
+          worker_public_profile: null,
+        }),
+        missionary_workspace_tasks: () => [],
+      },
+    );
+
+    const donorAfter = await getDonorPortalSnapshot({
+      supabaseAdmin: afterClient,
+      profileId,
+      tenantId: TENANT,
+    });
+    expect(donorAfter.donations).toHaveLength(1);
+    expect(donorAfter.donations[0]).toMatchObject({
+      id: giftId,
+      status: "Paid",
+      amountCents: 10300,
+      amount: 103,
+      refundedAmountCents: 0,
+    });
+    expect(donorAfter.summary.yearToDateCents).toBe(10300);
+    expect(donorAfter.summary.lifetimeGivenCents).toBe(10300);
+
+    const missionaryAfter = await getMissionaryPortalSnapshot({
+      supabaseAdmin: afterClient,
+      profileId: workerProfileId,
+      tenantId: TENANT,
+      assignmentId: "assign-r7",
+    });
+    expect(missionaryAfter.recentGifts).toHaveLength(1);
+    expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10000);
+
+    const metricsAfter = await readMissionaryGiftHistory(afterClient, {
+      tenantId: TENANT,
+      missionaryId: WORKER_1,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      mode: "service",
+    });
+    expect(metricsAfter.map((row) => row.amount)).toEqual([10000]);
+  });
 });
