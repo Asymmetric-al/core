@@ -82,7 +82,10 @@ export function OperatorDomainsPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadTenant(targetTenantId: string) {
+  async function loadTenant(
+    targetTenantId: string,
+    options?: { preserveFeedback?: boolean },
+  ) {
     const trimmed = targetTenantId.trim();
     if (!trimmed) return;
     if (trimmed !== loadedTenantId) {
@@ -94,8 +97,10 @@ export function OperatorDomainsPanel() {
       setHomeReason("");
     }
     setBusy(true);
-    setError(null);
-    setMessage(null);
+    if (!options?.preserveFeedback) {
+      setError(null);
+      setMessage(null);
+    }
     try {
       const response = await ownApiFetch(
         `/api/operator/domains?tenantId=${encodeURIComponent(trimmed)}`,
@@ -153,7 +158,7 @@ export function OperatorDomainsPanel() {
       } else {
         setMessage(successText);
       }
-      await loadTenant(loadedTenantId);
+      await loadTenant(loadedTenantId, { preserveFeedback: true });
     } catch {
       setError("Operator action failed.");
     } finally {
