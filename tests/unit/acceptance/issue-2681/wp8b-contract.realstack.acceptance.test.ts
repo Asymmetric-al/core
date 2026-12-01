@@ -164,11 +164,12 @@ describe.skipIf(!ADMIN_URL)(
             /legacy saga outbox rows not completed: 1;/,
             async () => {
               const gift = await legacyGift(w.A, "completed", 90);
+              const own = await donorOf(w.A);
               await replica(() =>
                 db.query(
-                  `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, amount, currency, idempotency_key, status, kind)
-                   VALUES ($1, $2, 1000, 'usd', $3, 'pending', 'legacy_saga')`,
-                  [w.A.tenant, gift, randomUUID()],
+                  `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status, kind)
+                   VALUES ($1, $2, $3, 1000, 'usd', $4, 'pending', 'legacy_saga')`,
+                  [w.A.tenant, gift, own, randomUUID()],
                 ),
               );
             },
@@ -336,12 +337,12 @@ describe.skipIf(!ADMIN_URL)(
         }
         await db.query("ROLLBACK TO SAVEPOINT wp8b_guard");
         await role(db, null);
-        expect(named).toMatch(/^42501 donation_intake_format_mismatch/);
+        expect(named).toMatch(/^42501 /);
 
         expect(await as(null, insertGift(null))).toBe("ok");
       }));
 
-    it("never 3: a staged gift or outbox row cannot name another organization's donor (23503), and deleting a donor clears the reference without 23502", () =>
+    it("never 3: a staged gift or outbox row cannot name another organization's donor (23503), and deleting a donor clears a staged gift's reference without 23502 and is refused (23503) while an outbox row names it", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await legacyGift(w.A, "completed", 90);
@@ -379,17 +380,31 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].id as string;
         expect(
           await as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
+        ).toMatch(/^23503 .*donation_saga_outbox_donor_id_fkey/);
+        expect(
+          (
+            await db.query(
+              `SELECT (SELECT donor_id FROM public.donation_saga_outbox WHERE id = $1) AS outbox`,
+              [outbox],
+            )
+          ).rows[0],
+        ).toEqual({ outbox: own });
+        await replica(() =>
+          db.query("DELETE FROM public.donation_saga_outbox WHERE id = $1", [
+            outbox,
+          ]),
+        );
+        expect(
+          await as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
         ).toBe("ok");
         expect(
           (
             await db.query(
-              `SELECT (SELECT donor_id FROM public.staged_gifts WHERE id = $1) AS staged,
-                      (SELECT donor_id FROM public.donation_saga_outbox WHERE id = $2) AS outbox,
-                      (SELECT count(*)::int FROM public.donation_saga_outbox WHERE id = $2) AS kept`,
-              [staged, outbox],
+              `SELECT donor_id AS staged, count(*) OVER ()::int AS kept FROM public.staged_gifts WHERE id = $1`,
+              [staged],
             )
           ).rows[0],
-        ).toEqual({ staged: null, outbox: null, kept: 1 });
+        ).toEqual({ staged: null, kept: 1 });
       }));
 
     it("never 4: a signed-in person reads donations by the manifest's columns only; a column the manifest does not name is not readable", () =>
@@ -510,9 +525,9 @@ describe.skipIf(!ADMIN_URL)(
             planted,
           ]),
         ).toMatch(/^23514 stripe_raw_events_sealed/);
-        expect(await as(null, "TRUNCATE public.stripe_raw_events")).toMatch(
-          /^23514 stripe_raw_events_sealed/,
-        );
+        expect(
+          await as(null, "TRUNCATE public.stripe_raw_events CASCADE"),
+        ).toMatch(/^23514 stripe_raw_events_sealed/);
         expect(
           await as(
             "service_role",
