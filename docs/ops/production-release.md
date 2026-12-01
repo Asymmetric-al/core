@@ -37,60 +37,77 @@ plan by avoiding debug loops on the production branch.
 unless the repo is in a release-ready state:
 
 - current branch is `develop` or `production`
+- the remote reads from and pushes to `Asymmetric-al/core` on github.com: the
+  address Git really uses after its own rewriting, by HTTPS, or by SSH only
+  when the SSH client itself says that it connects to github.com
 - working tree is clean
 - no open issue carries the `release-blocker` label (checked at the start,
-  again right before the push, and a third time by the push itself; see
+  again right before the push, and a third time by the push's hook; see
   [Release blockers](#release-blockers))
 - deployment discipline verifier passes
-- GitHub's six required checks are green on the exact commit, read from the
-  own runs of the open pull request into `production`, with no unfinished,
-  failed or cancelled check of those names on the commit
-  (`bun run verify:release-required-checks -- --commit <sha>`; details in
-  [docs/ci.md](../ci.md#production-release-guard))
-- that read is made for exactly one open pull request into `production` whose
-  head is the commit; a second pull request at that commit, or another open
-  pull request from the same branch, refuses
-- the remote pushes to `Asymmetric-al/core` on github.com, and every read of
-  GitHub names that host
+- GitHub's six required checks are green on the exact commit, read early from
+  the own runs of the one open pull request into `production`, with no
+  unfinished, failed or cancelled check of those names from GitHub Actions on
+  the commit (`bun run verify:release-required-checks -- --commit <sha>`;
+  details in [docs/ci.md](../ci.md#production-release-guard))
+- the full local profile passes: the command runs
+  `bun run ci:preflight -- --full` itself, once, with every app compiled
+- the checkout is still at that commit, and clean, when the profile has ended
 - the release commit is already reachable from the fetched `develop` branch,
   is not what `production` already has, and is a fast-forward of it
 - deployment impact is summarized before the push
-- the pre-push hook answers a dry-run probe, which proves that the push will
-  run the full local profile; with no answer the release is refused
-- the push names the commit that was checked, never `HEAD`, and the checkout
-  is still at that commit and clean
+- the push names the commit that was checked, never `HEAD`
 
 The command sets an internal release env var so the pre-push hook can tell a
 checked production release apart from an accidental direct push.
 
-The command runs no local `ci:preflight` of its own (AL-2671). The push it
-makes runs the full profile once, in the pre-push hook, with every app
-compiled. The hook refuses unless the checkout is at the commit being pushed
-and clean, before and after the profile. When the profile has passed, the hook
-reads the required checks and the pull request again, compares that reading
-with the command's first (another pull request, another run or another
-attempt refuses), and reads release blockers a last time before the push
-leaves the machine. Until 2 December 2026 the command ran the same profile
-itself first, so a release ran it twice.
+**Who runs the gate (AL-2671).** The command does, once, before any push, on
+the commit it then pushes: with the repository's hooks, without them and with
+`HUSKY=0`. Until 2 December 2026 the push it made ran the same profile a
+second time in the pre-push hook, so a release ran it twice.
+
+**What the hook skips, and when.** For the command's own push, and for no
+other, the hook skips that second run. It does so only when the push updates
+`production` and nothing else, carries the release marker and reason, and the
+command's proof holds: a file the command writes after its profile has passed,
+in a fresh directory that only the releaser can enter, which names the commit,
+the time and the process that wrote it. The hook accepts it for exactly the
+commit being pushed, within fifteen minutes, while that process is still
+running, and removes it when it does, so a stale or a copied proof fits no
+other commit and no second push. Then the hook reads the required checks
+again, compares them with the command's first reading, and reads the release
+blockers. In every other case the hook behaves exactly as it did before: an
+ordinary push, a direct push to `production` and the emergency push are
+unchanged.
+
+What this proof is and is not: it tells the hook that the command already ran
+the full profile on this commit; a person who forges it skips only the hook's
+duplicate run, as `--no-verify` would, and GitHub's own protection of
+`production` still requires the six checks.
+
+**What the read of the required checks is.** GitHub's protection evaluates the
+six required checks itself at the moment of the push. The command's read
+exists to refuse early and clearly, and it refuses whenever it cannot be sure
+which runs are the pull request's own.
 
 Run the command on a local branch named `develop` (or `production`) that sits
-exactly at the commit to release; it refuses any other branch name. The
-checkout needs the repository's hooks (`bun install` installs them; leave
-`HUSKY` unset): without them the command refuses, because the push would run
-no local profile.
+exactly at the commit to release; it refuses any other branch name. Open
+exactly one pull request into `production` from the release branch.
 
 What stays open after the hook's last read: a `release-blocker` label applied,
 a required check re-run or the pull request closed in the seconds between that
 read and GitHub receiving the push is not seen locally. GitHub still enforces
 the six required checks at the push. It does not enforce the label: a label
-applied that late does not stop that release.
+applied that late does not stop that release. Without the repository's hooks
+there is no read at the push; the command's own reads are then the last ones.
 
 ## Guardrails
 
 - Direct `git push origin production` is blocked by `.husky/pre-push`.
 - Non-production pushes run the fast preflight profile
-  (`bun run ci:preflight -- --fast`); a production push from the release
-  command runs the full profile with every app compiled.
+  (`bun run ci:preflight -- --fast`). The release command runs the full
+  profile with every app compiled, and so does the hook for any other
+  authorized push to `production`.
 - Emergency production pushes require a visible reason:
 
   ```bash
@@ -108,11 +125,15 @@ requests and closed issues carrying the label are ignored.
 
 `bun run release:production` checks for blockers right after the branch and
 clean-worktree checks (before the other gates) and again right before the
-push. The push's own full profile takes about twenty minutes, so the pre-push
-hook reads the label a third time when that profile has passed: a label
-applied while it ran still stops the release. A label applied after that
-third read does not. An issue row that lacks its state or its pull-request
-field is refused like an API error, never read as "not open". When
+push. Its full profile takes about twenty minutes and runs between those two
+reads, so a label applied while it ran still stops the release. For the
+command's own push the pre-push hook reads the label a third time, last of
+all; a label applied after that read does not stop that release. A label
+answer that is not the label, an issue row that lacks its state or its
+pull-request field, a state other than open or closed and a pull-request
+field that is not an object are refused like an API error, never read as "not
+open". An empty list is read as "none open": the two commands issue 2277
+accepted print nothing for none, and its acceptance tests pin that. When
 blockers exist it prints each issue's number, title and URL and exits non-zero
 without pushing. The logic lives in `scripts/release/release-blockers.mjs`.
 
@@ -123,8 +144,8 @@ error, a timeout, unparseable output, or a missing `release-blocker` label.
 - **Auth:** the check uses your existing `gh` CLI login. Run `gh auth status`
   before releasing. The repo holds no token and the script never reads one.
 - **Dry runs:** `--dry-run` is gated the same way and refuses while a blocker is
-  open. It reads the required checks too; it runs no full profile, which
-  belongs to the push.
+  open. It reads the required checks and runs the full profile too, and it
+  makes no push of any kind.
 - **No override:** there is no override flag or variable. The only way past a
   blocker is to close the issue or remove the label, both visible in the issue
   timeline.

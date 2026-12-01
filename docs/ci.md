@@ -100,9 +100,8 @@ below and prints `==> PASS ci:preflight` only when every stage passed (the
 factory reads that line). Its build stage is conditional under the same
 development policy as `.github/workflows/ci.yml`; app-specific build inputs
 select `build:<app>`. Use `bun run ci:preflight -- --full` for a complete
-QA/release checkpoint. A push to `production` always selects full mode, in the
-pre-push hook. The release command does not run the profile itself: before it
-pushes it proves that the hook will (see "Production release guard"):
+QA/release checkpoint. The release command and any authorized
+production-targeting push always select full mode:
 
 1. `verify:node-version` (Node 24 at or above `.node-version`; other majors fail)
 2. `format:check`
@@ -216,75 +215,136 @@ bun run release:production
 ```
 
 The release command checks deployment discipline, reads GitHub's required
-checks on the exact commit and checks that `HEAD` is already reachable from
-fetched `develop`, then summarizes deployment impact before pushing to
-`origin/production`. It runs no local preflight of its own (AL-2671): the push
-runs the full profile once, in the pre-push hook, which then reads the required
-checks, the pull request and the release blockers a last time before the push
-leaves the machine.
+checks on the exact commit, runs the full local CI preflight and checks that
+`HEAD` is already reachable from fetched `develop`, then summarizes deployment
+impact before pushing to `origin/production`.
 
-Four things make that one run certain and tie it to the commit:
+**Who runs the gate (AL-2671).** The command runs
+`bun run ci:preflight -- --full` itself, once, before any push, on the commit
+it then pushes. It does so with the repository's hooks, without them and with
+`HUSKY=0`: a release never depends on a hook to run its gate. When the profile
+has ended the command refuses if the checkout left that commit or is no longer
+clean, because the profile then tested other files. The push names the commit,
+never `HEAD`, and the command refuses a commit `production` already has and a
+push that would not be a fast-forward.
 
-- **The hook is proven to run.** Before it pushes, the command asks Git for a
-  dry-run push of the same commit to the same remote with a probe set. The
-  hook answers the probe and refuses that push. No answer (no hook installed,
-  `core.hooksPath` elsewhere, `HUSKY=0`) refuses the release: a release never
-  runs zero local profiles. `--dry-run` runs the same proof.
-- **The commit that was checked is the commit that is pushed.** The push names
-  the commit, never `HEAD`. The hook's guard refuses a release push of any
-  other commit, and the hook requires the checkout to be at that commit and
-  clean before and after its profile, so the profile tests the files the push
-  sends. The command refuses a commit `production` already has and a push that
-  would not be a fast-forward.
-- **The remote is Core on github.com.** The command refuses a remote whose
-  push address is not `Asymmetric-al/core` on github.com (it does not print
-  the address), and every `gh` call of the release path names the host
-  github.com, whatever host the environment names.
-- **The hook's last read is the whole verdict.** When its profile has passed,
-  the hook runs the same read again and compares it with the command's first
-  reading: another pull request, another run or another attempt refuses. Then
-  it reads the release blockers.
+**What the hook skips, and when.** Until 2 December 2026 the push the command
+made ran the same profile a second time in the pre-push hook. The hook now
+skips that second run for the command's own push and for no other. It skips
+only when all of this holds:
 
-The read (`bun run verify:release-required-checks -- --commit <sha>`,
-`scripts/release/required-checks.mjs`) is made for ONE pull request: exactly
-one open pull request into `production` whose head is that commit, from a
-branch of Core that has no other open pull request. None, two, or a second
-pull request from the same branch refuses and names them.
+- the push updates `refs/heads/production` and nothing else, and deletes
+  nothing;
+- it carries the release marker and the reason that the guard already
+  requires;
+- the command's proof holds. After its profile has passed, the command writes
+  a file into a fresh directory that only the releaser can enter and names it
+  in the environment of its own push (`ASYM_RELEASE_PRODUCTION_PROOF`). The
+  file says which commit the full profile passed on, when, and which process
+  wrote it. The hook accepts it only as a plain file of the releaser's that
+  nobody else can read, for exactly the commit being pushed, within fifteen
+  minutes of the profile's end, and while the process that wrote it is still
+  running.
+
+The hook removes the proof when it accepts it, and the command removes the
+directory when it exits. A stale or a copied proof is therefore stopped by
+four limits: it fits one commit, one push, one running command and a quarter
+of an hour. In every other case the hook is the hook of `develop`: it runs the
+profile it would have run, prints what it would have printed and reads
+nothing. `scripts/git/pre-push-guard.mjs` is unchanged, and
+`scripts/git/pre-push.mjs` differs from `develop`'s by added lines only.
+
+The proof is neither a secret nor a signature. A person who writes one by hand
+skips only the hook's duplicate run, as `git push --no-verify` would, and
+GitHub's protection of `production` still requires the six checks.
+
+**The hook's last reads.** When it has skipped its profile, the hook reads the
+required checks again and compares the reading with the command's first:
+another pull request, another run or another attempt refuses. Then it reads
+the release blockers. An ordinary push, a direct push to `production` and the
+emergency push read nothing, as before, whatever release variable is left in
+the environment.
+
+**Where the push goes.** The command refuses unless the address Git will
+really use for the remote, to push and to fetch, is `Asymmetric-al/core` on
+github.com. It asks Git, so `insteadOf` and `pushInsteadOf` rewriting is
+already applied, and a remote with more than one address is refused. An HTTPS
+address is checked by its host, its port (none, or 443) and its path. An SSH
+address passes only when the SSH client itself (`ssh -G`) says that it
+connects to github.com, with no proxy command and no jump host, and Git is not
+told to use another SSH program (`GIT_SSH_COMMAND`, `GIT_SSH`,
+`core.sshCommand`); otherwise the command refuses and names the HTTPS address
+to use. It never prints the address, and it makes no dry-run push. Every `gh`
+call of the release path names the host github.com, whatever host the
+environment names.
+
+**What the read of the required checks is.** GitHub's protection of
+`production` evaluates the six required checks itself at the moment of the
+push: that is the last line. The read
+(`bun run verify:release-required-checks -- --commit <sha>`,
+`scripts/release/required-checks.mjs`) exists to refuse early and clearly,
+before twenty minutes of local profile and before a push GitHub would refuse.
+Where it cannot be sure, it refuses and says what it saw.
+
+It is made for ONE pull request: exactly one open pull request into
+`production` whose head is that commit. None or two refuse and are named. The
+pull request is read once, and two later answers are checked against that
+reading: the branch's own list of pull requests, and a last read of the pull
+request itself. Closed, retargeted, moved or missing refuses.
 
 It takes the six checks `production` requires from that pull request's own
 runs: `ci-gate` from `ci.yml`, `e2e-gate`, `e2e-smoke-gate`, `migrate` and
 `smoke` from `ci-integration.yml` (event `pull_request`), and
 `release-source-gate` from `release-source.yml` (event `pull_request_target`).
-A run counts as the pull request's only when its workflow file, its event, its
-head commit, its head repository and its head branch are the pull request's,
-it was created after the pull request was opened, and every pull request
-GitHub lists on the run is this one, into `production`. The latest such run of
-each workflow is the verdict, in its latest attempt. GitHub does not record
-which pull request started a run, so a pull request from the same branch that
-was opened later and closed before the read cannot be told apart: its runs
-then count, and a skipped or failed required job in them refuses.
+GitHub does not record which pull request started a run, so a run is bound by
+what GitHub does show: its workflow file, its event, its head commit, its head
+repository and its head branch are the pull request's; it started at or after
+the second the pull request was opened, with no grace period; and where GitHub
+lists pull requests on the run, this one into `production` is among them. The
+newest such run of each workflow decides. The branch's other pull requests
+make two exceptions:
+
+- a pull request INTO `production` from the same branch that could have
+  started the run (it was open then, or closed less than five minutes
+  before): the run may be a predecessor's, so the read refuses and names
+  both. Closing and reopening the release pull request later starts runs that
+  are its own;
+- a pull request into ANOTHER base that could have started the run: the run
+  is set aside only if it skips a required job, as a run for `develop` skips
+  `e2e-gate`, and the next older run decides. A sibling pull request into
+  another base does not refuse a healthy release, and its skipped `e2e-gate`
+  is never taken for the real one.
+
+After the jobs of a run have been read, the run is read again; an attempt
+other than the one in the list of runs refuses, because a re-run started
+between two answers. The attempt is part of the reading the hook compares.
 
 The verdict is the six required jobs' own results. Only `success` passes: a
 missing, duplicate, queued, running, cancelled, skipped or neutral required
-job refuses, so the skipped `e2e-gate` of a push run on `develop` is never
-taken for the real one, and the refusal names the job. A job outside the six
+job refuses, and the refusal names the job. A job outside the six
 (`shadscan-report`, for one), failed or still running, neither refuses nor
 allows.
 
-Beside those jobs it scans every check of a required name on the commit, as
-branch protection does: each name needs at least one check from GitHub
-Actions, and every check of that name must be completed with `success`,
-`skipped` or `neutral`. Anything else, and any status or conclusion the script
-does not know, refuses. GitHub lists at most the newest 1,000 runs for a
-commit; a required run beyond them reads as missing, and the command refuses.
+Beside those jobs it scans the checks of a required name that GitHub Actions
+reported on the commit; branch protection selects that app. Each name needs at
+least one, and each must be completed with `success`, `skipped` or `neutral`.
+Anything else, and any status or conclusion the script does not know, refuses.
+A check of the same name from another app decides nothing. GitHub lists at
+most the newest 1,000 runs for a commit; a required run beyond them reads as
+missing, and the command refuses.
 
 It fails closed when it cannot read GitHub, and it uses the releaser's own
-`gh` login: the repository holds no token and the script reads none.
+`gh` login: the repository holds no token and the script reads none. On its
+command line an option given without a value, and an argument it does not
+know, refuse.
 
 What stays open: a blocker labelled, a required check re-run or the pull
 request closed after the hook's last read and before GitHub receives the push
 is not seen locally. GitHub still enforces the six required checks at the
-push; it does not enforce the label. The push starts the Release
+push; it does not enforce the label. Without the repository's hooks there is
+no last read at the push: the command's own reads are then the last local
+ones, seconds before the push for the label and before the profile for the
+checks. The push starts the Release
 workflow, which is the only thing that deploys production; Vercel's Git
 integration deploys no branch (`apps/*/vercel.json`).
 Emergency bypasses require an explicit reason:
@@ -826,7 +886,7 @@ Vercel's Git integration deploys no branch in any of the three app configs; prod
 
 The existing same-repository, non-draft, `qa:smoke` gate is retained. The preview helper pins Vercel CLI, checks the selected Core app/team, pulls preview settings from the monorepo root, builds locally, and uploads prebuilt output. It removes local `.vercel` state before each app and in a finalizer, and suppresses raw CLI output that could contain environment values. Build output and downloaded environment files must never become diagnostic artifacts.
 
-Production branch protections and source ancestry checks are unchanged. A push to `production` always runs `ci:preflight -- --full` in the pre-push hook, including when its source is `develop`. Since AL-2671 `release:production` does not run that profile a second time itself; it reads the required checks on the commit instead (see "Production release guard" above).
+Production branch protections and source ancestry checks are unchanged. `release:production` always uses `ci:preflight -- --full`, including when its source is `develop`. Since AL-2671 its own push does not run that profile a second time in the pre-push hook, which still runs it for any other authorized push to `production` (see "Production release guard" above).
 
 ## Self-hosted runner security
 

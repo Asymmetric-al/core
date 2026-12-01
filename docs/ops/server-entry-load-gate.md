@@ -7,8 +7,7 @@ The gate loads the server's entries the way hosting loads them, on a Node that
 refuses it too.
 
 It runs in `bun run test:unit` (`tests/unit/scripts/server-entries-load.test.ts`),
-so in `ci:preflight` and, through the full profile that a push to `production`
-runs, in every release as well. By hand:
+so in `ci:preflight` and `release:production` as well. By hand:
 
 ```bash
 bun scripts/verify/server-entries-load.mjs
