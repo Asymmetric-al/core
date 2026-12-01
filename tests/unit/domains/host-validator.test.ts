@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { EXPECTED_PROJECTS } from "../../../scripts/verify/vercel-build-controls.mjs";
 import {
   EXPECTED_PROJECT_IDS,
+  PUBLIC_SUFFIX_ONLY_HOSTS,
   RESERVED_DOMAIN_SUFFIXES,
   expectedPointingRecords,
   isBlankDomainReason,
@@ -16,22 +17,32 @@ import {
 } from "../../../packages/api/src/domains/host-validator";
 import { parseOperationsNames } from "../../../packages/env/src/operations-names";
 
-function extractSeededReservedHostsFromMigration(): string[] {
+function extractSeededReservedHostsFromMigration(): {
+  suffixes: string[];
+  publicSuffixOnly: string[];
+} {
   const migrationPath = path.resolve(
     process.cwd(),
     "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
   );
   const sql = readFileSync(migrationPath, "utf8");
   const blockMatch =
-    /INSERT INTO private\.reserved_domain_hosts\s*\(\s*host\s*,\s*reason\s*\)\s*VALUES([\s\S]*?);/i.exec(
+    /INSERT INTO private\.reserved_domain_hosts\s*\(\s*host\s*,\s*reason\s*,\s*block_descendants\s*,\s*seeded\s*\)\s*VALUES([\s\S]*?);/i.exec(
       sql,
     );
-  if (!blockMatch) return [];
-  const hosts: string[] = [];
-  for (const match of blockMatch[1]!.matchAll(/\(\s*'([^']+)'\s*,/g)) {
-    hosts.push(match[1]!);
+  if (!blockMatch) return { suffixes: [], publicSuffixOnly: [] };
+  const suffixes: string[] = [];
+  const publicSuffixOnly: string[] = [];
+  for (const match of blockMatch[1]!.matchAll(
+    /\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*(true|false)\s*,\s*true\s*\)/gi,
+  )) {
+    if (match[2]!.toLowerCase() === "true") {
+      suffixes.push(match[1]!);
+    } else {
+      publicSuffixOnly.push(match[1]!);
+    }
   }
-  return hosts;
+  return { suffixes, publicSuffixOnly };
 }
 
 function missingMigrationReservedSuffixes(
@@ -191,7 +202,8 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     expect(isReservedDomainHost("asymmetrical.org")).toBe(true);
     expect(isReservedDomainHost("ops.asymmetrical.org")).toBe(true);
 
-    const migrationHosts = extractSeededReservedHostsFromMigration();
+    const { suffixes: migrationHosts, publicSuffixOnly } =
+      extractSeededReservedHostsFromMigration();
     expect(migrationHosts.length).toBeGreaterThan(0);
     expect(
       missingMigrationReservedSuffixes(
@@ -201,6 +213,9 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     ).toEqual([]);
     expect([...migrationHosts].sort()).toEqual(
       [...RESERVED_DOMAIN_SUFFIXES].sort(),
+    );
+    expect([...publicSuffixOnly].sort()).toEqual(
+      [...PUBLIC_SUFFIX_ONLY_HOSTS].sort(),
     );
 
     expect(

@@ -159,6 +159,33 @@ SET search_path = ''
 AS $$
 DECLARE
   v_host text;
+  v_label text;
+  v_puny text;
+  v_len integer;
+  v_pos integer;
+  v_delim integer;
+  v_out integer[];
+  v_n bigint;
+  v_i bigint;
+  v_oldi bigint;
+  v_w bigint;
+  v_k bigint;
+  v_t bigint;
+  v_bias bigint;
+  v_in integer;
+  v_ch integer;
+  v_digit bigint;
+  v_out_len integer;
+  v_non_ascii integer;
+  v_adapt_delta bigint;
+  v_adapt_k bigint;
+  v_reencoded text;
+  v_b integer;
+  v_h integer;
+  v_total integer;
+  v_m bigint;
+  v_delta bigint;
+  v_q bigint;
 BEGIN
   IF p_raw IS NULL OR p_raw = '' THEN
     RAISE EXCEPTION 'domain: a canonical host is required' USING ERRCODE = '22023';
@@ -173,6 +200,192 @@ BEGIN
      OR v_host COLLATE "C" !~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$' THEN
     RAISE EXCEPTION 'domain: host must be a canonical lower-case ASCII DNS name' USING ERRCODE = '22023';
   END IF;
+
+  FOREACH v_label IN ARRAY pg_catalog.string_to_array(v_host, '.') LOOP
+    IF pg_catalog.left(v_label, 4) = 'xn--' THEN
+      v_puny := pg_catalog.substr(v_label, 5);
+      v_len := pg_catalog.length(v_puny);
+      IF v_len < 1 THEN
+        RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+      END IF;
+      v_delim := 0;
+      FOR v_pos IN 1..v_len LOOP
+        IF pg_catalog.substr(v_puny, v_pos, 1) = '-' THEN
+          v_delim := v_pos;
+        END IF;
+      END LOOP;
+      IF v_delim = 1 OR v_delim = v_len THEN
+        RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+      END IF;
+
+      v_out := ARRAY[]::integer[];
+      IF v_delim > 1 THEN
+        FOR v_pos IN 1..(v_delim - 1) LOOP
+          v_ch := pg_catalog.ascii(pg_catalog.substr(v_puny, v_pos, 1));
+          IF v_ch >= 128 THEN
+            RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+          END IF;
+          v_out := v_out || v_ch;
+        END LOOP;
+      END IF;
+
+      v_n := 128;
+      v_i := 0;
+      v_bias := 72;
+      v_in := v_delim + 1;
+      v_non_ascii := 0;
+
+      WHILE v_in <= v_len LOOP
+        v_oldi := v_i;
+        v_w := 1;
+        v_k := 36;
+        LOOP
+          IF v_in > v_len THEN
+            RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+          END IF;
+          v_ch := pg_catalog.ascii(pg_catalog.substr(v_puny, v_in, 1));
+          v_in := v_in + 1;
+          IF v_ch BETWEEN 97 AND 122 THEN
+            v_digit := v_ch - 97;
+          ELSIF v_ch BETWEEN 48 AND 57 THEN
+            v_digit := v_ch - 48 + 26;
+          ELSE
+            RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+          END IF;
+          IF v_digit > (2147483647 - v_i) / v_w THEN
+            RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+          END IF;
+          v_i := v_i + v_digit * v_w;
+          v_t := CASE
+            WHEN v_k <= v_bias THEN 1
+            WHEN v_k >= v_bias + 26 THEN 26
+            ELSE v_k - v_bias
+          END;
+          EXIT WHEN v_digit < v_t;
+          IF v_w > 2147483647 / (36 - v_t) THEN
+            RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+          END IF;
+          v_w := v_w * (36 - v_t);
+          v_k := v_k + 36;
+        END LOOP;
+
+        v_out_len := COALESCE(pg_catalog.array_length(v_out, 1), 0) + 1;
+        v_adapt_delta := CASE WHEN v_oldi = 0 THEN (v_i - v_oldi) / 700 ELSE (v_i - v_oldi) / 2 END;
+        v_adapt_delta := v_adapt_delta + v_adapt_delta / v_out_len;
+        v_adapt_k := 0;
+        WHILE v_adapt_delta > 455 LOOP
+          v_adapt_delta := v_adapt_delta / 35;
+          v_adapt_k := v_adapt_k + 36;
+        END LOOP;
+        v_bias := v_adapt_k + (36 * v_adapt_delta) / (v_adapt_delta + 38);
+
+        IF v_i / v_out_len > 1114111 - v_n THEN
+          RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+        END IF;
+        v_n := v_n + (v_i / v_out_len);
+        v_i := v_i % v_out_len;
+
+        IF v_n < 128
+           OR (v_n BETWEEN 128 AND 159)
+           OR v_n = 160
+           OR v_n = 173
+           OR (v_n BETWEEN 55296 AND 57343)
+           OR (v_n BETWEEN 64976 AND 65007)
+           OR (v_n % 65536 IN (65534, 65535))
+           OR v_n > 1114111 THEN
+          RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+        END IF;
+
+        IF v_i = 0 THEN
+          v_out := ARRAY[v_n::integer] || v_out;
+        ELSIF v_i = v_out_len - 1 THEN
+          v_out := v_out || v_n::integer;
+        ELSE
+          v_out := v_out[1:v_i::integer] || v_n::integer || v_out[(v_i::integer + 1):(v_out_len - 1)];
+        END IF;
+        v_i := v_i + 1;
+        v_non_ascii := v_non_ascii + 1;
+      END LOOP;
+
+      v_total := COALESCE(pg_catalog.array_length(v_out, 1), 0);
+      IF v_non_ascii < 1
+         OR v_total < 1
+         OR v_out[1] = 45
+         OR v_out[v_total] = 45
+         OR (v_total >= 4 AND v_out[3] = 45 AND v_out[4] = 45) THEN
+        RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+      END IF;
+
+      v_reencoded := '';
+      v_b := 0;
+      FOR v_pos IN 1..v_total LOOP
+        IF v_out[v_pos] < 128 THEN
+          v_reencoded := v_reencoded || pg_catalog.chr(v_out[v_pos]);
+          v_b := v_b + 1;
+        END IF;
+      END LOOP;
+      v_h := v_b;
+      IF v_b > 0 THEN
+        v_reencoded := v_reencoded || '-';
+      END IF;
+
+      v_n := 128;
+      v_delta := 0;
+      v_bias := 72;
+      WHILE v_h < v_total LOOP
+        v_m := 1114112;
+        FOR v_pos IN 1..v_total LOOP
+          IF v_out[v_pos] >= v_n AND v_out[v_pos] < v_m THEN
+            v_m := v_out[v_pos];
+          END IF;
+        END LOOP;
+        v_delta := v_delta + (v_m - v_n) * (v_h + 1);
+        v_n := v_m;
+        FOR v_pos IN 1..v_total LOOP
+          IF v_out[v_pos] < v_n THEN
+            v_delta := v_delta + 1;
+          ELSIF v_out[v_pos] = v_n THEN
+            v_q := v_delta;
+            v_k := 36;
+            LOOP
+              v_t := CASE
+                WHEN v_k <= v_bias THEN 1
+                WHEN v_k >= v_bias + 26 THEN 26
+                ELSE v_k - v_bias
+              END;
+              EXIT WHEN v_q < v_t;
+              v_digit := v_t + ((v_q - v_t) % (36 - v_t));
+              v_reencoded := v_reencoded || pg_catalog.chr(
+                CASE WHEN v_digit < 26 THEN (97 + v_digit)::integer ELSE (48 + v_digit - 26)::integer END
+              );
+              v_q := (v_q - v_t) / (36 - v_t);
+              v_k := v_k + 36;
+            END LOOP;
+            v_reencoded := v_reencoded || pg_catalog.chr(
+              CASE WHEN v_q < 26 THEN (97 + v_q)::integer ELSE (48 + v_q - 26)::integer END
+            );
+            v_adapt_delta := CASE WHEN v_h = v_b THEN v_delta / 700 ELSE v_delta / 2 END;
+            v_adapt_delta := v_adapt_delta + v_adapt_delta / (v_h + 1);
+            v_adapt_k := 0;
+            WHILE v_adapt_delta > 455 LOOP
+              v_adapt_delta := v_adapt_delta / 35;
+              v_adapt_k := v_adapt_k + 36;
+            END LOOP;
+            v_bias := v_adapt_k + (36 * v_adapt_delta) / (v_adapt_delta + 38);
+            v_delta := 0;
+            v_h := v_h + 1;
+          END IF;
+        END LOOP;
+        v_delta := v_delta + 1;
+        v_n := v_n + 1;
+      END LOOP;
+
+      IF v_reencoded <> v_puny THEN
+        RAISE EXCEPTION 'domain: host contains invalid IDNA A-label' USING ERRCODE = '22023';
+      END IF;
+    END IF;
+  END LOOP;
+
   RETURN v_host;
 END;
 $$;
@@ -192,7 +405,10 @@ AS $$
           SELECT 1
             FROM private.reserved_domain_hosts AS r
            WHERE p_host COLLATE "C" = r.host COLLATE "C"
-              OR pg_catalog.right(p_host, pg_catalog.length(r.host) + 1) COLLATE "C" = ('.' || r.host) COLLATE "C"
+              OR (
+                r.block_descendants IS TRUE
+                AND pg_catalog.right(p_host, pg_catalog.length(r.host) + 1) COLLATE "C" = ('.' || r.host) COLLATE "C"
+              )
         );
 $$;
 ALTER FUNCTION private.is_reserved_domain_host(text) OWNER TO postgres;

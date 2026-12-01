@@ -1417,11 +1417,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const seededRows = await db.query(
-          "select host from private.reserved_domain_hosts order by host",
+          "select host, block_descendants from private.reserved_domain_hosts order by host",
         );
-        const seededHosts = seededRows.rows.map((row) => String(row.host));
-        expect(seededHosts).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
-        expect(seededHosts).toContain("asymmetrical.org");
+        const seededSuffixes = seededRows.rows
+          .filter((row) => row.block_descendants === true)
+          .map((row) => String(row.host));
+        expect(seededSuffixes).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
+        expect(seededSuffixes).toContain("asymmetrical.org");
 
         const envOpsHosts = parseOperationsNames(
           process.env.OPERATIONS_NAMES,

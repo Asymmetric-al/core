@@ -24,6 +24,74 @@ export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
   "arpa",
 ]);
 
+export const PUBLIC_SUFFIX_ONLY_HOSTS: readonly string[] = Object.freeze([
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "net.uk",
+  "me.uk",
+  "com.au",
+  "org.au",
+  "net.au",
+  "edu.au",
+  "gov.au",
+  "co.nz",
+  "org.nz",
+  "net.nz",
+  "com.br",
+  "org.br",
+  "net.br",
+  "co.jp",
+  "or.jp",
+  "ne.jp",
+  "co.za",
+  "org.za",
+  "co.in",
+  "org.in",
+  "net.in",
+  "com.sg",
+  "org.sg",
+  "com.mx",
+  "org.mx",
+  "co.ke",
+  "or.ke",
+  "co.th",
+  "or.th",
+  "com.my",
+  "org.my",
+  "com.tr",
+  "org.tr",
+  "com.hk",
+  "org.hk",
+  "com.tw",
+  "org.tw",
+  "co.id",
+  "or.id",
+  "com.ph",
+  "org.ph",
+  "co.kr",
+  "or.kr",
+  "com.ng",
+  "org.ng",
+  "com.cn",
+  "org.cn",
+  "github.io",
+  "pages.dev",
+  "netlify.app",
+  "herokuapp.com",
+  "appspot.com",
+  "cloudfront.net",
+  "azurewebsites.net",
+  "workers.dev",
+  "web.app",
+  "firebaseapp.com",
+  "fly.dev",
+  "onrender.com",
+]);
+
+const PUBLIC_SUFFIX_ONLY_SET = new Set<string>(PUBLIC_SUFFIX_ONLY_HOSTS);
+
 const LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const NUMERIC_TLD_PATTERN = /^\d+$/;
 const BLANK_REASON_PATTERN = /^[\p{White_Space}\p{Cf}]*$/u;
@@ -139,6 +207,9 @@ export function isReservedDomainHost(
   canonicalHost: string,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  if (PUBLIC_SUFFIX_ONLY_SET.has(canonicalHost)) {
+    return true;
+  }
   for (const suffix of RESERVED_DOMAIN_SUFFIXES) {
     if (matchesSuffix(canonicalHost, suffix)) {
       return true;
@@ -178,15 +249,26 @@ export function isBlankDomainReason(value: string): boolean {
   return typeof value !== "string" || BLANK_REASON_PATTERN.test(value);
 }
 
+function isApexUnderMultiLabelPublicSuffix(host: string): boolean {
+  for (const suffix of PUBLIC_SUFFIX_ONLY_HOSTS) {
+    if (host.endsWith(`.${suffix}`)) {
+      const prefix = host.slice(0, -(suffix.length + 1));
+      if (prefix.length > 0 && !prefix.includes(".")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function expectedPointingRecords(host: string): Array<{
   type: "A" | "CNAME";
   name: string;
   value: string;
 }> {
   const labels = host.split(".");
-  if (labels.length <= 2) {
-    return [{ type: "A", name: "@", value: "76.76.21.21" }];
+  if (labels.length <= 2 || isApexUnderMultiLabelPublicSuffix(host)) {
+    return [{ type: "A", name: host, value: "76.76.21.21" }];
   }
-  const sub = labels.slice(0, -2).join(".");
-  return [{ type: "CNAME", name: sub, value: "cname.vercel-dns.com" }];
+  return [{ type: "CNAME", name: host, value: "cname.vercel-dns.com" }];
 }
