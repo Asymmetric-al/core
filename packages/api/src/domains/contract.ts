@@ -26,6 +26,7 @@ export const domainRecordSchema = z.object({
   is_home: z.boolean(),
   control_proved_at: z.string(),
   attached_at: z.string().nullable(),
+  attached_by: uuidSchema.nullable().optional().default(null),
   routing_proved_at: z.string().nullable(),
   https_proved_at: z.string().nullable(),
   sign_in_ready_at: z.string().nullable(),

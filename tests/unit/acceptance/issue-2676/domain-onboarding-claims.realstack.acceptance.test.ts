@@ -15,7 +15,6 @@ import {
 } from "../../../../packages/auth/verified-name";
 import { executeAdminActivateDomain } from "../../../../packages/api/src/domains/admin-routes";
 import {
-  EXPECTED_PROJECT_IDS,
   RESERVED_DOMAIN_SUFFIXES,
   validateDomainHostForOnboarding,
 } from "../../../../packages/api/src/domains/host-validator";
@@ -823,9 +822,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           projectReadback: {
             readAttachment: async () => ({
-              kind: "attached",
-              projectId: EXPECTED_PROJECT_IDS.donor,
-              verificationTxt: null,
+              kind: "manual_operator_record",
             }),
           },
           probeTransport: {

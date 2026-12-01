@@ -8,7 +8,7 @@ import {
   DOMAIN_PROBE_HEADER,
 } from "@asym/auth/domain-probe";
 
-import { EXPECTED_PROJECT_IDS, joinDnsTxtChunks } from "./host-validator";
+import { joinDnsTxtChunks } from "./host-validator";
 import { readAuthSender } from "../auth/auth-mail";
 
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -27,6 +27,7 @@ export interface DomainDnsPort {
 }
 
 export type HostingAttachmentReadback =
+  | { kind: "manual_operator_record" }
   | { kind: "not_attached" }
   | { kind: "unavailable"; reason: string }
   | {
@@ -277,15 +278,8 @@ export function createNodeDnsPort(): DomainDnsPort {
 
 export function createManualAttachmentReadbackPort(): HostingProjectReadbackPort {
   return {
-    async readAttachment(
-      _host: string,
-      expectedProject: "donor",
-    ): Promise<HostingAttachmentReadback> {
-      return {
-        kind: "attached",
-        projectId: EXPECTED_PROJECT_IDS[expectedProject],
-        verificationTxt: null,
-      };
+    async readAttachment(): Promise<HostingAttachmentReadback> {
+      return { kind: "manual_operator_record" };
     },
   };
 }

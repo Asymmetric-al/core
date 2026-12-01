@@ -87,22 +87,6 @@ function resolveProbeKey(
   return hasValidStampKey(primary) ? primary : null;
 }
 
-function nextMonotonicTimestamp(
-  floorTimestamps: Array<string | null | undefined>,
-  offsetSeconds: number,
-  nowMs: number,
-): string {
-  let maxMs = nowMs;
-  for (const iso of floorTimestamps) {
-    if (!iso) continue;
-    const parsed = Date.parse(iso);
-    if (!Number.isNaN(parsed) && parsed > maxMs) {
-      maxMs = parsed;
-    }
-  }
-  return new Date(maxMs + offsetSeconds * 1000).toISOString();
-}
-
 export async function verifyAndClaimAttempt(input: {
   attempt: DomainAttemptRecord;
   ports: DomainOnboardingPorts;
@@ -161,11 +145,10 @@ export async function verifyAndClaimAttempt(input: {
     }
   }
 
-  const observedAt = nextMonotonicTimestamp([attempt.created_at], 1, nowMs);
   try {
     const claimed = await claimVerifiedDomain({
       attemptId: attempt.id,
-      observedAt,
+      observedAt: null,
       evidence: {
         recordName: attempt.challenge_record_name,
         matched: true,
@@ -276,30 +259,32 @@ export async function verifyAndRecordLiveProofs(input: {
       staffLoginChecked: false,
     };
   }
-  if (attachment.projectId !== expectedProjectId) {
-    return {
-      ok: false,
-      status: 200,
-      code: "WRONG_PROJECT",
-      missingProof: "routing",
-      message: "This domain is attached to a different hosting project.",
-      staffLoginChecked: false,
-    };
-  }
-  if (attachment.verificationTxt !== null) {
-    return {
-      ok: false,
-      status: 200,
-      code: "HOSTING_PROVIDER_TXT_REQUIRED",
-      missingProof: "routing",
-      message: "Hosting provider verification TXT is still required.",
-      staffLoginChecked: false,
-      hostingProviderVerification: {
-        label: "Verify with the hosting provider",
-        recordName: attachment.verificationTxt.name,
-        recordValue: attachment.verificationTxt.value,
-      },
-    };
+  if (attachment.kind === "attached") {
+    if (attachment.projectId !== expectedProjectId) {
+      return {
+        ok: false,
+        status: 200,
+        code: "WRONG_PROJECT",
+        missingProof: "routing",
+        message: "This domain is attached to a different hosting project.",
+        staffLoginChecked: false,
+      };
+    }
+    if (attachment.verificationTxt !== null) {
+      return {
+        ok: false,
+        status: 200,
+        code: "HOSTING_PROVIDER_TXT_REQUIRED",
+        missingProof: "routing",
+        message: "Hosting provider verification TXT is still required.",
+        staffLoginChecked: false,
+        hostingProviderVerification: {
+          label: "Verify with the hosting provider",
+          recordName: attachment.verificationTxt.name,
+          recordValue: attachment.verificationTxt.value,
+        },
+      };
+    }
   }
 
   const dnsAddresses = await ports.dns.resolveAddress(domain.host);
@@ -412,18 +397,31 @@ export async function verifyAndRecordLiveProofs(input: {
     staffLoginChecked = true;
   }
 
+  const routingEvidence: Record<string, unknown> =
+    attachment.kind === "manual_operator_record"
+      ? {
+          attachmentSource: "operator_recorded",
+          attachedBy: domain.attached_by ?? null,
+          attachedAt: domain.attached_at,
+          aCount: dnsAddresses.a.length,
+          aaaaCount: dnsAddresses.aaaa.length,
+          cnameCount: dnsAddresses.cname.length,
+        }
+      : {
+          attachmentSource: "provider_readback",
+          projectId: attachment.projectId,
+          aCount: dnsAddresses.a.length,
+          aaaaCount: dnsAddresses.aaaa.length,
+          cnameCount: dnsAddresses.cname.length,
+        };
+
   const steps: Array<{
     step: "routing" | "https" | "sign_in_ready";
     evidence: Record<string, unknown>;
   }> = [
     {
       step: "routing",
-      evidence: {
-        projectId: attachment.projectId,
-        aCount: dnsAddresses.a.length,
-        aaaaCount: dnsAddresses.aaaa.length,
-        cnameCount: dnsAddresses.cname.length,
-      },
+      evidence: routingEvidence,
     },
     {
       step: "https",
