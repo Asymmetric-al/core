@@ -12,6 +12,7 @@ import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-f
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
 import { coreRichTextDocumentSchema } from "../rich-text-document-schema";
 import {
+  coerceRestoreAsDraft,
   pageFamilyRule,
   pageKeepsSiteRule,
   recordPageWriteMode,
@@ -46,7 +47,10 @@ export const Pages: CollectionConfig = tenantScoped(
   {
     slug: "pages",
     authorship: true,
-    hooks: { beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode] },
+    hooks: {
+      beforeOperation: [refuseRestoreUnderLock, recordPageWriteMode],
+      beforeValidate: [coerceRestoreAsDraft],
+    },
     admin: {
       defaultColumns: ["title", "slug", "family", "updatedAt"],
       useAsTitle: "title",
@@ -161,7 +165,9 @@ export const Pages: CollectionConfig = tenantScoped(
       refusePublishedStatus,
       refuseLiveWrite,
       ({ merged }) =>
-        typeof merged.slug === "string" && isReservedPublicPageSlug(merged.slug)
+        typeof merged.slug === "string" &&
+        merged.slug !== "home" &&
+        isReservedPublicPageSlug(merged.slug)
           ? [
               {
                 path: "slug",
