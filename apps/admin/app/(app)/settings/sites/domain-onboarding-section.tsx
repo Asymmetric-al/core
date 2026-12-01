@@ -70,6 +70,12 @@ function canBeHome(domain: DomainView): boolean {
   );
 }
 
+function isAttemptExpired(attempt: AttemptView): boolean {
+  if (attempt.attempt_status === "expired") return true;
+  const expiresMs = Date.parse(attempt.expires_at);
+  return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
+}
+
 function CopyableCode({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -331,9 +337,46 @@ export function DomainOnboardingSection({
     }
   }
 
+  async function handleRestartAttempt(attempt: AttemptView) {
+    if (busyKey) return;
+    setBusyKey(`restart:${attempt.id}`);
+    setFeedback(null);
+    setHostingPrompt(null);
+    try {
+      await addDomainVerification({
+        host: attempt.host,
+        siteId: attempt.surfaces.includes("website")
+          ? (attempt.site_id ?? (defaultSiteId || null))
+          : null,
+        surfaces: attempt.surfaces.length > 0 ? attempt.surfaces : ["website"],
+        environment: attempt.environment,
+      });
+      toast.success(
+        `Started a new verification challenge for ${attempt.host}.`,
+      );
+      await refreshAll();
+    } catch (error) {
+      setFeedback(
+        error instanceof DomainOnboardingError
+          ? error.message
+          : "Could not start a new verification challenge.",
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   const data = query.data;
   const pendingAttempts =
-    data?.attempts.filter((item) => item.attempt_status === "pending") ?? [];
+    data?.attempts.filter(
+      (item) => item.attempt_status === "pending" && !isAttemptExpired(item),
+    ) ?? [];
+  const expiredAttempts =
+    data?.attempts.filter(
+      (item) =>
+        item.attempt_status === "expired" ||
+        (item.attempt_status === "pending" && isAttemptExpired(item)),
+    ) ?? [];
 
   if (query.isPending) {
     return (
@@ -558,6 +601,48 @@ export function DomainOnboardingSection({
                       onClick={() => void handleCancelAttempt(attempt)}
                     >
                       Cancel
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {expiredAttempts.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                Expired verification challenges
+              </CardTitle>
+              <CardDescription>
+                Start again to issue a new verification TXT record.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {expiredAttempts.map((attempt) => (
+                <div
+                  key={attempt.id}
+                  className="flex flex-col gap-3 rounded-lg border p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code dir="ltr" className="font-mono text-sm font-semibold">
+                      {attempt.host}
+                    </code>
+                    <Badge variant="outline">Expired</Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    This verification challenge has expired. Start again to
+                    generate a new TXT record.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleRestartAttempt(attempt)}
+                    >
+                      Start again
                     </Button>
                   </div>
                 </div>

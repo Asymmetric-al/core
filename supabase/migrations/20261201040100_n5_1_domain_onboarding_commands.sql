@@ -1303,8 +1303,14 @@ BEGIN
                'surfaces', a.surfaces,
                'expected_project', a.expected_project,
                'challenge_record_name', a.challenge_record_name,
-               'challenge_token', a.challenge_token,
-               'attempt_status', a.attempt_status,
+               'challenge_token', CASE
+                 WHEN a.attempt_status = 'pending' AND a.expires_at > pg_catalog.now() THEN a.challenge_token
+                 ELSE NULL
+               END,
+               'attempt_status', CASE
+                 WHEN a.attempt_status = 'pending' AND a.expires_at <= pg_catalog.now() THEN 'expired'
+                 ELSE a.attempt_status
+               END,
                'last_checked_at', a.last_checked_at,
                'expires_at', a.expires_at,
                'created_at', a.created_at
@@ -1316,7 +1322,27 @@ BEGIN
     INTO v_attempts
     FROM public.site_domain_verification_attempts AS a
    WHERE a.tenant_id = v_ctx.tenant_id
-     AND a.attempt_status = 'pending';
+     AND (
+       a.attempt_status = 'pending'
+       OR (
+         a.attempt_status = 'expired'
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.site_domain_verification_attempts AS live
+            WHERE live.tenant_id = a.tenant_id
+              AND live.environment = a.environment
+              AND live.host = a.host
+              AND live.attempt_status = 'pending'
+              AND live.expires_at > pg_catalog.now()
+         )
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.site_domains AS d
+            WHERE d.tenant_id = a.tenant_id
+              AND d.host = a.host
+         )
+       )
+     );
 
   RETURN pg_catalog.jsonb_build_object(
     'onboarding_enabled', v_onboarding_enabled,
@@ -2155,8 +2181,18 @@ BEGIN
                'surfaces', a.surfaces,
                'expected_project', a.expected_project,
                'challenge_record_name', a.challenge_record_name,
-               'challenge_token', a.challenge_token,
-               'attempt_status', a.attempt_status,
+               'challenge_token', CASE
+                 WHEN a.started_by_kind = 'operator'
+                      AND v_home_primary IS NULL
+                      AND a.attempt_status = 'pending'
+                      AND a.expires_at > pg_catalog.now()
+                 THEN a.challenge_token
+                 ELSE NULL
+               END,
+               'attempt_status', CASE
+                 WHEN a.attempt_status = 'pending' AND a.expires_at <= pg_catalog.now() THEN 'expired'
+                 ELSE a.attempt_status
+               END,
                'last_checked_at', a.last_checked_at,
                'expires_at', a.expires_at,
                'created_at', a.created_at
@@ -2168,7 +2204,27 @@ BEGIN
     INTO v_attempts
     FROM public.site_domain_verification_attempts AS a
    WHERE a.tenant_id = p_tenant_id
-     AND a.attempt_status = 'pending';
+     AND (
+       a.attempt_status = 'pending'
+       OR (
+         a.attempt_status = 'expired'
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.site_domain_verification_attempts AS live
+            WHERE live.tenant_id = a.tenant_id
+              AND live.environment = a.environment
+              AND live.host = a.host
+              AND live.attempt_status = 'pending'
+              AND live.expires_at > pg_catalog.now()
+         )
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.site_domains AS d
+            WHERE d.tenant_id = a.tenant_id
+              AND d.host = a.host
+         )
+       )
+     );
 
   RETURN pg_catalog.jsonb_build_object(
     'tenant_status', v_tenant_status,

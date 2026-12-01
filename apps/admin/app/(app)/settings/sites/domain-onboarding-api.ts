@@ -170,6 +170,7 @@ export function addDomainVerification(input: {
   host: string;
   siteId: string | null;
   surfaces: DomainSurface[];
+  environment?: "production" | "preview";
 }): Promise<unknown> {
   return sendDomainRequest("/api/admin/domains", z.unknown(), {
     method: "POST",
