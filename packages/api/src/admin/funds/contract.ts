@@ -145,11 +145,19 @@ export const createOrganizationFundBodySchema = z.object({
   publicNote: z.string().nullish(),
 });
 
-export const updateOrganizationFundBodySchema = z.object({
-  name: z.string(),
-  publicNote: z.string().nullish(),
-  restrictionClass: z.enum(FUND_RESTRICTION_CLASSES).nullish(),
-});
+export const updateOrganizationFundBodySchema = z
+  .object({
+    name: z.string().optional(),
+    publicNote: z.string().nullable().optional(),
+    restrictionClass: z.enum(FUND_RESTRICTION_CLASSES).optional(),
+  })
+  .refine(
+    (body) =>
+      body.name !== undefined ||
+      body.publicNote !== undefined ||
+      body.restrictionClass !== undefined,
+    { message: "At least one fund field must be provided." },
+  );
 
 export const visibilityBodySchema = z.object({
   publicVisibility: z.enum(FUND_VISIBILITIES),

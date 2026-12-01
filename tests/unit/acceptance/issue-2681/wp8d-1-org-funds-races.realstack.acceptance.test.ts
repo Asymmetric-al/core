@@ -596,7 +596,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].def as string;
         expect(fnDef).not.toMatch(/INTO\s+STRICT/i);
-        expect(fnDef).not.toMatch(/\bEXCEPTION\b/i);
+        expect(fnDef).not.toMatch(/\bEXCEPTION\s+WHEN\b/i);
 
         const adminA = await staff(db, fx.A, "admin");
         await role(db, null);

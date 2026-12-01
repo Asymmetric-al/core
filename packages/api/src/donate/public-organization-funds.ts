@@ -8,8 +8,8 @@ const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
 const rowSchema = z.object({
   id: z.string().regex(UUID_PATTERN),
-  name: z.string().min(1).max(300),
-  public_note: z.string().max(500).nullish(),
+  name: z.string().min(1),
+  public_note: z.string().nullish(),
 });
 
 export interface PublicOrganizationFund {
@@ -31,7 +31,7 @@ function safeText(
   maxLength: number,
 ): string | null {
   if (!value) return null;
-  if (value.length > maxLength) return null;
+  if ([...value].length > maxLength) return null;
   if (value.trim() === "") return null;
   if (UNSHOWABLE.test(value)) return null;
   return value;
@@ -78,7 +78,7 @@ export async function listPublicOrganizationFundsForHost(
   for (const item of answer.data) {
     const parsed = rowSchema.safeParse(item);
     if (!parsed.success) continue;
-    const name = safeText(parsed.data.name, 300);
+    const name = safeText(parsed.data.name, 160);
     if (!name) continue;
     const publicNote = safeText(parsed.data.public_note, 500);
     results.push({

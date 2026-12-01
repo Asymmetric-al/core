@@ -103,13 +103,13 @@
 --   DROP FUNCTION public.pin_organization_fund(UUID, UUID);
 --   DROP FUNCTION public.set_organization_fund_shortcuts(UUID, UUID[]);
 --   DROP FUNCTION public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
---   DROP FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT);
+--   DROP FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN);
 --   DROP FUNCTION public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
 --   DROP FUNCTION tenant_guard.close_organization_fund(UUID, UUID, TEXT);
 --   DROP FUNCTION tenant_guard.pin_organization_fund(UUID, UUID);
 --   DROP FUNCTION tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]);
 --   DROP FUNCTION tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
---   DROP FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT);
+--   DROP FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN);
 --   DROP FUNCTION tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
 --   DROP FUNCTION private.fund_has_money_history(UUID, UUID);
 --   DROP FUNCTION private.normalize_fund_text(TEXT);
@@ -275,7 +275,8 @@ DECLARE
   v_public_note TEXT;
   v_entity_id UUID;
   v_entity_currency TEXT;
-  v_entity_count INTEGER;
+  v_entity_ids UUID[];
+  v_entity_currencies TEXT[];
   v_now TIMESTAMPTZ;
   v_profile_id UUID;
   v_fund RECORD;
@@ -358,19 +359,21 @@ BEGIN
         USING ERRCODE = 'P0002';
     END IF;
   ELSE
-    SELECT pg_catalog.count(*)::INTEGER
-      INTO v_entity_count
-      FROM public.legal_entities AS le
-     WHERE le.tenant_id = v_ctx.tenant_id;
-    IF v_entity_count <> 1 THEN
+    SELECT pg_catalog.array_agg(e.id), pg_catalog.array_agg(e.currency)
+      INTO v_entity_ids, v_entity_currencies
+      FROM (
+        SELECT le.id, le.currency
+          FROM public.legal_entities AS le
+         WHERE le.tenant_id = v_ctx.tenant_id
+         ORDER BY le.id
+           FOR SHARE
+      ) AS e;
+    IF COALESCE(pg_catalog.cardinality(v_entity_ids), 0) <> 1 THEN
       RAISE EXCEPTION 'legal_entity_required'
         USING ERRCODE = '22023';
     END IF;
-    SELECT le.id, le.currency
-      INTO STRICT v_entity_id, v_entity_currency
-      FROM public.legal_entities AS le
-     WHERE le.tenant_id = v_ctx.tenant_id
-       FOR SHARE;
+    v_entity_id := v_entity_ids[1];
+    v_entity_currency := v_entity_currencies[1];
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
@@ -508,9 +511,10 @@ $$;
 CREATE FUNCTION tenant_guard.update_organization_fund(
   p_tenant_id UUID,
   p_fund_id UUID,
-  p_name TEXT,
-  p_public_note TEXT,
-  p_restriction_class TEXT
+  p_name TEXT DEFAULT NULL,
+  p_public_note TEXT DEFAULT NULL,
+  p_restriction_class TEXT DEFAULT NULL,
+  p_clear_public_note BOOLEAN DEFAULT false
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -527,6 +531,8 @@ DECLARE
   v_name TEXT;
   v_name_visible_len INTEGER;
   v_public_note TEXT;
+  v_update_note BOOLEAN;
+  v_clear_note BOOLEAN;
   v_restriction_class TEXT;
   v_fund RECORD;
   v_now TIMESTAMPTZ;
@@ -537,6 +543,8 @@ DECLARE
   v_digest TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings');
+  v_update_note := false;
+  v_clear_note := COALESCE(p_clear_public_note, false);
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required'
@@ -573,23 +581,37 @@ BEGIN
       USING ERRCODE = 'P0002';
   END IF;
 
-  v_name := private.normalize_fund_text(p_name);
-  v_name_visible_len := pg_catalog.char_length(
-    pg_catalog.regexp_replace(COALESCE(v_name, ''), E'[\u200B\u200C\u200D\u2060\uFEFF]', '', 'g')
-  );
-  IF v_name IS NULL
-     OR v_name_visible_len < 1
-     OR pg_catalog.char_length(v_name) NOT BETWEEN 1 AND 160 THEN
-    RAISE EXCEPTION 'fund_name_invalid'
-      USING ERRCODE = '22023',
-            DETAIL = 'A non-blank fund name of 1 to 160 characters is required.';
+  IF p_name IS NOT NULL THEN
+    v_name := private.normalize_fund_text(p_name);
+    v_name_visible_len := pg_catalog.char_length(
+      pg_catalog.regexp_replace(COALESCE(v_name, ''), E'[\u200B\u200C\u200D\u2060\uFEFF]', '', 'g')
+    );
+    IF v_name IS NULL
+       OR v_name_visible_len < 1
+       OR pg_catalog.char_length(v_name) NOT BETWEEN 1 AND 160 THEN
+      RAISE EXCEPTION 'fund_name_invalid'
+        USING ERRCODE = '22023',
+              DETAIL = 'A non-blank fund name of 1 to 160 characters is required.';
+    END IF;
   END IF;
 
-  v_public_note := NULLIF(private.normalize_fund_text(p_public_note), '');
-  IF v_public_note IS NOT NULL AND pg_catalog.char_length(v_public_note) > 500 THEN
-    RAISE EXCEPTION 'fund_public_note_invalid'
-      USING ERRCODE = '22023',
-            DETAIL = 'A public note must be at most 500 characters.';
+  IF v_clear_note THEN
+    IF p_public_note IS NOT NULL
+       AND NULLIF(private.normalize_fund_text(p_public_note), '') IS NOT NULL THEN
+      RAISE EXCEPTION 'fund_public_note_invalid'
+        USING ERRCODE = '22023',
+              DETAIL = 'Cannot provide a non-empty public note while clearing it.';
+    END IF;
+    v_update_note := true;
+    v_public_note := NULL;
+  ELSIF p_public_note IS NOT NULL THEN
+    v_update_note := true;
+    v_public_note := NULLIF(private.normalize_fund_text(p_public_note), '');
+    IF v_public_note IS NOT NULL AND pg_catalog.char_length(v_public_note) > 500 THEN
+      RAISE EXCEPTION 'fund_public_note_invalid'
+        USING ERRCODE = '22023',
+              DETAIL = 'A public note must be at most 500 characters.';
+    END IF;
   END IF;
 
   IF p_restriction_class IS NOT NULL
@@ -628,6 +650,8 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  v_name := COALESCE(v_name, v_fund.name);
+  v_public_note := CASE WHEN v_update_note THEN v_public_note ELSE v_fund.public_note END;
   v_restriction_class := COALESCE(p_restriction_class, v_fund.restriction_class);
 
   IF v_restriction_class IS DISTINCT FROM v_fund.restriction_class THEN
@@ -1022,6 +1046,10 @@ BEGIN
   END IF;
 
   v_ids := COALESCE(p_fund_ids, ARRAY[]::UUID[]);
+  IF COALESCE(pg_catalog.array_ndims(v_ids), 0) > 1 THEN
+    RAISE EXCEPTION 'fund_shortcut_invalid'
+      USING ERRCODE = '22023';
+  END IF;
   v_count := COALESCE(pg_catalog.cardinality(v_ids), 0);
 
   IF v_count > 6 THEN
@@ -1630,7 +1658,7 @@ $$;
 
 REVOKE ALL ON FUNCTION
   tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT),
-  tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT),
+  tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT),
   tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]),
   tenant_guard.pin_organization_fund(UUID, UUID),
@@ -1639,7 +1667,7 @@ REVOKE ALL ON FUNCTION
 
 GRANT EXECUTE ON FUNCTION
   tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT),
-  tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT),
+  tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT),
   tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]),
   tenant_guard.pin_organization_fund(UUID, UUID),
@@ -1648,7 +1676,7 @@ GRANT EXECUTE ON FUNCTION
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.set_organization_fund_shortcuts(UUID, UUID[]) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.pin_organization_fund(UUID, UUID) OWNER TO tenant_guard;
@@ -1682,9 +1710,10 @@ $$;
 CREATE FUNCTION public.update_organization_fund(
   p_tenant_id UUID,
   p_fund_id UUID,
-  p_name TEXT,
+  p_name TEXT DEFAULT NULL,
   p_public_note TEXT DEFAULT NULL,
-  p_restriction_class TEXT DEFAULT NULL
+  p_restriction_class TEXT DEFAULT NULL,
+  p_clear_public_note BOOLEAN DEFAULT false
 )
 RETURNS JSONB
 LANGUAGE sql
@@ -1697,7 +1726,8 @@ AS $$
     p_fund_id,
     p_name,
     p_public_note,
-    p_restriction_class
+    p_restriction_class,
+    p_clear_public_note
   );
 $$;
 
@@ -1772,7 +1802,7 @@ AS $$
 $$;
 
 ALTER FUNCTION public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT) OWNER TO postgres;
-ALTER FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT) OWNER TO postgres;
+ALTER FUNCTION public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN) OWNER TO postgres;
 ALTER FUNCTION public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT) OWNER TO postgres;
 ALTER FUNCTION public.set_organization_fund_shortcuts(UUID, UUID[]) OWNER TO postgres;
 ALTER FUNCTION public.pin_organization_fund(UUID, UUID) OWNER TO postgres;
@@ -1780,7 +1810,7 @@ ALTER FUNCTION public.close_organization_fund(UUID, UUID, TEXT) OWNER TO postgre
 
 REVOKE ALL ON FUNCTION
   public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT),
-  public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT),
+  public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT),
   public.set_organization_fund_shortcuts(UUID, UUID[]),
   public.pin_organization_fund(UUID, UUID),
@@ -1789,7 +1819,7 @@ REVOKE ALL ON FUNCTION
 
 GRANT EXECUTE ON FUNCTION
   public.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT),
-  public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT),
+  public.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN),
   public.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT),
   public.set_organization_fund_shortcuts(UUID, UUID[]),
   public.pin_organization_fund(UUID, UUID),
@@ -1828,7 +1858,7 @@ AS $fn$
      AND f.is_active IS TRUE
      AND f.public_visibility = 'listed'
      AND NOT f.is_reserved_fee_cover
-   ORDER BY f.shortcut_rank ASC NULLS LAST, pg_catalog.lower(f.name) ASC, f.id ASC;
+   ORDER BY pg_catalog.lower(f.name) ASC, f.id ASC;
 $fn$;
 
 COMMENT ON FUNCTION public.list_public_organization_funds(TEXT) IS
@@ -2798,6 +2828,43 @@ BEGIN
   IF v_donor_count < 1 OR v_total_sum <> v_gift.amount THEN
     RAISE EXCEPTION 'staged_gift_allocations_unbalanced'
       USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM (
+        SELECT (r.value ->> 'fund_id')::UUID AS fund_id,
+               pg_catalog.sum((r.value ->> 'amount')::BIGINT) AS req_amount,
+               pg_catalog.count(*)::BIGINT AS req_lines
+          FROM pg_catalog.jsonb_array_elements(v_rows) AS r(value)
+         WHERE (r.value ->> 'fee')::BOOLEAN IS NOT TRUE
+           AND r.value ->> 'fund_id' IS NOT NULL
+         GROUP BY (r.value ->> 'fund_id')::UUID
+      ) AS req
+      JOIN public.funds AS f
+        ON f.tenant_id = v_ctx.tenant_id
+       AND f.id = req.fund_id
+      LEFT JOIN (
+        SELECT dil.fund_id,
+               pg_catalog.sum(dil.amount)::BIGINT AS intake_amount,
+               pg_catalog.count(*)::BIGINT AS intake_lines
+          FROM public.donation_intake_lines AS dil
+         WHERE dil.tenant_id = v_ctx.tenant_id
+           AND dil.donation_id = v_gift.donation_id
+           AND NOT dil.is_fee_cover
+           AND dil.fund_id IS NOT NULL
+         GROUP BY dil.fund_id
+      ) AS intake
+        ON intake.fund_id = req.fund_id
+     WHERE (f.is_active IS NOT TRUE OR f.public_visibility = 'hidden')
+       AND (
+         req.req_amount > COALESCE(intake.intake_amount, 0)
+         OR req.req_lines > COALESCE(intake.intake_lines, 0)
+       )
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_allocation_fund_unavailable'
+      USING ERRCODE = '23514',
+            DETAIL = 'A closed or hidden fund cannot be raised or given additional lines during review.';
   END IF;
 
   SELECT COALESCE(pg_catalog.max(n), 0)

@@ -1040,13 +1040,13 @@ grantees unchanged; it also removes expired pause rows.
 | `private.normalize_fund_text(text)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`          |
 | `private.fund_has_money_history(uuid, uuid)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`          |
 | `tenant_guard.create_organization_fund(uuid, uuid, text, text, text, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated`     |
-| `tenant_guard.update_organization_fund(uuid, uuid, text, text, text)`          | DEFINER  | `tenant_guard` (owner), `authenticated`     |
+| `tenant_guard.update_organization_fund(uuid, uuid, text, text, text, boolean)` | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.set_organization_fund_visibility(uuid, uuid, text, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.set_organization_fund_shortcuts(uuid, uuid[])`                   | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.pin_organization_fund(uuid, uuid)`                               | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.close_organization_fund(uuid, uuid, text)`                       | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `public.create_organization_fund(uuid, uuid, text, text, text, text)`          | INVOKER  | `postgres` (owner), `authenticated`         |
-| `public.update_organization_fund(uuid, uuid, text, text, text)`                | INVOKER  | `postgres` (owner), `authenticated`         |
+| `public.update_organization_fund(uuid, uuid, text, text, text, boolean)`       | INVOKER  | `postgres` (owner), `authenticated`         |
 | `public.set_organization_fund_visibility(uuid, uuid, text, text)`              | INVOKER  | `postgres` (owner), `authenticated`         |
 | `public.set_organization_fund_shortcuts(uuid, uuid[])`                         | INVOKER  | `postgres` (owner), `authenticated`         |
 | `public.pin_organization_fund(uuid, uuid)`                                     | INVOKER  | `postgres` (owner), `authenticated`         |

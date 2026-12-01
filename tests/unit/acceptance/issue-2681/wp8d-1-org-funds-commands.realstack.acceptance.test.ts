@@ -232,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `SELECT action, resource_id, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2
-              ORDER BY created_at`,
+              ORDER BY ctid`,
             [fx.A.tenant, fundId],
           )
         ).rows;
