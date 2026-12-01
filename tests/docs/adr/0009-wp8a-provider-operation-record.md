@@ -340,7 +340,9 @@ NO KEY UPDATE` first.
     `abandoned_by` (no login, no address: a flag and `'sweep'` or
     `'staff'`), both in the `financial` category of the gift's other
     attributes its giver sees, since an `internal` column never shows off
-    Mission Control (the foundation's rule C6). The narrowing to column grants is WP8b's contract; the
+    Mission Control (the foundation's rule C6). The narrowing to column grants is WP8b's contract
+    (pull request 1, `20261201030000`, which also removes
+    `donationsCollection`); the
     item-zero suite fails when `field_policies` and
     `has_column_privilege` disagree on either.
 47. **The donor app counts settled gifts with one predicate (item 16)**:

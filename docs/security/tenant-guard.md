@@ -418,6 +418,10 @@ In the migration that creates the table:
 
 Apply to a preview database first. Before each apply, run `select rolname, rolsuper, rolbypassrls from pg_roles where rolname = 'postgres'`. Each `ALTER TABLE` takes an ACCESS EXCLUSIVE lock until commit, so apply in a quiet window. The migration sets `lock_timeout` to 5s for its ALTERs: if a long-running query holds a tenant table, it fails with `55P03` (lock not available), applies nothing and does not queue other queries behind it. Re-run it once that query has finished. Rollback is the file's `-- Down:` SQL, run by hand: `NO FORCE` on every target except `crm_notes`, and `DISABLE` on exactly `donation_saga_outbox`, `email_templates` and `email_template_versions`. It touches no data and no policy.
 
+### The sealed raw events and the retired legacy formats
+
+AL-2681 WP8b pull request 1 (`20261201030000`) seals `public.stripe_raw_events` read-only. INSERT, UPDATE, DELETE and TRUNCATE are revoked from `anon`, `authenticated`, `service_role` and `tenant_guard` by name, and the origin-mode triggers `stripe_raw_events_sealed` (each row) and `stripe_raw_events_no_truncate` refuse every write, the owner's included, with `23514`; its two readers (`giving/staged-gifts.ts`, `workflows/summaries.ts`) only select. The same migration refuses a `legacy_header` intake or staged gift and a `legacy_saga` outbox row (`23514`) to every role but `postgres`, whether the writer names the format or leaves it to the default, and narrows `authenticated` reads of `public.donations` to the columns the field manifest lists.
+
 ## Composite tenant FKs
 
 The donor spine cannot reference across tenants. Introduced by #2252 (slice 3 of #505), migration `20261025100000_donations_composite_donor_fk.sql`. Each spine FK is `(tenant_id, <col>) → donors(tenant_id, id)` on the existing `donors_tenant_id_id_uidx`, validated, so the database refuses a donor from another tenant for every writer, `service_role` and BYPASSRLS owners included: FK checks ignore RLS and roles. Reads stay RLS's job.
@@ -440,12 +444,11 @@ The six `donor_merge_*` FKs come from `20260704140000_donor_matching_merge_candi
 
 The real-stack test `tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.acceptance.test.ts` (the `migrate` step `Verify donor spine composite FKs (real stack)`) enforces this. It fails if any spine FK is missing, `NOT VALID`, not composite on `tenant_id` or not tenant-complete, and it ratchets every FK into `donors`: each must be a spine FK, composite on `(tenant_id, x) → (tenant_id, id)`, or on the follow-up list below.
 
-**Follow-ups (shrink-only).** These 12 single-column FKs into `donors(id)` existed before this rule and are not changed yet. Remove an entry when its FK becomes composite; never add one.
+**Follow-ups (shrink-only).** These 10 single-column FKs into `donors(id)` existed before this rule and are not changed yet. Remove an entry when its FK becomes composite; never add one.
 
 - `campaigns_creator_donor_id_fkey`
 - `contribution_notification_events_recipient_donor_id_fkey`
 - `contribution_operation_audit_events_donor_id_fkey`
-- `donation_saga_outbox_donor_id_fkey`
 - `donor_feed_preferences_donor_id_fkey`
 - `donor_pledges_donor_id_fkey`
 - `follower_requests_donor_id_fkey`
@@ -453,7 +456,8 @@ The real-stack test `tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.a
 - `notification_queue_donor_id_fkey`
 - `notification_queue_recipient_donor_id_fkey`
 - `pledge_charge_attempts_donor_id_fkey`
-- `staged_gifts_donor_id_fkey`
+
+AL-2681 WP8b pull request 1 (`20261201030000`) made `staged_gifts_donor_id_fkey` (`ON DELETE SET NULL (donor_id)`, as before) and `donation_saga_outbox_donor_id_fkey` (`ON DELETE RESTRICT`, where it was `CASCADE`: a `legacy_saga` row must name its donor, and a send request is money's record) composite on `(tenant_id, donor_id)`, so they left this list (12 to 10).
 
 **Preflight.** Existing bad rows are surfaced, never rewritten. Before applying, the migration counts donations that name a donor in another tenant, or name a donor with a NULL `tenant_id`, and aborts with `23503` and counts only (no ids); `VALIDATE` stays as a second guard. This read-only operator query lists the rows (it returns tenant, donor and donation ids, so share counts only outside the database console):
 
