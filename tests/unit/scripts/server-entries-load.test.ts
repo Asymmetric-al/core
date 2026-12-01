@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -536,6 +543,265 @@ describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is 
     ).toEqual({
       externals: ["listed-external", "next", "react", "react-dom"],
     });
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 final list F1: a dynamic import() of an external gives what a static import gives", () => {
+  it("reads a named export of an ES-module-only external and of a CommonJS one through a dynamic import at load", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "dynamic.ts":
+        'const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(`hello is ${esm.hello}`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(`foo is ${cjs.foo}`);\nexport const read = true;\n',
+      "node_modules/esm-hello/package.json": JSON.stringify({
+        name: "esm-hello",
+        type: "module",
+        exports: "./index.js",
+      }),
+      "node_modules/esm-hello/index.js": 'export const hello = "hi";\n',
+      "node_modules/cjs-named/package.json": JSON.stringify({
+        name: "cjs-named",
+        main: "./index.js",
+      }),
+      "node_modules/cjs-named/index.js": "exports.foo = 1;\n",
+    });
+    const outcome = loadFixture(
+      root,
+      [{ name: "dynamic", file: path.join(root, "dynamic.ts") }],
+      ["esm-hello", "cjs-named"],
+    );
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.loaded).toEqual(["dynamic"]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 final list F2: a namespace import has the names hosting enumerates", () => {
+  it("leaves out __esModule of a Babel-style module and length, name and prototype of a class", () => {
+    const root = fixture({
+      "package.json": JSON.stringify({ name: "fixture", type: "module" }),
+      "names.ts":
+        'import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(`babel namespace has ${babel}`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(`class namespace has ${klass}`);\nexport const named = true;\n',
+      "node_modules/babel-ns/package.json": JSON.stringify({
+        name: "babel-ns",
+        main: "./index.js",
+      }),
+      "node_modules/babel-ns/index.js":
+        'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = function Make() {\n  return 1;\n};\nexports.helper = 2;\n',
+      "node_modules/class-ns/package.json": JSON.stringify({
+        name: "class-ns",
+        main: "./index.js",
+      }),
+      "node_modules/class-ns/index.js":
+        "class Foo {\n  method() {\n    return 1;\n  }\n}\nmodule.exports = Foo;\n",
+    });
+    const outcome = loadFixture(
+      root,
+      [{ name: "names", file: path.join(root, "names.ts") }],
+      ["babel-ns", "class-ns"],
+    );
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.loaded).toEqual(["names"]);
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's configuration exactly, or fails", () => {
+  it("fails, naming the app, when anything follows the list in the property's value", () => {
+    const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/concat/next.config.ts":
+        'const nextConfig = {\n  serverExternalPackages: ["one"].concat(["two"]),\n};\n\nexport default nextConfig;\n',
+    });
+    expect(
+      inBun(EXTERNALS_OR_ERROR, {
+        FIXTURE: root,
+        APPS: JSON.stringify(["concat"]),
+      }),
+    ).toEqual({
+      error: expect.stringMatching(
+        /apps\/concat\/next\.config\.ts.*plain list of string literals/,
+      ),
+    });
+  }, 120_000);
+
+  it("is not thrown by a quote in a regular expression before a comment", () => {
+    const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/regex/next.config.ts":
+        'const re = /\'/; // serverExternalPackages\nconst nextConfig = {\n  serverExternalPackages: ["listed-external"],\n  pattern: re,\n};\n\nexport default nextConfig;\n',
+    });
+    expect(
+      inBun(EXTERNALS_OR_ERROR, {
+        FIXTURE: root,
+        APPS: JSON.stringify(["regex"]),
+      }),
+    ).toEqual({
+      externals: ["listed-external", "next", "react", "react-dom"],
+    });
+  }, 120_000);
+
+  it("finds a wrapper by its import specifier in any quote style, and never in a comment", () => {
+    const root = fixture({
+      "apps/quoted/next.config.ts":
+        "import { withSentryConfig } from '@sentry/nextjs/config';\n// import { withPayload } from \"@payloadcms/next/withPayload\";\n\nexport default withSentryConfig({});\n",
+    });
+    symlinkSync(
+      path.join(ROOT, "apps/admin/node_modules"),
+      path.join(root, "node_modules"),
+      "junction",
+    );
+    const answer = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["quoted"]),
+    });
+    expect(answer).toEqual({ externals: expect.arrayContaining(["pg-pool"]) });
+    expect(answer).not.toEqual({
+      externals: expect.arrayContaining(["drizzle-kit"]),
+    });
+  }, 120_000);
+});
+
+describe("AL-2671 issue 2874 item 32 final list F4: a wildcard export reaches nested files", () => {
+  it("lists every file the pattern reaches, a nested one included", () => {
+    const root = fixture({
+      "packages/api/package.json": JSON.stringify({
+        name: "@asym/api",
+        exports: { "./reads/*": "./src/reads/*.ts" },
+      }),
+      "packages/api/src/reads/top.ts": "export const top = 1;\n",
+      "packages/api/src/reads/region/list.ts": "export const list = 1;\n",
+    });
+    expect(
+      serverEntries(root, { apps: [] })
+        .filter((entry: { name: string }) =>
+          entry.name.startsWith("@asym/api/"),
+        )
+        .map((entry: { name: string; problem: string | null }) => [
+          entry.name,
+          entry.problem,
+        ])
+        .sort(),
+    ).toEqual([
+      ["@asym/api/reads/region/list", null],
+      ["@asym/api/reads/top", null],
+    ]);
+  });
+});
+
+describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it knows", () => {
+  it("reports a refused export beside a build that failed, instead of throwing both away", () => {
+    const root = fixture({
+      "broken.ts": 'import gone from "./not-there";\nexport default gone;\n',
+    });
+    const outcome = outcomeOf(
+      inBun(LOAD_FIXTURE, {
+        FIXTURE: root,
+        ENTRIES: JSON.stringify([
+          {
+            name: "@asym/api/gone",
+            file: path.join(root, "gone.ts"),
+            problem: "MISSING_FILE",
+          },
+          { name: "broken", file: path.join(root, "broken.ts"), problem: null },
+        ]),
+        EXTERNALS: JSON.stringify([]),
+      }),
+    );
+    expect(outcome.built).toBe(false);
+    expect(outcome.failures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "@asym/api/gone",
+          code: "MISSING_FILE",
+        }),
+        expect.objectContaining({ name: "build" }),
+      ]),
+    );
+  }, 120_000);
+
+  it("keeps who printed, and survives an unreadable journal line, when the time runs out", () => {
+    const root = fixture({
+      "printing.ts": 'console.log("printed");\nexport const printed = true;\n',
+      "scribbling.ts":
+        'import { appendFileSync } from "node:fs";\nappendFileSync(process.env.SERVER_PROGRESS ?? "", "not json\\n");\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n',
+    });
+    const outcome = outcomeOf(
+      inBun(LOAD_WITH_LIMIT, {
+        FIXTURE: root,
+        ENTRIES: JSON.stringify([
+          {
+            name: "printing",
+            file: path.join(root, "printing.ts"),
+            problem: null,
+          },
+          {
+            name: "scribbling",
+            file: path.join(root, "scribbling.ts"),
+            problem: null,
+          },
+        ]),
+        LIMIT: "5000",
+      }),
+    );
+    expect(outcome.loaded).toEqual(["printing"]);
+    expect(outcome.wrote).toEqual(["printing"]);
+    expect(outcome.failures).toEqual([
+      expect.objectContaining({ name: "scribbling", code: "LOAD_TIMEOUT" }),
+    ]);
+  }, 120_000);
+
+  it.skipIf(process.platform === "win32")(
+    "ends the loader's whole process group when the time runs out, on POSIX",
+    () => {
+      const root = fixture({});
+      const pidFile = path.join(root, "grandchild.pid");
+      writeFileSync(
+        path.join(root, "spawning.ts"),
+        `import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });\nwriteFileSync(${JSON.stringify(pidFile)}, String(child.pid));\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n`,
+      );
+      outcomeOf(
+        inBun(LOAD_WITH_LIMIT, {
+          FIXTURE: root,
+          ENTRIES: JSON.stringify([
+            {
+              name: "spawning",
+              file: path.join(root, "spawning.ts"),
+              problem: null,
+            },
+          ]),
+          LIMIT: "5000",
+        }),
+      );
+      const grandchild = Number(readFileSync(pidFile, "utf8"));
+      expect(grandchild).toBeGreaterThan(0);
+      expect(() => process.kill(grandchild, 0)).toThrow();
+    },
+    120_000,
+  );
+});
+
+describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an external is answered by the loader's own Node", () => {
+  it("answers from the importing package's directory, a nested node_modules included", () => {
+    const root = fixture({
+      "entry.ts":
+        'import { where } from "outer";\nif (!where.endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
+      "node_modules/outer/package.json": JSON.stringify({
+        name: "outer",
+        main: "./index.js",
+      }),
+      "node_modules/outer/index.js":
+        'exports.where = require.resolve("inner");\n',
+      "node_modules/outer/node_modules/inner/package.json": JSON.stringify({
+        name: "inner",
+        main: "./index.js",
+      }),
+      "node_modules/outer/node_modules/inner/index.js": "module.exports = 1;\n",
+    });
+    const outcome = loadFixture(
+      root,
+      [{ name: "resolving", file: path.join(root, "entry.ts") }],
+      ["inner"],
+    );
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.loaded).toEqual(["resolving"]);
   }, 120_000);
 });
 
