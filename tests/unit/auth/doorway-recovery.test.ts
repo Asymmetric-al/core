@@ -551,7 +551,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.redeem).toHaveBeenCalledOnce();
   });
 
-  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when ending a recovery session the browser already held throws", async () => {
+  it("clears the auth cookies itself, with both Max-Age=0 and an expiry at the epoch, when ending a recovery session the browser already held throws (D-18, AL-2671 N6 PR 1: the clear now carries the one module's attributes, HttpOnly and SameSite=Lax, and no Secure on loopback HTTP)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { AuthClient } = await import("@supabase/supabase-js");
     vi.spyOn(AuthClient.prototype, "signOut").mockRejectedValue(
@@ -571,7 +571,14 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.sets).toContainEqual({
       name: "sb-doorway-fixture-auth-token",
       value: "",
-      options: { path: "/", maxAge: 0, expires: new Date(0) },
+      options: {
+        path: "/",
+        sameSite: "lax",
+        httpOnly: true,
+        secure: false,
+        maxAge: 0,
+        expires: new Date(0),
+      },
     });
     expect(authCookies()).toEqual([]);
   });

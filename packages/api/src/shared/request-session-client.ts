@@ -1,4 +1,9 @@
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
+import {
+  isSessionCookieName,
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@asym/database/supabase/server";
 import { createServerClient } from "@supabase/ssr";
@@ -23,13 +28,6 @@ function getBearerToken(request: Request): string | null {
 }
 
 /**
- * The name `@supabase/ssr` gives the session cookie, `sb-<project>-auth-token`,
- * or one chunk of it (`.0`, `.1`, ...). The PKCE `-code-verifier` cookie is not
- * a session.
- */
-const SUPABASE_SESSION_COOKIE = /^sb-[^=\s;]+-auth-token(?:\.\d+)?$/;
-
-/**
  * Whether the request carries a Supabase session the request's own client
  * could act as: a bearer token, or the session cookie. A request without one
  * (the test-only E2E bypass identity is one) would reach PostgREST as `anon`.
@@ -38,11 +36,15 @@ export function requestCarriesSupabaseSession(request: Request): boolean {
   if (getBearerToken(request)) {
     return true;
   }
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) {
+    return false;
+  }
   const cookieHeader = request.headers.get("cookie") ?? "";
   return cookieHeader
     .split(";")
     .some((pair) =>
-      SUPABASE_SESSION_COOKIE.test(pair.split("=", 1)[0]?.trim() ?? ""),
+      isSessionCookieName(policy, pair.split("=", 1)[0]?.trim() ?? ""),
     );
 }
 
@@ -81,20 +83,15 @@ export function createBearerSessionClient(
   }
 
   const { url, key } = getSupabasePublicConfig();
-  if (!url || !key) {
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!url || !key || !policy) {
     throw new Error(
       "Supabase client misconfigured: set NEXT_PUBLIC_SUPABASE_URL and either NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY.",
     );
   }
 
   return createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return [];
-      },
-      // A bearer request has no cookie session to refresh.
-      setAll() {},
-    },
+    ...sessionCookieClient(policy, { getAll: () => [] }).options,
     global: {
       headers: {
         ...requestScopeHeaders(scope),

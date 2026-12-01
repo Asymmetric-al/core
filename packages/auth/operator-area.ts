@@ -1,4 +1,8 @@
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import {
   normalizeHostText,
@@ -175,15 +179,16 @@ function sessionClient(request: NextRequest, refresh: Refresh) {
     );
     return null;
   }
-  return createServerClient(url, key, {
-    cookies: {
+  const policy = sessionCookiePolicyForRequest(request, { url });
+  if (!policy) return null;
+  return createServerClient(
+    url,
+    key,
+    sessionCookieClient(policy, {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(
-        cookiesToSet: RefreshedCookie[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
+      setAll(cookiesToSet, cacheHeaders) {
         for (const cookie of cookiesToSet) {
           request.cookies.set(cookie.name, cookie.value);
           refresh.cookies.push(cookie);
@@ -192,8 +197,8 @@ function sessionClient(request: NextRequest, refresh: Refresh) {
           refresh.headers.set(name, value);
         }
       },
-    },
-  });
+    }).options,
+  );
 }
 
 function admitted(request: NextRequest, refresh: Refresh): NextResponse {

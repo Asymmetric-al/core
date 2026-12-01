@@ -9,6 +9,10 @@ import {
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
@@ -67,14 +71,15 @@ async function createMediaSessionClient(
     ).flatMap(({ name, value }) =>
       typeof value === "string" ? [{ name, value }] : [],
     );
-    return createServerClient(url, key, {
-      cookies: {
-        getAll() {
-          return requestCookies;
-        },
-        setAll() {},
-      },
-    }) as unknown as RequestSessionClient;
+    const policy = sessionCookiePolicyForRequest(request);
+    if (!policy) {
+      throw new ApiHttpError(503, "Media auth unavailable");
+    }
+    return createServerClient(
+      url,
+      key,
+      sessionCookieClient(policy, { getAll: () => requestCookies }).options,
+    ) as unknown as RequestSessionClient;
   }
 }
 

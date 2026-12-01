@@ -13,8 +13,9 @@ import {
   forgetDocumentReload,
   requestDocumentReload,
 } from "./document-reload-claim";
-import { readBrowserSessionUserId } from "./document-session";
+import { readBrowserSessionSignal } from "./document-session";
 import { ScopeReloadNotice } from "./scope-reload-notice";
+import { sessionSignalOf } from "./session-cookie";
 
 import type { ReactNode } from "react";
 
@@ -166,7 +167,7 @@ let fixedSegment: DocumentSegment | null = null;
 
 /**
  * Browser only: who the browser was signed in as when the scope was fixed
- * (`readBrowserSessionUserId`), the baseline a change of person is judged
+ * (`readBrowserSessionSignal`), the baseline a change of person is judged
  * against (JB1).
  */
 let fixedSessionUser: string | null | undefined;
@@ -189,7 +190,7 @@ const retiredListeners = new Set<() => void>();
  * read of the first release, L2).
  */
 function sessionChanged(): boolean {
-  const now = readBrowserSessionUserId();
+  const now = readBrowserSessionSignal();
   if (now === undefined || fixedScope === null) return false;
   if (fixedSessionUser === undefined) {
     fixedSessionUser = sessionBaseline(fixedScope, now);
@@ -207,7 +208,7 @@ function sessionBaseline(
   scope: DocumentScope,
   seen: string | null | undefined,
 ): string | null | undefined {
-  return typeof seen === "string" ? scope.userId : seen;
+  return typeof seen === "string" ? sessionSignalOf(scope.userId) : seen;
 }
 
 /**
@@ -282,7 +283,7 @@ function fixDocumentScope(
     fixedSegment = segment;
     // The baseline (JR1); a cookie that cannot be read leaves it to the
     // next check (L2).
-    fixedSessionUser = sessionBaseline(fixedScope, readBrowserSessionUserId());
+    fixedSessionUser = sessionBaseline(fixedScope, readBrowserSessionSignal());
     watchSessionPerson();
     return true;
   }

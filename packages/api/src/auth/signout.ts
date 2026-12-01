@@ -7,6 +7,10 @@ import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { requestOrigin } from "@asym/auth/request-headers";
 import { clearedWebStudioCookie } from "@asym/auth/web-studio";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
@@ -69,34 +73,28 @@ function createAuthClient(request: Request) {
     return { supabase: null, pendingCookies, pendingHeaders };
   }
 
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) {
+    return { supabase: null, pendingCookies, pendingHeaders };
+  }
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll(
-        cookiesToSet: {
-          name: string;
-          value: string;
-          options?: PendingCookie["options"];
-        }[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          pendingHeaders.set(name, value);
+  const session = sessionCookieClient(policy, {
+    getAll: () => requestCookies,
+    setAll(cookiesToSet, cacheHeaders) {
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        pendingHeaders.set(name, value);
+      });
+      cookiesToSet.forEach((cookie) => {
+        pendingCookies.push({
+          name: cookie.name,
+          value: cookie.value,
+          options: cookie.options,
         });
-        cookiesToSet.forEach((cookie) => {
-          pendingCookies.push({
-            name: cookie.name,
-            value: cookie.value,
-            options: cookie.options,
-          });
-        });
-      },
+      });
     },
   });
+  const supabase = createServerClient(url, key, session.options);
 
   return { supabase, pendingCookies, pendingHeaders };
 }

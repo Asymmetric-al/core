@@ -1,11 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSessionlessClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import {
   requestScopeHeaders,
   type RequestScope,
 } from "../request-scope-headers";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+  type SessionCookiePolicy,
+} from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 export type { RequestScope };
@@ -42,33 +47,37 @@ export async function createClient(
     );
   }
 
-  return createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(
-        cookiesToSet: Array<{
-          name: string;
-          value: string;
-          options?: Parameters<typeof cookieStore.set>[2];
-        }>,
-      ) {
-        try {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        } catch {
-          // The `setAll` method was called from a Server Component.
-          // This can be ignored if proxy/middleware refreshes sessions.
-        }
-      },
+  const policy = await requestSessionCookiePolicy();
+  if (!policy) {
+    throw new Error(
+      "Supabase client misconfigured: NEXT_PUBLIC_SUPABASE_URL names no project.",
+    );
+  }
+  const session = sessionCookieClient(policy, {
+    getAll: () => cookieStore.getAll(),
+    setAll(cookiesToSet) {
+      try {
+        cookiesToSet.forEach(({ name, value, options }) =>
+          cookieStore.set(name, value, options),
+        );
+      } catch {
+        // The `setAll` method was called from a Server Component.
+        // This can be ignored if proxy/middleware refreshes sessions.
+      }
     },
+  });
+
+  return createServerClient(url, key, {
+    ...session.options,
     global: {
       headers: requestScopeHeaders(scope),
       ...(transport.fetch ? { fetch: transport.fetch } : {}),
     },
   });
+}
+
+export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
+  return sessionCookiePolicyForHeaders(await headers());
 }
 
 export function createAnonymousClient(

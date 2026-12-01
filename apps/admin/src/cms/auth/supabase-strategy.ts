@@ -29,6 +29,10 @@ import {
   webStudioResolveInput,
   type WebStudioCookieState,
 } from "@asym/auth/web-studio";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+} from "@asym/database/session-cookie";
 import { createServerClient } from "@supabase/ssr";
 
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
@@ -328,23 +332,17 @@ export function createWebStudioCallerResolver(
       return (await e2e()) ?? refuse("no_session");
     }
 
-    const supabase = createSupabaseClient(supabaseURL, supabaseAnonKey, {
-      cookies: {
-        getAll() {
-          return requestCookies;
-        },
-        setAll(
-          _cookiesToSet: Array<{
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }>,
-        ) {
-          // This strategy only reads the session. The admin proxy refreshes
-          // it on every Web Studio request, REST routes included.
-        },
-      },
+    const policy = sessionCookiePolicyForHeaders(headers, null, {
+      url: supabaseURL,
     });
+    if (!policy) {
+      return (await e2e()) ?? refuse("no_session");
+    }
+    const supabase = createSupabaseClient(
+      supabaseURL,
+      supabaseAnonKey,
+      sessionCookieClient(policy, { getAll: () => requestCookies }).options,
+    );
 
     const {
       data: { user: supabaseUser },

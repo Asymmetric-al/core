@@ -9,6 +9,10 @@ import {
   retiredScopeResponse,
   SCOPE_REFUSED_HEADER,
 } from "../request-scope-headers";
+import {
+  browserSessionCookiePolicy,
+  type SessionCookiePolicy,
+} from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -65,14 +69,65 @@ function scopedDataApiFetch(dataApiPrefix: string): typeof fetch {
   };
 }
 
+function documentCookies(): Array<{ name: string; value: string }> {
+  if (typeof document === "undefined") return [];
+  return document.cookie.split(";").flatMap((pair) => {
+    const text = pair.trim();
+    const eq = text.indexOf("=");
+    if (eq <= 0) return [];
+    try {
+      return [
+        {
+          name: text.slice(0, eq),
+          value: decodeURIComponent(text.slice(eq + 1)),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function writeVerifier(
+  policy: SessionCookiePolicy,
+  value: string,
+  maxAge: number | undefined,
+) {
+  if (typeof document === "undefined") return;
+  const parts = [
+    `${policy.verifierName}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${value ? (maxAge ?? 0) : 0}`,
+  ];
+  if (policy.secure) parts.push("Secure");
+  document.cookie = parts.join("; ");
+}
+
 export function createClient() {
   const { url, key } = getSupabasePublicConfig();
-  if (!url || !key) {
+  const policy = browserSessionCookiePolicy();
+  if (!url || !key || !policy) {
     throw new Error(
       "Supabase browser client misconfigured: set NEXT_PUBLIC_SUPABASE_URL and either NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY.",
     );
   }
   return createBrowserClient(url, key, {
+    cookieOptions: {
+      name: policy.name,
+      path: "/",
+      sameSite: "lax",
+      secure: policy.secure,
+    },
+    cookies: {
+      getAll: documentCookies,
+      setAll(cookiesToSet) {
+        for (const { name, value, options } of cookiesToSet)
+          if (name === policy.verifierName)
+            writeVerifier(policy, value, options.maxAge);
+      },
+    },
+    auth: { detectSessionInUrl: false },
     global: { fetch: scopedDataApiFetch(new URL("/rest/v1/", url).href) },
   });
 }
