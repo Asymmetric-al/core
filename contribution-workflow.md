@@ -57,11 +57,20 @@ rules.
    git commit -m "fix(scope): describe the change" -m "ref AL-123"
    ```
 
-5. **Run the local checks.** Before marking the pull request ready, run the
-   tests you added or changed, every test file that names a file you changed
-   and the browser spec that drives a screen you changed, and then:
+5. **Run the local checks.** Before marking the pull request ready, run all
+   six, each sized by the change and none a whole suite:
+   - the tests you added or changed;
+   - every test file that names a file you changed;
+   - the browser spec that drives a screen or a route you changed
+     (`docs/ci.md`, "Local checks before a handback", shows how to find it);
+   - every test that pins a symbol, option, script name, workflow step or
+     database object you changed;
+   - for a migration, the replay and your own real-stack suites;
+   - the fast profile, which `git push` runs too.
 
    ```bash
+   node scripts/verify/tests-naming-changes.mjs --run
+   node scripts/verify/supabase-migrations.mjs   # only for a migration
    bun run ci:preflight -- --fast
    ```
 

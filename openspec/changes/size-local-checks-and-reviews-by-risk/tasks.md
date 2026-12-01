@@ -13,18 +13,33 @@
       reply rule to `docs/ai/rules/review-bots.md`.
 - [x] 1.5 Cut a release from a branch that stays at the commit in
       `docs/ops/production-release.md`.
-- [ ] 1.6 Bring the skills and agent commands that still name the full
-      profile as a step before a pull request into line (canonical sources
-      under `docs/ai/skills` and `.cursor`, then `bun run skills:sync`):
-      `implement`, `pr`, `review-and-ship`, `p3-mode`, `samson-factory`,
-      `4-close-project`, `5-ship-working-tree`, `qa-foreman`,
-      `openspec-guardian`, and the three app `AGENTS.md` files.
+- [ ] 1.6 Bring the remaining skills, agent commands and guides that still
+      name a whole suite or the full profile as a step before a pull request
+      into line (canonical sources, then `bun run skills:sync`; never a
+      mirror): `docs/ai/skills/{implement,pr,p3-mode,samson-factory}/SKILL.md`,
+      `docs/ai/skills/p3-mode/references/{core-adapter,upstream}.md`,
+      `docs/ai/skills/moai-library-shadcn/references/design-system-lint.md`,
+      `.agents/skills/typescript-expert/SKILL.md` (an ecosystem skill: through
+      its own refresh procedure),
+      `.cursor/commands/{4-close-project,5-ship-working-tree}.md`,
+      `.cursor/agents/{qa-foreman,openspec-guardian}.md`,
+      `docs/guides/operations/eve-*.md` and `docs/ai/repo-groundtruth.md`.
+- [x] 1.7 Make the search for the test files that name a changed file a
+      tested script, `scripts/verify/tests-naming-changes.mjs`: no empty and
+      no one-word pattern, uncommitted and untracked changes covered, a
+      manifest's guard tests named.
+- [x] 1.8 State the high class by what a path can do, and bring the files an
+      agent loads for ordinary work into line: the `vitest` skill, the three
+      app `AGENTS.md` files, `docs/guides/development/contributing.md`,
+      `docs/guides/development/code-review-and-ownership.md` and
+      `.cursor/rules/async-qa-foreman.mdc`.
 
 ## 2. CI reports every failure in one run
 
 - [ ] 2.1 Local Supabase Stack job and full browser job: every test step
-      runs after an earlier one failed, the job stays red, a stack or server
-      that did not start skips its steps.
+      runs after an earlier test failed and never after the setup it needs
+      failed, the job stays red, a stack or server that did not start skips
+      its steps.
 - [ ] 2.2 Guest-giving journeys: no serial mode for the run CI makes.
 - [ ] 2.3 The `migrate` job's test steps, when that job is split in two.
 
@@ -40,8 +55,10 @@
 ## 4. Release
 
 - [ ] 4.1 The release command reads GitHub's required checks on the exact
-      commit and runs no full profile of its own; the push hook reads release
-      blockers again after its profile.
+      commit for exactly one pull request, proves that the push hook will run
+      the full profile, runs none of its own and pushes the commit it
+      checked; after its profile the push hook reads the checks, the pull
+      request and the release blockers again.
 
 ## 5. Verification
 

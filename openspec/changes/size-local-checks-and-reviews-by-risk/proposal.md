@@ -45,11 +45,13 @@ review of it:
   that required CI is the whole-suite gate (`AGENTS.md`,
   `docs/ai/rules/general.md`, `docs/ai/rules/testing.md`, `CONTRIBUTING.md`,
   `README.md`, `contribution-workflow.md`, `docs/ci.md`), with the two
-  searches an agent needs: the test files that name a changed file, and the
-  browser spec that drives a changed screen.
+  searches an agent needs: the test files that name a changed file (a tested
+  script, `scripts/verify/tests-naming-changes.mjs`), and the browser spec
+  that drives a changed screen.
 - The fast profile's closing line no longer sends its reader to the full
   profile.
-- `docs/ai/rules/general.md` sizes review by what the diff touches.
+- `docs/ai/rules/general.md` sizes review by what the diff touches, and
+  states the high class by what a path can do.
 - `docs/ops/production-release.md` cuts a release from a branch that stays at
   the commit.
 - In pull requests of their own: the full browser job starts after the
@@ -58,8 +60,39 @@ review of it:
   reads GitHub's required checks instead of running the full profile a second
   time.
 
+## Capabilities
+
+### New Capabilities
+
+- `change-verification-workflow`: how a change is verified before it merges
+  and before it is released. Local checks are sized by the change; required
+  CI is the whole-suite gate and reports every failure in one run; review
+  depth follows what the diff touches; a release is cut from a commit that
+  does not move.
+
+### Modified Capabilities
+
+None. No accepted spec under `openspec/specs/**` requires a whole suite or
+the full local profile before a pull request, and no product requirement
+changes.
+
 ## Not In Scope
 
 A merge queue, turning "up to date" off, paid or self-hosted runners, a
 documents-only fast path in CI, retries on the full browser job, and any
 change to what Vercel builds.
+
+## Rollback
+
+Each part reverts on its own. None changes data, a hosted setting, a branch
+rule or the name of a required check.
+
+- The instruction files and the search script: revert their commits. Agents
+  then run the whole suites locally again. The measure that asks for it is
+  in task 5.3: more than one pull request run in five whose `ci-gate` failed.
+  The script is read-only and no gate calls it.
+- The CI changes (every failure in one run, the full browser job after the
+  browser smoke): revert the workflow commit. A job then stops at its first
+  failure again; the required checks keep their names.
+- The release command: revert its pull request. The command then runs the
+  full local profile itself again and the push repeats it, as before.

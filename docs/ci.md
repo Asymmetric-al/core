@@ -90,39 +90,60 @@ The local preflight has two profiles in one script
 | ------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
 | `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production`                             |
 | `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
-| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
+| `bun run ci:preflight -- --full`            | full, every app compiled        | Every authorized push to `production`, in the pre-push hook                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
 
 ### Local checks before a handback
 
-Required CI runs the whole unit suite, the whole acceptance suite, the builds,
-the `migrate` job and the browser smoke on every push, so a handback or a push
-needs only the checks the change itself calls for. The rule and its six items
-are in `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
+Required CI runs the whole unit suite, the whole acceptance suite, the
+`migrate` job and the browser smoke on every push, and the build of the apps a
+change calls for (every app on a pull request into `production`), so a
+handback or a push needs only the checks the change itself calls for. The rule
+and its six items are in `docs/ai/rules/general.md` (CI gate). Two of the
+items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
-without the unit test that names it was the miss this rule comes from. A file
-is named by its path, by its path without the extension (imports drop it) or
-by `/<name>`:
+without the unit test that names it was the miss this rule comes from. One
+command finds those test files, and with `--run` runs them:
 
 ```bash
-git diff --name-only origin/develop...HEAD | while IFS= read -r f; do
-  case "$f" in package.json | bun.lock | turbo.json) continue ;; esac
-  git grep -l -F -e "$f" -e "${f%.*}" -e "/$(basename "${f%.*}")" -- \
-    'tests/**/*.test.ts' 'tests/**/*.test.tsx' 'tests/**/*.spec.ts' \
-    'packages/**/*.test.ts' 'packages/**/*.test.tsx' \
-    'apps/**/*.test.ts' 'apps/**/*.test.tsx'
-done | sort -u
+node scripts/verify/tests-naming-changes.mjs        # prints the test files
+node scripts/verify/tests-naming-changes.mjs --run  # prints them, then runs them
 ```
 
-Run every `*.test.ts` and `*.test.tsx` file it prints, with the test files the
-branch itself changed, by path: `bunx vitest run <files>`. Two cases need a
-narrower search than the file name. A root manifest (`package.json`,
-`bun.lock`, `turbo.json`) is named by more than a thousand test files, so for
-it search for the script, dependency or setting you changed
-(`git grep -l -F -e "verify:my-script" -- 'tests/**/*.test.ts'`). A file with
-a common name (`index`, `route`, `page`, `types`) is searched by its folder
-and name (`sign-in/route`).
+It takes the changed files from the commits since `origin/develop`, the
+uncommitted edits and the untracked files (`--base <ref>` names another base;
+`-- <file>...` searches for the files you name instead). It prints every test
+file that names one of them and every test file the branch itself changed, and
+on standard error the count for each changed file. A file is named:
+
+- by as much of the end of its path as tells it apart from every other file:
+  `release-blockers` for `scripts/release/release-blockers.mjs`,
+  `admin/package.json` for `apps/admin/package.json`,
+  `admin/app/api/sign-in/route` for that route. A code file is found with or
+  without its extension, since imports drop it, and a name never matches
+  inside a longer one (`route` finds neither `router` nor `route.test`);
+- by its bare name only in the test files of its own folder and below, where
+  an import reads `./route`;
+- never by one plain word alone: `production.mjs` is searched with its
+  extension, with its folder (`release/production`) or beside it. A root file
+  whose name other files share (`AGENTS.md`, `README.md`) is found only where
+  the root file is meant, and a root dot-file (`.npmrc`) by its whole name;
+- a manifest (`package.json` anywhere, `bun.lock`, `turbo.json`) always prints
+  its guards: `bun-lock-drift.test.ts`, `ci-build-policy.test.ts` and
+  `vercel-ignore-build.test.ts`. A root manifest is not searched by its name,
+  which more than a thousand test files hold. For the root `package.json`
+  each script you changed is searched by its name; for a dependency or a
+  setting, search yourself
+  (`git grep -l -F -e '"globalEnv"' -- 'tests/**/*.test.ts'`).
+
+`--run` passes the files of the root Vitest configuration to
+`bunx vitest run` and starts nothing when there are none: a bare
+`bunx vitest run` is the whole suite, so never build that command from an
+empty list. It names the other files (a browser spec, a test with a runner of
+its own) and leaves them to that runner. The search cannot see a path that a
+test builds piece by piece (`join("scripts", "release", name)`) or a folder a
+test reads whole; the pins, item 4 of the rule, cover those.
 
 **The browser spec that drives a screen you changed.** A browser spec names
 routes and words on the screen, not source files, so the search above does not
@@ -130,8 +151,11 @@ find it. When the change touches a page, a route or a component a person sees:
 
 ```bash
 # 1. the specs that drive it: search by the route, by the words on the screen
-#    you changed, by a test id
-git grep -l -e '/web-studio' -e 'Publish changes' -- 'tests/e2e/**/*.spec.ts'
+#    you changed, by a test id. A helper under tests/e2e may hold the route or
+#    the words for its specs: when a helper matches, find the specs that use
+#    it with
+#    node scripts/verify/tests-naming-changes.mjs -- tests/e2e/helpers/<file>
+git grep -l -e '/web-studio' -e 'Publish changes' -- tests/e2e
 # 2. the script that runs a spec: a script that lists the file, or the tag in
 #    the spec's titles (@cms runs under test:e2e:cms)
 git grep -n 'cms-web-studio-tenant.spec' -- package.json 'playwright*.config.ts'

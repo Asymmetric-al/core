@@ -12,9 +12,22 @@ touched test, or to bypass a hook.
 
 #### Scenario: A helper changes and a unit test names it
 
-- **WHEN** a change edits a file that a test file names by path, by path
-  without its extension or by its name after a slash
+- **WHEN** a change edits a file that a test file names by its path, or by
+  the end of its path that tells it apart from every other file, with or
+  without its extension
 - **THEN** that test file is among the checks run before the handback
+
+#### Scenario: A change is not yet committed
+
+- **WHEN** a file is edited or added and not yet committed
+- **THEN** the search for the test files that name it covers it
+
+#### Scenario: A manifest, a dot-file or a file with a common name changes
+
+- **WHEN** a change edits a manifest, a dot-file or a file whose name many
+  files share
+- **THEN** the search does not return the whole suite
+- **AND** for a manifest the tests that guard it are among the checks
 
 #### Scenario: A screen changes
 
@@ -44,11 +57,12 @@ touched test, or to bypass a hook.
 
 ### Requirement: Required CI Is The Whole-Suite Gate And Reports Every Failure
 
-Required CI SHALL run the whole unit and acceptance suites, the builds, the
-migration job and the browser smoke on every push to a pull request, and a
-pull request SHALL be ready only when the required checks are green on its
-exact head. A step that runs after an earlier failure MUST NOT turn its job
-green and MUST NOT run against a stack or server that did not start.
+Required CI SHALL run the whole unit and acceptance suites, the migration job
+and the browser smoke on every push to a pull request, and the build of the
+apps the change calls for, and a pull request SHALL be ready only when the
+required checks are green on its exact head. A step that runs after an
+earlier failure MUST NOT turn its job green and MUST NOT run after the setup
+it needs failed.
 
 #### Scenario: One suite of the stack job fails
 
@@ -61,6 +75,13 @@ green and MUST NOT run against a stack or server that did not start.
 - **WHEN** the stack's start step, or a step before it, fails
 - **THEN** every test step of that job is skipped
 - **AND** the job fails without any step waiting out a time limit
+
+#### Scenario: Setup that test steps need fails after the stack started
+
+- **WHEN** a setup step that test steps need fails after the stack or a
+  server started
+- **THEN** the test steps that need it are skipped
+- **AND** the job fails
 
 #### Scenario: A reader asks whether a pull request is ready
 
@@ -77,23 +98,30 @@ independent review.
 #### Scenario: A diff touches a high-risk area
 
 - **WHEN** a diff touches money, identity and sessions, permissions, tenant
-  isolation or row security, a migration, `docs/security/**`, the release
-  path, or a test that guards any of these
+  isolation or row security, a migration, `docs/security/**`, a path that
+  runs with production secrets or write permission, a path that decides what
+  a required check or the local gate runs or who must review, or a test or a
+  test helper that guards any of these
 - **THEN** it gets an independent review and an adversarial read on its first
   head, one fix round, and a confirmation that checks each named fix and
   attacks the fix round's new code
 
 #### Scenario: A pull request changes only tests
 
-- **WHEN** a pull request changes only test files
-- **AND** those tests guard money, identity or permissions
+- **WHEN** a pull request changes only test files or test helpers
+- **AND** those guard a high-risk area
+- **THEN** it gets the review of the high class
+
+#### Scenario: A new file of a high-risk kind is not on a list
+
+- **WHEN** a diff touches a file that can do what a high-risk path does and
+  that no list names
 - **THEN** it gets the review of the high class
 
 #### Scenario: A pull request changes only documents or CI scripts
 
 - **WHEN** a pull request changes documents and nothing under
-  `docs/security/**`, or CI scripts and workflow files that touch no gate
-  job, no required check's definition and no release step
+  `docs/security/**`, or CI scripts and workflow files in no high-risk area
 - **THEN** one independent review is enough
 
 ### Requirement: A Release Is Cut From A Commit That Does Not Move
@@ -115,6 +143,24 @@ and the full local preflight profile SHALL run once per release, at the push.
   or neutral on the pull request's own runs, or a check of a required name is
   unfinished, failed or cancelled anywhere on the commit
 - **THEN** the release command refuses before the push
+
+#### Scenario: The commit has no single pull request
+
+- **WHEN** no open pull request into `production` has the commit as its
+  head, or the release branch has another open pull request
+- **THEN** the release command refuses before the push and names them
+
+#### Scenario: The push would run no local profile
+
+- **WHEN** the pre-push hook does not answer for a push from the release
+  checkout
+- **THEN** the release command refuses before the push
+
+#### Scenario: The commit, the pull request or its runs change during the release
+
+- **WHEN** the checkout leaves the checked commit, or the pull request or its
+  runs change between the command's read and the hook's last read
+- **THEN** the push is refused
 
 #### Scenario: A release blocker is labelled while the profile runs
 

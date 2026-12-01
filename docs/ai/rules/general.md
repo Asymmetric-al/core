@@ -34,9 +34,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 ### CI gate
 
 - **Required CI is the whole-suite gate.** Every push to a pull request runs
-  the whole unit suite, the whole acceptance suite, the builds, the `migrate`
-  job and the browser smoke on clean machines, and `develop` merges only when
-  the required checks are green on the exact head. PR readiness is that
+  the whole unit suite, the whole acceptance suite, the `migrate` job and the
+  browser smoke on clean machines, and the build of the apps the change calls
+  for (every app on a pull request into `production`), and `develop` merges
+  only when the required checks are green on the exact head. PR readiness is that
   state, read from GitHub, not a local run. Routine develop merges do not
   trigger Vercel deployments.
 - **Local checks before a handback or a push are sized by the change**
@@ -44,8 +45,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   1. the tests you added or changed. Red before green stays the rule
      (`docs/ai/skills/tdd/SKILL.md`): this list sizes what you re-run, never
      whether your change has a test;
-  2. every test file that names a file you changed (the search is in
-     `docs/ci.md`, "Local checks before a handback");
+  2. every test file that names a file you changed:
+     `node scripts/verify/tests-naming-changes.mjs --run` finds and runs them,
+     uncommitted changes included (`docs/ci.md`, "Local checks before a
+     handback", says how a file is named);
   3. when you changed a screen or a route a person sees, the browser spec
      that drives it, by the command its CI step runs (the lookup is in the
      same section). A search for file names does not find it;
@@ -69,8 +72,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
   formatting of the changed files, lint and typecheck of the affected
   workspaces, and the verifiers whose inputs the push changed (it prints a
-  skip line for the others). It runs no unit, acceptance or build stage;
-  required CI runs those on every pull request. It needs the network only
+  skip line for the others). It runs no unit, acceptance or build stage and
+  neither `skills:verify` nor `verify:eslint`; required CI runs the suites
+  and those two verifiers on every pull request, and the build when the
+  change calls for one. It needs the network only
   for the shadcn upstream review, which runs for a push that changes one of
   its inputs, an empty or unreadable branch diff, or a review baseline or
   tsconfig chain that cannot be read. A push to `production` runs
@@ -104,15 +109,43 @@ Size the review of a pull request by what its diff touches: the changed
 paths, never the branch name or the title (owner's decision, 2 December
 2026).
 
-| Class    | The diff touches                                                                                                                                                                                                                                                                                | Review                                                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| High     | Money; identity and sessions; permissions, tenant isolation or row security; a migration; `docs/security/**`; the release path (`scripts/release/**`, the push hook, `release.yml`, `release-source.yml`, a gate job or the definition of a required check); or a test that guards any of these | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
-| Standard | Anything else that changes behaviour                                                                                                                                                                                                                                                            | One independent review, one fix round, one confirmation                                                                                                                                                |
-| Light    | Documents only (never `docs/security/**`); CI scripts and workflow files that touch no gate job, no required check's definition and no release step                                                                                                                                             | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
+| Class    | The diff touches                                                                              | Review                                                                                                                                                                                                 |
+| -------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| High     | A high-risk area: the list below                                                              | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
+| Standard | Anything else that changes behaviour                                                          | One independent review, one fix round, one confirmation                                                                                                                                                |
+| Light    | Documents only (never `docs/security/**`); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
 
-"Tests only" is not a class: a change to tests that guard money, identity or
-permissions is High. No class skips the independent review, and after a
-named last round only a blocking finding holds a merge.
+A path is high-risk by what it can do, so a new file of the same kind is High
+without being listed here. The paths named are today's examples:
+
+- **It holds money, identity or access:** money; identity and sessions;
+  permissions, tenant isolation or row security; a migration;
+  `docs/security/**`.
+- **It runs with production secrets or write permission:** the release path
+  (`scripts/release/**`, the push hook, `release.yml`, `release-source.yml`)
+  and every script those run, wherever it lives
+  (`scripts/github/install-postgresql-client.sh`, `install-canvas-deps.sh`
+  and `prepare-apt.sh`, `scripts/supabase-cli.mjs`,
+  `scripts/verify/supabase-migrations.mjs`,
+  `scripts/sql/hosted-default-privileges.sql`); a workflow that holds a
+  production secret or a write permission
+  (`sync-vercel-production-env.yml`,
+  `configure-resend-production-webhook.yml`, `qa-smoke-preview-deploy.yml`,
+  `mirror-ci-images.yml`); and any edit of a workflow's `permissions:`, of
+  the secrets it reads or of a pinned action.
+- **It decides what a required check or the local gate runs:** a gate job,
+  the definition of a required check, `scripts/verify/ci-preflight.mjs`,
+  `scripts/verify/deployment-discipline.mjs`, `apps/*/vercel.json`.
+- **It decides who must review:** `.github/CODEOWNERS`.
+- **It is a test or a test helper that guards any of these:** a unit test or
+  a browser spec of a high-risk area, and the helpers it stands on, such as
+  those that sign a person in (`tests/e2e/helpers/demo-auth.ts`,
+  `install-demo-session.ts`, `totp.ts`).
+
+"Tests only" is not a class, and neither is "a helper": a change to the tests
+or the test helpers that guard a high-risk area is High. No class skips the
+independent review, and after a named last round only a blocking finding
+holds a merge.
 
 ### File hygiene
 
