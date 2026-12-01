@@ -313,14 +313,14 @@ jobs:
 
       - name: Deploy donor preview
         if: steps.scope.outputs.donor == 'true'
-        id: deploy_dono
+        id: deploy_donor
         env:
           CORE_PREVIEW_GIT_BRANCH: ${{ steps.gate.outputs.head_ref }}
           CORE_PREVIEW_GIT_SHA: ${{ steps.gate.outputs.head_sha }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_DONOR_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node scripts/qa/deploy-hosted-preview.mjs dono
+        run: node scripts/qa/deploy-hosted-preview.mjs donor
 
       - name: Deploy missionary preview
         if: steps.scope.outputs.missionary == 'true'
@@ -532,7 +532,7 @@ jobs:
           path: |
             playwright-report/pr-preview-smoke-*/sanitized/index.html
             playwright-report/pr-preview-smoke-*/sanitized/results.json
-          if-no-files-found: erro
+          if-no-files-found: error
           retention-days: 7
 
       - name: Comment headless smoke QA result
@@ -564,7 +564,7 @@ jobs:
           ## Result
           ${RESULT}
 
-          ## Trigge
+          ## Trigger
           qa:smoke
 
           ## Commit

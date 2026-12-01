@@ -773,7 +773,7 @@ can_fallback=0
 official_origin=$(format_source_origin "$OFFICIAL_ARCHIVE_URI")
 
 if [ "$APT_PRESERVE_ACTIVE_SOURCE" = "1" ] && [ "$prev_source_kind" = "fallback" ] && [ -n "$prev_source_uri" ] && is_safe_mirror_uri "$prev_source_uri"; then
-  # Same-run retry refresh stays on the fallback mirror that answered earlie
+  # Same-run retry refresh stays on the fallback mirror that answered earlier
   # rather than going back to a hung official archive.
   active_mode="fallback"
   active_uri="$prev_source_uri"

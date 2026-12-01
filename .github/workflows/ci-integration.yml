@@ -400,7 +400,7 @@ jobs:
       # A14, record D-18): the acceptance lines' proof and D-19's first
       # condition, on the dev server started above. This program's steps run
       # after an earlier failure, so the job reports on them, but only when
-      # the server each needs answered its health check: a step whose serve
+      # the server each needs answered its health check: a step whose server
       # never started is skipped, not failed for its absence (check of the
       # fix lists, JR12). Each writes its evidence to folders of its own
       # (council round 2 on slice B, BR3, BR4).
@@ -456,7 +456,7 @@ jobs:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/request-scope-donor"
           PLAYWRIGHT_INCLUDE_ADMIN: "0"
           CI: "1"
-        run: bun run test:e2e:request-scope:dono
+        run: bun run test:e2e:request-scope:donor
       # It runs on the same condition as the Web Studio step after it, which
       # counts on it to have compiled Web Studio's views: an earlier failure
       # skips neither, so the Web Studio step never runs cold (JR12).
@@ -528,7 +528,7 @@ jobs:
 
   # Instant Navigation guards (Next.js 16.3). These only produce a trustworthy
   # verdict against a PRODUCTION build with the testing API exposed — `next dev`
-  # neither prefetches nor locks reliably — so this job builds and starts dono
+  # neither prefetches nor locks reliably — so this job builds and starts donor
   # rather than reusing the dev servers the other e2e jobs run. See
   # instant-nav.rig.md. On develop pull requests it runs only when the change
   # can affect donor or the guards (scripts/verify/instant-navigation-scope.mjs),
@@ -586,8 +586,8 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - name: Build donor with the testing API exposed
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
-        run: bun run build:dono
-      - name: Start donor production serve
+        run: bun run build:donor
+      - name: Start donor production server
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         run: |
           nohup node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 --hostname 127.0.0.1 > /tmp/donor-prod.log 2>&1 &
@@ -606,7 +606,7 @@ jobs:
         env:
           INSTANT_NAV_RIG: "1"
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:3006
-          # Without these, playwright.config.ts still defines a webServer unde
+          # Without these, playwright.config.ts still defines a webServer under
           # CI and spawns `next dev` — colliding on 3006 and measuring a dev
           # server, the exact vacuous verdict the rig exists to prevent.
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
