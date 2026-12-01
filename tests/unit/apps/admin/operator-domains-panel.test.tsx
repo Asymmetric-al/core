@@ -435,4 +435,78 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
     await view.findByRole("button", { name: /start first challenge/i });
   });
+
+  it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          onboarding_enabled: true,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [],
+          attempts: [],
+          domains: [
+            {
+              host: "staff.hope-missions.org",
+              generation: 70,
+              site_id: null,
+              surfaces: ["staff"],
+              expected_project: "admin",
+              state: "ready",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: "2026-12-01T00:02:00Z",
+              https_proved_at: "2026-12-01T00:03:00Z",
+              sign_in_ready_at: "2026-12-01T00:04:00Z",
+              activation_proved_at: null,
+              claim_attempt_id: null,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+            {
+              host: "field.hope-missions.org",
+              generation: 71,
+              site_id: null,
+              surfaces: ["missionary"],
+              expected_project: "missionary",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: null,
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: null,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+          ],
+          omitted_rows: { domains: 0, attempts: 0 },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText("staff.hope-missions.org");
+    expect(view.getByText("field.hope-missions.org")).toBeTruthy();
+    expect(view.getAllByText(/read-only/i).length).toBeGreaterThanOrEqual(2);
+    expect(
+      view.queryByRole("button", { name: /record manual attachment/i }),
+    ).toBeNull();
+    expect(view.queryByRole("button", { name: /check proofs/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /designate first home/i }),
+    ).toBeNull();
+  });
 });

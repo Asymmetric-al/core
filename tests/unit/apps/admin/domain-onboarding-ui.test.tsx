@@ -320,4 +320,66 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.getByText(/sign-in ready:\s*not recorded/i)).toBeTruthy();
     expect(view.getByText(/active:\s*not recorded/i)).toBeTruthy();
   });
+
+  it("G4: renders valid admin and missionary project claimed domains read-only without onboarding actions", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse({
+          onboarding_enabled: true,
+          home_primary_domain: null,
+          attempts: [],
+          domains: [
+            {
+              host: "staff.hope-missions.org",
+              generation: 30,
+              site_id: null,
+              surfaces: ["staff"],
+              expected_project: "admin",
+              state: "ready",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: "2026-12-01T00:01:00Z",
+              routing_proved_at: "2026-12-01T00:02:00Z",
+              https_proved_at: "2026-12-01T00:03:00Z",
+              sign_in_ready_at: "2026-12-01T00:04:00Z",
+              activation_proved_at: null,
+              claim_attempt_id: null,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+            {
+              host: "field.hope-missions.org",
+              generation: 31,
+              site_id: null,
+              surfaces: ["missionary"],
+              expected_project: "missionary",
+              state: "claimed",
+              is_home: false,
+              control_proved_at: "2026-12-01T00:00:00Z",
+              attached_at: null,
+              routing_proved_at: null,
+              https_proved_at: null,
+              sign_in_ready_at: null,
+              activation_proved_at: null,
+              claim_attempt_id: null,
+              pointing: { visible: false, records: [] },
+              reviewUrl: null,
+            },
+          ],
+          omitted_rows: { domains: 0, attempts: 0 },
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = show();
+    await view.findByText("staff.hope-missions.org");
+    expect(view.getByText("field.hope-missions.org")).toBeTruthy();
+    expect(view.getAllByText(/read-only/i).length).toBeGreaterThanOrEqual(2);
+    expect(view.queryByRole("button", { name: /check again/i })).toBeNull();
+    expect(view.queryByRole("button", { name: /^activate$/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /designate as home/i }),
+    ).toBeNull();
+  });
 });

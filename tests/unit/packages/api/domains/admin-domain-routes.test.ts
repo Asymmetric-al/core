@@ -1422,4 +1422,103 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       nowSpy.mockRestore();
     }
   });
+
+  it("G4: returns valid admin-project and missionary-project claimed domains instead of omitting them, counting only constraint-breaking rows", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: null,
+            attempts: [],
+            domains: [
+              {
+                host: "front.hope-missions.org",
+                generation: 101,
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: null,
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+              {
+                host: "staff.hope-missions.org",
+                generation: 102,
+                site_id: null,
+                surfaces: ["staff"],
+                expected_project: "admin",
+                state: "ready",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: null,
+              },
+              {
+                host: "field.hope-missions.org",
+                generation: 103,
+                site_id: null,
+                surfaces: ["missionary"],
+                expected_project: "missionary",
+                state: "active",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: "2026-12-01T00:05:00Z",
+                claim_attempt_id: null,
+              },
+              {
+                host: "corrupt.hope-missions.org",
+                generation: 104,
+                site_id: null,
+                surfaces: ["staff"],
+                expected_project: "unknown_project",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: null,
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: null,
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.listGET(
+      new Request("https://admin.asymmetric.al/api/admin/domains"),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      domains: Array<{ host: string; expected_project: string }>;
+      omitted_rows: { domains: number; attempts: number };
+    };
+    expect(body.domains.map((d) => [d.host, d.expected_project])).toEqual([
+      ["front.hope-missions.org", "donor"],
+      ["staff.hope-missions.org", "admin"],
+      ["field.hope-missions.org", "missionary"],
+    ]);
+    expect(body.omitted_rows).toEqual({ domains: 1, attempts: 0 });
+  });
 });

@@ -693,4 +693,96 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
     expect(body.omitted_rows).toEqual({ domains: 0, attempts: 1 });
   });
+
+  it("G4: operator readGET returns valid admin-project and missionary-project domains and omits only constraint-breaking rows", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [],
+            attempts: [],
+            domains: [
+              {
+                host: "staff.hope-missions.org",
+                generation: 201,
+                site_id: null,
+                surfaces: ["staff"],
+                expected_project: "admin",
+                state: "ready",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: null,
+              },
+              {
+                host: "field.hope-missions.org",
+                generation: 202,
+                site_id: null,
+                surfaces: ["missionary"],
+                expected_project: "missionary",
+                state: "active",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: "2026-12-01T00:05:00Z",
+                claim_attempt_id: null,
+              },
+              {
+                host: "bad-project.hope-missions.org",
+                generation: 203,
+                site_id: null,
+                surfaces: ["staff"],
+                expected_project: "bogus",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: null,
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: null,
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      domains: Array<{ host: string; expected_project: string }>;
+      omitted_rows: { domains: number; attempts: number };
+    };
+    expect(body.domains.map((d) => [d.host, d.expected_project])).toEqual([
+      ["staff.hope-missions.org", "admin"],
+      ["field.hope-missions.org", "missionary"],
+    ]);
+    expect(body.omitted_rows).toEqual({ domains: 1, attempts: 0 });
+  });
 });
