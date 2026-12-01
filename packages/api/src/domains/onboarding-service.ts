@@ -139,7 +139,19 @@ export async function verifyAndClaimAttempt(input: {
     };
   }
 
-  const txtRecords = await ports.dns.resolveTxt(attempt.challenge_record_name);
+  let txtRecords: string[];
+  try {
+    txtRecords = await ports.dns.resolveTxt(attempt.challenge_record_name);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+      missingProof: "control",
+      message: "Could not reach DNS right now. Please try again.",
+      staffLoginChecked: false,
+    };
+  }
   if (!txtMatchesChallenge(txtRecords, attempt.challenge_token)) {
     return {
       ok: false,
@@ -376,7 +388,19 @@ export async function verifyAndRecordLiveProofs(input: {
         staffLoginChecked: false,
       };
     }
-    const controlTxt = await ports.dns.resolveTxt(recordName);
+    let controlTxt: string[];
+    try {
+      controlTxt = await ports.dns.resolveTxt(recordName);
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        code: "DNS_LOOKUP_FAILED",
+        missingProof: "control",
+        message: "Could not reach DNS right now. Please try again.",
+        staffLoginChecked: false,
+      };
+    }
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
       observations.push({
         proofStep: "control",
@@ -409,7 +433,21 @@ export async function verifyAndRecordLiveProofs(input: {
     });
   }
 
-  const dnsAddresses = await ports.dns.resolveAddress(domain.host);
+  let dnsAddresses: Awaited<
+    ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>
+  >;
+  try {
+    dnsAddresses = await ports.dns.resolveAddress(domain.host);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+      missingProof: "routing",
+      message: "Could not reach DNS right now. Please try again.",
+      staffLoginChecked: false,
+    };
+  }
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
     dnsAddresses.aaaa.length > 0 ||

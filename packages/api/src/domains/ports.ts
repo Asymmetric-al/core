@@ -275,25 +275,58 @@ export function isPublicIpAddress(ip: string): boolean {
   return false;
 }
 
-async function safeDnsList<T>(fn: () => Promise<T[]>): Promise<T[]> {
+export interface NodeDnsResolvers {
+  resolveTxt?: (hostname: string) => Promise<string[][]>;
+  resolve4?: (hostname: string) => Promise<string[]>;
+  resolve6?: (hostname: string) => Promise<string[]>;
+  resolveCname?: (hostname: string) => Promise<string[]>;
+}
+
+const DNS_MISSING_RECORD_CODES = new Set(["ENODATA", "ENOTFOUND"]);
+
+function isDnsMissingRecordError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && DNS_MISSING_RECORD_CODES.has(code);
+}
+
+async function resolveDnsRecordsOrEmpty<T>(
+  fn: () => Promise<T[]>,
+): Promise<T[]> {
   try {
     return await fn();
-  } catch {
-    return [];
+  } catch (error) {
+    if (isDnsMissingRecordError(error)) {
+      return [];
+    }
+    throw error;
   }
 }
 
-export function createNodeDnsPort(): DomainDnsPort {
+export function createNodeDnsPort(resolvers?: NodeDnsResolvers): DomainDnsPort {
+  const resolveTxtFn =
+    resolvers?.resolveTxt ?? ((hostname: string) => dns.resolveTxt(hostname));
+  const resolve4Fn =
+    resolvers?.resolve4 ?? ((hostname: string) => dns.resolve4(hostname));
+  const resolve6Fn =
+    resolvers?.resolve6 ?? ((hostname: string) => dns.resolve6(hostname));
+  const resolveCnameFn =
+    resolvers?.resolveCname ??
+    ((hostname: string) => dns.resolveCname(hostname));
   return {
     async resolveTxt(recordName: string): Promise<string[]> {
-      const records = await safeDnsList(() => dns.resolveTxt(recordName));
+      const records = await resolveDnsRecordsOrEmpty(() =>
+        resolveTxtFn(recordName),
+      );
       return records.map((chunks) => joinDnsTxtChunks(chunks));
     },
     async resolveAddress(host: string): Promise<DnsAddressLookup> {
       const [a, aaaa, cname] = await Promise.all([
-        safeDnsList(() => dns.resolve4(host)),
-        safeDnsList(() => dns.resolve6(host)),
-        safeDnsList(() => dns.resolveCname(host)),
+        resolveDnsRecordsOrEmpty(() => resolve4Fn(host)),
+        resolveDnsRecordsOrEmpty(() => resolve6Fn(host)),
+        resolveDnsRecordsOrEmpty(() => resolveCnameFn(host)),
       ]);
       return { a, aaaa, cname };
     },

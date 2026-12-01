@@ -231,7 +231,7 @@ export async function executeAdminActivateDomain(input: {
           : {}),
         requestId: input.requestId,
       },
-      { status: 409 },
+      { status: liveCheck.status === 503 ? 503 : 409 },
     );
   }
 
