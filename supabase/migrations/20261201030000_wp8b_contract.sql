@@ -31,7 +31,9 @@
 --    ON DELETE SET NULL (donor_id), as its key was. An outbox row's key is
 --    ON DELETE RESTRICT (23503), where it was CASCADE: a legacy_saga row
 --    must name its donor (donation_saga_outbox_legacy_check), so SET NULL
---    would refuse with 23514, and a send request is money's record.
+--    would refuse with 23514, and a send request is money's record. A donor
+--    who has outbox rows cannot be deleted until those rows are retired
+--    (the coordinator's ruling of 1 December 2026).
 -- 6. authenticated reads public.donations only by the columns the field
 --    manifest lists (docs/security/field-policies/manifest.json; at this
 --    file all forty), so a column added later is not readable until the
