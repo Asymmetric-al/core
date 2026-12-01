@@ -121,8 +121,19 @@ on standard error the count for each changed file. A file is named:
   `release-blockers` for `scripts/release/release-blockers.mjs`,
   `admin/package.json` for `apps/admin/package.json`,
   `admin/app/api/sign-in/route` for that route. A code file is found with or
-  without its extension, since imports drop it, and a name never matches
-  inside a longer one (`route` finds neither `router` nor `route.test`);
+  without its extension, since imports drop it. A name never matches inside
+  a longer one (`route` finds neither `router` nor `route.test`), never where
+  the path goes on after it (`admin/users` is not `admin/users/42`), and only
+  where the folders written before it are the file's own: `admin/users` of
+  `packages/api/src/admin/users.ts` is found in `../api/src/admin/users` and
+  not in the address `auth/v1/admin/users`;
+- an `index` file also by its folder, as an import of the folder reads:
+  `admin/crm/notes` for `packages/api/src/admin/crm/notes/index.ts`;
+- a file in a workspace package also by the package's own alias, read from
+  the package's manifest (its name and `exports`) and, for the tests inside
+  a workspace, from its `tsconfig.json` paths: `@asym/lib/utils` for
+  `packages/lib/utils.ts`, `@asym/api/money` for
+  `packages/api/src/money/index.ts`. No list of aliases is kept in the script;
 - by its bare name only in the test files of its own folder and below, where
   an import reads `./route`;
 - never by one plain word alone: `production.mjs` is searched with its

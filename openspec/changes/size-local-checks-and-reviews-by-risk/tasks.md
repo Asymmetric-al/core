@@ -23,11 +23,15 @@
       its own refresh procedure),
       `.cursor/commands/{4-close-project,5-ship-working-tree}.md`,
       `.cursor/agents/{qa-foreman,openspec-guardian}.md`,
-      `docs/guides/operations/eve-*.md` and `docs/ai/repo-groundtruth.md`.
+      `docs/guides/operations/eve-*.md`, `docs/ai/repo-groundtruth.md`,
+      `docs/ai/skills/delete-comment/SKILL.md` (step 7 names the whole
+      acceptance suite) and `docs/guides/development/build-runbook.md` (its
+      local quality gate names the whole unit suite).
 - [x] 1.7 Make the search for the test files that name a changed file a
       tested script, `scripts/verify/tests-naming-changes.mjs`: no empty and
       no one-word pattern, uncommitted and untracked changes covered, a
-      manifest's guard tests named.
+      manifest's guard tests named, an index file found by its folder and a
+      workspace file by its package's alias.
 - [x] 1.8 State the high class by what a path can do, and bring the files an
       agent loads for ordinary work into line: the `vitest` skill, the three
       app `AGENTS.md` files, `docs/guides/development/contributing.md`,

@@ -28,7 +28,7 @@ const CODE_EXTENSION = /\.[cm]?[jt]sx?$/;
 const NAME = "A-Za-z0-9_\\-";
 const BEFORE = `(?<![${NAME}.])`;
 const BEFORE_AT_ROOT = `${BEFORE}(?<![${NAME}\\])]\\/)`;
-const AFTER = `(?!\\.?[${NAME}])`;
+const AFTER = `(?![/])(?!\\.?[${NAME}])`;
 const CODE_EXTENSION_REQUIRED = "\\.[cm]?[jt]sx?";
 const OPTIONAL_CODE_EXTENSION = `(?:${CODE_EXTENSION_REQUIRED})?`;
 const PLAIN_WORD = /^[A-Za-z]+$/;
@@ -60,7 +60,145 @@ export function vitestCommand(files) {
   return run.length > 0 ? ["bunx", ["vitest", "run", ...run]] : null;
 }
 
-export function searchFor(file, tracked, keys = tracked.map(keyOf)) {
+function parseJson(text) {
+  if (typeof text !== "string") return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function readWorkspaces(tracked, read) {
+  return tracked
+    .filter(
+      (file) =>
+        path.posix.basename(file) === "package.json" &&
+        path.posix.dirname(file) !== ".",
+    )
+    .map((file) => {
+      const dir = path.posix.dirname(file);
+      const manifest = parseJson(read(file));
+      return {
+        dir,
+        name: manifest?.name,
+        exports: manifest?.exports,
+        paths: parseJson(read(`${dir}/tsconfig.json`))?.compilerOptions?.paths,
+      };
+    })
+    .filter((workspace) => typeof workspace.name === "string" && workspace.name)
+    .sort((a, b) => a.dir.localeCompare(b.dir));
+}
+
+function targetsOf(value) {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object") return [];
+  return Object.values(value).flatMap(targetsOf);
+}
+
+function capturedBy(target, inside) {
+  const pattern = target.startsWith("./") ? target : `./${target}`;
+  const star = pattern.indexOf("*");
+  if (star === -1) return pattern === inside ? "" : null;
+  const head = pattern.slice(0, star);
+  const tail = pattern.slice(star + 1);
+  return inside.length >= head.length + tail.length &&
+    inside.startsWith(head) &&
+    inside.endsWith(tail)
+    ? inside.slice(head.length, inside.length - tail.length)
+    : null;
+}
+
+function withFolderOfIndex(specifiers) {
+  return [
+    ...new Set(
+      specifiers.flatMap((specifier) =>
+        specifier.endsWith("/index")
+          ? [specifier, specifier.slice(0, -"/index".length)]
+          : [specifier],
+      ),
+    ),
+  ].filter((specifier) => specifier && !PLAIN_WORD.test(specifier));
+}
+
+function aliasesOf(file, workspaces) {
+  const workspace = workspaces
+    .filter((candidate) => file.startsWith(`${candidate.dir}/`))
+    .sort((a, b) => b.dir.length - a.dir.length)[0];
+  if (!workspace) return { dir: null, everywhere: [], inside: [] };
+  const inside = `./${file.slice(workspace.dir.length + 1)}`;
+  const everywhere = [`${workspace.name}/${keyOf(inside.slice(2))}`];
+  const exported =
+    typeof workspace.exports === "string"
+      ? { ".": workspace.exports }
+      : (workspace.exports ?? {});
+  for (const [key, value] of Object.entries(exported)) {
+    if (key !== "." && !key.startsWith("./")) continue;
+    for (const target of targetsOf(value)) {
+      const captured = capturedBy(target, inside);
+      if (captured !== null) {
+        everywhere.push(
+          `${workspace.name}${key.slice(1).replace("*", captured)}`,
+        );
+      }
+    }
+  }
+  const within = [];
+  for (const [alias, targets] of Object.entries(workspace.paths ?? {})) {
+    for (const target of Array.isArray(targets) ? targets : []) {
+      const captured = capturedBy(String(target), inside);
+      if (captured !== null) within.push(alias.replace("*", keyOf(captured)));
+    }
+  }
+  return {
+    dir: workspace.dir,
+    everywhere: withFolderOfIndex(everywhere),
+    inside: withFolderOfIndex(within),
+  };
+}
+
+function leadsToTheFile(before, above) {
+  const lead = /[^\s"'`]*$/.exec(before)[0];
+  if (!lead.endsWith("/")) return true;
+  const folders = lead.slice(0, -1).split("/").reverse();
+  for (const [index, folder] of folders.entries()) {
+    if (index >= above.length) return true;
+    if (folder === "") return false;
+    if (
+      folder === "." ||
+      folder === ".." ||
+      folder.startsWith("@") ||
+      /[^A-Za-z0-9_.\-()[\]]/.test(folder)
+    ) {
+      return true;
+    }
+    if (folder !== above[index]) return false;
+  }
+  return true;
+}
+
+function reference(pattern, above) {
+  if (above.length === 0) return pattern;
+  const everywhere = new RegExp(pattern.source, "g");
+  return {
+    source: pattern.source,
+    toString: () => String(pattern),
+    test(text) {
+      for (const match of text.matchAll(everywhere)) {
+        const before = text.slice(Math.max(0, match.index - 300), match.index);
+        if (leadsToTheFile(before, above)) return true;
+      }
+      return false;
+    },
+  };
+}
+
+export function searchFor(
+  file,
+  tracked,
+  keys = tracked.map(keyOf),
+  workspaces = [],
+) {
   const base = path.posix.basename(file);
   const dir = path.posix.dirname(file);
   const atRoot = dir === ".";
@@ -68,7 +206,7 @@ export function searchFor(file, tracked, keys = tracked.map(keyOf)) {
   if (guards.length > 0 && atRoot) {
     return {
       patterns: [],
-      local: null,
+      locals: [],
       guards,
       note: `${file}: ${ROOT_MANIFEST_NOTE}`,
     };
@@ -96,20 +234,68 @@ export function searchFor(file, tracked, keys = tracked.map(keyOf)) {
     new RegExp(
       `${lead}${escapeForRegExp(text)}${isCode ? extension : ""}${AFTER}`,
     );
+  const above = (count) => segments.slice(0, -count).reverse();
   const patterns = [];
+  const locals = [];
   if (!oneWord) {
     const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
-    patterns.push(named(suffix, lead));
+    patterns.push(reference(named(suffix, lead), above(taken)));
   } else {
-    if (isCode) patterns.push(named(name, BEFORE, CODE_EXTENSION_REQUIRED));
-    if (!atRoot) patterns.push(named(segments.slice(-2).join("/"), BEFORE));
+    if (isCode) {
+      patterns.push(
+        reference(named(name, BEFORE, CODE_EXTENSION_REQUIRED), above(1)),
+      );
+    }
+    if (!atRoot) {
+      patterns.push(
+        reference(named(segments.slice(-2).join("/"), BEFORE), above(2)),
+      );
+    }
   }
+  if (!atRoot && (taken > 1 || oneWord)) {
+    locals.push({ dir, pattern: named(name, "(?<=\\/)") });
+  }
+
+  if (isCode && name === "index" && !atRoot) {
+    const folders = dir.split("/");
+    const folderIsShared = (folder) =>
+      sharedByAnother(folder) || sharedByAnother(`${folder}/index`);
+    let held = 1;
+    while (
+      held < folders.length &&
+      folderIsShared(folders.slice(-held).join("/"))
+    ) {
+      held += 1;
+    }
+    if (held === 1 && folders.length > 1 && PLAIN_WORD.test(folders.at(-1))) {
+      held = 2;
+    }
+    const folder = folders.slice(-held).join("/");
+    if (!PLAIN_WORD.test(folder)) {
+      patterns.push(
+        reference(named(folder, BEFORE, ""), folders.slice(0, -held).reverse()),
+      );
+    }
+    const above = path.posix.dirname(dir);
+    if (above !== ".") {
+      locals.push({
+        dir: above,
+        pattern: named(folders.at(-1), "(?<=\\/)", ""),
+      });
+    }
+  }
+
+  const aliases = aliasesOf(file, workspaces);
+  for (const specifier of aliases.everywhere) {
+    patterns.push(named(specifier, BEFORE));
+  }
+  for (const specifier of aliases.inside) {
+    locals.push({ dir: aliases.dir, pattern: named(specifier, BEFORE) });
+  }
+
   return {
     patterns,
-    local:
-      !atRoot && (taken > 1 || oneWord)
-        ? { dir, pattern: named(name, "(?<=\\/)") }
-        : null,
+    locals,
     guards,
     note: patterns.length === 0 ? `${file}: ${ONE_WORD_AT_ROOT_NOTE}` : null,
   };
@@ -147,6 +333,7 @@ export function findTests({
   testFiles,
   read,
   changedScripts = [],
+  workspaces = readWorkspaces(tracked, read),
 }) {
   const keys = tracked.map(keyOf);
   const known = new Set(testFiles);
@@ -159,7 +346,7 @@ export function findTests({
   const counts = [];
   const notes = [];
   for (const file of [...new Set(changed)].sort()) {
-    const search = searchFor(file, tracked, keys);
+    const search = searchFor(file, tracked, keys, workspaces);
     const patterns =
       file === "package.json"
         ? changedScripts.map(scriptPattern)
@@ -169,11 +356,12 @@ export function findTests({
     for (const test of testFiles) {
       if (test === file) continue;
       const body = bodyOf(test);
-      const beside =
-        search.local !== null && test.startsWith(`${search.local.dir}/`);
       if (
         patterns.some((pattern) => pattern.test(body)) ||
-        (beside && search.local.pattern.test(body))
+        search.locals.some(
+          (local) =>
+            test.startsWith(`${local.dir}/`) && local.pattern.test(body),
+        )
       ) {
         namers.add(test);
       }

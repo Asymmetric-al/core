@@ -124,6 +124,13 @@ independent review.
   `docs/security/**`, or CI scripts and workflow files in no high-risk area
 - **THEN** one independent review is enough
 
+#### Scenario: A pull request changes the rule that sizes reviews
+
+- **WHEN** a pull request changes the classes of review or the list of
+  high-risk areas
+- **THEN** it gets the review of the high class, although it changes only a
+  document
+
 ### Requirement: A Release Is Cut From A Commit That Does Not Move
 
 A production release SHALL be cut from a chosen commit of `develop` through a
