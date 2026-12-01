@@ -51,6 +51,7 @@ const turnstile = vi.hoisted(() => ({
   resets: 0,
   issued: 0,
   withhold: false,
+  onRefresh: null as ((deliver: () => void) => void) | null,
 }));
 
 function instance(key: string, options: { stripeAccount?: string }) {
@@ -194,8 +195,13 @@ vi.mock(
     }) => {
       React.useEffect(() => {
         if (resetSignal > 0) turnstile.resets += 1;
-        onToken(turnstile.withhold ? null : `token-${turnstile.issued}`);
+        const token = turnstile.withhold ? null : `token-${turnstile.issued}`;
         turnstile.issued += 1;
+        if (resetSignal > 0 && turnstile.onRefresh) {
+          turnstile.onRefresh(() => onToken(token));
+        } else {
+          onToken(token);
+        }
       }, [resetSignal, onToken]);
       return <div data-testid="turnstile" />;
     },
@@ -428,6 +434,7 @@ beforeEach(() => {
   turnstile.resets = 0;
   turnstile.issued = 0;
   turnstile.withhold = false;
+  turnstile.onRefresh = null;
   window.localStorage.clear();
   window.sessionStorage.clear();
   newPage();
@@ -2585,7 +2592,10 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
           ? { status: 409, body: { error: "gift_closed" } }
           : { status: 409, body: { error: "gift_already_completed" } },
       ];
-      await secondTab();
+      const refresh = Promise.withResolvers<() => void>();
+      await secondTab({}, false, () => {
+        turnstile.onRefresh = refresh.resolve;
+      });
       const key = String(donates()[0]!.body.key);
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(
@@ -2601,12 +2611,20 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
       expect(screen.queryByRole("button", { name: "Give again" })).toBeNull();
       const confirmed = stripe.confirms.length;
 
-      await waitFor(() =>
-        expect(giveButton()).not.toHaveProperty("disabled", true),
-      );
+      const deliverChallenge = await refresh.promise;
+      fireEvent.click(giveButton());
+      await screen.findByText(UNCONFIRMED_ONLY);
+      expect(donates()).toHaveLength(2);
+      expect(storedGiftKeys()).toContain(key);
+      expect(stripe.confirms).toHaveLength(confirmed);
+
+      await act(async () => deliverChallenge());
       fireEvent.click(giveButton());
       await waitFor(() => expect(donates()).toHaveLength(3));
       expect(donates()[2]!.body.key).toBe(key);
+      expect(
+        new Set(donates().map((call) => call.body.challengeToken)).size,
+      ).toBe(3);
       if (ending === "the cancel is confirmed") {
         await waitFor(() =>
           expect(screen.getByRole("alert").textContent).toBe(GIFT_CLOSED),
