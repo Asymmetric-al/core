@@ -48,6 +48,7 @@ const entityA = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.fetchWithSupabaseAuth.mockReset();
   window.history.replaceState({}, "", "/settings/payments");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -253,13 +254,17 @@ describe("Mission Control payment accounts screen", () => {
 
     fireEvent.change(taxIdInput, { target: { value: "   " } });
     fireEvent.click(saveButton);
-    expect(screen.getByRole("alert").textContent).toMatch(/tax identifier/i);
+    expect(
+      screen.getByText(/enter a tax identifier before saving/i),
+    ).toBeTruthy();
     expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
 
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
     fireEvent.click(saveButton);
-    expect(screen.getByRole("alert").textContent).toMatch(/at least 3/i);
+    expect(
+      screen.getByText(/enter an audit reason of at least 3 characters/i),
+    ).toBeTruthy();
     expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
 
     fireEvent.change(taxReasonInput, {

@@ -17,7 +17,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
@@ -28,7 +33,12 @@ import {
   Loader2,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { toast } from "sonner";
 
 import { fetchWithSupabaseAuth } from "@/lib/authenticated-fetch";
@@ -134,6 +144,10 @@ export default function PaymentAccountsPage() {
   const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [taxIds, setTaxIds] = useState<Record<string, string>>({});
+  const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
+  const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
+  const [savingTaxIdFor, setSavingTaxIdFor] = useState<string | null>(null);
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
     getOnboardingNoticeSnapshot,
@@ -146,9 +160,16 @@ export default function PaymentAccountsPage() {
       setLoading(false);
       return;
     }
+    const nextEntities = result.data.legalEntities ?? [];
     setConfigured(Boolean(result.data.configured));
     setLivemode(Boolean(result.data.livemode));
-    setEntities(result.data.legalEntities ?? []);
+    setEntities(nextEntities);
+    setTaxIds(
+      Object.fromEntries(
+        nextEntities.map((entity) => [entity.id, entity.tax_id ?? ""]),
+      ),
+    );
+    setTaxIdErrors({});
     setLoadError(null);
     setLoading(false);
   };
@@ -211,6 +232,77 @@ export default function PaymentAccountsPage() {
       });
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleSaveTaxId = async (
+    event: FormEvent<HTMLFormElement>,
+    entity: LegalEntityPaymentAccount,
+  ) => {
+    event.preventDefault();
+    const taxId = (taxIds[entity.id] ?? "").trim();
+    const reason = (taxIdReasons[entity.id] ?? "").trim();
+    if (!taxId) {
+      const message = "Enter a tax identifier before saving.";
+      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      toast.error("Tax identifier required", { description: message });
+      return;
+    }
+    if (reason.length < 3 || reason.length > 500) {
+      const message = "Enter an audit reason of at least 3 characters.";
+      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      toast.error("Reason required", { description: message });
+      return;
+    }
+
+    setTaxIdErrors((prev) => {
+      const next = { ...prev };
+      delete next[entity.id];
+      return next;
+    });
+    setSavingTaxIdFor(entity.id);
+    try {
+      const response = await fetchWithSupabaseAuth(
+        "/api/admin/payment-accounts/tax-id",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            legalEntityId: entity.id,
+            taxId,
+            reason,
+          }),
+        },
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        const message = data.error ?? "Request failed.";
+        setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+        toast.error("Unable to save tax identifier", {
+          description: message,
+        });
+        return;
+      }
+      setEntities((prev) =>
+        prev.map((item) =>
+          item.id === entity.id ? { ...item, tax_id: taxId } : item,
+        ),
+      );
+      setTaxIds((prev) => ({ ...prev, [entity.id]: taxId }));
+      setTaxIdReasons((prev) => ({ ...prev, [entity.id]: "" }));
+      toast.success("Tax identifier saved", {
+        description: `Updated receipt tax identifier for ${entity.legal_name}.`,
+      });
+    } catch {
+      const message = "Network error. Please try again.";
+      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      toast.error("Unable to save tax identifier", {
+        description: message,
+      });
+    } finally {
+      setSavingTaxIdFor(null);
     }
   };
 
@@ -318,6 +410,12 @@ export default function PaymentAccountsPage() {
                         ? `Onboard version ${current.version + 1}`
                         : "Start Stripe onboarding";
                   const inputId = `onboard-reason-${entity.id}`;
+                  const taxIdInputId = `tax-id-${entity.id}`;
+                  const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
+                  const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
+                  const taxIdErrorId = `tax-id-error-${entity.id}`;
+                  const taxIdError = taxIdErrors[entity.id] ?? null;
+                  const savingTaxId = savingTaxIdFor === entity.id;
 
                   return (
                     <Card key={entity.id}>
@@ -370,6 +468,95 @@ export default function PaymentAccountsPage() {
                             entity yet.
                           </p>
                         )}
+
+                        <form
+                          onSubmit={(event) =>
+                            void handleSaveTaxId(event, entity)
+                          }
+                          className="flex flex-col gap-3 border-t border-border pt-4"
+                        >
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Field
+                              data-invalid={Boolean(taxIdError) || undefined}
+                            >
+                              <FieldLabel htmlFor={taxIdInputId}>
+                                Tax identifier
+                              </FieldLabel>
+                              <Input
+                                id={taxIdInputId}
+                                value={taxIds[entity.id] ?? ""}
+                                maxLength={64}
+                                aria-invalid={Boolean(taxIdError) || undefined}
+                                aria-describedby={
+                                  taxIdError
+                                    ? `${taxIdDescriptionId} ${taxIdErrorId}`
+                                    : taxIdDescriptionId
+                                }
+                                onChange={(event) => {
+                                  const nextValue = event.target.value;
+                                  setTaxIds((prev) => ({
+                                    ...prev,
+                                    [entity.id]: nextValue,
+                                  }));
+                                }}
+                                placeholder="e.g. 12-3456789"
+                                disabled={savingTaxId}
+                              />
+                              <FieldDescription id={taxIdDescriptionId}>
+                                Printed on donor tax receipts for eligible US
+                                entities.
+                              </FieldDescription>
+                            </Field>
+                            <Field
+                              data-invalid={Boolean(taxIdError) || undefined}
+                            >
+                              <FieldLabel htmlFor={taxIdReasonInputId}>
+                                Tax ID audit reason
+                              </FieldLabel>
+                              <Input
+                                id={taxIdReasonInputId}
+                                value={taxIdReasons[entity.id] ?? ""}
+                                maxLength={500}
+                                aria-invalid={Boolean(taxIdError) || undefined}
+                                aria-describedby={
+                                  taxIdError ? taxIdErrorId : undefined
+                                }
+                                onChange={(event) => {
+                                  const nextValue = event.target.value;
+                                  setTaxIdReasons((prev) => ({
+                                    ...prev,
+                                    [entity.id]: nextValue,
+                                  }));
+                                }}
+                                placeholder="e.g. Recorded IRS EIN for donation receipts"
+                                disabled={savingTaxId}
+                              />
+                            </Field>
+                          </div>
+
+                          {taxIdError ? (
+                            <FieldError id={taxIdErrorId}>
+                              {taxIdError}
+                            </FieldError>
+                          ) : null}
+
+                          <div>
+                            <Button
+                              type="submit"
+                              variant="outline"
+                              size="sm"
+                              disabled={savingTaxId}
+                            >
+                              {savingTaxId ? (
+                                <Loader2
+                                  aria-hidden="true"
+                                  className="size-4 animate-spin"
+                                />
+                              ) : null}
+                              Save tax ID
+                            </Button>
+                          </div>
+                        </form>
 
                         {canStartOnboarding ? (
                           <Field>
