@@ -1,35 +1,48 @@
 -- Migration: 20261201000300_wp8b_2b_effective_view_and_readers.sql
 -- Issue: AL-2681 (WP8b PR 2b — effective-amount view, reviewed readers, item 17, never line 6)
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
---   public.posted_gift_effective_lines_for_staff and _for_tenant; CREATE OR
---   REPLACE FUNCTION public.line_based_gift_lines,
---   public.donor_portal_login_lifetime, and public.admin_contributions_summary.
+--   public.posted_gift_effective_lines_for_staff,
+--   public.posted_gift_effective_lines_for_tenant,
+--   public.crm_donors_list, and public.claim_correction_receipt_snapshot;
+--   CREATE OR REPLACE FUNCTION public.line_based_gift_lines,
+--   public.donor_portal_login_lifetime, public.admin_contributions_summary,
+--   public.search_crm_donors, public.crm_donor_text_page, and
+--   public.missionary_workspace_follower_requests.
 --   Metadata-only DDL; no table rewrites; SET LOCAL lock_timeout = '5s'.
--- Recovery check (ledger version 20261201000300; replay stops at CREATE VIEW
---   42P07 relation "posted_gift_effective_lines" already exists):
---   SELECT column_name FROM information_schema.columns
---    WHERE table_schema = 'public' AND table_name = 'posted_gift_effective_lines'
---    ORDER BY ordinal_position;
---   SELECT routine_name FROM information_schema.routines
---    WHERE routine_schema = 'public'
---      AND routine_name IN (
---        'posted_gift_effective_lines_for_staff',
---        'posted_gift_effective_lines_for_tenant',
---        'line_based_gift_lines',
---        'donor_portal_login_lifetime',
---        'admin_contributions_summary'
---      );
+-- Recovery check (ledger version 20261201000300; returns one boolean, false
+--   before commit and true after; second-run replay stops at CREATE VIEW with
+--   ERROR: 42P07: relation "posted_gift_effective_lines" already exists):
+--   SELECT (
+--     to_regclass('public.posted_gift_effective_lines') IS NOT NULL
+--     AND to_regprocedure('public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)') IS NOT NULL
+--     AND to_regprocedure('public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)') IS NOT NULL
+--     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
+--     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
+--   ) AS applied;
 --   Then follow docs/ops/release-job.md ("If the migration committed but its
 --   ledger row is missing") with version 20261201000300.
--- Guarded Down (manual rollback only; restores 20261127030400/20261128080000):
+-- Guarded Down (manual rollback only; exact prior function sources below):
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
+--   DROP FUNCTION IF EXISTS public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER);
+--   -- 1. Restore public.search_crm_donors(uuid, text) BEFORE dropping crm_donors_list
+--   --    (BEGIN ATOMIC depends on public.crm_donors_list):
+--   --    supabase/migrations/20261126140000_wp5_2r3_assignment_keys.sql lines 318-344
+--   -- 2. Restore public.crm_donor_text_page(uuid, text, boolean, integer):
+--   --    supabase/migrations/20261121020002_crm_read_indexes.sql lines 51-92
+--   DROP FUNCTION IF EXISTS public.crm_donors_list(UUID);
+--   -- 3. Restore public.missionary_workspace_follower_requests(uuid, uuid):
+--   --    supabase/migrations/20261127120000_wp5_rest2c_workspace.sql lines 424-462
+--   --    (grants lines 667, 670-672)
+--   -- 4. Restore public.line_based_gift_lines(uuid, uuid[]):
+--   --    supabase/migrations/20261127030400_wp8a2_rest_review_and_reads.sql lines 386-426
+--   -- 5. Restore public.admin_contributions_summary(uuid):
+--   --    supabase/migrations/20261127030400_wp8a2_rest_review_and_reads.sql lines 457-481
+--   -- 6. Restore public.donor_portal_login_lifetime(uuid, uuid, uuid):
+--   --    supabase/migrations/20261128080000_wp8a2_rest2b_item_zero.sql lines 1141-1176
 --   DROP FUNCTION IF EXISTS public.posted_gift_effective_lines_for_staff(UUID, UUID, UUID, DATE, DATE);
 --   DROP FUNCTION IF EXISTS public.posted_gift_effective_lines_for_tenant(UUID, UUID, UUID, UUID, DATE, DATE);
 --   DROP VIEW IF EXISTS public.posted_gift_effective_lines;
---   -- Re-apply public.line_based_gift_lines, public.admin_contributions_summary from
---   -- 20261127030400_wp8a2_rest_review_and_reads.sql and public.donor_portal_login_lifetime
---   -- from 20261128080000_wp8a2_rest2b_item_zero.sql.
 --   SELECT pg_notify('pgrst', 'reload schema');
 --   COMMIT;
 

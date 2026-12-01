@@ -6,7 +6,7 @@ vi.mock("@asym/database/hooks", () => ({
 
 const { givenThisYear, lastSupported, supportedMissionaries } =
   await import("../../../../apps/donor/features/donor/components/overview/overview-model");
-const { monthlyGivingSeries, receiptPendingNote, unsettledNote, yearSummary } =
+const { monthlyGivingSeries, unsettledNote, yearSummary } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content");
 
 const NOW = new Date(2026, 10, 11, 12);
@@ -88,7 +88,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
 });
 
 describe("AL-2681 WP8b PR 2b Contradiction 2: a Received (awaiting review) gift is listed under Not counted", () => {
-  it("the Not counted note names received awaiting review alongside processing, failed and refunded gifts, and receiptPendingNote is null", () => {
+  it("the Not counted note names received awaiting review alongside processing, failed and refunded gifts", () => {
     const year = [
       gift("Received"),
       gift("Processing", { id: "d-p" }),
@@ -101,7 +101,5 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: a Received (awaiting review) gift 
       "1 received, awaiting review",
     );
     expect(unsettledNote([gift("Paid")])).toBeNull();
-    expect(receiptPendingNote(year)).toBeNull();
-    expect(receiptPendingNote([gift("Paid")])).toBeNull();
   });
 });

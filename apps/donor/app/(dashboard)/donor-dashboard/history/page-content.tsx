@@ -109,12 +109,6 @@ const STATUS_OPTIONS = [
   { value: "Refunded", label: "Refunded" },
 ];
 
-export function receiptPendingNote(
-  _transactions: { status: string }[],
-): string | null {
-  return null;
-}
-
 export function unsettledNote(
   transactions: { status: string }[],
 ): string | null {
