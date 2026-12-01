@@ -1503,12 +1503,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       }
       return { data: null, error: null };
     });
-    h.sessionClient.mockResolvedValue({ rpc });
+    h.session.mockResolvedValue({ rpc });
 
     const handlers = createAdminDomainRouteHandlers({ ports });
-    const res = await handlers.listGET(
-      new Request("https://admin.asymmetric.al/api/admin/domains"),
-    );
+    const res = await handlers.listGET(get("/api/admin/domains"));
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       domains: Array<{ host: string; expected_project: string }>;
