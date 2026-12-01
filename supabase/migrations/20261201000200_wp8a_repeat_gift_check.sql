@@ -739,6 +739,11 @@ BEGIN
              AND o.party_id = v_party
            LIMIT 2
         ) AS d;
+      IF v_donors > 1 THEN
+        RAISE EXCEPTION 'repeat_check_stale'
+          USING ERRCODE = '22023',
+                DETAIL = 'The login''s Party holds more than one donor; check again.';
+      END IF;
       IF v_donors <> 1 THEN
         v_donor := NULL;
       END IF;
