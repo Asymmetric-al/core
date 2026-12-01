@@ -3298,7 +3298,7 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
     fireEvent.click(giveButton());
-    const panel = await screen.findByRole("region", { name: /earlier gift/i });
+    const panel = await openedPanel();
     const confirm = within(panel).getByRole("button", {
       name: /^Give \$25(\.00)? again$/,
     });
