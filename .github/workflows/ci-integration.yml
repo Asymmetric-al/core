@@ -378,12 +378,18 @@ jobs:
       - name: Wait for admin health endpoint
         id: admin-ready
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
+      # Every browser step of this job runs after an earlier one failed, so one
+      # run reports every failure (AL-2671), but only when the servers it
+      # drives answered their health checks; the job stays red
+      # (tests/unit/workflows/full-browser-job-every-failure.test.ts).
       - name: Demo auth preflight
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/auth-preflight"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
         run: bun run test:e2e:auth-preflight
       - name: Run Playwright production gate
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 10
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/production-gate"
@@ -391,6 +397,7 @@ jobs:
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
         run: bun run test:e2e:production-gate
       - name: Boneyard smoke (admin app)
+        if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 5
         env:
           CI: "1"
@@ -429,6 +436,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/github/e2e-dev-server.sh missionary wait 4000
       - name: Boneyard smoke (missionary app)
+        if: ${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}
         timeout-minutes: 5
         env:
           CI: "1"
