@@ -7,8 +7,16 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { touchTargetSizes } from "../../helpers/coarse-touch-target";
@@ -84,6 +92,35 @@ it("filters supplied workspace destinations and navigates with Enter", async () 
   fireEvent.keyDown(search, { key: "Enter" });
   expect(navigate).toHaveBeenCalledExactlyOnceWith("/workspace/settings");
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+});
+
+it("keeps the same visual shortcut slot from the server through hydration", async () => {
+  const element = (
+    <NavigationCommandPalette
+      title="Workspace navigation"
+      triggerLabel="Open workspace navigation search"
+      items={[]}
+      onNavigate={vi.fn()}
+    />
+  );
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(element);
+  const hint = container.querySelector("kbd");
+  expect(hint?.parentElement?.classList.contains("invisible")).toBe(true);
+
+  document.body.append(container);
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, element);
+    });
+    expect(container.querySelector("kbd")).toBe(hint);
+    expect(hint?.parentElement?.classList.contains("invisible")).toBe(false);
+    expect(hint?.textContent?.replace(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
+  } finally {
+    await act(async () => root?.unmount());
+    container.remove();
+  }
 });
 
 it("restores the opening control and starts a fresh search after Escape", async () => {
