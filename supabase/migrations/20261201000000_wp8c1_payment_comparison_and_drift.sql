@@ -53,7 +53,7 @@
 --   SELECT to_regprocedure('public.compare_provider_payments(uuid, jsonb)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261130020000.
+-- 20261201000000.
 --
 -- Down, an operator's last resort, only after the build that calls these
 -- functions is rolled back, and only before any reconciliation case exists:

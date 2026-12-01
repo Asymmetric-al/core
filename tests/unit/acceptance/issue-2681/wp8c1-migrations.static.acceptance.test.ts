@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 
 const M = "supabase/migrations/";
 const COMPARISON = readFileSync(
-  `${M}20261130020000_wp8c1_payment_comparison_and_drift.sql`,
+  `${M}20261201000000_wp8c1_payment_comparison_and_drift.sql`,
   "utf8",
 );
 const DECLINE = readFileSync(
-  `${M}20261130020100_wp8c1_fourth_decline.sql`,
+  `${M}20261201000100_wp8c1_fourth_decline.sql`,
   "utf8",
 );
 
@@ -27,7 +27,7 @@ const statements = (sql: string) =>
     .filter((line) => /^(LOCK|ALTER TABLE|CREATE|INSERT|GRANT)\b/.test(line));
 
 describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs when it stops", () => {
-  it("20261130020000 takes ACCESS EXCLUSIVE on payment_provider_accounts, then payment_event_cases, once, before any other statement, and says so", () => {
+  it("20261201000000 takes ACCESS EXCLUSIVE on payment_provider_accounts, then payment_event_cases, once, before any other statement, and says so", () => {
     const locks = section(COMPARISON, "Locks");
     expect(locks).toMatch(
       /ACCESS EXCLUSIVE on public\.payment_provider_accounts,\s+then\s+(--\s+)?public\.payment_event_cases/,
@@ -39,7 +39,7 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     expect(COMPARISON).not.toMatch(/SHARE ROW EXCLUSIVE/);
   });
 
-  it("20261130020000's Recovery names what a second run meets and a read-only committed check", () => {
+  it("20261201000000's Recovery names what a second run meets and a read-only committed check", () => {
     const recovery = section(COMPARISON, "Recovery");
     expect(recovery).toContain("42701");
     expect(recovery).toContain(
@@ -48,7 +48,7 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     expect(recovery).toContain("If the migration committed but its");
   });
 
-  it("20261130020000's Down runs in its own transaction with a lock timeout, refuses while reconciliation evidence exists, and replaces the guard's function as its owner", () => {
+  it("20261201000000's Down runs in its own transaction with a lock timeout, refuses while reconciliation evidence exists, and replaces the guard's function as its owner", () => {
     const down = section(COMPARISON, "Down");
     for (const line of [
       "BEGIN;",
@@ -66,7 +66,7 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     expect(down).not.toMatch(/\(only with no reconciliation row\)/);
   });
 
-  it("addendum A9: 20261130020000 says the full Down is for before any reconciliation case exists, how to roll back after, and how long its locks are held", () => {
+  it("addendum A9: 20261201000000 says the full Down is for before any reconciliation case exists, how to roll back after, and how long its locks are held", () => {
     const head = header(COMPARISON);
     expect(head).toMatch(/before any reconciliation case exists/);
     expect(head).toMatch(/stop the writer/i);
@@ -76,7 +76,7 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     );
   });
 
-  it("20261130020100 says it locks no table, reruns cleanly, gives a committed check that never errors, and a Down in its own transaction", () => {
+  it("20261201000100 says it locks no table, reruns cleanly, gives a committed check that never errors, and a Down in its own transaction", () => {
     expect(section(DECLINE, "Locks")).toMatch(/no table/);
     const recovery = section(DECLINE, "Recovery");
     expect(recovery).toMatch(/reruns cleanly/);

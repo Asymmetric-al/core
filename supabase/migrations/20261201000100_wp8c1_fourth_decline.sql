@@ -52,7 +52,7 @@
 --      AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(to_regprocedure('tenant_guard.begin_line_gift(uuid, text, text, text, jsonb, bigint, text, boolean, text, jsonb, jsonb, uuid)')), 'unconfirmed') > 0, false)
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261130020100.
+-- 20261201000100.
 --
 -- Down, an operator's last resort, only after the build that reads its answer
 -- is rolled back (the function is postgres's, so no role change):
