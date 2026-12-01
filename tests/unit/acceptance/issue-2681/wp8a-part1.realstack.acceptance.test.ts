@@ -179,7 +179,6 @@ describe.skipIf(!ADMIN_URL)(
         "public.mission_control_tasks",
         "public.audit_logs",
         "public.stripe_connect_events",
-        "public.stripe_raw_events",
         "public.workflow_dispatch_requests",
         "public.payment_account_bindings",
         "public.payment_provider_accounts",
@@ -199,10 +198,15 @@ describe.skipIf(!ADMIN_URL)(
           "DELETE FROM public.stripe_connect_events WHERE id = ANY($1::uuid[])",
           [created.tenantlessConnectEvents],
         );
-      await db.query(
-        "DELETE FROM public.stripe_raw_events WHERE id = ANY($1::uuid[])",
-        [created.legacyEvents],
-      );
+      await db.query("SET session_replication_role = replica");
+      try {
+        await db.query(
+          "DELETE FROM public.stripe_raw_events WHERE id = ANY($1::uuid[]) OR tenant_id = ANY($2::uuid[])",
+          [created.legacyEvents, tenants],
+        );
+      } finally {
+        await db.query("SET session_replication_role = origin");
+      }
       for (const table of byTenant)
         if (await present(table))
           await db.query(
@@ -996,74 +1000,96 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    const legacyInsert = (
-      tenantId: string,
-      accountId: string | null,
-      id: string,
-    ) =>
-      svc(
-        `INSERT INTO public.stripe_raw_events (
+    const legacyInsertSql = `INSERT INTO public.stripe_raw_events (
            tenant_id, donation_id, stripe_event_id, event_type, api_version, livemode, stripe_account,
            payment_intent_id, charge_id, payload_sha256, signature_header_present, signature_header_sha256,
            raw_payload, processing_status
          ) VALUES ($1, NULL, $2, 'payment_intent.succeeded', '2026-05-27.dahlia', false, $3,
            'pi_legacy', NULL, $4, true, $4, $5::jsonb, 'received')
-         RETURNING *`,
-        [
-          tenantId,
-          id,
-          accountId,
-          createHash("sha256").update(id).digest("hex"),
-          JSON.stringify({ id, object: "event", account: accountId }),
-        ],
+         RETURNING *`;
+    const legacyParams = (
+      tenantId: string,
+      accountId: string | null,
+      id: string,
+    ) => [
+      tenantId,
+      id,
+      accountId,
+      createHash("sha256").update(id).digest("hex"),
+      JSON.stringify({ id, object: "event", account: accountId }),
+    ];
+    async function asOwnerInReplica(sql: string, params: unknown[]) {
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        const rows = (await db.query(sql, params)).rows as Row[];
+        await db.query("COMMIT");
+        return rows;
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw error;
+      }
+    }
+    const plantLegacy = (
+      tenantId: string,
+      accountId: string | null,
+      id: string,
+    ) =>
+      asOwnerInReplica(legacyInsertSql, legacyParams(tenantId, accountId, id));
+    const svcCode = (sql: string, params: unknown[] = []) =>
+      svc(sql, params).then(
+        () => "ok",
+        (error: { code?: string }) => error.code ?? "?",
       );
 
-    it("R30 (finding 2): the deployed legacy insert carrying a provider account and a resolved tenant succeeds, mapped or not", () =>
+    it("R30 (finding 2): the deployed legacy insert carrying a provider account and a resolved tenant is refused, mapped or not, and stores nothing (D-18, AL-2681 WP8b: stripe_raw_events is sealed read-only, 42501 for service_role; at the base it succeeded)", () =>
       withTwoTenants(async (fx) => {
         const acct = account();
-        const unmapped = (
-          await legacyInsert(fx.tenantA, account(), stripeEventId())
-        )[0];
-        expect(unmapped).toMatchObject({
-          tenant_id: fx.tenantA,
-          processing_status: "received",
-        });
+        expect(
+          await svcCode(
+            legacyInsertSql,
+            legacyParams(fx.tenantA, account(), stripeEventId()),
+          ),
+        ).toBe("42501");
         await onboard(fx, "A", acct);
-        const mappedElsewhere = (
-          await legacyInsert(fx.tenantB, acct, stripeEventId())
-        )[0];
-        expect(mappedElsewhere.tenant_id).toBe(fx.tenantB);
-      }));
-
-    it("R30 (finding 3): the deployed operator requeue after one attempt succeeds and resets the attempt count", () =>
-      withTwoTenants(async (fx) => {
-        const legacy = (
-          await legacyInsert(fx.tenantA, null, stripeEventId())
-        )[0];
-        const legacyClaim = (
-          await svc("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
-            legacy.id,
-            randomUUID(),
-          ])
-        )[0].res as Outcome;
-        expect(legacyClaim).toMatchObject({ claimed: true });
+        expect(
+          await svcCode(
+            legacyInsertSql,
+            legacyParams(fx.tenantB, acct, stripeEventId()),
+          ),
+        ).toBe("42501");
         expect(
           (
             await db.query(
-              "SELECT process_attempts FROM public.stripe_raw_events WHERE id = $1",
-              [legacy.id],
+              "SELECT count(*)::int AS n FROM public.stripe_raw_events WHERE tenant_id = ANY($1::uuid[])",
+              [[fx.tenantA, fx.tenantB]],
             )
-          ).rows[0].process_attempts,
-        ).toBe(1);
-        await svc(
-          `UPDATE public.stripe_raw_events
-              SET processing_status = 'received', process_attempts = 0, next_attempt_at = $2,
-                  lock_id = NULL, locked_at = NULL, processed_at = NULL, failed_at = NULL,
-                  dead_letter_at = NULL, last_error_code = NULL, last_error_message = NULL,
-                  retryable = NULL, processing_outcome = '{}'::jsonb, updated_at = $2
-            WHERE id = $1`,
-          [legacy.id, new Date().toISOString()],
-        );
+          ).rows[0].n,
+        ).toBe(0);
+      }));
+
+    it("R30 (finding 3): the deployed operator requeue and the legacy claim are refused on a stored legacy event, which keeps its attempt count (D-18, AL-2681 WP8b: the table is sealed, 42501, and claim_stripe_raw_event is dropped, 42883; at the base the requeue succeeded)", () =>
+      withTwoTenants(async (fx) => {
+        const legacy = (
+          await plantLegacy(fx.tenantA, null, stripeEventId())
+        )[0]!;
+        expect(
+          await svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
+            legacy.id,
+            randomUUID(),
+          ]),
+        ).toBe("42883");
+        expect(
+          await svcCode(
+            `UPDATE public.stripe_raw_events
+                SET processing_status = 'received', process_attempts = 0, next_attempt_at = $2,
+                    lock_id = NULL, locked_at = NULL, processed_at = NULL, failed_at = NULL,
+                    dead_letter_at = NULL, last_error_code = NULL, last_error_message = NULL,
+                    retryable = NULL, processing_outcome = '{}'::jsonb, updated_at = $2
+              WHERE id = $1`,
+            [legacy.id, new Date().toISOString()],
+          ),
+        ).toBe("42501");
         expect(
           (
             await db.query(
@@ -1074,7 +1100,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ process_attempts: 0, processing_status: "received" });
       }));
 
-    it("R30 (finding 5): the deployed scanner and worker never see the connected-accounts lane, the lanes de-duplicate apart in both arrival orders, and the live tables keep their shape (D-18, AL-2681 WP8a part 2 R1a: the outbox now carries the provider-request statuses, parked among them, and its lease column; the guard still holds no table SELECT on it)", () =>
+    it("R30 (finding 5): the deployed scanner and worker never see the connected-accounts lane, the lanes de-duplicate apart in both arrival orders, and the live tables keep their shape (D-18, AL-2681 WP8b: stripe_raw_events carries its two seal triggers, its legacy rows are stored as their owner, and the old worker's claim is dropped, 42883) (D-18, AL-2681 WP8a part 2 R1a: the outbox now carries the provider-request statuses, parked among them, and its lease column; the guard still holds no table SELECT on it)", () =>
       withTwoTenants(async (fx) => {
         const acct = account();
 
@@ -1100,7 +1126,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0];
         expect(legacyObjects).toEqual({
           fks: 0,
-          triggers: 0,
+          triggers: 2,
           guard_events: false,
           guard_outbox: false,
           outbox_statuses: expect.stringContaining("parked"),
@@ -1111,7 +1137,7 @@ describe.skipIf(!ADMIN_URL)(
         await onboard(fx, "A", acct);
 
         const sharedId = stripeEventId();
-        const legacyFirst = (await legacyInsert(fx.tenantA, acct, sharedId))[0];
+        const legacyFirst = (await plantLegacy(fx.tenantA, acct, sharedId))[0]!;
         const connectSecond = await storeConnectEvent({
           tenantId: fx.tenantA,
           accountId: acct,
@@ -1123,8 +1149,8 @@ describe.skipIf(!ADMIN_URL)(
           accountId: acct,
           eventId: otherId,
         });
-        const legacySecond = (await legacyInsert(fx.tenantA, acct, otherId))[0];
-        await svc(
+        const legacySecond = (await plantLegacy(fx.tenantA, acct, otherId))[0]!;
+        await asOwnerInReplica(
           "UPDATE public.stripe_raw_events SET processing_status = 'failed', next_attempt_at = now() - interval '1 minute' WHERE id = ANY($1::uuid[])",
           [[legacyFirst.id, legacySecond.id]],
         );
@@ -1146,13 +1172,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(dueIds).not.toContain(connectSecond.id);
         expect(dueIds).not.toContain(connectFirst.id);
 
-        const oldWorkerOnConnectRow = (
-          await svc("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
+        expect(
+          await svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
             connectFirst.id,
             randomUUID(),
-          ])
-        )[0].res as Outcome;
-        expect(oldWorkerOnConnectRow).not.toMatchObject({ claimed: true });
+          ]),
+        ).toBe("42883");
         const legacyLookup = await svc(
           "SELECT id FROM public.stripe_raw_events WHERE stripe_event_id = $1",
           [sharedId],
