@@ -17,6 +17,7 @@ import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/cr
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missionaries/metrics";
+import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
 import { getDonorHistory } from "../../../../../packages/api/src/reads/donor-history";
@@ -791,5 +792,154 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       detail.support.byMissionary.find((row) => row.missionaryId === WORKER_1)
         ?.amountCents,
     ).toBe(9500);
+  });
+
+  it("R4: missionary portal donorRelationships and partner rows count each named posted gift once and never attach anonymous or in-review gifts to a donor row", async () => {
+    const profileId = "profile-r4-1";
+    const anonDonorId = "donor-r4-anon";
+    const splitPostedGiftId = "pg-r4-split";
+    const anonPostedGiftId = "pg-r4-anon";
+    const postedLines = [
+      {
+        tenant_id: TENANT,
+        posted_gift_id: splitPostedGiftId,
+        donation_id: "don-r4-1",
+        fund_id: FUND_A,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        is_anonymous: false,
+        gift_date: "2026-12-01",
+        currency: "usd",
+        effective_amount_cents: 6000,
+        recorded_outside_asym: false,
+        posted_at: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        tenant_id: TENANT,
+        posted_gift_id: splitPostedGiftId,
+        donation_id: "don-r4-1",
+        fund_id: FUND_B,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        is_anonymous: false,
+        gift_date: "2026-12-01",
+        currency: "usd",
+        effective_amount_cents: 4000,
+        recorded_outside_asym: false,
+        posted_at: "2026-12-01T10:00:00.000Z",
+      },
+      {
+        tenant_id: TENANT,
+        posted_gift_id: anonPostedGiftId,
+        donation_id: "don-r4-2",
+        fund_id: FUND_A,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: anonDonorId,
+        is_anonymous: true,
+        gift_date: "2026-12-02",
+        currency: "usd",
+        effective_amount_cents: 5000,
+        recorded_outside_asym: false,
+        posted_at: "2026-12-02T10:00:00.000Z",
+      },
+    ];
+    const donorRows = [
+      {
+        id: DONOR,
+        tenant_id: TENANT,
+        ministry_assignment_id: WORKER_1,
+        name: "Ada Named",
+        email: "ada@example.test",
+        status: "active",
+        gift_count: 1,
+        last_gift_date: "2026-11-05",
+        total_given: 2500,
+        created_at: "2026-01-01T00:00:00.000Z",
+        giving_preferences: { defaultAnonymousToRecipient: false },
+        donor_is_restricted_party: false,
+      },
+      {
+        id: anonDonorId,
+        tenant_id: TENANT,
+        ministry_assignment_id: WORKER_1,
+        name: "Sam Secret",
+        email: "sam@example.test",
+        status: "active",
+        gift_count: 0,
+        last_gift_date: null,
+        total_given: 0,
+        created_at: "2026-01-01T00:00:00.000Z",
+        giving_preferences: { defaultAnonymousToRecipient: false },
+        donor_is_restricted_party: false,
+      },
+    ];
+    const { client } = createFakeClient(
+      {
+        profiles: [
+          {
+            id: profileId,
+            email: "mina@example.test",
+            display_name: "Mina",
+          },
+        ],
+        missionaries: [
+          { id: WORKER_1, tenant_id: TENANT, profile_id: profileId },
+        ],
+        missionary_tasks: [],
+        donations: [
+          {
+            id: "legacy-m-1",
+            tenant_id: TENANT,
+            donor_id: DONOR,
+            missionary_id: WORKER_1,
+            amount: 2500,
+            currency: "usd",
+            status: "completed",
+            intake_format: "legacy_header",
+            gift_date: "2026-11-05",
+            created_at: "2026-11-05T00:00:00.000Z",
+          },
+        ],
+        donors: donorRows,
+        donor_pledges: [],
+        posts: [],
+      },
+      {
+        missionary_workspace_activities: () => [],
+        posted_gift_effective_lines_for_tenant: (args) =>
+          filterPostedLines(postedLines, args),
+      },
+    );
+
+    const snapshot = await getMissionaryPortalSnapshot({
+      supabaseAdmin: client,
+      tenantId: TENANT,
+      profileId,
+      assignmentId: "assign-1",
+    });
+
+    expect(snapshot.support.giftCount).toBe(3);
+    const namedRel = snapshot.donorRelationships.find((d) => d.id === DONOR);
+    const anonRel = snapshot.donorRelationships.find(
+      (d) => d.id === anonDonorId,
+    );
+    expect(namedRel?.giftCount).toBe(2);
+    expect(namedRel?.lastGiftAt).toBe("2026-12-01");
+    expect(anonRel?.giftCount).toBe(0);
+    expect(anonRel?.lastGiftAt).toBeNull();
+
+    const partnerPage = await getMissionaryDonorRows({
+      supabaseAdmin: client,
+      tenantId: TENANT,
+      profileId,
+      assignmentId: "assign-1",
+    });
+    const namedPartner = partnerPage.donors.find((d) => d.id === DONOR);
+    const anonPartner = partnerPage.donors.find((d) => d.id === anonDonorId);
+    expect(namedPartner?.last_gift_date).toBe("2026-12-01");
+    expect(anonPartner?.last_gift_date).toBeNull();
   });
 });
