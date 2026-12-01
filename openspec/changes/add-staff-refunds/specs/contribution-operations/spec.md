@@ -6,7 +6,7 @@
 
 Staff who hold the `contributions.run_refunds` capability MUST be able to initiate a full or partial refund of a Stripe-backed contribution from Mission Control, executed server-side through Stripe.
 
-Every clause in `openspec/contracts/contribution-operations.md#contract-e61bb6f0324d18799730` MUST apply without exception.
+Every clause in `openspec/contracts/contribution-operations.md#contract-5cd3a500e5ce27ee5c03` MUST apply without exception.
 
 #### Scenario: Authorized staff refunds a gift
 

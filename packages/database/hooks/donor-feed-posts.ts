@@ -365,6 +365,7 @@ export function mapToRecentUpdate(
   now: Date = new Date(),
 ): DonorRecentUpdate {
   const [image] = postImages(post);
+  const authorAvatar = custodyImagePath(post.author?.avatar_url);
   return {
     id: post.id,
     author: postAuthorName(post),
@@ -372,8 +373,6 @@ export function mapToRecentUpdate(
     time: formatPostRelativeTime(post.created_at, now),
     ...(image ? { image } : {}),
     avatar: postInitials(post),
-    ...(post.author?.avatar_url
-      ? { authorAvatar: post.author.avatar_url }
-      : {}),
+    ...(authorAvatar ? { authorAvatar } : {}),
   };
 }

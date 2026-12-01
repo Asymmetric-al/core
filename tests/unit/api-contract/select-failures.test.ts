@@ -10,8 +10,13 @@ import {
 } from "../../integration/api-contract/known-defects";
 import {
   triageFailures,
+  verifySessionSelects,
   type SelectFailure,
 } from "../../integration/api-contract/select-failures";
+import {
+  SESSION_READ_SELECTS,
+  type SessionReadSelect,
+} from "../../integration/api-contract/session-read-selects";
 
 const FILE = "packages/api/src/admin/comments/comment.ts";
 const PGRST200_MESSAGE =
@@ -131,6 +136,55 @@ describe("triageFailures", () => {
       expect(known.match.trim().length, known.file).toBeGreaterThan(3);
       expect(known.code.trim(), known.file).not.toBe("");
       expect(known.message.trim().length, known.file).toBeGreaterThan(3);
+    }
+  });
+});
+
+describe("verifySessionSelects", () => {
+  const tbl = "ministry_profile_revisions";
+  const denied = (line: number, select: string): SelectFailure => ({
+    ...failure(line, select, "42501", `permission denied for table ${tbl}`),
+    sites: [
+      { file: FILE, line, schema: null, table: tbl, select, returning: false },
+    ],
+  });
+  const rev = denied(44, "id, story, tagline");
+  const item: SessionReadSelect = {
+    file: FILE,
+    table: tbl,
+    match: "story, tagline",
+    reason: "Session client read; service_role has no privilege.",
+  };
+
+  it("handles listed 42501, stale passes, unlisted 42501, phantom columns, and broad matches", async () => {
+    const ok = async () => null;
+    const run = verifySessionSelects;
+    expect(await run([rev], [item], ok)).toEqual({
+      failures: [],
+      verified: [rev.sites],
+      stale: [],
+      ambiguous: [],
+    });
+    expect((await run([], [item], ok)).stale).toHaveLength(1);
+    expect((await run([rev], [], ok)).failures).toEqual([rev]);
+    const bad = {
+      code: "42703",
+      message: "column nope does not exist",
+      details: "",
+    };
+    expect((await run([rev], [item], async () => bad)).failures).toEqual([
+      { sites: rev.sites, ...bad },
+    ]);
+    const two = [rev, denied(99, "id, story")];
+    const amb = await run(two, [{ ...item, match: "story" }], ok);
+    expect(amb.ambiguous).toHaveLength(1);
+    expect(amb.verified).toEqual([]);
+  });
+
+  it("requires every session-read entry to name its select and why", () => {
+    for (const s of SESSION_READ_SELECTS) {
+      expect(s.match.trim().length, s.file).toBeGreaterThan(3);
+      expect(s.reason.trim().length, s.file).toBeGreaterThan(10);
     }
   });
 });

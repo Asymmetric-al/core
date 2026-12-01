@@ -1,5 +1,6 @@
 import { custodyImagePath } from "@asym/database/media-address";
-import DOMPurify from "isomorphic-dompurify";
+
+import DOMPurify from "@asym/lib/html/purify";
 
 const ALLOWED_POST_LINK_PROTOCOLS = new Set(["http:", "https:"]);
 
@@ -173,29 +174,34 @@ const legacyPostTags = [
   "a",
 ];
 
-function discardBrokenTagNames(content: string): string {
-  const brokenName = /<[a-z][^\s/<>]*(?=<)/gi;
-  const delimiter = /[<>]|=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))/g;
-  const parts: string[] = [];
-  let offset = 0;
-  let start;
-  while ((start = brokenName.exec(content))) {
-    parts.push(content.slice(offset, start.index), "<!---->");
-    delimiter.lastIndex = brokenName.lastIndex;
-    let depth = 1;
-    let token;
-    while (depth && (token = delimiter.exec(content))) {
-      if (token[0] === "<") depth++;
-      if (token[0] === ">") depth--;
+function legacyPostInput(content: string): string | DocumentFragment {
+  if (!/<[a-z][^\s/<>]*<[a-z]/i.test(content)) return content;
+
+  const inert = DOMPurify.sanitize("", { RETURN_DOM_FRAGMENT: true });
+  const template = inert.ownerDocument.createElement("template");
+  template.innerHTML = content;
+
+  for (const element of template.content.querySelectorAll("*")) {
+    const names = element.localName.split("<");
+    const text = element.firstChild;
+    if (names.length < 2 || !names.every(Boolean) || text?.nodeType !== 3)
+      continue;
+    const tail = text.nodeValue ?? "";
+    const suffix = /[a-z][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/iy;
+    let matched = true;
+    for (let i = 1; i < names.length; i++) {
+      if (!suffix.test(tail)) {
+        matched = false;
+        break;
+      }
     }
-    offset = depth ? content.length : delimiter.lastIndex;
-    brokenName.lastIndex = offset;
+    if (matched) text.nodeValue = tail.slice(suffix.lastIndex);
   }
-  return parts.length ? parts.join("") + content.slice(offset) : content;
+  return template.content;
 }
 
 function parseLegacyPost(content: string) {
-  const fragment = DOMPurify.sanitize(discardBrokenTagNames(content), {
+  const fragment = DOMPurify.sanitize(legacyPostInput(content), {
     ALLOWED_TAGS: legacyPostTags,
     ALLOWED_ATTR: ["href"],
     ALLOW_ARIA_ATTR: false,

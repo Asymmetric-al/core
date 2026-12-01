@@ -284,7 +284,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
   },
   "scripts/verify/supabase-migrations.mjs": {
     reason:
-      "runs each file through spawnPsql, handing on PSQL_BIN, and its messages",
+      "runs each file and post-migration probes (upgrade preflight, posted immutability) through spawnPsql, handing on PSQL_BIN, and its messages",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
       "catalogGate = runTenantRlsCatalogGate({ databaseUrl, psqlBin });",
@@ -294,6 +294,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "function runPsql(label, args, input) {",
       'import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";',
       "psqlBin,",
+      "runPsql(",
       "runPsql(",
       'runPsql("bootstrap Supabase compatibility schemas", [',
       "runPsql(`apply ${fileName}`, args);",

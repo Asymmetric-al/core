@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,9 @@ import {
   normalizeStoredPostContent,
   withholdPostImages,
 } from "../../../../../packages/lib/posts/link-policy";
+import { UPDATE_IMAGE_FIXTURES } from "../../../acceptance/issue-2680/update-image-fixtures";
+
+const { DOMParser } = new JSDOM().window;
 
 const ID = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 
@@ -85,6 +89,28 @@ describe("legacy post formatting", () => {
 
   it.each([
     [formatted, formatted],
+    ["<!-- from <a<b --> <p>Real update</p>", " <p>Real update</p>"],
+    [
+      '<p title="a<b<c">Safe text</p><p>Second paragraph</p>',
+      "<p>Safe text</p><p>Second paragraph</p>",
+    ],
+    ['Intro<p title="a<b<c">News</p>', "Intro<p>News</p>"],
+    [
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+    ],
+    [
+      '<p>See <a href="https://example.org/?q=&lt;a&lt;b">link</a> and more.</p>',
+      '<p>See <a href="https://example.org/?q=<a<b">link</a> and more.</p>',
+    ],
+    [
+      "<p>When x<y</p><p>Please pray for our clinic.</p>",
+      "<p>When x</p><p>Please pray for our clinic.</p>",
+    ],
+    [
+      "<p>Hello <b</p><p>Second paragraph</p>",
+      "<p>Hello </p><p>Second paragraph</p>",
+    ],
     ["News<img alt=it's>", "News"],
     ['News<img alt="it\'s">', "News"],
     [
@@ -117,4 +143,54 @@ describe("legacy post formatting", () => {
     expect(() => JSON.parse(stored)).toThrow();
     expect(withholdPostImages(stored)).toBe(stored);
   });
+});
+
+describe("an image element cannot be put back together by removing one (issue 2850 item 42)", () => {
+  it.each([
+    '<p>Old <im<img src="https://example.test/b.png">g src="https://example.test/a.png" onerror="x"> text</p>',
+    '<p>Old <<img src="https://example.test/b.png">img src="https://example.test/a.png"> text</p>',
+    '<p>Old <i<im<img src="https://example.test/c.png">g src="https://example.test/b.png">mg src="https://example.test/a.png"> text</p>',
+    '<p>Old <img<img src="https://example.test/b.png"> src="https://example.test/a.png"> text</p>',
+    '<p>Old <IMG SRC="https://example.test/a.png"><iMg src="https://example.test/b.png"> text</p>',
+  ])(
+    "gives readers no image element for %s, at the first pass or the second",
+    (legacy) => {
+      const once = withholdPostImages(legacy);
+      const twice = withholdPostImages(once);
+      for (const html of [once, twice]) {
+        const page = new DOMParser().parseFromString(html, "text/html");
+        expect(
+          page.querySelectorAll(
+            "img, picture, source, video, input, [style], [src], [srcset]",
+          ).length,
+        ).toBe(0);
+        expect(
+          [...page.querySelectorAll("*")]
+            .flatMap((element) => element.getAttributeNames())
+            .filter((name) => name.startsWith("on")),
+        ).toEqual([]);
+      }
+      expect(twice).toBe(once);
+      expect(
+        new DOMParser().parseFromString(once, "text/html").body.textContent,
+      ).toContain("Old");
+    },
+  );
+});
+
+describe("item 41 (R5): TypeScript and SQL agree on rendered image nodes", () => {
+  const ASSET = "11111111-1111-4111-8111-111111111111";
+  const DECOY = "22222222-2222-4222-8222-222222222222";
+
+  it.each(UPDATE_IMAGE_FIXTURES)(
+    "extracts only rendered content image nodes for $label",
+    (fixture) => {
+      const seen: string[] = [];
+      withholdPostImages(fixture.content(ASSET, DECOY), (path) => {
+        seen.push(path.replace(/^\/api\/media\//, ""));
+        return path;
+      });
+      expect(seen).toEqual(fixture.expected(ASSET, DECOY));
+    },
+  );
 });

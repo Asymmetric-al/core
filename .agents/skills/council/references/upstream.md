@@ -3,14 +3,14 @@ source_name: t3dotgg/tstack (council)
 source_url: https://github.com/t3dotgg/tstack
 source_type: github
 upstream_path: skills/council/SKILL.md
-reviewed_commit: 1085050f3baed1ac724caa4a8166145fb2ac88af
-reviewed_commit_date: 2026-10-27
-upstream_skill_md_sha256: 598fb2c7cdd48ddd9643cb22999e1b624c357aa6579aa0af0e7268ae16a8a164
+reviewed_commit: 11e37a74d0a6868c121cd0910ab2b3bd9873b92a
+reviewed_commit_date: 2026-11-11
+upstream_skill_md_sha256: 91cab56e85ca2ce2920961b50931573890e0513adbc5a60b33969b1e2501251c
 upstream_license_sha256: 8095f9a9f97d074131f6a2ce09b952d12c18b36f09f4e5df0517c4e64e82c851
-skills_lock_hash: a1993f93b9157a8c73d4b8c16da267a3addd2bec94bcffb6b5f4caea23a8854b
+skills_lock_hash: 3a914b86431aa5ac8c0a57ef732a714ad3445a713fda96f4dd7c6f6625db4c3c
 license: MIT (Copyright (c) 2026 Theo Browne); preserved byte-exact as `LICENSE`
 ownership: canonical
-last_reviewed: 2026-11-06
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: council
@@ -22,7 +22,7 @@ publishes it to `.agents/skills/council/`, `.claude/skills/council/`, and
 - **Repository:** https://github.com/t3dotgg/tstack
 - **Upstream path:** `skills/council/SKILL.md` (the upstream skill directory
   contains only this file)
-- **Reviewed commit:** `1085050f3baed1ac724caa4a8166145fb2ac88af`
+- **Reviewed commit:** `11e37a74d0a6868c121cd0910ab2b3bd9873b92a`
   (`fix(council): address known issues before review`, 2026-10-27). It was
   also the remote `HEAD` when the skill was imported on 2026-11-06.
 - **License:** MIT, from the repository-root `LICENSE`. The copy in this

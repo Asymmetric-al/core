@@ -83,7 +83,9 @@ records the founder's C-02 ruling: separate owner-controlled operational records
 with complete posted financial-row immutability and joined projections. The
 canonical directory ended at 0205 before this addition, and the pending
 collision register contained no 0206 record. This accepted addition does not renumber earlier ADRs
-or claim implementation; C-01's correction-approval question is independent.
+or claim implementation; C-01's correction-approval question was subsequently
+settled (`one_approver` default, [AL-2896](https://github.com/Asymmetric-al/core/issues/2896),
+[ADR-0245](0245-unified-supporter-portal-and-production-saas-readiness-seams.md)).
 
 ## Accepted Phase 2 foundation records — AL-481
 
@@ -184,3 +186,30 @@ records target intent, not implementation: the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md)
 says what exists, and the OpenSpec change `build-crm-cms-database-foundation`
 carries the work packages.
+
+## Accepted Agent-First platform architecture record — AL-2898
+
+- [0240: Agents as First-Class Users — Remote MCP Server, Agent-Native CLI, Dual AI Provisioning, and Risk-Tiered Configurable Autonomy](0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) (amended 2026-11-30 for 100% tenant-owned home-domain routing and Ruling 9 fresh-proof / lean OAuth 2.1 alignment)
+
+The canonical directory ended at 0239 before allocation. Number 0240 was absent
+from the directory, the pending-collision register, and the open pull requests
+inspected on 2026-11-30; existing accepted identities are unchanged. This
+founder ruling reconciles `ADR-0238` and `ADR-0099`, amends
+`platform-product-intent`, `platform-boundaries`, `platform-surfaces`, and
+roadmap Phases 31 and 40, and records accepted target intent rather than
+runtime implementation. Tracking issue:
+[AL-2898](https://github.com/Asymmetric-al/core/issues/2898).
+
+## Accepted Round 2 platform architecture & production-readiness records — 2026-11-30
+
+- [0241: Product Eve is strictly an internal Asym platform-operator engineering bot](0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) ([AL-2910](https://github.com/Asymmetric-al/core/issues/2910))
+- [0242: Epistle-style Party-keyed Ministry Update partner access and privacy controls](0242-epistle-style-party-keyed-ministry-update-access.md) ([AL-2911](https://github.com/Asymmetric-al/core/issues/2911))
+- [0243: Declarative Web Studio and Unified Tenant Brand Theming across Donor and Missionary Dashboards](0243-declarative-web-studio-and-unified-tenant-brand-theming.md) ([AL-2912](https://github.com/Asymmetric-al/core/issues/2912))
+- [0244: Managed verified-domain email sending alongside BYO-Resend, and native mobile for Phase 39 field offline](0244-managed-verified-domain-email-and-native-mobile-field-offline.md) ([AL-2913](https://github.com/Asymmetric-al/core/issues/2913))
+- [0245: Unified Supporter Portal, Roadmap Decouplings, Starter Finance Role, and Commercial Production Readiness Seams (Phases 45–48)](0245-unified-supporter-portal-and-production-saas-readiness-seams.md) ([AL-2914](https://github.com/Asymmetric-al/core/issues/2914))
+
+The canonical directory ended at 0240 before allocation. Numbers 0241–0245 were
+absent from the directory, the pending-collision register, and open pull
+requests inspected on 2026-11-30; existing accepted identities remain unchanged.
+These founder rulings record accepted target product and architectural intent,
+not runtime implementation or activation evidence.

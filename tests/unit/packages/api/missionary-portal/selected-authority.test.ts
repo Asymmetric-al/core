@@ -27,6 +27,11 @@ const fake = vi.hoisted(() => ({
 const tenant = "00000000-0000-4000-8000-000000000001";
 const id = "00000000-0000-4000-8000-000000000002";
 const assignment = "00000000-0000-4000-8000-000000000003";
+vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
+  readOwnProfileRevision: async () => null,
+  submitProfileChanges: async () => null,
+}));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -157,7 +162,7 @@ const routes = [
   [
     "missionary profile update",
     "missionary_workspace_record_write",
-    () => profile.PATCH(request("PATCH", { bio: "changed" })),
+    () => profile.PATCH(request("PATCH", { missionField: "Training" })),
   ],
 ] as const;
 const expectedProfile = {
@@ -192,7 +197,12 @@ function expectProjectedProfile(
   withMissionary: boolean,
 ): void {
   const expected = withMissionary
-    ? { ...expectedProfile, missionary: expectedMissionary }
+    ? {
+        ...expectedProfile,
+        display_name: null,
+        public_revision: null,
+        missionary: expectedMissionary,
+      }
     : expectedProfile;
   expect(payload).toStrictEqual({ profile: expected });
   if (!isRecord(payload) || !isRecord(payload.profile)) {
@@ -298,10 +308,20 @@ describe("missionary handler delegation", () => {
         "task list": { tasks: [] },
         "follower list": { requests: [] },
         "missionary profile": {
-          profile: { ...expectedProfile, missionary: expectedMissionary },
+          profile: {
+            ...expectedProfile,
+            display_name: null,
+            public_revision: null,
+            missionary: expectedMissionary,
+          },
         },
         "missionary profile update": {
-          profile: { ...expectedProfile, missionary: expectedMissionary },
+          profile: {
+            ...expectedProfile,
+            display_name: null,
+            public_revision: null,
+            missionary: expectedMissionary,
+          },
         },
         portal: { portal: { publicPage: { missionaryId: id } } },
       };
@@ -492,7 +512,12 @@ describe("missionary handler delegation", () => {
       "follower delete": { success: true },
       "activity create": { ok: true },
       "missionary profile update": {
-        profile: { ...expectedProfile, missionary: expectedMissionary },
+        profile: {
+          ...expectedProfile,
+          display_name: null,
+          public_revision: null,
+          missionary: expectedMissionary,
+        },
       },
     };
     const payload = await response.json();

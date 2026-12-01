@@ -360,11 +360,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
-    const refusal = await admitApiMutation(
-      request,
-      addressPathname,
-      roleClass === "staff",
-    );
+    const refusal = await admitApiMutation(request, addressPathname, roleClass);
     if (refusal) return refusal;
 
     if (

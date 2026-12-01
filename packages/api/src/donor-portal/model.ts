@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import type { LineBasedGiftLine } from "../shared/line-based-gifts";
 const SETTLED_DONATION_STATUSES = new Set([
   "completed",
@@ -78,7 +80,7 @@ export type DonorPortalDonationRow = {
 export type DonorPortalWorkerRow = {
   id: string;
   worker_public_name: string | null;
-  profile: { id: string; avatar_url: string | null } | null;
+  worker_public_profile?: { photo_url: string | null } | null;
 };
 
 export type DonorPortalPledgeRow = {
@@ -295,7 +297,9 @@ function designationFromDonation(
       id: donation.missionary.id,
       name: workerPublicName(donation.missionary) || "Missionary support",
       type: "missionary",
-      avatarUrl: donation.missionary.profile?.avatar_url ?? null,
+      avatarUrl: custodyImagePath(
+        donation.missionary.worker_public_profile?.photo_url,
+      ),
     };
   }
 
@@ -323,7 +327,9 @@ function giftMissionary(row: GiftTargetRow): DonorPortalGiftMissionary | null {
     id: row.missionary.id,
     // Without a public name, the fund says more than a generic label.
     name: name || row.fund?.name || "Missionary support",
-    avatarUrl: row.missionary.profile?.avatar_url ?? null,
+    avatarUrl: custodyImagePath(
+      row.missionary.worker_public_profile?.photo_url,
+    ),
   };
 }
 
@@ -372,7 +378,9 @@ function designationFromPledge(
       id: pledge.missionary.id,
       name: workerPublicName(pledge.missionary) || "Missionary support",
       type: "missionary",
-      avatarUrl: pledge.missionary.profile?.avatar_url ?? null,
+      avatarUrl: custodyImagePath(
+        pledge.missionary.worker_public_profile?.photo_url,
+      ),
     };
   }
 

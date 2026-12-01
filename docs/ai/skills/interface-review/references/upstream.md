@@ -5,9 +5,9 @@ source_path: skills/interface-review/
 source_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 upstream_skill_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
-skills_lock_hash: 8977988d63d7c17b8b0cd334ebd722d4e2dff00af0f152de2bc6f100d13d59ce
+last_reviewed: 2026-12-01
+reviewed_commit: 672ae44ace6aaed65b86cbb1e2fd6fbea0e79578
+skills_lock_hash: 650d268deeb5cef2bfe94f7fb22c0c3b0ec383fe2db8ecfa69b3897b0ca9afe6
 ---
 
 # Upstream: interface-review
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/interface-review/`, mirrored to
 
 - Source: `jakubkrehel/skills` at `4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63`.
 - Complete upstream skill tree: `skills/interface-review/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `8977988d63d7c17b8b0cd334ebd722d4e2dff00af0f152de2bc6f100d13d59ce`.
+- Raw upstream `SKILL.md` SHA-256: `57dbc1dae8b3386a4dbd8ff8b359af255af4b9d3abea905a8959544a10b8efea`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

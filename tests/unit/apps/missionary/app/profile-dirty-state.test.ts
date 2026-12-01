@@ -16,7 +16,7 @@ const baseProfile = {
   youtube: "https://youtube.com/jane",
   website: "https://example.com",
   avatarUrl: "https://example.com/avatar.jpg",
-  coverUrl: "https://example.com/cover.jpg",
+  displayName: "River",
 };
 
 describe("hasProfileChanges", () => {
@@ -31,6 +31,15 @@ describe("hasProfileChanges", () => {
           ...baseProfile,
           ministryFocus: "Serving churches well",
         },
+        baseProfile,
+      ),
+    ).toBe(true);
+  });
+
+  it("tracks the proposed public name independently of the login name", () => {
+    expect(
+      hasProfileChanges(
+        { ...baseProfile, displayName: "River House" },
         baseProfile,
       ),
     ).toBe(true);

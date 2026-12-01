@@ -227,9 +227,11 @@ parties.id` (same for household and org subtype rows); `party_kind ∈
     primary on any record (donor rep, regional rep, church relations,
     mobilizer), read from assignment edges, so that portfolio ownership is
     data, not tribal knowledge — and ready for Phase 27 portfolios.
-20. As a **member-care lead**, I want member-care notes structurally absent
-    from CRM notes and timeline (only the permission-gated Overview indicator),
-    so that care confidentiality survives every new surface.
+20. As a **member-care lead**, I want member-care notes, records, and case
+    existence structurally absent from general CRM notes, timeline, and Overview
+    (zero CRM care-case existence leakage, 2026-11-30 founder ruling,
+    [AL-2899](https://github.com/Asymmetric-al/core/issues/2899)), so that care
+    confidentiality survives every new surface.
 
 ### Organization admin
 
@@ -443,8 +445,10 @@ daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
   stage + next ask (P27). Contact adds the consent & communication-
   preferences section, per-address suppression status, and the reserved
   newsletter-preference seam (Phase 32). **Member-care
-  exclusion:** `member_care_private_notes` stays RLS-revoked; only the
-  permission-gated Overview indicator references care. (D4.)
+  exclusion:** `member_care_private_notes` and care cases stay RLS-revoked and
+  structurally invisible in general CRM (zero Overview care indicator or
+  care-case existence leakage, 2026-11-30 founder ruling,
+  [AL-2899](https://github.com/Asymmetric-al/core/issues/2899)). (D4.)
   - **Giving-tab reserved columns (the four ratified in D4):** soft-credit
     rows (light up from Phase 14 `contribution_credits` through its governed
     read model); per-gift

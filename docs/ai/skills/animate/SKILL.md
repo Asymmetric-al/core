@@ -58,7 +58,7 @@ Never present motion options as a menu. Make the call, state the reasoning in on
 ## Hard Rules
 
 1. **Run the sequence in order.** Steps 1 and 2 gate everything. Don't reach for a curve before you know whether it animates at all.
-2. **No approximated values.** Every curve, duration, and spring config comes from the tables below. Never invent `cubic-bezier(0.4, 0, 0.2, 1)` because it looks familiar.
+2. **No approximated values.** Every curve, duration, and spring config comes from the codebase's existing tokens or the tables below. Never invent `cubic-bezier(0.4, 0, 0.2, 1)` because it looks familiar.
 3. **Extend the codebase's tokens, don't fork them.** If `--ease-out-soft` or a duration token already exists in `packages/ui/styles/globals.css`, use it. Adding a parallel system is a defect.
 4. **Reduced motion and hover gating ship with the animation**, not as a follow-up.
 5. **Cheapest tool that works.** Don't install a motion library for a fade.
@@ -97,15 +97,15 @@ Also check **function**: data the user is reading or acting on should not move f
 
 Walk down; stop at the first that fits.
 
-| Need                                                                      | Tool                                         |
-| ------------------------------------------------------------------------- | -------------------------------------------- |
-| Hover, press, color, a state toggle you control with a class or attribute | **CSS transition**                           |
-| Entry animation on mount, no JS state                                     | **CSS `@starting-style`**                    |
-| Predetermined motion that must stay smooth while the page is busy loading | **CSS animation** (runs off the main thread) |
-| Programmatic control with CSS performance, no library                     | **WAAPI** (`element.animate()`)              |
-| Springs, layout animations, exit animations, gesture-driven values        | **Motion** (`motion.dev`)                    |
+| Need                                                                      | Tool                                                            |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Hover, press, color, a state toggle you control with a class or attribute | **CSS transition**                                              |
+| Entry animation on mount, no JS state                                     | **CSS `@starting-style`**                                       |
+| Predetermined motion that must stay smooth while the page is busy loading | **CSS animation** (`transform`/`opacity` run on the compositor) |
+| Programmatic control with CSS performance, no library                     | **WAAPI** (`element.animate()`)                                 |
+| Springs, layout animations, exit animations, gesture-driven values        | **Motion** (`motion.dev`)                                       |
 
-CSS animations beat JS under load — they run off the main thread, while `requestAnimationFrame`-based animation drops frames while the browser loads, scripts, or paints. Use CSS for predetermined motion, JS for dynamic and interruptible motion.
+CSS animations beat JS under load — on `transform`/`opacity` they run on the compositor, while `requestAnimationFrame`-based animation drops frames while the browser loads, scripts, or paints. Use CSS for predetermined motion, JS for dynamic and interruptible motion.
 
 If the task needs a _component_ rather than an animation — a toast, a drawer, a command menu, a dropdown — reuse `@asym/ui` and Base UI. Do not invoke `pick-ui-library` unless the user explicitly asked which library to use. Hand-rolling those is how you end up with a `<div>` dropdown and no focus management.
 
@@ -115,11 +115,11 @@ If the task needs a _component_ rather than an animation — a toast, a drawer, 
 - **Never `scale(0)`.** Start from `scale(0.9–0.97)` + `opacity: 0`. Nothing in the real world appears from nothing.
 - **`transform-origin` at the trigger** for popovers, dropdowns, menus, tooltips — `var(--transform-origin)` in Base UI. **Modals are exempt**; they're not anchored to a trigger, so they stay centered.
 - **Percentages in `translate()`** are relative to the element's own size — `translateY(100%)` moves by its own height whatever the content. Prefer over hardcoded pixels.
-- **In Motion, `x`, `y`, and `scale` are supported independent transforms.** They are performant. Use a full `transform` string only when the animation must stay on the compositor while the main thread is busy:
+- **In Motion, newest versions hardware accelerate independent transforms like `x`/`y`/`scale`/`rotate`.**
 
 ```jsx
-<motion.div animate={{ x: 100 }} />
-<motion.div animate={{ transform: "translateX(100px)" }} />
+<motion.div animate={{ x: 100 }} />                          // motion 14.2+: hardware accelerated
+<motion.div animate={{ transform: "translateX(100px)" }} />  // hardware accelerated in every version
 ```
 
 - **Never drive a child's transform from a CSS variable on the parent** — it recalculates styles for every child. Set `transform` on the element directly.
@@ -174,7 +174,7 @@ Need a curve that isn't here? Take it from [easing.dev](https://easing.dev/) or 
 | Drawers                  | `var(--duration-drawer)` (320ms)   |
 | Marketing / explanatory  | Can be longer                      |
 
-**UI animations stay under 300ms.** A 180ms dropdown feels more responsive than a 400ms one.
+**UI animations stay under 300ms. Modals, drawers, sheets, and toasts are the documented exceptions.** A 180ms dropdown feels more responsive than a 400ms one.
 
 **Reach for a spring instead** when the motion is drag with momentum, an element that should feel alive, a gesture the user can interrupt or reverse, or decorative mouse-tracking:
 
@@ -199,8 +199,14 @@ Ships with the animation, every time.
 ```css
 @media (prefers-reduced-motion: reduce) {
   .element {
-    animation: fade 0.2s ease;
-  } /* keep opacity/color, drop transform-based motion */
+    animation-name: fade;
+  } /* same timing, opacity only — drop transform-based motion */
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -225,21 +231,21 @@ For ready-to-build implementations of the common cases — button press, dropdow
 
 Self-check before you finish. Each of these is an automatic block in `review-animations`:
 
-| Never                                                      | Instead                                     |
-| ---------------------------------------------------------- | ------------------------------------------- |
-| `transition: all`                                          | Name the exact properties                   |
-| `transform: scale(0)` entrance                             | `scale(0.95)` + `opacity: 0`                |
-| `ease-in` on a UI element                                  | `ease-out` or a strong custom curve         |
-| Built-in `ease-out` on a deliberate animation              | `cubic-bezier(0.23, 1, 0.32, 1)`            |
-| Animation on a keyboard shortcut or 100+/day action        | No animation                                |
-| UI duration over 300ms with no reason                      | 150–250ms                                   |
-| `transform-origin: center` on a trigger-anchored popover   | `var(--transform-origin)` (modals exempt)   |
-| Keyframes on toasts, toggles, rapidly-triggered elements   | CSS transitions                             |
-| Animating `width`/`height`/`margin`/`padding`/`top`/`left` | `transform` / `opacity`                     |
-| Motion `x`/`y`/`scale` props under load                    | Full `transform` string                     |
-| Ungated `:hover` motion                                    | `@media (hover: hover) and (pointer: fine)` |
-| Missing `prefers-reduced-motion`                           | Gentler variant, not zero                   |
-| Everything entering at once                                | 30–80ms stagger                             |
+| Never                                                           | Instead                                        |
+| --------------------------------------------------------------- | ---------------------------------------------- |
+| `transition: all`                                               | Name the exact properties                      |
+| `transform: scale(0)` entrance                                  | `scale(0.95)` + `opacity: 0`                   |
+| `ease-in` on a UI element                                       | `ease-out` or a strong custom curve            |
+| Built-in `ease-out` on a deliberate animation                   | `cubic-bezier(0.23, 1, 0.32, 1)`               |
+| Animation on a keyboard shortcut or 100+/day action             | No animation                                   |
+| UI duration over 300ms with no reason                           | 150–250ms                                      |
+| `transform-origin: center` on a trigger-anchored popover        | `var(--transform-origin)` (modals exempt)      |
+| Keyframes on toasts, toggles, rapidly-triggered elements        | CSS transitions                                |
+| Animating `width`/`height`/`margin`/`padding`/`top`/`left`      | `transform` / `opacity`                        |
+| Motion `x`/`y`/`scale` props under load on versions before 14.2 | Upgrade to 14.2+, or a full `transform` string |
+| Ungated `:hover` motion                                         | `@media (hover: hover) and (pointer: fine)`    |
+| Missing `prefers-reduced-motion`                                | Gentler variant, not zero                      |
+| Everything entering at once                                     | 30–80ms stagger                                |
 
 ## Output
 

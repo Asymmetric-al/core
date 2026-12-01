@@ -256,6 +256,44 @@ or prove that the schema and runtime have been implemented.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-5cd3a500e5ce27ee5c03"></a>
+
+## Staff Can Initiate Contribution Refunds
+
+<!-- BEGIN CONTRACT {"id":"5cd3a500e5ce27ee5c03","name":"Staff Can Initiate Contribution Refunds"} -->
+
+Staff who hold the `contributions.run_refunds` capability MUST be able to initiate a full or partial refund of a Stripe-backed contribution from Mission Control, executed server-side through Stripe.
+
+Staff who hold the `contributions.run_refunds` capability MUST be able to
+initiate a full or partial refund of a Stripe-backed contribution from Mission
+Control, executed server-side through Stripe. That capability is held by finance
+approver, admin, and super_admin. The action MUST require
+`contributions.run_refunds`, a reason, and server-side confirmation, and MUST
+record the provider outcome truthfully without implying final refund completion
+before provider or webhook-confirmed truth supports it. Capability resolution
+follows `identity-and-access`.
+
+Under the 2026-11-30 founder amendment, unconfigured organizations MUST default
+to **single authorized finance approver execution (`one_approver`)** so an
+authorized finance approver/admin can initiate refunds directly (with mandatory
+reason, confirmation, and immutable audit), while organizations MAY opt into
+**two-person approval (`separation_of_duties`)** and/or a **dollar threshold**
+for refunds and high-risk corrections. Mission Control MUST clearly surface what
+the active refund approval posture means, why/where to change it, and the exact
+consequences of changing it.
+
+Bulk refunds MUST run per-record through the single-action contribution action
+contract with preview and confirmation, as a background batch, and each
+per-record refund MUST enforce the same high-risk policy and capability gate as
+a single refund. Trust-sensitive Stripe identifiers and credentials MUST stay
+behind server-side boundaries.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-63aeaec7af83662208d1"></a>
 
 ## Staff Contribution Search Supports Gift Operations
@@ -353,6 +391,54 @@ The staff-initiated execution path is proposed as forward work.
 
 Trust-sensitive Stripe identifiers and credentials MUST remain behind
 server-side boundaries.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-91999e3807fb2bcaf580"></a>
+
+## High-Risk Contribution Actions Require A Granular Capability And Reason
+
+<!-- BEGIN CONTRACT {"id":"91999e3807fb2bcaf580","name":"High-Risk Contribution Actions Require A Granular Capability And Reason"} -->
+
+High-risk contribution actions MUST resolve the granular server-side capability for the action, a reason, and a clear confirmation prompt enforced server-side.
+
+High-risk contribution actions MUST resolve the granular server-side capability
+for the action, a reason, and a clear confirmation prompt enforced server-side.
+For example, refunds require `contributions.run_refunds`, while Stripe replay
+requires `contributions.use_provider_actions`. Those capabilities are held by
+finance approver, admin, and super_admin, not baseline finance staff.
+Capability resolution follows `identity-and-access`; the legacy coarse
+`finance:manage_contributions` permission does not authorize refunds or Stripe
+replay.
+
+The non-suppressible high-risk actions include refunds, donor relinking,
+designation or fund correction, payment state correction, and Stripe replay.
+Organization or user prompt settings MUST NOT suppress the reason prompt for
+these actions.
+
+Under the 2026-11-30 founder amendment, unconfigured organizations MUST default
+to **single authorized finance approver execution (`one_approver`)** so an
+authorized finance approver/admin can execute refunds and posted-gift
+corrections directly (with mandatory reason, confirmation, and immutable audit
+always enforced, while junior staff without approver capabilities still submit
+requests for review). Organizations MAY prospectively opt into **two-person
+approval (`separation_of_duties`)** and/or a **dollar threshold** (requiring a
+second distinct human above `$X` or for selected high-risk / money-out actions).
+Mission Control MUST provide self-explanatory approval-policy UX/UI — both in
+governance settings and via a calm contextual link from contribution refund and
+correction screens — stating in plain language **what** the current mode means
+(distinguishing Core's built-in default from an organization choice), **why** an
+organization might enable two-person approval or a threshold, **where** to
+change it, and an exact before-saving consequence preview covering refunds,
+donor relinks, designation/amount corrections, existing pending requests, and
+audit history. Policy edits MUST apply prospectively and MUST NOT auto-execute
+already-pending requests. _(Note: shipped `approval-policy.ts` currently
+defaults to `separation_of_duties` and requires the tracked implementation
+update to align runtime code with this target contract.)_
 
 <!-- END CONTRACT -->
 
@@ -556,6 +642,41 @@ contract with preview and confirmation, as a background batch, and each
 per-record refund MUST enforce the same high-risk policy and capability gate as
 a single refund. Trust-sensitive Stripe identifiers and credentials MUST stay
 behind server-side boundaries.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-f01a9e0bebccd871d18a"></a>
+
+## Staff Contribution Search Supports Gift Operations
+
+<!-- BEGIN CONTRACT {"id":"f01a9e0bebccd871d18a","name":"Staff Contribution Search Supports Gift Operations"} -->
+
+The Contribution Hub MUST support gift-first contribution search and filtering
+for operational investigation. Search and filters SHOULD include donor name,
+donor address/location, phone, gift date range, payment method, payment type,
+safe last-four, status, derived receipt/document/delivery outcome, refund
+state, designation, fund, missionary, project, batch, and other contribution
+fields when available. Receipt filters MUST compile against the Phase 7 facts,
+Phase 18 artifact, and Phase 6 delivery projections and MUST NOT read a mutable
+receipt-status column on the contribution.
+
+Provider identifier search and filtering, including Stripe PaymentIntent,
+charge, refund, webhook, and replay identifiers, MUST require
+`contributions.use_provider_actions`. Staff without that permission MUST stay on
+safe payment summaries, including safe last-four, brand, bank, status, and
+contact-based search inputs.
+
+Fund filtering MUST support an organization-level funds filter and exact Fund ID
+filtering over the same effective allocation that Reports reads from WP8b's one
+SQL effective-amount view, and MUST NOT read the legacy header fund field. A
+posted gift matches a fund when its effective amount in that fund is non-zero
+after every appended correction; it no longer matches a fund its entire amount
+was moved out of, and a gift partly moved matches both funds, each with its own
+effective amount. Ordinary fund filters MUST exclude reserved `fee_cover` lines.
 
 <!-- END CONTRACT -->
 

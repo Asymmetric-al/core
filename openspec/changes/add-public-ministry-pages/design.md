@@ -218,11 +218,16 @@ Candidate pinned to its exact live base, content digest, semantic diff, public
 egress consequences, D26 attestation, locale, profile/catalog/renderer, media,
 feed, reach, safety, and managed dependencies.
 
-The tenant chooses Review before publishing or Publish after checks through one
+The tenant chooses Publish after checks or Review before publishing through one
 prospective immutable profile for each exact Tenant, Legal Entity, environment,
-Site, Page Family, and publication path. Missing or unusable exact-scope truth
-uses the disclosed review-required fallback and never inherits a tenant-global
-or sibling-scope posture. In review mode, authorized staff normally choose
+Site, Page Family, and publication path. Under the 2026-11-30 founder amendment,
+non-restricted missionaries default to `Built-in default: Publish after checks`
+for both Public Page revisions and Ministry Updates (once mandatory checks pass),
+while organizations can switch any or all paths to `Review before publishing`;
+sensitive/restricted workers always remain staff-gated/capped under Phase 10,
+and unreadable, stale, incompatible, or unauthorized exact-scope profile truth
+still fails closed to `Review before publishing` without inheriting a
+tenant-global or sibling-scope posture. In review mode, authorized staff normally choose
 Approve & publish or Request changes; terminal rejection is secondary. Approval
 binds only to that candidate. In automatic mode, the same owning-source and
 safety proofs execute without a human queue. Both modes share D4/D5 candidate
@@ -373,9 +378,11 @@ content, media, pagination, engagement, and deep-link request.
 migration, search, and help alias for Ministry Updates. It creates no second
 feed, route, release, audience, or copied-post authority.
 
-The tenant response profile begins at Responses off and is exactly Responses
-off, Like + I prayed, or Like + I prayed + comments. Anonymous public releases
-are read-only. Like and I prayed are fixed reversible idempotent acknowledgements
+Under the 2026-11-30 founder amendment, the tenant response profile defaults to
+`Built-in default: Like + I prayed` for logged-in, purpose-authorized supporters
+and prospectively selects Responses off, Like + I prayed, or Like + I prayed +
+comments. Anonymous public releases are strictly read-only. Like and I prayed
+are fixed reversible idempotent acknowledgements
 within one exact Engagement Space. An Update may narrow or close that space and
 reopen only through D4/D5. Comments choose Right away with reporting or After
 review plus one existing moderation group; they are bounded plain text with safe

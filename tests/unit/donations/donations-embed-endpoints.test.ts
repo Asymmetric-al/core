@@ -340,7 +340,16 @@ describe("#2269 REST /api/donations (U)", () => {
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      donations: [donation("g1", profiled)],
+      donations: [
+        {
+          ...donation("g1", profiled),
+          missionary: {
+            ...missionary,
+            bio: null,
+            profile: { id: missionary.profile.id, avatar_url: null },
+          },
+        },
+      ],
     });
     expect(donationsRequest().searchParams.get("tenant_id")).toBe(`eq.${T}`);
   });

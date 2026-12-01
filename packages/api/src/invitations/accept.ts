@@ -72,7 +72,7 @@ type AcceptRpcResult = {
   error: { code?: string; message?: string } | null;
 };
 
-interface AcceptRpcClient {
+export interface AcceptRpcClient {
   rpc: (
     fn: "accept_membership_invitation",
     args: { p_selector: string; p_verifier: string },
@@ -100,12 +100,12 @@ const INVITATION_INVALID = {
 } as const;
 
 export async function acceptMembershipInvitation(
-  client: unknown,
+  client: AcceptRpcClient,
   selector: string,
   verifier: string,
   nameTenantId: string | null,
 ): Promise<AcceptOutcome> {
-  const call = (client as AcceptRpcClient).rpc("accept_membership_invitation", {
+  const call = client.rpc("accept_membership_invitation", {
     p_selector: selector,
     p_verifier: verifier,
   });

@@ -226,3 +226,101 @@ describe("AL-2680 fix round S8: GraphQL writes and names only what the caller ma
     );
   });
 });
+
+describe("WP7 2b: GraphQL refuses direct missionary writes to reviewed public profile fields", () => {
+  const missionary: AuthContext = {
+    ...donor,
+    role: "missionary",
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "missionary",
+        staffRole: null,
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+    assignment: {
+      ...donor.assignment!,
+      membershipRole: "missionary",
+    },
+  };
+
+  it("refuses updateMissionaryProfile with bio and writes nothing, while still allowing missionField", async () => {
+    s.auth = missionary;
+    const refused = await run(
+      'mutation { updateMissionaryProfile(input: { bio: "Unreviewed story" }) { id } }',
+    );
+    expect(JSON.stringify(refused.errors)).toContain("PROFILE_REVIEW_REQUIRED");
+    expect(s.adminRpc).toEqual([]);
+
+    s.adminRows = [
+      {
+        id: "worker-1",
+        tenant_id: TENANT,
+        mission_field: "Training",
+        funding_goal: 1000,
+        current_funding: 0,
+        created_at: "2026-11-01T00:00:00.000Z",
+        updated_at: "2026-11-01T00:00:00.000Z",
+        worker_public_name: "Cedar",
+        worker_public_profile: null,
+        profile: { id: "profile-1" },
+      },
+    ];
+    const allowed = await run(
+      'mutation { updateMissionaryProfile(input: { missionField: "Training" }) { id missionField } }',
+    );
+    expect(allowed.errors).toBeUndefined();
+    expect(s.adminRpc).toHaveLength(1);
+    expect(s.adminRpc[0]?.[0]).toBe("atomic_update_missionary_with_audit");
+    expect(
+      (s.adminRpc[0]?.[1] as { p_updates: Record<string, unknown> }).p_updates,
+    ).not.toHaveProperty("bio");
+  });
+
+  it("refuses updateMyProfile with avatarUrl for a missionary while allowing personal names and donor avatars", async () => {
+    s.auth = missionary;
+    const refused = await run(
+      'mutation { updateMyProfile(input: { avatarUrl: "https://cdn.example/a.jpg" }) { id } }',
+    );
+    expect(JSON.stringify(refused.errors)).toContain("PROFILE_REVIEW_REQUIRED");
+    expect(s.adminRpc).toEqual([]);
+
+    const refusedNull = await run(
+      "mutation { updateMyProfile(input: { avatarUrl: null }) { id } }",
+    );
+    expect(JSON.stringify(refusedNull.errors)).toContain(
+      "PROFILE_REVIEW_REQUIRED",
+    );
+    expect(s.adminRpc).toEqual([]);
+
+    s.adminRows = [
+      {
+        id: donor.profileId,
+        tenant_id: TENANT,
+        user_id: donor.userId,
+        role: "missionary",
+        first_name: "Ada",
+        last_name: "Lovelace",
+        email: "ada@example.test",
+        avatar_url: null,
+        created_at: "2026-11-01T00:00:00.000Z",
+        updated_at: "2026-11-01T00:00:00.000Z",
+      },
+    ];
+    const ownName = await run(
+      'mutation { updateMyProfile(input: { firstName: "Ada" }) { id firstName } }',
+    );
+    expect(ownName.errors).toBeUndefined();
+    expect(s.adminRpc).toHaveLength(1);
+
+    s.auth = donor;
+    s.adminRpc.length = 0;
+    const donorAvatar = await run(
+      'mutation { updateMyProfile(input: { avatarUrl: "https://cdn.example/donor.jpg" }) { id } }',
+    );
+    expect(donorAvatar.errors).toBeUndefined();
+    expect(s.adminRpc).toHaveLength(1);
+  });
+});

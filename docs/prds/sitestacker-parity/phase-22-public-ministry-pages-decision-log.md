@@ -495,16 +495,19 @@ Project/Campaign Page continues to use D17's separately typed subject arms.
 
 ## D4 - Tenant-chosen Public Content Review & Release Profile Versions
 
-**Status:** Ratified and adversarially hardened on 2026-08-03.
+**Status:** Ratified and adversarially hardened on 2026-08-03; amended 2026-11-30 by founder ruling (`Publish after checks` is the built-in default for non-restricted missionaries; Phase 10 restricted-worker protection and fault fail-closed remain non-waivable).
 
-> **C-prime-amended-and-hardened (C-prime-R) - one prospective,
+> **C-prime-amended-and-hardened (C-prime-R; amended 2026-11-30) - one prospective,
 > immutable, tenant-owned Public Content Review & Release Profile Version
 > scoped exactly by Tenant, Legal Entity, Site, Page Family, environment, and
-> publication path, giving the tenant one honest choice between `Review before
-publishing` and `Publish after checks` for Missionary Ministry Page
+> publication path, giving the tenant one honest choice between `Publish after
+checks` and `Review before publishing` for Missionary Ministry Page
 > revisions, Project/Campaign Page revisions, and Ministry Updates through
-> progressive customization; with a disclosed manual-review fallback until
-> deliberate tenant activation, private autosave, explicit contributor release
+> progressive customization; with a disclosed built-in default of `Publish after
+checks` for non-restricted missionaries (while sensitive/restricted workers
+> always remain staff-gated/capped under Phase 10 and unreadable, stale,
+> incompatible, or unauthorized profile truth still fails closed to `Review
+before publishing`), private autosave, explicit contributor release
 > intent, and one immutable Public Content Release Candidate pinned to the
 > exact live base, normalized content, complete canonical semantic diff and
 > public-egress manifest, locale, actor and contributor assignment,
@@ -546,13 +549,20 @@ publishing` and `Publish after checks` for Missionary Ministry Page
   Ordinary setup starts with one organization choice; `Customize` reveals only
   Missionary Ministry Page revisions, Project/Campaign Page revisions, and
   Ministry Updates that the tenant uses.
-- The two modes are exactly `Review before publishing` and `Publish after
-checks`. The latter is a genuine no-staff-review path for any D3
-  contributor-editable candidate that passes every current required proof; it
+- The two modes are exactly `Publish after checks` and `Review before
+publishing`. `Publish after checks` is a genuine no-staff-review path for any
+  D3 contributor-editable candidate that passes every current required proof; it
   is not limited to copy edits, and it may govern the first content release
   after the staff-owned page, route, reach, profile, and safety setup is valid.
-- Until deliberate tenant activation, Asym exposes `Review before publishing`
-  as its fallback rather than misrepresenting it as a tenant selection.
+- _(Amended 2026-11-30 by founder ruling:)_ Absent an organization override
+  switching to staff review, Asym exposes **`Built-in default: Publish after
+checks`** for non-restricted missionaries across both Public Page revisions
+  and Ministry Updates (never misrepresenting that built-in default as a saved
+  organization override). Organizations may switch any or all paths to `Review
+before publishing` at any time. Sensitive/restricted-country workers ALWAYS
+  remain staff-gated/capped under Phase 10, and unreadable, stale, incompatible,
+  or unauthorized profile lookups still fail closed to `Review before
+publishing`.
 - Tightening an active profile stops queued automatic work at current-policy
   reproof. Loosening never reinterprets or releases an existing review backlog;
   staff may decide the existing candidate or the contributor may submit a new
@@ -1927,13 +1937,13 @@ announcements, and recoverable errors.
 
 ## D12 — What bounded response experience may purpose-authorized supporters use on a Ministry Update?
 
-**Status:** Ratified and adversarially hardened on 2026-08-06.
+**Status:** Ratified and adversarially hardened on 2026-08-06; amended 2026-11-30 by founder ruling (`Like + I prayed` is the built-in default for logged-in, purpose-authorized supporters).
 
-> **C-prime-amended-and-hardened (C-prime-R) — one prospective, immutable,
-> tenant-owned Supporter Response Profile Version, initially `Responses off` and
-> then choosing exactly one of `Responses off`, `Like + I prayed`, or
-> `Like + I prayed + comments`, with acknowledgement-only recommended in guided
-> setup; acting only as a ceiling over exact D11 Supporter Release Projection-bound
+> **C-prime-amended-and-hardened (C-prime-R; amended 2026-11-30) — one prospective, immutable,
+> tenant-owned Supporter Response Profile Version, defaulting to `Like + I prayed`
+> for logged-in purpose-authorized supporters and prospectively choosing exactly
+> one of `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`;
+> acting only as a ceiling over exact D11 Supporter Release Projection-bound
 > Engagement Spaces, each structurally carrying Tenant, Legal Entity, environment,
 > canonical source and purpose, Update ID and immutable Revision, Release Projection
 > and version, audience, safety and authorization epochs, Response Profile Version,
@@ -1975,10 +1985,12 @@ announcements, and recoverable errors.
 
 ### Binding interpretation
 
-- Every tenant begins with **Responses off**. Guided setup recommends
-  **Like + I prayed**; comments appear only after the tenant deliberately enables
-  them and chooses one plain-language publication posture and an already
-  authorized moderation group.
+- _(Amended 2026-11-30 by founder ruling:)_ Every tenant begins with **`Like + I
+prayed`** as the built-in default for logged-in, purpose-authorized supporters
+  (anonymous public pages remain strictly read-only). Comments appear only after
+  the tenant deliberately enables **`Like + I prayed + comments`** and chooses
+  one plain-language publication posture and an already authorized moderation
+  group; tenants may also switch to **`Responses off`** at any time.
 - The immutable Supporter Response Profile Version is a prospective tenant
   ceiling. Existing releases do not change silently. An exact update may narrow
   or close responses; reopening uses D4/D5's existing review and release authority.
@@ -4549,14 +4561,14 @@ authorized.
 
 ## D23 — How does an authorized tenant admin set up and later change Public Page defaults without guesswork or a second source of truth?
 
-**Status:** Ratified as the exact C-prime-R on 2026-08-14. This decision is
+**Status:** Ratified as the exact C-prime-R on 2026-08-14; amended 2026-11-30 to align D4 (`Built-in default: Publish after checks` for non-restricted missionaries) and D12 (`Built-in default: Like + I prayed` for logged-in supporters). This decision is
 planning truth only and
 authorizes no implementation, migration, notification, issue publication, or
 production activation.
 
 ### Exact ratified formulation
 
-> **C-prime-amended-and-hardened (C-prime-R) — one quiet, scope-first,
+> **C-prime-amended-and-hardened (C-prime-R; amended 2026-11-30) — one quiet, scope-first,
 > permission-filtered, disposable Public Page Setup & Settings Projection in
 > Mission Control over—and never instead of—the exact current source-owned
 > immutable configuration versions established by D2–D20 and Phase 21 D10. A
@@ -4590,9 +4602,16 @@ default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > foregrounds only the deliberate
 > choices needed to begin safely: `Who can find new Missionary pages?`, `Who
 can find new Project pages?`, and `Should staff review contributor changes?`.
-> Missing D2 choices say that new release requests remain Not public; missing
-> D4 choice says staff review remains required. Neither fallback is presented
-> as an organization choice. One collapsed `Safe defaults already in use`
+> Missing D2 choices say that new release requests remain Not public (`Safe
+fallback — not yet chosen: Not public`). Uncustomized D4 review posture
+> displays honestly as `Built-in default: Publish after checks` for
+> non-restricted missionaries (while sensitive/restricted workers always remain
+> staff-gated/capped under Phase 10, and unreadable/invalid profile truth fails
+> closed to `Review before publishing`), and uncustomized D12 logged-in
+> supporter responses display honestly as `Built-in default: Like + I prayed`
+> (anonymous public pages stay read-only; comments stay Off until deliberately
+> enabled). Neither a safe fallback nor a built-in default is presented as a
+> saved organization choice. One collapsed `Safe defaults already in use`
 > summary explains built-in, Off, unavailable, and still-unset behavior without
 > a completion percentage, success wall, or forced tour. Ongoing use keeps the
 > same scope-first surface and four calm groups: `Visibility and publishing`,

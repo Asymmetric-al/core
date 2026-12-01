@@ -1,6 +1,8 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { z } from "zod";
 
+import { unkeptPassword } from "./unkept-password";
+
 export type ProviderTokenKind = "recovery" | "signup";
 
 const TIMEOUT_MS = 8000;
@@ -20,8 +22,9 @@ export function isAuthLinkKeyConfigured(): boolean {
 
 async function callProvider(
   path: string,
-  body: Record<string, string>,
+  body: Record<string, string | boolean>,
   visitor: string | null,
+  method: "POST" | "PUT" = "POST",
 ): Promise<{ status: number; json: unknown } | null> {
   const key = secretKey();
   const base = authBase();
@@ -34,7 +37,7 @@ async function callProvider(
   if (visitor) headers["sb-forwarded-for"] = visitor;
   try {
     const response = await fetch(`${base}${path}`, {
-      method: "POST",
+      method,
       headers,
       body: JSON.stringify(body),
       cache: "no-store",
@@ -51,9 +54,6 @@ async function callProvider(
     return null;
   }
 }
-
-const unkeptPassword = () =>
-  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 
 const refusedByProvider = (status: number) =>
   status >= 400 && status < 500 && status !== 401 && status !== 429;
@@ -122,6 +122,46 @@ export async function redeemProviderToken(
     refreshToken: session.data.refresh_token,
     userId: session.data.user.id,
   };
+}
+
+const LOGIN_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const changedLoginSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(1),
+});
+
+const refusalCodeSchema = z.object({ error_code: z.string() });
+
+export type LoginAddressChange =
+  "changed" | "taken" | "refused" | "unavailable";
+
+export async function setLoginAddress(
+  userId: string,
+  email: string,
+): Promise<LoginAddressChange> {
+  if (!LOGIN_ID.test(userId)) return "refused";
+  const answer = await callProvider(
+    `/admin/users/${userId}`,
+    { email, email_confirm: true },
+    null,
+    "PUT",
+  );
+  if (!answer) return "unavailable";
+  if (
+    answer.status === 422 &&
+    refusalCodeSchema.safeParse(answer.json).data?.error_code === "email_exists"
+  )
+    return "taken";
+  if (refusedByProvider(answer.status)) return "refused";
+  if (answer.status !== 200) return "unavailable";
+  const login = changedLoginSchema.safeParse(answer.json);
+  return login.success &&
+    login.data.id === userId &&
+    login.data.email.toLowerCase() === email.toLowerCase()
+    ? "changed"
+    : "unavailable";
 }
 
 export function visitorForwardingFetch(

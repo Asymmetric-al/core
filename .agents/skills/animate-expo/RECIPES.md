@@ -37,6 +37,7 @@ import Animated, {
   useAnimatedReaction,
   withSpring,
   withTiming,
+  cancelAnimation,
   interpolate,
   Extrapolation,
   Easing,
@@ -104,7 +105,7 @@ function rubberband(overshoot, dimension, constant = 0.55) {
 
 ## Press feedback
 
-Every pressable in the app. This passes the frequency gate only because it's near-imperceptible: 120ms and a 3% scale is the ceiling for something touched this often — anything longer or larger belongs to rarer moments, per step 1 in SKILL.md. No gesture, no shared value — a CSS transition is the whole implementation.
+Every pressable in the app. This passes the frequency gate only because it's near-imperceptible: 120ms and a 3% scale, inside the 100–150ms press budget — anything longer or larger belongs to rarer moments, per step 1 in SKILL.md. No gesture, no shared value — a CSS transition is the whole implementation.
 
 ```jsx
 import Animated from "react-native-reanimated";
@@ -155,6 +156,7 @@ const pan = useMemo(
     Gesture.Pan()
       .activeOffsetY([-10, 10]) // let a horizontal swipe win; require intent before committing
       .onStart(() => {
+        cancelAnimation(translateY); // stop a running spring so the grab doesn't jump
         context.set(translateY.get()); // start from the current on-screen value, not from 0
       })
       .onUpdate((e) => {
@@ -233,6 +235,7 @@ const pan = useMemo(
     Gesture.Pan()
       .activeOffsetX([-10, 10]) // must declare the axis, or it fights the vertical scroll
       .onStart(() => {
+        cancelAnimation(x);
         context.set(x.get());
       }) // grab mid-spring continues from where the row is, not from 0
       .onUpdate((e) => {
@@ -288,7 +291,7 @@ const titleStyle = useAnimatedStyle(() => ({
 
 **Never animate the header's `height` to collapse it.** That runs a layout pass on the header and everything below it on every scroll frame — the one animation guaranteed to stutter, because it's competing with the scroll itself. Give the container a fixed height and translate the content inside it, clipping with `overflow: 'hidden'`.
 
-`Extrapolation.CLAMP` is not optional: without it, scrolling past 60 keeps driving opacity negative and the header reappears inverted at the bottom of a long list.
+`Extrapolation.CLAMP` is not optional: without it, scrolling past 60 keeps driving `translateY` past −12 and the title slides out of its container.
 
 ---
 
@@ -385,7 +388,10 @@ Configure the native stack. Never rebuild a screen transition in JS: the native 
 <Stack screenOptions={{ animation: reduced ? "fade" : "default" }}>
   <Stack.Screen
     name="settings"
-    options={{ animation: "slide_from_right", animationMatchesGesture: true }}
+    options={{
+      animation: reduced ? "fade" : "slide_from_right",
+      animationMatchesGesture: true,
+    }}
   />
   <Stack.Screen name="compose" options={{ presentation: "modal" }} />
   <Stack.Screen
@@ -437,7 +443,7 @@ const TOAST_EXIT = FadeOutDown.duration(250).easing(EASE_OUT);
 />;
 ```
 
-- **The 300ms cap holds here too.** A toast isn't an exception — it's uninvited, so if anything it should be quicker and quieter than motion the user asked for.
+- **The 300ms cap holds here too.** The web exception is Sonner's 400ms toast; on native a toast is uninvited, so if anything it should be quicker and quieter than motion the user asked for.
 - **It exits the way it entered.** Entering from the bottom and leaving to the side reads as two unrelated elements.
 - **Exit ~20% faster than entry.** The user has finished reading; the arrival deserves the time, the departure doesn't.
 - **Safe area insets, always.** A toast at `bottom: 16` sits under the home indicator on every modern iPhone.

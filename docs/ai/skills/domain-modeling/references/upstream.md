@@ -3,10 +3,10 @@ source_name: mattpocock/skills
 source_url: https://github.com/mattpocock/skills
 source_type: github
 upstream_path: skills/engineering/domain-modeling/SKILL.md
-skills_lock_hash: 7b925d7b1e341a2eeae33ad68a8a8c0ab889a38ddd22a7598e4c240e5a7556a3
-last_reviewed: 2026-10-22
+skills_lock_hash: 0b5e9d4a5594195fa4cd5cde621e3b6dbbb3b9d43190d23933e612af3b8c4cd4
+last_reviewed: 2026-12-01
 source_path: skills/engineering/domain-modeling/
-reviewed_commit: 5beb35b040e3de97e54fa9e386d7e42d15c295c2
+reviewed_commit: adadb05629fd2a12717e1db6b4aa698116b6c3c9
 license: MIT
 ---
 

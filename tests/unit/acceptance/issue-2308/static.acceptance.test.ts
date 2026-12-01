@@ -43,7 +43,7 @@ const isAllowlistEntry = (
   e.lines.every((line) => Number.isInteger(line) && line > 0);
 
 describe("#2308 static contracts (A)", () => {
-  it.each(["missionary", "donor"])(
+  it.each(["donor"])(
     "C11: %s route is exactly the shared one-line re-export",
     (app) => {
       expect(read(`apps/${app}/app/api/upload/image/route.ts`)).toBe(
@@ -56,23 +56,20 @@ describe("#2308 static contracts (A)", () => {
       JSON.parse(read("packages/api/package.json")).exports["./upload/image"],
     ).toBe("./src/upload/image.ts");
   });
-  it.each(["missionary", "donor"])(
-    "C11: runtime map has the %s upload row",
-    (app) => {
-      const rows = read("docs/guides/architecture/runtime-map.md")
-        .split("\n")
-        .filter((row) =>
-          new RegExp(
-            `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
-          ).test(row),
-        );
-      expect(rows).toHaveLength(1);
-      if (app === "donor")
-        expect(rows[0]).toContain(
-          "Shared profile-photo upload, request-scoped client",
-        );
-    },
-  );
+  it.each(["donor"])("C11: runtime map has the %s upload row", (app) => {
+    const rows = read("docs/guides/architecture/runtime-map.md")
+      .split("\n")
+      .filter((row) =>
+        new RegExp(
+          `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
+        ).test(row),
+      );
+    expect(rows).toHaveLength(1);
+    if (app === "donor")
+      expect(rows[0]).toContain(
+        "Shared profile-photo upload, request-scoped client",
+      );
+  });
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
       "@asym/database/supabase/admin",
@@ -137,12 +134,8 @@ describe("#2308 static contracts (A)", () => {
   });
 });
 
-it("describes the 4 MB cropped upload on the missionary photo and cover controls", () => {
-  const source = readFileSync(
-    "apps/missionary/app/profile/profile-form-column.tsx",
-    "utf8",
-  );
-  const copy = source.replace(/\s+/g, " ");
-  expect(copy).toContain("Cropped photo up to 4 MB.");
-  expect(copy).toContain("Cropped cover up to 4 MB.");
+it("uses the custody uploader for the missionary profile photo", () => {
+  const source = read("apps/missionary/app/profile/profile-form-column.tsx");
+  expect(source).toContain("uploadFile={uploadUpdateImage}");
+  expect(source).not.toContain('path="covers"');
 });

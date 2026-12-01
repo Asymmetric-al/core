@@ -144,7 +144,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-3ff708c901
 
 The platform SHALL maintain one prospective, immutable Review and Release Profile lineage with at most one current head for each exact Tenant × Legal Entity × environment × Site × Page Family × publication-path scope.
 
-Every clause in `openspec/contracts/public-ministry-pages.md#contract-3f5217b4855e51bb0909` MUST apply without exception.
+Every clause in `openspec/contracts/public-ministry-pages.md#contract-8694881122489e1723d7` MUST apply without exception.
 
 #### Scenario: Tightening stops a queued automatic release
 
@@ -492,9 +492,9 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-71ace46da8
 
 ### Requirement: D12 Supporter Responses Use One Bounded Tenant Profile
 
-Each tenant SHALL prospectively select exactly one Ministry Update response mode, initially `Responses off`: `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`.
+Each tenant SHALL prospectively select exactly one Ministry Update response mode, defaulting to `Like + I prayed` for logged-in supporters: `Responses off`, `Like + I prayed`, or `Like + I prayed + comments`.
 
-Every clause in `openspec/contracts/public-ministry-pages.md#contract-3ed4a333961776878e92` MUST apply without exception.
+Every clause in `openspec/contracts/public-ministry-pages.md#contract-6d7ae9d792f80037f3f3` MUST apply without exception.
 
 #### Scenario: Responses are off
 
@@ -924,7 +924,7 @@ Every clause in `openspec/contracts/public-ministry-pages.md#contract-893c9d2924
 
 The platform SHALL provide one quiet Public Page setup/settings workspace derived from current source-owned profile versions and exact scope.
 
-Every clause in `openspec/contracts/public-ministry-pages.md#contract-689210b4e99d7a0564d4` MUST apply without exception.
+Every clause in `openspec/contracts/public-ministry-pages.md#contract-b96ece81692f585f6779` MUST apply without exception.
 
 #### Scenario: An administrator completes first setup
 

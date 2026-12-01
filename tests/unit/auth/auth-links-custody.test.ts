@@ -7,7 +7,8 @@ const ROOT = path.resolve(__dirname, "../../..");
 const MODULE = "packages/api/src/auth/auth-links.ts";
 const KEY = ["SUPABASE", "SECRET", "KEY"].join("_");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-const SKIP_DIR = /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve)$/;
+const SKIP_DIR =
+  /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve|\.output)$/;
 const TEST_FILE = /\.(test|spec)\.|\.d\.ts$/;
 
 function sources(dir: string, found: string[] = []): string[] {
@@ -33,7 +34,11 @@ describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is named in
     const text = readFileSync(path.join(ROOT, MODULE), "utf8");
     expect(text.split(KEY)).toHaveLength(2);
     const imports = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-    expect(imports).toEqual(["@asym/database/supabase/config", "zod"]);
+    expect(imports).toEqual([
+      "@asym/database/supabase/config",
+      "zod",
+      "./unkept-password",
+    ]);
     expect(text).not.toMatch(
       /createClient|createServerClient|createBrowserClient|\/rest\/v1/,
     );

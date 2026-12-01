@@ -51,7 +51,7 @@ test("popup login flow", async ({ page }) => {
 
   // Complete login in popup
   await popup.getByLabel("Email").fill("user@example.com");
-  await popup.getByLabel("Password").fill("password123"); // pragma: allowlist secret
+  await popup.getByLabel("Password").fill("password123");
   await popup.getByRole("button", { name: "Log In" }).click();
 
   // Popup should close automatically after auth
@@ -150,7 +150,7 @@ test("Google OAuth login", async ({ page }) => {
   await popup.getByLabel("Email or phone").fill("test@gmail.com");
   await popup.getByRole("button", { name: "Next" }).click();
 
-  await popup.getByLabel("Enter your password").fill("password"); // pragma: allowlist secret
+  await popup.getByLabel("Enter your password").fill("password");
   await popup.getByRole("button", { name: "Next" }).click();
 
   // Wait for redirect back and popup close

@@ -244,7 +244,7 @@ test("create user with fake data", async ({ page, fake }) => {
 
   await page.getByLabel("Name").fill(fake.person.fullName());
   await page.getByLabel("Email").fill(fake.internet.email());
-  await page.getByLabel("Password").fill(fake.internet.password()); // pragma: allowlist secret
+  await page.getByLabel("Password").fill(fake.internet.password());
 
   await page.getByRole("button", { name: "Sign Up" }).click();
 });
@@ -256,23 +256,20 @@ test("create user with fake data", async ({ page, fake }) => {
 
 ```typescript
 const loginScenarios = [
-  { email: "user@example.com", password: "pass123", expected: "Dashboard" }, // pragma: allowlist secret
-  { email: "admin@example.com", password: "admin123", expected: "Admin Panel" }, // pragma: allowlist secret
+  { email: "user@example.com", password: "pass123", expected: "Dashboard" },
+  { email: "admin@example.com", password: "admin123", expected: "Admin Panel" },
   {
     email: "invalid@example.com",
-    password: "wrong", // pragma: allowlist secret
+    password: "wrong",
     expected: "Invalid credentials",
   },
 ];
 
-for (const { email, password, expected } of loginScenarios) { // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
+for (const { email, password, expected } of loginScenarios) {
   test(`login with ${email}`, async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill(password); // pragma: allowlist secret
+    await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign In" }).click();
 
     await expect(page.getByText(expected)).toBeVisible();
@@ -410,8 +407,6 @@ type SeedFixtures = {
 };
 
 export const test = base.extend<SeedFixtures>({
-  cleanupUsers: [],
-
   seedUser: async ({ request, cleanupUsers }, use) => {
     await use(async (overrides = {}) => {
       const userData = createUser(overrides);
@@ -451,7 +446,7 @@ test("user profile page", async ({ page, seedUser }) => {
 
 ```typescript
 // fixtures/db.fixture.ts
-export const test = base.extend<{}, { db: DbTransaction }>({
+export const test = base.extend<{ db: DbTransaction }>({
   db: [
     async ({}, use) => {
       const client = await pool.connect();

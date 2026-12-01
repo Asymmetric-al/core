@@ -1,6 +1,6 @@
 # ADR-0098: Optional approved Support Plans and bounded workspace publication
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D9)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D9; amended 2026-11-30 by founder ruling)
 
 Phase 21 defaults each Tenant, Legal Entity, Support Assignment,
 charitable-purpose, ISO-currency, and applicable Field-Account scope to
@@ -10,7 +10,7 @@ recurring and dated organization-approved needs plus one optional
 same-currency diagnostic reserve target. The Plan creates no gift, restriction,
 balance, compensation, reimbursement, payroll, accounting, payment, or public
 fundraising effect. Phase 13 and Phase 21 activity, Phase 16 commitments, D1
-Finance-confirmed Field Account Balances, D4 compensation funding, and Phase 28
+live Field Account Balances, D4 compensation funding, and Phase 28
 Support-Raising Goals remain independently authoritative.
 
 One finite, prospective, tenant-owned **Support Workspace Publication Profile
@@ -37,23 +37,26 @@ it never replays historical events or downstream effects.
 
 **Balance Coverage**, **Reserve Position**, and any optional **Commitment
 Forecast** are disposable, purpose-separated, source-versioned projections.
-The Finance-confirmed Planning Coverage Base begins with the D1
-Finance-confirmed Field Account Balance, subtracts qualified negative
-open-cycle Field Account effects not yet in that close, active non-reusable
-Field Account Funding Coverage, and active Support Reallocation Coverage not
-yet replaced by its posted debit, and never adds provisional positive support.
-Each amount is subtracted exactly once. Balance-derived projections additionally
-require a compatible winning Plan, a positive approved recurring need, and the
-same ISO currency. Missing prerequisites produce an absent or `Not calculated`
-projection, never zero, infinity, an inferred value, or a converted aggregate.
-Phase 16 commitments never increase the Finance-confirmed balance or its
-coverage. Every displayed result preserves exact source versions, currency,
-effective and through dates, and non-availability language.
+Under the **2026-11-30 founder amendment** (one live support account balance),
+the **Planning Coverage Base** begins with the D1 live Field Account Balance
+(which already includes approved gifts and immediate gift reversals without a
+provisional-vs-confirmed split), and subtracts active non-reusable Field Account
+Funding Coverage and active Support Reallocation Coverage not yet replaced by
+its posted debit. Each amount is subtracted exactly once. _(Dated history,
+superseded 2026-11-30: the original 2026-07-30 D9 ruling excluded open-cycle
+approved gifts as provisional until Support Cycle Close.)_ Balance-derived
+projections additionally require a compatible winning Plan, a positive approved
+recurring need, and the same ISO currency. Missing prerequisites produce an
+absent or `Not calculated` projection, never zero, infinity, an inferred value,
+or a converted aggregate. Phase 16 commitments never increase the live Field
+Account balance or its coverage. Every displayed result preserves exact source
+versions, currency, effective and as-of timestamps, and non-availability
+language.
 
 Reserve Position has one signed meaning:
 
 ```text
-Finance-confirmed Planning Coverage Base
+Planning Coverage Base
 − reserve_target_minor_units
 = Reserve Position
 ```

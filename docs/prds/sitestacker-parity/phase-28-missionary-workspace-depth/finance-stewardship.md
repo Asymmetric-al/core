@@ -16,15 +16,31 @@ information without confusing money, commitments or relationships, so that I can
 decide what to do confidently.
 
 **Decision basis:** D16; D19; D21; D40; completeness C04/C05; P14 H3–H5;
-P16; P21 D8–D12; P27 REQ27-F78/F79.
+P16; P21 D1/D2/D8–D12; P27 REQ27-F78/F79; 2026-11-29 founder clarification on
+usual offline gift timing in the monthly giving view; 2026-11-30 founder
+amendment establishing one live support account balance with immediate
+approved-gift crediting and clear gift reversals.
 
 The workspace SHALL distinguish received monetary support, qualified recognition,
 commitment expectations, monthly-equivalent planning, approved need, workspace
-goal, Finance-confirmed balance and relationship facts. It SHALL identify amount
-basis, exact ministry/project, Legal Entity, currency, applicable period and
-source freshness where needed to interpret a figure. A missing, denied,
+goal, the single live support account balance (with no provisional-vs-confirmed
+split) and relationship facts. It SHALL identify amount basis, exact
+ministry/project, Legal Entity, currency, applicable period and source
+freshness where needed to interpret a figure. Approved gifts credit the live
+support account balance immediately upon approval/posting (card succeeded, ACH
+cleared, Finance-posted offline gift), and refunds, chargebacks, ACH returns,
+or bounced checks appear immediately as clearly labeled **Gift reversal** lines
+for full transparency; any administrative fees, approved expenses, or
+payouts/transfers appear as separate labeled lines. A missing, denied,
 incomplete or unavailable value SHALL NOT become zero. A recorded gift SHALL NOT
 prove contact permission, an active commitment or cultivation enrollment.
+
+Where there is no recorded schedule, the monthly giving view SHALL show the
+usual timing of offline gifts when authorized, current gift history establishes
+a consistent pattern for that supporter and ministry. After the usual window,
+it SHALL describe what has been recorded for the period. This observation is
+informational. It cannot establish a pledge, a confirmed missed payment or an
+outreach duty. Sparse or incomplete history cannot establish a usual window.
 
 - **AC28-F01-01:** Given a received gift awaiting commitment matching, the
   permitted view shows the received fact and unresolved match separately; it does
@@ -34,6 +50,12 @@ prove contact permission, an active commitment or cultivation enrollment.
   an unlabeled total or silently converts currency.
 - **AC28-F01-03:** Given no approved Plan or no goal, the view states that absence
   without a zero target, a funding percentage or an inferred finance requirement.
+- **AC28-F01-04:** Given a church's checks are usually recorded between the
+  10th and 15th and it has no recorded schedule, when the missionary checks on
+  the 22nd and current records show an online gift but no check this month,
+  then the view shows the usual window and says no check from this church has
+  been recorded for this ministry this month. Only the actual online gift
+  contributes to received giving from the church for the period.
 
 ## REQ28-F02 — Preserve continuing relationships independently of giving recency
 
@@ -66,7 +88,10 @@ financial recency neutrally; it SHALL NOT label the person or relationship
 actual authorized scope, so that a shared donor or designation never exposes
 another ministry's information.
 
-**Decision basis:** D19–D22; D29–D33; P13/P14/P16; completeness C04/C05.
+**Decision basis:** D19–D22; D29–D33; P13/P14/P16; completeness C04/C05;
+2026-11-30 founder amendment establishing default missionary micro-CRM
+visibility/editing for direct non-anonymous supporters while keeping indirect
+church-remittance members non-contactable.
 
 Every financial projection or follow-up qualifier SHALL resolve the exact Tenant,
 Legal Entity, canonical Party, typed Phase 9 Ministry Assignment or Ministry
@@ -75,8 +100,11 @@ worker name, household, Page, source code, legacy donor assignment or visible li
 is not that identity. P14 SHALL supply subject-qualified recognition; Phase 28
 SHALL NOT spread header credits across subjects, infer DAF/church members, or add
 recognition to legal money. Current privacy and field floors SHALL apply before
-enumeration, aggregation, ranking and action eligibility. P14's financial roster
-floor does not become a contact directory through Phase 28.
+enumeration, aggregation, ranking and action eligibility. Direct, non-anonymous
+supporters of the missionary's assigned fund(s) or project(s) receive the
+default missionary micro-CRM fields subject to granular tenant field toggles
+(REQ28-R08), while indirect church-remittance members who have never given
+directly remain visible-not-contactable with no contact fields under P14.
 
 - **AC28-F03-01:** One split contribution supporting two ministries yields only
   the viewer's qualified portion and permitted reason; neither other amounts nor
@@ -84,8 +112,10 @@ floor does not become a contact directory through Phase 28.
 - **AC28-F03-02:** Multiple lawful recognition paths for one Party and business
   gift produce one applicable gift-purpose member, without multiplying money.
 - **AC28-F03-03:** A missionary's relationship permission does not expose staff
-  financial ratings, private remittance provenance or P14-prohibited contact
-  fields; an independently authorized contact surface retains its own boundary.
+  financial ratings, private remittance provenance, or contact fields for
+  anonymous donors, do-not-contact supporters, or indirect church-remittance
+  members; direct, non-anonymous supporters show only fields permitted by the
+  organization's current missionary field policy.
 
 ## REQ28-F04 — Keep incomplete sources honest and independently recoverable
 
@@ -1229,3 +1259,21 @@ for prevention of known authorization or integrity defects.
 | Incorrect financial meaning in user feedback, or a blocking supported accessibility flow                                                                                | Any credible unsafe misunderstanding or reproducible blocking failure                                              | Missionary product/UX and accessibility owners               | Contain the affected presentation, correct it and repeat the actual journey before wider activation.                                                                                         |
 | Correct small-excess work repeatedly reported unhelpful                                                                                                                 | Three independent eligible-user complaints in a rolling 30 days; any wrong amount/meaning investigated immediately | Missionary product owner and UX lead                         | Review minimized evidence and grouping with users; any materiality-rule change requires a new explicit product decision.                                                                     |
 | Workload outside qualified envelope                                                                                                                                     | Any declared capacity limit exceeded, or p95 duration above the approved release budget for 15 minutes             | Platform performance owner                                   | Bound jobs, apply tenant-fair backpressure and qualify additional capacity while preserving truth and authority fences.                                                                      |
+
+## REQ28-F45 — Notify missionaries on gifts, reversals, and recurring changes with tenant ceiling and per-event preferences
+
+**Story US28-F45:** As a missionary, I want per-event control over in-app and email notifications (within the events and channels my organization enables) for approved gifts, gift reversals, permanent recurring payment failures, and recurring pauses or cancellations, with grouped check-batch emails, so that I stay informed without inbox spam.
+
+**Decision basis:** 2026-11-30 founder amendments; P13/P15/P16/P21 source occurrences; P17/P6 governed delivery (in-app and Resend email).
+
+Missionary support-event notifications across five canonical event categories SHALL follow a **two-tier subtract-only model** (organization ceiling → missionary per-event preference) routed through Phase 17/6:
+
+1. **Five support-event categories (all default ON for both in-app and Resend email):** (a) **Approved gifts** (`missionary_gift_received_v1` — card/wallet payment succeeded, ACH cleared/succeeded, Finance-posted Phase 15 offline gift batch, or finalized D21 noncash proceeds manifest), (b) **Gift reversals** (`missionary_gift_reversed_v1` — refund, chargeback, ACH return, bounced check/NSF, or void), (c) **Recurring payment permanently failed** (`recurring_occurrence_missed_v1` terminal `Missed` occurrence only — zero per-attempt retry noise), (d) **Recurring gift paused** (`missionary_recurring_paused_v1`), and (e) **Recurring gift canceled** (`missionary_recurring_canceled_v1`).
+2. **Tenant ceiling (organization policy):** Authorized organization administrators SHALL be able to enable or disable each event category and choose which channels (in-app and/or Resend email) are allowed for each category. Any category or channel disabled by the organization SHALL remain unavailable to missionaries in that organization.
+3. **Missionary per-event preference (within tenant ceiling):** For each event category permitted by the organization, each authorized missionary SHALL independently configure **in-app** (on/off, when allowed by tenant) and **Resend email** (**immediate**, **daily summary**, or **off**, when allowed by tenant), defaulting to **in-app + immediate Resend email**; preference changes SHALL never widen tenant ceilings or underlying data access.
+4. **Grouping and non-negotiable safety floors:** Multiple approved gifts posted together in one offline check/gift batch for the same authorized missionary assignment SHALL group into **one** email rather than sending a separate email per gift, while each gift remains individually inspectable in-app. Privacy and anonymity rules SHALL apply before emission and rendering: anonymous or private supporters remain anonymous, donor contact fields and raw bank/processor decline codes stay excluded, calm factual wording is used everywhere with zero automatic outreach tasks, and revoked assignment access stops future notifications immediately.
+
+- **AC28-F45-01:** Given an online card gift succeeds or an ACH gift clears for an authorized missionary assignment under default settings, when the gift credits the live support account balance, then the missionary receives an immediate in-app notification and a Resend email showing only permitted supporter and gift details.
+- **AC28-F45-02:** Given Finance posts an offline check batch containing fifteen gifts for the same missionary assignment, when the batch commits under default immediate settings, then the missionary receives one grouped Resend email summarizing the batch while all fifteen gifts are individually visible in-app and in the live account balance.
+- **AC28-F45-03:** Given a previously credited gift is later refunded, returned, or bounced, or a recurring gift terminally fails after retries, pauses, or cancels under default settings, when the source occurrence commits, then the live balance/schedule updates transparently and the missionary receives an in-app and Resend email notification (following the tenant ceiling and that event's missionary preference) with calm factual copy and no raw bank/processor decline details or automatic outreach tasks.
+- **AC28-F45-04:** Given an organization disables a category or email channel (for example, turning off cancellation emails) or a missionary sets per-event preferences within the enabled scope (for example, immediate email for approved gifts, daily summary for reversals, and in-app only for recurring pauses), when subsequent events occur, then delivery obeys the intersection of tenant ceiling and per-event missionary preference while keeping anonymous/private supporters anonymous across every channel.

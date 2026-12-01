@@ -123,6 +123,93 @@ engine, provider log, sent-mail archive, or business-record owner.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-15a417f5fe028fd996be"></a>
+
+## Mission Control As The Staff Operations Surface
+
+<!-- BEGIN CONTRACT {"id":"15a417f5fe028fd996be","name":"Mission Control As The Staff Operations Surface"} -->
+
+Mission Control SHALL be the main staff operations console and the most heavily
+used daily surface in the platform. It MUST serve as the control center for the
+organization's operations and the conceptual home of operational depth.
+Mission Control MUST NOT be modeled as a Site.
+
+Mission Control MUST carry the deepest staff capabilities across CRM,
+contributions, Support Hub, communications, reporting, content administration,
+documents, mobilization, automations, and tenant configuration. Support Hub
+SHALL be conceptually anchored in Mission Control as the staff home for
+support conversations and inbound email routing.
+
+Mission Control MUST NOT be treated as optional back-office overflow. When a
+capability carries organization-wide operational depth, staff control,
+exception-handling, or administrative truth, its first conceptual home SHALL be
+Mission Control.
+
+Mission Control MUST own organization-level fund setup and show the same
+organization-curated set of at most six active organization-level funds on
+Reports, Home, and first in `Mod+K`. Four to six funds is the size the surfaces
+are designed for, and it is not enforced as a minimum: zero to six pins are
+valid. With zero pins, Reports omits the strip and shows its charts,
+`FundsGrid`, and the All / Organization funds filter; Home omits the strip
+beside `QuickActionsRow`; and `Mod+K` omits the curated strip while still
+allowing staff to search all active organization-level funds by name or
+"general fund". The governed pin command MUST refuse a seventh pin. Only an
+active fund MAY hold a pin; closing a pinned fund MUST remove its pin in the
+same governed command and the same audit row, preserving the order of the
+remaining pins and auto-pinning no replacement. After any curated set, staff
+MAY search all active organization-level funds by name or "general fund" in
+`Mod+K`. The global sidebar MUST exclude individual fund entries, and the
+missionary workspace MUST exclude organization-level fund views and setup.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-1c179417981876bc378c"></a>
+
+## Agent Programmatic Access Through Remote MCP And CLI Is First-Class
+
+<!-- BEGIN CONTRACT {"id":"1c179417981876bc378c","name":"Agent Programmatic Access Through Remote MCP And CLI Is First-Class"} -->
+
+Core SHALL expose a governed Remote Multi-Tenant MCP Server and an Agent-Native
+CLI (`asym`) with an official `SKILL.md` / `llms.txt` discovery pack as
+first-class programmatic channels over the same canonical domain commands and
+projections used by the web surfaces.
+
+Rather than inventing a fifth competing source of truth or waiting for a late
+bolt-on phase, every qualified domain command and projection across Mission
+Control, the Missionary Workspace, the Donor Portal, and Public Sites SHALL
+register once with JSON Schema (`2020-12`) input/output contracts and become
+consistently reachable through the **Remote Multi-Tenant MCP Server** and the
+**`asym` CLI** starting with Phase 31 (`ADR-0240`).
+
+The Remote MCP Server MUST use **Streamable HTTP** transport (not deprecated
+HTTP+SSE), stateless per-request tenant/Legal-Entity isolation, **OAuth 2.1 +
+PKCE** with `RFC 9728` Protected Resource Metadata, `RFC 8707` audience
+binding, Client ID Metadata Documents (CIMD), rate-limited Dynamic Client
+Registration, and incremental step-up authorization. Every MCP tool MUST carry
+standard `ToolAnnotations` (`readOnlyHint`, `destructiveHint`,
+`idempotentHint`, `openWorldHint`), `outputSchema` / `structuredContent`,
+progressive tool discovery, field masks, clamped keyset pagination, MCP
+Elicitation for confirmation/clarification, and tenant-bound durable MCP Task
+handles (`io.modelcontextprotocol/tasks`) for long-running asynchronous work.
+
+The **`asym` CLI** MUST be non-interactive by default, emit deterministic
+`--json` / NDJSON output and structured `stderr` error payloads with actionable
+recovery suggestions and reserved exit codes (`0`, `2`, `10`, `12`, `15`, `20`,
+`30`, `40`), support `--fields` masks, mandatory `--dry-run` impact previews,
+mandatory `--idempotency-key` deduplication on mutations, `asym schema` /
+`asym tools search` introspection, and OAuth 2.1 PKCE / device-flow login
+(`asym auth login`).
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-26456795f67e0688123f"></a>
 
 ## Recipients See One Logical Document And One Current PDF
@@ -341,6 +428,40 @@ surfaces.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-67d9597b2b51388a7591"></a>
+
+## Donor Portal As The Donor Self-Service Surface
+
+<!-- BEGIN CONTRACT {"id":"67d9597b2b51388a7591","name":"Donor Portal As The Donor Self-Service Surface"} -->
+
+The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`). It MUST let supporters manage giving, recurring gifts, payment methods, receipts, and statements alongside context-gated tabs that appear only when relevant to that person: **Ministry Updates & Prayer** (financial donors and approved non-donor prayer partners with zero financial-donor prerequisite), **My Campaigns** (Phase 36 P2P/trip fundraising), **My Trips & Events** (Phase 37 registrations and trip dashboards), and **My Journey / Application** (Phase 41 mobilization applications). People graduate to the Missionary Workspace only upon actual missionary appointment.
+
+The portal SHALL feel calm, clear, confidence-building, and easy to use, styled with the organization's bounded, WCAG-AA-enforced, data-only **Unified Tenant Brand Version** (`ADR-0243` — zero custom CSS, zero-FOUC SSR CSS tokens, Core structure/layout/status colors locked). It MUST NOT be modeled as a Site or become a staff operations surface; accounts and authorized history SHALL remain Tenant-wide across all Sites on the tenant's verified home domain (or Ruling 6 portal host `give.ministry.org`).
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-6819f41eda9db4396a58"></a>
+
+## Missionary Workspace As The Missionary Support-Raising Surface
+
+<!-- BEGIN CONTRACT {"id":"6819f41eda9db4396a58","name":"Missionary Workspace As The Missionary Support-Raising Surface"} -->
+
+The missionary workspace (`apps/missionary`) SHALL be the fundraising, Field Account, and communication home exclusively for appointed missionaries (mobilization applicants and short-term trip participants remain in the unified Supporter Portal until appointed, `ADR-0245`). It MUST help missionaries understand live Field Account support balance, donor relationships within Phase 3 micro-CRM bounds, recent giving, tasks, Epistle-style Ministry Updates and partner approvals (`ADR-0242`), and the public pages or projects they are allowed to manage.
+
+The missionary workspace MUST apply the organization's bounded, WCAG-AA-enforced, data-only **Unified Tenant Brand Version** (`ADR-0243` — logos, brand palette, curated self-hosted fonts, bounded corner radius via zero-FOUC SSR CSS tokens, works across `/missionary` and Ruling 6 `my.ministry.org`) while preserving Core's locked layout, navigation, `base-maia` ergonomics, and semantic status/safety tokens. Web access on `ministry.org` stays strictly online-first with zero service workers; true offline field work and restricted-device hardware security ship via a thin native mobile app (Expo / React Native) in Phase 39 (`ADR-0244`).
+
+The Missionary Workspace MUST NOT be modeled as a Site or become a replacement for Mission Control. Managing public pages from this workspace SHALL NOT turn the workspace into their public destination or expose staff-style operational depth.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-682c93855960905340a0"></a>
 
 ## Web Studio Presents One Page-First Authoring Journey
@@ -363,6 +484,46 @@ public site, Live and one cause-owned exception. Saved SHALL mean exact server
 acknowledgement; Published, serving and downstream convergence SHALL remain
 separate. Routine success SHALL be quiet and no critical result SHALL exist only
 in a toast, color, animation, hover state or provider term.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-6c69f76e2259695be6c0"></a>
+
+## Public Tenant Website As The Public Ministry Surface
+
+<!-- BEGIN CONTRACT {"id":"6c69f76e2259695be6c0","name":"Public Tenant Website As The Public Ministry Surface"} -->
+
+The public tenant website SHALL be the public face of the ministry. A Tenant
+MAY operate one or more Sites, each with its own domains, branding,
+language/locale policy, public content, and giving entry points. Every Tenant
+MUST have at least one Site and exactly one Default Site. Each Site MUST be
+tenant-branded, highly customizable, content-managed, and tightly connected to
+missionary pages, project pages, public storytelling, and giving flows.
+
+Gifts entered through a public Site MUST retain attribution to that entry Site
+without changing their Designation or financial ownership. The Default Site
+SHALL be a workspace/default-attribution convenience, never a fallback for an
+unknown public host. Public Site presentation SHALL follow the explicit Phase
+24 amendments: operational Domain authority governs host bindings (D72), public
+routes and content use exact admitted locales without cross-language fallback
+(D15/D66), the applicable release authority pins complete immutable Site Brand
+Versions (D59), and payment owners independently qualify donor presentment
+currency (D61). Site count SHALL NOT determine payment-account count.
+
+The public tenant website MUST remain a public-facing ministry experience. It
+MUST NOT drift into a logged-in operational surface or become a disguised staff
+tool.
+
+Public giving MUST feel native to the tenant website rather than like a
+disconnected external tool. Missionary and project pages SHALL conceptually
+belong to the public tenant website surface even when authorized users initiate
+or edit related changes from other surfaces.
+
+The public giving choice surface MUST show active listed organization-level funds in a distinct section with explicit Fund ID links. Template giving buttons MUST lead to that choice list. Web Studio MUST bind a single-fund page or button by Fund ID under ADR-0124 and ADR-0237. If the fund closes or becomes hidden, the published page MUST stay public, hide Give without a fallback, and report the unavailable binding to staff.
 
 <!-- END CONTRACT -->
 
@@ -399,6 +560,45 @@ Publishing, scheduling, generation, batch review, correction, access, and repair
 MUST meet WCAG 2.2 AA and the documented keyboard, focus, status-announcement,
 touch-target, zoom/reflow, forced-color, long-locale, RTL, and supported
 screen-reader proof.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-9f40c7bf594042486384"></a>
+
+## Mission Control Provides One Review Operations And Settings Home
+
+<!-- BEGIN CONTRACT {"id":"9f40c7bf594042486384","name":"Mission Control Provides One Review Operations And Settings Home"} -->
+
+Mission Control SHALL provide one review queue and one Public Pages workspace
+whose `To review`, `Needs attention`, `All pages`, and setup/settings views are
+derived from current source-owned facts. Review SHALL present exact candidate
+diff and preview with `Approve & publish` and `Request changes` as the primary
+actions and terminal `Reject` as a deliberately secondary action. Operations
+SHALL group by cause, impact, owner, and safe next action. Settings SHALL ask
+only D23's two family reach and one review question during initial setup, then
+use exactly `Visibility and publishing`, `Page appearance and discovery`,
+`Optional features`, and `Chosen on each page` with short scope-first owner
+forms and plain-language consequence previews. Under the 2026-11-30 founder
+amendment, unconfigured D2 reach SHALL appear as `Safe fallback — not yet
+chosen: Not public`, uncustomized D4 non-restricted publishing posture SHALL
+appear as `Built-in default: Publish after checks` (with Phase 10 restricted
+workers always staff-gated and unreadable/invalid profile errors failing closed
+to `Review before publishing`), and uncustomized D12 logged-in supporter
+responses SHALL appear as `Built-in default: Like + I prayed` (anonymous public
+pages strictly read-only; comments Off until explicitly enabled); none SHALL be
+misrepresented as a saved organization override. Presentation authoring SHALL
+separate `Page design — all languages` from `Content — this language`;
+contributors SHALL see tenant-owned structure as `Set by your organization`,
+and single-locale Sites SHALL not show unnecessary locale machinery. The exact
+D10 candidate preview SHALL remain review truth; the separate current public
+Page SHALL appear only as `View live page`. In the review surface, `Approve &
+publish` and `Request changes` SHALL remain primary, while `Edit page` SHALL be
+secondary and appear only with independent D24 edit authority; it SHALL create
+a successor rather than changing the reviewed candidate in place.
 
 <!-- END CONTRACT -->
 
@@ -500,6 +700,26 @@ selection SHALL say `Use a photo you're allowed to share. We remove hidden
 location and file details before it appears publicly.` and MAY disclose `Photo
 sharing tips` for recognizable people, children, precise locations, and personal
 details without claiming that upload or sanitization proves permission.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-bb281beae0bf39ee1581"></a>
+
+## Agent Programmatic Access Through Remote MCP And CLI Is First-Class
+
+<!-- BEGIN CONTRACT {"id":"bb281beae0bf39ee1581","name":"Agent Programmatic Access Through Remote MCP And CLI Is First-Class"} -->
+
+Core SHALL expose a governed Remote Multi-Tenant MCP Server and an Agent-Native CLI (`asym`) with an official `SKILL.md` / `llms.txt` discovery pack as first-class programmatic channels over the same canonical domain commands and projections used by the web surfaces.
+
+Rather than inventing a fifth competing source of truth or waiting for a late bolt-on phase, every qualified domain command and projection across Mission Control, the Missionary Workspace, the Supporter/Donor Portal, and Public Sites SHALL register once with JSON Schema (`2020-12`) input/output contracts and become consistently reachable through the **Remote Multi-Tenant MCP Server** and the **`asym` CLI** starting with Phase 31 (`ADR-0240`).
+
+The Remote MCP Server and Platform API MUST live 100% on each organization's own verified **home domain** (`https://<tenant-home-domain>/api/mcp`, `https://<tenant-home-domain>/api/v1`, and `RFC 9728` discovery at `https://<tenant-home-domain>/.well-known/oauth-protected-resource` — zero `asymmetric.al` or `asymmetrical.org` tenant hostnames, honoring `adopt-tenant-owned-domains`). Transport MUST use **Streamable HTTP** (not deprecated HTTP+SSE), stateless per-request tenant/Legal-Entity isolation, **OAuth 2.1 + PKCE** with short-lived access tokens (15–60 min), rotating refresh tokens, `act` claim attribution, `RFC 8707` audience binding, Client ID Metadata Documents (CIMD), rate-limited Dynamic Client Registration, `RFC 9470` / MCP `insufficient_scope` step-up authorization, and instant cascading revocation. Every MCP tool MUST carry standard `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), `outputSchema` / `structuredContent`, progressive tool discovery, field masks, clamped keyset pagination, MCP Elicitation for confirmation/clarification, and tenant-bound durable MCP Task handles (`io.modelcontextprotocol/tasks`) for long-running asynchronous work.
+
+The **`asym` CLI** MUST be non-interactive by default, emit deterministic `--json` / NDJSON output and structured `stderr` error payloads with actionable recovery suggestions and reserved exit codes (`0`, `2`, `10`, `12`, `15`, `20`, `30`, `40`), support `--fields` masks, mandatory `--dry-run` impact previews, mandatory `--idempotency-key` deduplication on mutations, `asym schema` / `asym tools search` introspection, and OAuth 2.1 PKCE / device-flow login (`asym auth login`).
 
 <!-- END CONTRACT -->
 

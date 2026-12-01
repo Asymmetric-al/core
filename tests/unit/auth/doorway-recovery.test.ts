@@ -430,7 +430,7 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
     expect(h.consume).not.toHaveBeenCalled();
   });
 
-  it("after the save, a failing landing use, a failing sign-out and a failing sign-in still end the recovery session, clear the landing and advance the epoch", async () => {
+  it("after the save, a failing landing use, a failing sign-out and a failing sign-in still end the recovery session, clear the landing, advance the epoch and send the person to sign in with the saved password (item 39)", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     provider({ logoutFails: true, signInFails: true });
     const landing = newLandingId();
@@ -442,7 +442,8 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
       context(landing),
       form("a long new phrase"),
     );
-    expect(response.status).toBe(303);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Your password is saved");
     expect(landingCleared(response)).toBe(true);
     expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(authCookies()).toEqual([]);

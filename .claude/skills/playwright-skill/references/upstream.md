@@ -3,16 +3,16 @@ source_name: testdino-hq/playwright-skill
 source_url: https://github.com/testdino-hq/playwright-skill
 source_type: github
 upstream_path: ./SKILL.md
-reviewed_commit: 178d1cb537604279d7b54500c4823a6db42b9de6
-skills_lock_hash: 2a1041c630dc58963aba6a76cd2b9a7533e49124dff39295f584605c4a2ec461
+reviewed_commit: 301af1e4f068147251832e9c8c85935c1a23d46a
+skills_lock_hash: 7e40a345f1a9ade716d9930f9d75bc9230fadee8f5be6a2f5b035e6d8e19e9ed
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: playwright-skill
 
-Reviewed source: https://github.com/testdino-hq/playwright-skill/tree/178d1cb537604279d7b54500c4823a6db42b9de6/
-Raw upstream `SKILL.md` SHA-256: `2a1041c630dc58963aba6a76cd2b9a7533e49124dff39295f584605c4a2ec461`. License notices are preserved in `UPSTREAM-LICENSE`.
+Reviewed source: https://github.com/testdino-hq/playwright-skill/tree/301af1e4f068147251832e9c8c85935c1a23d46a/
+Raw upstream `SKILL.md` SHA-256: `f1515186d2841278d133a1b923b8047e020e4320efeec309dfeb455d43adcf0b`. License notices are preserved in `UPSTREAM-LICENSE`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: the frontmatter description is quoted so it parses as YAML; upstream's plain value contains `: ` (AL-2715).
 

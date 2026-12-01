@@ -94,10 +94,29 @@ type Answer = { data?: unknown; error?: { code: string; message: string } };
 
 function stubSession(answers: Record<string, Answer>) {
   const reads: Array<[string, ...unknown[]]> = [];
-  const rpc = vi.fn(async (fn: string) => {
-    const answer = answers[fn];
-    if (!answer) throw new Error(`unexpected rpc ${fn}`);
-    return { data: answer.data ?? null, error: answer.error ?? null };
+  const rpc = vi.fn((fn: string) => {
+    let bounds: [number, number] | null = null;
+    const resolveAnswer = async () => {
+      const answer = answers[fn];
+      if (!answer) throw new Error(`unexpected rpc ${fn}`);
+      const data =
+        bounds && Array.isArray(answer.data)
+          ? answer.data.slice(bounds[0], bounds[1] + 1)
+          : (answer.data ?? null);
+      return { data, error: answer.error ?? null };
+    };
+    const query = {
+      order: () => query,
+      range: (from: number, to: number) => {
+        bounds = [from, to];
+        return query;
+      },
+      then: (
+        onFulfilled: (value: unknown) => unknown,
+        onRejected?: (reason: unknown) => unknown,
+      ) => resolveAnswer().then(onFulfilled, onRejected),
+    };
+    return query;
   });
   const from = (table: string) => {
     reads.push(["from", table]);
@@ -108,6 +127,10 @@ function stubSession(answers: Record<string, Answer>) {
       },
       eq: (column: string, value: unknown) => {
         reads.push(["eq", column, value]);
+        return query;
+      },
+      range: (from: number, to: number) => {
+        reads.push(["range", from, to]);
         return query;
       },
       order: () => query,
@@ -569,5 +592,133 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
     expect(await body(late)).toEqual({
       error: "Only a submitted or approved update can be withdrawn",
     });
+  });
+});
+
+describe("profile revision review", () => {
+  const routes = () =>
+    import("../../../../../apps/admin/app/api/admin/profile-revisions/route");
+  const path = "/api/admin/profile-revisions";
+  it("reads the requested page on the reviewer's assignment and disables caching", async () => {
+    const { GET } = await routes();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const rpc = stubSession({
+      "from:ministry_profile_revisions": { data: [] },
+    });
+    const response = await GET(send(path + "?offset=20", "GET"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(rpc.reads).toContainEqual(["from", "ministry_profile_revisions"]);
+    expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
+    expect(rpc.reads).toContainEqual(["range", 20, 40]);
+    expect(await body(response)).toEqual({ revisions: [], hasMore: false });
+  });
+  it("attaches Mission Control worker identity from worker_records on the reviewer session without service-role reads (R3)", async () => {
+    const { GET } = await routes();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const PARTY = "00000000-0000-4000-8000-00000000d0d1";
+    const rpc = stubSession({
+      "from:ministry_profile_revisions": {
+        data: [
+          {
+            id: POST_ID,
+            ministry_assignment_id: WORKER,
+            display_name: "Jordan Hale",
+            story: "Proposed story",
+            tagline: "Proposed tagline",
+            photo_asset_id: null,
+            review_state: "submitted",
+            submitted_at: "2026-11-30T10:00:00.000Z",
+          },
+        ],
+      },
+      worker_records: {
+        data: [
+          {
+            assignment_id: WORKER,
+            party_id: PARTY,
+            display_name: "Sam Rivera",
+            public_alias: "Cedar",
+            security_level: "sensitive",
+            security_level_source: "unreviewed_default",
+            do_not_publish: true,
+            has_legal_identity: null,
+            has_login: true,
+            created_at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const response = await GET(send(path, "GET"));
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("worker_records", {});
+    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(await body(response)).toEqual({
+      revisions: [
+        {
+          id: POST_ID,
+          ministry_assignment_id: WORKER,
+          display_name: "Jordan Hale",
+          story: "Proposed story",
+          tagline: "Proposed tagline",
+          photo_asset_id: null,
+          review_state: "submitted",
+          submitted_at: "2026-11-30T10:00:00.000Z",
+          worker: {
+            display_name: "Sam Rivera",
+            public_alias: "Cedar",
+            security_level: "sensitive",
+            security_level_source: "unreviewed_default",
+            do_not_publish: true,
+          },
+        },
+      ],
+      hasMore: false,
+    });
+  });
+  it.each(["approve", "reject", "withdraw"])(
+    "reviews an immutable revision by id for %s",
+    async (decision) => {
+      const { POST } = await routes();
+      h.auth.mockResolvedValue(makeAuth("staff"));
+      const rpc = stubSession({ review_profile_revision: {} });
+      const reason =
+        decision === "approve" ? undefined : "Remove identifying details";
+      const response = await POST(
+        send(path, "POST", { revisionId: POST_ID, decision, reason }),
+      );
+      expect(response.status).toBe(200);
+      expect(rpc).toHaveBeenCalledWith("review_profile_revision", {
+        p_tenant_id: TENANT,
+        p_revision_id: POST_ID,
+        p_decision: decision,
+        p_reason: reason ?? null,
+      });
+      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a nonreviewer and distinguishes an unconfirmed decision", async () => {
+    const { POST } = await routes();
+    const payload = { revisionId: POST_ID, decision: "approve" };
+    h.auth.mockResolvedValue(makeAuth("donor"));
+    expect((await POST(send(path, "POST", payload))).status).toBe(403);
+    expect(h.session).not.toHaveBeenCalled();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+    const rpc = stubSession({
+      review_profile_revision: {
+        error: { code: "08006", message: "connection lost" },
+      },
+    });
+    expect(
+      (
+        await POST(
+          send(path, "POST", { ...payload, decision: "reject", reason: " " }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+    const response = await POST(send(path, "POST", payload));
+    expect(response.status).toBe(503);
+    expect(await body(response)).toMatchObject({ code: "UNCONFIRMED" });
   });
 });

@@ -3,16 +3,16 @@ source_name: microsoft/playwright-cli
 source_url: https://github.com/microsoft/playwright-cli
 source_type: github
 upstream_path: skills/playwright-cli/SKILL.md
-reviewed_commit: b1a5903c5b633b8c9f843ad7b629c2a78437040c
+reviewed_commit: 0083b63cac8b784c3fe163785b481c4734edbe26
 license: Apache-2.0
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: playwright-cli
 
 - **Copyright:** Microsoft Corporation
 - **License:** Apache License 2.0; see the upstream
-  [`LICENSE`](https://github.com/microsoft/playwright-cli/blob/b1a5903c5b633b8c9f843ad7b629c2a78437040c/LICENSE).
+  [`LICENSE`](https://github.com/microsoft/playwright-cli/blob/0083b63cac8b784c3fe163785b481c4734edbe26/LICENSE).
 - **Official docs:** https://playwright.dev/docs/getting-started-cli and
   https://playwright.dev/agent-cli/skills
 
@@ -39,6 +39,10 @@ source and regenerate mirrors instead.
 4. Run `bun run skills:sync` and `bun run skills:verify`.
 
 This skill is not updated by `bun run skills:refresh-upstream` today.
+
+## Reviewed refresh 2026-12-01
+
+Reviewed complete official skill and reference inventory at `0083b63cac8b784c3fe163785b481c4734edbe26` (diff from `b1a5903c`). Incorporated `--isolated-context` tab isolation, updated `--raw` output semantics, and `open` before `tracing-start` + `goto` guidance while preserving Core's compact adapter, Bun one-off execution, generated-mirror protection, ignored artifact paths, and separation from committed `@playwright/test` suites. Personal-profile browser-extension attach (`attach --extension=chrome|msedge`) remains out of scope for routine Core UI testing.
 
 ## Reviewed refresh 2026-10-22
 
