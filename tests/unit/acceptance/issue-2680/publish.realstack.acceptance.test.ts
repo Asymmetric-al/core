@@ -1549,9 +1549,9 @@ describe.skipIf(!ADMIN_URL)(
         const verId = randomUUID();
         const navUpdatedAt = "2026-12-01T10:15:00Z";
         await db.query(
-          `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
-           values ($1, $2, $3, 'standard', 'manual', false)`,
-          [pId, id.TA, `R1 Worker ${shape.name}`],
+          `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, $4, 'standard', 'manual', false)`,
+          [pId, id.TA, `R1 Worker ${shape.name}`, `Alias ${shape.name}`],
         );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
@@ -1577,11 +1577,17 @@ describe.skipIf(!ADMIN_URL)(
             referencedWorkerIds: string[];
             referencedFundIds: string[];
           };
+          const navSite = randomUUID();
+          await db.query(
+            `insert into public.sites (id, tenant_id, name, is_default, status)
+             values ($1, $2, $3, false, 'active')`,
+            [navSite, id.TA, `R1 Site ${shape.name}`],
+          );
           const req = await runAs(
             dev,
             requestPublishSql({
               tenant: id.TA,
-              site: siteA,
+              site: navSite,
               navDoc: docId,
               navUpdatedAt,
               navRefWorkers: nav.referencedWorkerIds,
@@ -1677,9 +1683,9 @@ describe.skipIf(!ADMIN_URL)(
         const partyId = randomUUID();
         const workerId = randomUUID();
         await db.query(
-          `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, do_not_publish)
-           values ($1, $2, $3, 'standard', 'manual', false)`,
-          [partyId, id.TA, label],
+          `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, $4, 'standard', 'manual', false)`,
+          [partyId, id.TA, label, `Alias ${label}`],
         );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
@@ -1892,12 +1898,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const navWorker = await makeWorker("R3 Nav Worker");
       const navDocId = randomUUID();
+      const navSite = randomUUID();
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status)
+         values ($1, $2, 'R3 Nav Site', false, 'active')`,
+        [navSite, id.TA],
+      );
       const navUpdatedAt = "2026-12-01T11:00:00Z";
       const navReq = await runAs(
         dev,
         requestPublishSql({
           tenant: id.TA,
-          site: siteA,
+          site: navSite,
           navDoc: navDocId,
           navUpdatedAt,
           navRefWorkers: [navWorker.workerId],
@@ -1978,7 +1990,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
          values ($1, $2, $3, $4)`,
-        [id.TA, r6MinistryContained, id.MA, id.UM],
+        [id.TA, r6MinistryContained, id.mA, id.UM],
       );
 
       for (const target of [r6Contained, r6MinistryContained]) {
