@@ -516,4 +516,53 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(bodyUnknown).toEqual(bodyForeign);
     expect(bodyUnknown.error).toContain('Navigation item "Support the Lees"');
   });
+
+  it("R5a/R5b: heads endpoint exposes sourceUpdatedAt for navigation and withdrawalCause for automatic withdrawal", async () => {
+    const headId = randomUUID();
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => {
+          if (table === "site_release_heads") {
+            return {
+              data: {
+                id: headId,
+                status: "withdrawn",
+                path: null,
+                release_id: null,
+                head_revision: 2,
+                withdrawal_cause: "worker_restriction",
+                updated_at: "2026-12-01T09:00:00.000Z",
+              },
+              error: null,
+            };
+          }
+          if (table === "publication_reach_defaults") {
+            return { data: { default_reach: "listed" }, error: null };
+          }
+          return { data: null, error: null };
+        },
+      };
+      return chain;
+    });
+
+    const res = await webStudioHeadsEndpoint.handler(
+      makeReq(
+        `https://admin.test/web-studio/api/web-studio/heads?docKind=navigation&docId=${NAV_DOC}&siteId=${SITE}`,
+        "GET",
+        undefined,
+        makeUser("finance"),
+      ) as never,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      head: {
+        withdrawalCause?: string | null;
+        sourceUpdatedAt?: string | null;
+      };
+    };
+    expect(body.head.withdrawalCause).toBe("worker_restriction");
+    expect(body.head.sourceUpdatedAt).toBeNull();
+  });
 });

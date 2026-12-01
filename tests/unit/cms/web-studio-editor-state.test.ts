@@ -236,6 +236,92 @@ describe("Web Studio editor state adapter", () => {
     });
     expect(glanceNativeDocumentStateItems(direct)).toEqual([]);
   });
+
+  it("R5a: marks a live navigation as changed when updatedAt moves past the live release sourceUpdatedAt", () => {
+    const editedNav = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasDrafts: false,
+      status: undefined,
+      hasPublishedDoc: false,
+      coreHead: {
+        status: "live",
+        reach: "listed",
+        sourceVersionId: null,
+        sourceUpdatedAt: "2026-12-01T08:00:00.000Z",
+      } as never,
+      currentUpdatedAt: "2026-12-01T08:05:00.000Z",
+      previewSupported: false,
+      previewURL: null,
+      unpublishedVersionCount: 0,
+    } as never);
+    expect(editedNav.find((item) => item.id === "publication")).toMatchObject({
+      label: "Older version public",
+      tone: "warning",
+    });
+
+    const currentNav = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasDrafts: false,
+      status: undefined,
+      hasPublishedDoc: false,
+      coreHead: {
+        status: "live",
+        reach: "listed",
+        sourceVersionId: null,
+        sourceUpdatedAt: "2026-12-01T08:00:00+00:00",
+      } as never,
+      currentUpdatedAt: "2026-12-01T08:00:00.000Z",
+      previewSupported: false,
+      previewURL: null,
+      unpublishedVersionCount: 0,
+    } as never);
+    expect(currentNav.find((item) => item.id === "publication")).toMatchObject({
+      label: "Public",
+      tone: "success",
+    });
+  });
+
+  it("R5b: tells staff when a release was withdrawn automatically because a named person may no longer be published, without naming that person", () => {
+    const autoWithdrawn = buildNativeDocumentStateItems({
+      ...baseInput,
+      status: "draft",
+      hasPublishedDoc: false,
+      coreHead: {
+        status: "withdrawn",
+        withdrawalCause: "worker_restriction",
+      } as never,
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    });
+    const pub = autoWithdrawn.find((item) => item.id === "publication");
+    expect(pub).toMatchObject({
+      label: "Withdrawn automatically",
+      tone: "warning",
+    });
+    expect(pub?.description).toMatch(
+      /person it names may no longer be published/i,
+    );
+
+    const manualWithdrawn = buildNativeDocumentStateItems({
+      ...baseInput,
+      status: "draft",
+      hasPublishedDoc: false,
+      coreHead: {
+        status: "withdrawn",
+        withdrawalCause: "manual",
+      } as never,
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    });
+    expect(
+      manualWithdrawn.find((item) => item.id === "publication"),
+    ).toMatchObject({
+      label: "Withdrawn",
+      tone: "info",
+    });
+  });
 });
 
 describe("describeUnpublishedVersions", () => {
