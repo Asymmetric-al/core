@@ -8,6 +8,7 @@ import {
   useDonorWallet,
   type DonorPortalSnapshot,
 } from "@asym/database/hooks";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { formatCurrency } from "@asym/lib/utils";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -134,7 +135,7 @@ function StatCard({
         <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground sm:min-h-8 sm:text-2xl">
           {loading ? <Skeleton className="h-lh w-16" /> : value}
         </div>
-        <div className="min-h-15 text-sm text-muted-foreground sm:min-h-10">
+        <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
           {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
         </div>
       </CardContent>
@@ -366,13 +367,17 @@ export function DonorDashboardMainBody() {
   const walletQuery = useDonorWallet();
   const feedQuery = useDonorFeedPosts({ limit: 5 });
   const withinRouteVt = useWithinViewTransitionRouteLayer();
+  const calendarReady = useIsHydrated();
   const portal = portalQuery.data;
   const firstName = portal?.profile.displayName.split(" ")[0];
   const alerts = overviewAlerts({ snapshot: portal, wallet: walletQuery.data });
-  const year = givenThisYear(portal);
-  const next = nextScheduledGift(portal);
   const now = new Date();
-  const statementYear = statementPromptYear(portal, now);
+  const year = givenThisYear(portal, now);
+  const next = nextScheduledGift(portal);
+  const showStatementSlot = calendarReady && statementSeasonYear(now) !== null;
+  const statementYear = showStatementSlot
+    ? statementPromptYear(portal, now)
+    : null;
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
   const giveAgain = lastSupported(portal);
   // Offline, a first load waits for the connection without fetching; it is
@@ -417,26 +422,8 @@ export function DonorDashboardMainBody() {
         description="Your giving, what’s coming up, and news from the field."
         className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          {statementSeasonYear(now) !== null ? (
-            <div className="grid min-h-9 w-52 max-w-full pointer-coarse:min-h-11">
-              {portalLoading ? (
-                <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-              ) : statementYear ? (
-                <Button
-                  variant="outline"
-                  {...statementButtonProps}
-                  onClick={() =>
-                    void download(`/api/donor/statements/${statementYear}`)
-                  }
-                >
-                  <Download data-icon="inline-start" aria-hidden />
-                  {`${statementYear} giving statement`}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="grid w-52 max-w-full">
+        <div className="flex max-w-full items-start gap-2">
+          <div className="grid w-52 min-w-0 grid-cols-1">
             {portalLoading ? (
               <Skeleton className="h-9 w-full pointer-coarse:h-11" />
             ) : (
@@ -444,13 +431,34 @@ export function DonorDashboardMainBody() {
                 href={giveAgain ? giveHref(giveAgain.id) : "/workers"}
                 className={buttonVariants()}
               >
-                <span className="truncate" title={giveAgain?.name}>
+                <span
+                  className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
+                  title={giveAgain?.name}
+                >
                   {giveAgain
                     ? `Give to ${giveAgain.name} again`
                     : "Find a missionary"}
                 </span>
               </Link>
             )}
+          </div>
+          <div className="grid min-h-9 w-32 shrink-0 sm:w-52 pointer-coarse:min-h-11">
+            {showStatementSlot && portalLoading ? (
+              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
+            ) : statementYear ? (
+              <Button
+                variant="outline"
+                {...statementButtonProps}
+                onClick={() =>
+                  void download(`/api/donor/statements/${statementYear}`)
+                }
+              >
+                <Download data-icon="inline-start" aria-hidden />
+                <span className="whitespace-normal text-xs leading-tight sm:text-sm">
+                  {`${statementYear} giving statement`}
+                </span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </PageHeader>
@@ -490,7 +498,11 @@ export function DonorDashboardMainBody() {
           aria-busy={summaryLoading || undefined}
         >
           <StatCard
-            title={`Given in ${new Date().getFullYear()}`}
+            title={
+              calendarReady
+                ? `Given in ${now.getFullYear()}`
+                : "Giving this year"
+            }
             value={
               year.complete
                 ? formatCurrency(year.paid)

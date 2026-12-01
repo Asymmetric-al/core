@@ -206,7 +206,7 @@ export function DonorPortalHeader() {
                 <TooltipContent side="bottom">Settings</TooltipContent>
               </Tooltip>
             </span>
-            <div className="grid lg:w-44 lg:shrink-0">
+            <div className="grid lg:w-44 lg:shrink-0 lg:grid-cols-1">
               <AccountMenu
                 name={name}
                 detail={email || undefined}

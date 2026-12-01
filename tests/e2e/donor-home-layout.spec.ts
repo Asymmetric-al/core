@@ -37,6 +37,7 @@ const donations = ["Jordan", "Casey", "Riley", "Morgan"].map((name) => ({
 }));
 
 for (const viewport of [
+  { width: 320, height: 690, mobile: true },
   { width: 390, height: 844, mobile: true },
   { width: 1440, height: 900, mobile: false },
 ]) {
@@ -60,6 +61,17 @@ for (const viewport of [
         ).toBeTruthy();
       }
       await page.clock.setFixedTime(new Date(`${year}-02-01T12:00:00`));
+      const hydrationErrors: string[] = [];
+      page.on("pageerror", (error) => {
+        if (
+          error.message.startsWith("Hydration failed") &&
+          [error.message, error.stack].some((value) =>
+            value?.includes("DonorDashboardMainBody"),
+          )
+        ) {
+          hydrationErrors.push(error.message.split("\n")[0]!);
+        }
+      });
 
       const portal = Promise.withResolvers<void>();
       const wallet = Promise.withResolvers<void>();
@@ -111,6 +123,9 @@ for (const viewport of [
         const statement = page.getByRole("button", {
           name: `${year - 1} giving statement`,
         });
+        const account = page.getByTestId("account-menu");
+        const accountChevron = account.locator("svg.lucide-chevron-down");
+        const loadedAccountName = "Account menu for Avery Lopez";
         await expect(support).toBeVisible({
           timeout: 90_000,
         });
@@ -141,16 +156,35 @@ for (const viewport of [
         };
 
         await expect(statement).toHaveCount(0);
-        await expect.poll(() => walletStarted).toBe(true);
+        await expect.poll(() => walletStarted, { timeout: 90_000 }).toBe(true);
         const before = await positions();
+        await expect(account).not.toHaveAccessibleName(loadedAccountName);
+        const accountChevronBeforePortal = await accountChevron.boundingBox();
+        if (!viewport.mobile) {
+          expect(accountChevronBeforePortal).not.toBeNull();
+        }
         portal.resolve();
         await expect(statement).toBeVisible();
+        await expect(account).toHaveAccessibleName(loadedAccountName);
+        const accountChevronAfterPortal = await accountChevron.boundingBox();
         expect(await positions()).toEqual(before);
 
         const beforeWallet = await positions();
         const give = page.getByRole("link", { name: "Give to Jordan again" });
         const giveBeforeWallet = await give.boundingBox();
         expect(giveBeforeWallet).not.toBeNull();
+        const statementBeforeWallet = await statement.boundingBox();
+        expect(statementBeforeWallet).not.toBeNull();
+        expect(statementBeforeWallet!.y).toBe(giveBeforeWallet!.y);
+        expect(
+          giveBeforeWallet!.x + giveBeforeWallet!.width,
+        ).toBeLessThanOrEqual(statementBeforeWallet!.x);
+        expect(
+          statementBeforeWallet!.x + statementBeforeWallet!.width,
+        ).toBeLessThanOrEqual(viewport.width);
+        await expect(statement).toHaveAccessibleName(
+          `${year - 1} giving statement`,
+        );
         const supportedGive = support.getByRole("link", {
           name: "Give to Jordan",
         });
@@ -166,7 +200,9 @@ for (const viewport of [
           [given, support, latest].map((region) => region.elementHandle()),
         );
         const observation = await page.evaluateHandle(() => {
+          const walletReleasedAfter = performance.now();
           const shifts: {
+            time: number;
             value: number;
             sources: {
               tag: string | null;
@@ -179,6 +215,7 @@ for (const viewport of [
             for (const entry of list.getEntries() as ObservedShift[]) {
               if (entry.hadRecentInput) continue;
               shifts.push({
+                time: entry.startTime,
                 value: entry.value,
                 sources: entry.sources.map(
                   ({ node, previousRect, currentRect }) => ({
@@ -202,8 +239,8 @@ for (const viewport of [
               });
             }
           });
-          observer.observe({ type: "layout-shift" });
-          return { observer, shifts };
+          observer.observe({ type: "layout-shift", buffered: true });
+          return { observer, shifts, walletReleasedAfter };
         });
 
         wallet.resolve();
@@ -228,6 +265,45 @@ for (const viewport of [
         const noticeBottom = await notice.evaluate(
           (element) => element.getBoundingClientRect().bottom + window.scrollY,
         );
+        const retainedPlaceholders = await Promise.all(
+          oldBody.map((region) => region.evaluate((node) => node.isConnected)),
+        );
+        const { initialShifts, shifts } = await observation.evaluate(
+          async ({ observer, shifts, walletReleasedAfter }) => {
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              ),
+            );
+            observer.disconnect();
+            return {
+              initialShifts: shifts.filter(
+                ({ time }) => time < walletReleasedAfter,
+              ),
+              shifts: shifts.filter(({ time }) => time >= walletReleasedAfter),
+            };
+          },
+        );
+        await writeFile(
+          testInfo.outputPath("wallet-reveal-layout.json"),
+          JSON.stringify(
+            {
+              viewport: viewport.width,
+              beforeWallet,
+              after,
+              retainedPlaceholders,
+              initialShifts,
+              shifts,
+              hydrationErrors,
+              accountChevronBeforePortal,
+              accountChevronAfterPortal,
+              giveBeforeWallet,
+              statementBeforeWallet,
+            },
+            null,
+            2,
+          ),
+        );
         expect(noticeBottom).toBeLessThan(after[0]!.y);
         expect(
           after.map(({ x, y, width }) => ({ x, y: y - after[0]!.y, width })),
@@ -238,29 +314,14 @@ for (const viewport of [
             width,
           })),
         );
-        const retainedPlaceholders = await Promise.all(
-          oldBody.map((region) => region.evaluate((node) => node.isConnected)),
-        );
-        const shifts = await observation.evaluate(
-          async ({ observer, shifts }) => {
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve()),
-              ),
-            );
-            observer.disconnect();
-            return shifts;
-          },
-        );
-        await writeFile(
-          testInfo.outputPath("wallet-reveal-layout.json"),
-          JSON.stringify(
-            { beforeWallet, after, retainedPlaceholders, shifts },
-            null,
-            2,
-          ),
-        );
         expect(retainedPlaceholders).toEqual([false, false, false]);
+        expect(hydrationErrors).toEqual([]);
+        expect(accountChevronAfterPortal).toEqual(accountChevronBeforePortal);
+        expect(
+          initialShifts
+            .flatMap((shift) => shift.sources)
+            .filter((source) => source.inMain),
+        ).toEqual([]);
         expect(
           shifts
             .flatMap((shift) => shift.sources)
@@ -268,7 +329,9 @@ for (const viewport of [
         ).toEqual([]);
 
         await updateCard.click();
-        await expect(page).toHaveURL(/\/donor-dashboard\/wallet$/);
+        await expect(page).toHaveURL(/\/donor-dashboard\/wallet$/, {
+          timeout: 30_000,
+        });
       } finally {
         portal.resolve();
         wallet.resolve();

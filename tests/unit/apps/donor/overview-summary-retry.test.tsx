@@ -8,6 +8,8 @@ import {
   screen,
 } from "@testing-library/react";
 import React from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
 const portal = vi.hoisted(() => ({
@@ -165,6 +167,31 @@ it("returns to Try again and says so again when the retry fails", async () => {
 });
 
 const heading = () => screen.getByRole("heading", { level: 1 });
+
+it("hydrates without changing the first frame when the browser is in statement season", async () => {
+  portal.isLoading = true;
+  const container = document.createElement("div");
+  const recoverable = vi.fn();
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(2025, 11, 2));
+    container.innerHTML = renderToString(<DonorDashboardMainBody />);
+    document.body.append(container);
+
+    vi.setSystemTime(new Date(2026, 1, 2));
+    await act(async () => {
+      root = hydrateRoot(container, <DonorDashboardMainBody />, {
+        onRecoverableError: recoverable,
+      });
+    });
+    expect(recoverable).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root?.unmount());
+    container.remove();
+    vi.useRealTimers();
+  }
+});
 
 it("replaces the loading cards with the settled Home sections", () => {
   portal.isLoading = true;
