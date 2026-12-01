@@ -959,3 +959,30 @@ marks the request used when both are recorded; no function here sets a login's
 address. `public.login_link_epoch` reads a login's link epoch for
 `service_role`: the request route reads it before its password check, and
 `public.issue_address_change` issues nothing once that epoch has moved.
+
+## Functions added by AL-2681 (WP8b PR 2a, posting core)
+
+| Function                                                                            | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.set_legal_entity_tax_id(uuid, uuid, text, text)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_legal_entity_tax_id(uuid, uuid, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.review_staged_gift_allocations(uuid, uuid, jsonb, timestamptz, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.relink_staged_gift_donor(uuid, uuid, uuid, timestamptz, text)`              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_auto_posting_enabled(uuid, boolean, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_auto_posting_enabled(uuid, boolean, text)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.staged_gift_is_legacy(uuid, uuid)`                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.worker_public_name_in_tenant(uuid, uuid)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.refuse_posted_fact_mutation()` (trigger)                                   | INVOKER  | `postgres` (owner)                      |
+| `private.posted_gifts_insert_guard()` (trigger)                                     | DEFINER  | `postgres` (owner)                      |
+| `private.posted_gift_lines_balance_check()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+| `private.receipt_sequence_monotonic()` (trigger)                                    | INVOKER  | `postgres` (owner)                      |
+| `private.gift_receipt_facts_insert_guard()` (trigger)                               | DEFINER  | `postgres` (owner)                      |
+
+Migrations `20261130051000`–`20261130051300` revoke `PUBLIC`, `anon`, `authenticated`
+and `service_role` by name before granting. Every new human command opens with
+`tenant_guard.begin_human_command`, requires `READ COMMITTED`, re-checks the locked
+assignment, and writes SHA-256 digest-only `crm_command_logs` rows.
