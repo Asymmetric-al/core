@@ -16,6 +16,7 @@ import {
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 const SERVICE_CLIENT_STATE = vi.hoisted(() => ({
   failNextFulfil: false,
+  beforeFulfil: null as null | (() => Promise<void>),
 }));
 
 vi.mock(
@@ -72,18 +73,22 @@ vi.mock("@asym/database/supabase/admin", () => ({
       client: {
         ...real,
         rpc: async (name: string, params: Record<string, unknown>) => {
-          if (
-            name === "fulfil_site_publish" &&
-            SERVICE_CLIENT_STATE.failNextFulfil
-          ) {
-            SERVICE_CLIENT_STATE.failNextFulfil = false;
-            return {
-              data: null,
-              error: {
-                code: "08006",
-                message: "simulated fulfil interruption",
-              },
-            };
+          if (name === "fulfil_site_publish") {
+            if (SERVICE_CLIENT_STATE.beforeFulfil) {
+              const hook = SERVICE_CLIENT_STATE.beforeFulfil;
+              SERVICE_CLIENT_STATE.beforeFulfil = null;
+              await hook();
+            }
+            if (SERVICE_CLIENT_STATE.failNextFulfil) {
+              SERVICE_CLIENT_STATE.failNextFulfil = false;
+              return {
+                data: null,
+                error: {
+                  code: "08006",
+                  message: "simulated fulfil interruption",
+                },
+              };
+            }
           }
           return real.rpc(name, params);
         },
@@ -147,6 +152,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
     afterAll(async () => {
       SESSION_SPECS.clear();
       SERVICE_CLIENT_STATE.failNextFulfil = false;
+      SERVICE_CLIENT_STATE.beforeFulfil = null;
       if (s?.admin) {
         await s.admin
           .query("delete from public.audit_logs where tenant_id = $1", [A])
@@ -411,5 +417,181 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       const draftErr = (await pubNavDraft.json()) as { error: string };
       expect(draftErr.error).toContain('Navigation item "Unpublished Item"');
     });
+
+    it("A5 and B2: a publication without a live head (first publish or republish after withdrawal) and a delete of the same document cannot both succeed in either order", async () => {
+      const { webStudioPublishEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+      const pg = (await import("pg")).default;
+
+      const makePublishReq = (pageDocId: string, versionId: string) =>
+        Object.assign(
+          new Request(
+            "https://admin.example.org/web-studio/api/web-studio/publish",
+            {
+              method: "POST",
+              headers: {
+                cookie: "sb-test-user=pub-a",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                siteId: SITE_A,
+                page: { docId: pageDocId, versionId },
+                reach: "listed",
+              }),
+            },
+          ),
+          {
+            user: publisherA,
+            payload: s.payload,
+            context: {},
+            t: (key: string) => key,
+          },
+        );
+
+      const latestVersionOf = async (pageId: string) =>
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
+            [pageId],
+          )
+        ).rows[0].id as string;
+
+      const deleteAsActor = async (pageId: string) =>
+        s.settle(
+          s.payload.delete({
+            collection: "pages",
+            id: pageId,
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: "sb-test-user=pub-a" }),
+            ),
+          }),
+        );
+
+      const runBothOrders = async (mode: "first" | "after_withdrawal") => {
+        const pageOrder1 = await s.page(A, SITE_A, {
+          title: `A5 ${mode} Order 1`,
+          slug: `a5-${mode.replace("_", "-")}-o1-${randomUUID().slice(0, 8)}`,
+        });
+        const verOrder1 = await latestVersionOf(pageOrder1.id);
+
+        if (mode === "after_withdrawal") {
+          const initialPub = await webStudioPublishEndpoint.handler(
+            makePublishReq(pageOrder1.id, verOrder1) as never,
+          );
+          expect(initialPub.status).toBe(200);
+          const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+            role: "authenticated",
+            session: SESSION_SPECS.get("pub-a")!,
+          });
+          const wd = await caller.rpc("withdraw_site_release", {
+            p_tenant_id: A,
+            p_site_id: SITE_A,
+            p_doc_kind: "page",
+            p_doc_id: pageOrder1.id,
+            p_locale: "en",
+            p_reason: "Withdraw before B2 race",
+          });
+          expect(wd.error).toBeNull();
+        }
+
+        let deleteOutcome: Awaited<ReturnType<typeof deleteAsActor>> | null =
+          null;
+        SERVICE_CLIENT_STATE.beforeFulfil = async () => {
+          deleteOutcome = await deleteAsActor(pageOrder1.id);
+        };
+        const pubRes1 = await webStudioPublishEndpoint.handler(
+          makePublishReq(pageOrder1.id, verOrder1) as never,
+        );
+        expect(pubRes1.status, `${mode} order 1 publish`).toBe(200);
+        expect(deleteOutcome?.ok, `${mode} order 1 delete refused`).toBe(false);
+        expect(deleteOutcome?.status, `${mode} order 1 delete status`).toBe(
+          409,
+        );
+
+        const survivingSource1 = await s.admin.query(
+          "select id from cms.pages where id = $1",
+          [pageOrder1.id],
+        );
+        expect(survivingSource1.rows).toHaveLength(1);
+        const liveHead1 = await s.admin.query(
+          "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+          [A, pageOrder1.id],
+        );
+        expect(liveHead1.rows[0]?.status).toBe("live");
+
+        const pageOrder2 = await s.page(A, SITE_A, {
+          title: `A5 ${mode} Order 2`,
+          slug: `a5-${mode.replace("_", "-")}-o2-${randomUUID().slice(0, 8)}`,
+        });
+        const verOrder2 = await latestVersionOf(pageOrder2.id);
+
+        if (mode === "after_withdrawal") {
+          const initialPub = await webStudioPublishEndpoint.handler(
+            makePublishReq(pageOrder2.id, verOrder2) as never,
+          );
+          expect(initialPub.status).toBe(200);
+          const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+            role: "authenticated",
+            session: SESSION_SPECS.get("pub-a")!,
+          });
+          const wd = await caller.rpc("withdraw_site_release", {
+            p_tenant_id: A,
+            p_site_id: SITE_A,
+            p_doc_kind: "page",
+            p_doc_id: pageOrder2.id,
+            p_locale: "en",
+            p_reason: "Withdraw before B2 order 2",
+          });
+          expect(wd.error).toBeNull();
+        }
+
+        const deleter = new pg.Client({ connectionString: ADMIN_URL });
+        await deleter.connect();
+        try {
+          await deleter.query("begin");
+          await deleter.query("delete from cms.pages where id = $1", [
+            pageOrder2.id,
+          ]);
+
+          let publishSettled = false;
+          const publishPromise = webStudioPublishEndpoint
+            .handler(makePublishReq(pageOrder2.id, verOrder2) as never)
+            .finally(() => {
+              publishSettled = true;
+            });
+          const deadline = Date.now() + 5_000;
+          while (!publishSettled && Date.now() < deadline) {
+            const pending = await s.admin.query(
+              "select id from public.publish_intents where tenant_id = $1 and page_doc_id = $2 and status = 'pending'",
+              [A, pageOrder2.id],
+            );
+            if (pending.rows.length > 0) break;
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          await deleter.query("commit");
+
+          const pubRes2 = await publishPromise;
+          expect(pubRes2.status, `${mode} order 2 publish refused`).toBe(404);
+        } finally {
+          await deleter.query("rollback").catch(() => undefined);
+          await deleter.end().catch(() => undefined);
+        }
+
+        const liveHead2 = await s.admin.query(
+          "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2 and status = 'live'",
+          [A, pageOrder2.id],
+        );
+        expect(liveHead2.rows, `${mode} order 2 zero live heads`).toHaveLength(
+          0,
+        );
+      };
+
+      await runBothOrders("first");
+      await runBothOrders("after_withdrawal");
+    }, 60_000);
   });
 });
