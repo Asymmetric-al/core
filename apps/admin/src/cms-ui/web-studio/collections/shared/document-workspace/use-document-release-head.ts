@@ -202,7 +202,12 @@ export function useDocumentReleaseHead(
           cache: "no-store",
           signal,
         });
-        if (!response.ok) throw new Error();
+        if (!response.ok) {
+          if (typeof response.text === "function") {
+            await response.text().catch(() => undefined);
+          }
+          throw new Error();
+        }
         const raw: unknown = await response.json();
         if (signal.aborted) return null;
         const parsed = parsePayload(raw);

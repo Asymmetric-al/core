@@ -21,6 +21,9 @@ async function deletePageDirectly(id: string | number) {
   });
   await client.connect();
   try {
+    await client.query("delete from cms._pages_v where parent_id = $1", [
+      String(id),
+    ]);
     await client.query("delete from cms.pages where id = $1", [String(id)]);
   } finally {
     await client.end();

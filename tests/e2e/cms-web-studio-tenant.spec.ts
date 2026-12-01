@@ -185,6 +185,12 @@ async function deleteDocumentsInDb(
   });
   await client.connect();
   try {
+    if (collection === "pages") {
+      await client.query(
+        "delete from cms._pages_v where parent_id = any($1::uuid[])",
+        [ids],
+      );
+    }
     await client.query(`delete from ${table} where id = any($1::uuid[])`, [
       ids,
     ]);
