@@ -1510,7 +1510,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           `update public.site_domain_verification_attempts
-              set expires_at = now() - interval '1 minute'
+              set created_at = now() - interval '8 days',
+                  expires_at = now() - interval '1 minute'
             where id in ($1, $2)`,
           [humanAttemptId, opAttemptId],
         );
