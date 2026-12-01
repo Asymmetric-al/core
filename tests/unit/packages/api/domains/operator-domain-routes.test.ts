@@ -1,0 +1,356 @@
+import { randomBytes } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
+const OP_USER = "00000000-0000-4000-9000-0000000000f1";
+
+const h = vi.hoisted(() => ({
+  sessionClient: vi.fn(),
+  workerClaim: vi.fn(),
+  workerRecordProof: vi.fn(),
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<typeof RequestSessionClientModule>()),
+    createRequestSessionClient: h.sessionClient,
+  }),
+);
+
+vi.mock("../../../../../packages/api/src/identity/domains", () => ({
+  claimVerifiedDomain: h.workerClaim,
+  recordDomainProof: h.workerRecordProof,
+}));
+
+import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  ADMIN_DOMAIN_PROBE_PATH,
+  verifyDomainProbe,
+} from "../../../../../packages/auth/domain-probe";
+
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
+
+const OPS_HOST = "ops.asymmetric.al";
+
+function opRequest(
+  path: string,
+  init: {
+    method?: "GET" | "POST";
+    host?: string;
+    headers?: Record<string, string>;
+    body?: unknown;
+  } = {},
+) {
+  const host = init.host ?? OPS_HOST;
+  const method = init.method ?? "GET";
+  return new NextRequest(`https://${host}${path}`, {
+    method,
+    headers: {
+      host,
+      authorization: "Bearer operator-fixture",
+      ...(init.body !== undefined
+        ? { "content-type": "application/json" }
+        : {}),
+      ...init.headers,
+    },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+  });
+}
+
+describe("N5 PR 1 operator domain onboarding routes", () => {
+  let probeKey = "";
+  let ports: DomainOnboardingPorts;
+  let dnsResolveTxt: ReturnType<typeof vi.fn>;
+  let dnsResolveAddress: ReturnType<typeof vi.fn>;
+  let readAttachment: ReturnType<typeof vi.fn>;
+  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+  let checkStaffSignInPage: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    probeKey = randomBytes(32).toString("hex").slice(0, 32);
+    vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
+    vi.stubEnv("FRONT_STAMP_KEY", probeKey);
+    h.workerClaim.mockReset();
+    h.workerRecordProof.mockReset();
+
+    dnsResolveTxt = vi.fn(async () => []);
+    dnsResolveAddress = vi.fn(async () => ({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    }));
+    readAttachment = vi.fn(async () => ({
+      kind: "attached" as const,
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: null,
+    }));
+    fetchSignedProbe = vi.fn(
+      async ({
+        url,
+        host,
+        probeHeader,
+      }: {
+        url: string;
+        host: string;
+        probeHeader: string;
+      }) => {
+        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
+          ? "admin"
+          : "front";
+        const verified = await verifyDomainProbe({
+          host,
+          target,
+          header: probeHeader,
+          keys: { key: probeKey },
+        });
+        return {
+          ok: true as const,
+          status: verified.ok ? 200 : 404,
+          digest: verified.ok ? verified.digest : null,
+          tlsHostMatched: true,
+          tlsValid: true,
+        };
+      },
+    );
+    checkStaffSignInPage = vi.fn(async () => ({ ok: true, status: 200 }));
+
+    ports = {
+      dns: {
+        resolveTxt: dnsResolveTxt,
+        resolveAddress: dnsResolveAddress,
+      },
+      projectReadback: {
+        readAttachment,
+      },
+      probeTransport: {
+        fetchSignedProbe,
+        checkStaffSignInPage,
+      },
+      authMail: {
+        isTenantMailReady: vi.fn(async () => false),
+      },
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("refuses non-operations host and front-stamped requests with 404 no-store before any session read", async () => {
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const badHost = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`, {
+        host: "tenant.hope-missions.org",
+      }),
+    );
+    expect(badHost.status).toBe(404);
+    expect(badHost.headers.get("cache-control")).toBe("no-store");
+    expect(h.sessionClient).not.toHaveBeenCalled();
+
+    const stamped = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`, {
+        headers: { "x-asym-front-stamp": "v2.1.abc" },
+      }),
+    );
+    expect(stamped.status).toBe(404);
+    expect(h.sessionClient).not.toHaveBeenCalled();
+  });
+
+  it("refuses aal1 or non-operator callers with 403 no-store without touching tenant headers", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return {
+          data: null,
+          error: { code: "42501", message: "aal2 required" },
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
+    );
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(h.sessionClient).toHaveBeenCalledWith(expect.anything(), null);
+  });
+
+  it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs + /admin/login, and designate first home", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "start_first_domain_verification") {
+        return {
+          data: {
+            resumed: false,
+            attempt: {
+              id: ATTEMPT_A,
+              host: "first.hope-missions.org",
+              challenge_record_name: "_asym-verify.first.hope-missions.org",
+              challenge_token: `asym-verify=${"a".repeat(64)}`,
+              attempt_status: "pending",
+              expires_at: "2026-12-08T00:00:00Z",
+              created_at: "2026-12-01T00:00:00Z",
+            },
+          },
+          error: null,
+        };
+      }
+      if (fn === "record_domain_attachment") {
+        return {
+          data: {
+            host: "first.hope-missions.org",
+            generation: 51,
+            attached_at: "2026-12-01T00:01:00Z",
+            attached_by: OP_USER,
+            state: "claimed",
+          },
+          error: null,
+        };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            tenant_status: "active",
+            home_primary_domain: "first.hope-missions.org",
+            sites: [],
+            domains: [
+              {
+                host: "first.hope-missions.org",
+                generation: 51,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                state: "ready",
+                is_home: true,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      if (fn === "designate_first_home") {
+        return {
+          data: {
+            tenant_id: TENANT_A,
+            primary_domain: "first.hope-missions.org",
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+    h.workerRecordProof.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "first.hope-missions.org", state: "ready" },
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+
+    const blankStart = await handlers.startFirstPOST(
+      opRequest("/api/operator/domains", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "first.hope-missions.org",
+          siteId: SITE_A,
+          surfaces: ["website", "donor_account", "staff", "missionary"],
+          reason: " \u200B ",
+        },
+      }),
+    );
+    expect(blankStart.status).toBe(400);
+
+    const started = await handlers.startFirstPOST(
+      opRequest("/api/operator/domains", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "first.hope-missions.org",
+          siteId: SITE_A,
+          surfaces: ["website", "donor_account", "staff", "missionary"],
+          reason: "First domain before tenant admin sign-in",
+        },
+      }),
+    );
+    expect(started.status).toBe(201);
+
+    const attached = await handlers.attachPOST(
+      opRequest("/api/operator/domains/attach", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "first.hope-missions.org",
+          reason: "Attached manually in Vercel donor project",
+        },
+      }),
+    );
+    expect(attached.status).toBe(200);
+
+    const firstHome = await handlers.designateFirstHomePOST(
+      opRequest("/api/operator/domains/first-home", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "first.hope-missions.org",
+          reason: "Designate initial tenant home",
+        },
+      }),
+    );
+    expect(firstHome.status).toBe(200);
+
+    const checked = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "first.hope-missions.org",
+          checkStaffLogin: true,
+        },
+      }),
+    );
+    expect(checked.status).toBe(200);
+    const checkedBody = (await checked.json()) as {
+      ok: boolean;
+      staffLoginChecked: boolean;
+    };
+    expect(checkedBody.ok).toBe(true);
+    expect(checkedBody.staffLoginChecked).toBe(true);
+    expect(checkStaffSignInPage).toHaveBeenCalledWith({
+      url: "https://first.hope-missions.org/admin/login",
+      host: "first.hope-missions.org",
+    });
+  });
+});

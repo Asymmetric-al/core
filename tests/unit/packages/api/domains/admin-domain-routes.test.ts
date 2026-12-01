@@ -1,0 +1,573 @@
+import { randomBytes } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
+const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
+const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
+const USER_A = "00000000-0000-4000-9000-000000000001";
+const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
+const ATTEMPT_B = "00000000-0000-4000-8000-00000000d0d2";
+
+const h = vi.hoisted(() => ({
+  auth: vi.fn(),
+  session: vi.fn(),
+  captureError: vi.fn(),
+  auditLog: vi.fn(),
+  workerClaim: vi.fn(),
+  workerRecordProof: vi.fn(),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthContext: h.auth,
+}));
+
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
+}));
+
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: h.captureError,
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<typeof RequestSessionClientModule>()),
+    createRequestSessionClient: h.session,
+  }),
+);
+
+vi.mock("../../../../../packages/api/src/identity/domains", () => ({
+  claimVerifiedDomain: h.workerClaim,
+  recordDomainProof: h.workerRecordProof,
+}));
+
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  DOMAIN_PROBE_PATH,
+  ADMIN_DOMAIN_PROBE_PATH,
+  verifyDomainProbe,
+} from "../../../../../packages/auth/domain-probe";
+
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
+
+function makeAuth(isTenantAdmin = true): AuthContext {
+  return {
+    userId: USER_A,
+    email: "admin@hope-missions.org",
+    tenantId: TENANT_A,
+    role: isTenantAdmin ? "admin" : "staff",
+    memberships: [
+      {
+        tenantId: TENANT_A,
+        role: "staff",
+        staffRole: "development",
+        isActive: true,
+        isTenantAdmin,
+      },
+    ],
+    assignment: {
+      assignmentId: isTenantAdmin ? ADMIN_ROW : STAFF_ROW,
+      userId: USER_A,
+      tenantId: TENANT_A,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin,
+    },
+    assignmentDenial: null,
+    profileId: USER_A,
+    isAuthenticated: true,
+  };
+}
+
+function post(path: string, body: unknown) {
+  return new NextRequest(`https://hope-missions.org/admin${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture-token",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function get(path: string) {
+  return new NextRequest(`https://hope-missions.org/admin${path}`, {
+    method: "GET",
+    headers: {
+      authorization: "Bearer fixture-token",
+    },
+  });
+}
+
+describe("N5 PR 1 admin domain onboarding routes", () => {
+  let probeKey = "";
+  let ports: DomainOnboardingPorts;
+  let dnsResolveTxt: ReturnType<typeof vi.fn>;
+  let dnsResolveAddress: ReturnType<typeof vi.fn>;
+  let readAttachment: ReturnType<typeof vi.fn>;
+  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+  let checkStaffSignInPage: ReturnType<typeof vi.fn>;
+  let isTenantMailReady: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    probeKey = randomBytes(32).toString("hex").slice(0, 32);
+    vi.stubEnv("FRONT_STAMP_KEY", probeKey);
+    vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
+    h.auth.mockResolvedValue(makeAuth(true));
+    h.workerClaim.mockReset();
+    h.workerRecordProof.mockReset();
+    h.captureError.mockReset();
+
+    dnsResolveTxt = vi.fn(async () => []);
+    dnsResolveAddress = vi.fn(async () => ({ a: [], aaaa: [], cname: [] }));
+    readAttachment = vi.fn(async () => ({ kind: "not_attached" as const }));
+    fetchSignedProbe = vi.fn(
+      async ({
+        url,
+        host,
+        probeHeader,
+      }: {
+        url: string;
+        host: string;
+        probeHeader: string;
+      }) => {
+        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
+          ? "admin"
+          : "front";
+        const verified = await verifyDomainProbe({
+          host,
+          target,
+          header: probeHeader,
+          keys: { key: probeKey },
+        });
+        if (!verified.ok) {
+          return {
+            ok: true as const,
+            status: 404,
+            digest: null,
+            tlsHostMatched: true,
+            tlsValid: true,
+          };
+        }
+        return {
+          ok: true as const,
+          status: 200,
+          digest: verified.digest,
+          tlsHostMatched: true,
+          tlsValid: true,
+        };
+      },
+    );
+    checkStaffSignInPage = vi.fn(async () => ({ ok: true, status: 200 }));
+    isTenantMailReady = vi.fn(async () => true);
+
+    ports = {
+      dns: {
+        resolveTxt: dnsResolveTxt,
+        resolveAddress: dnsResolveAddress,
+      },
+      projectReadback: {
+        readAttachment,
+      },
+      probeTransport: {
+        fetchSignedProbe,
+        checkStaffSignInPage,
+      },
+      authMail: {
+        isTenantMailReady,
+      },
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("hides A/CNAME pointing before attachment and reveals pointing only after attachment, with staff review on the ready name", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "claimed.hope-missions.org",
+            generation: 10,
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: null,
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+          {
+            host: "ready.hope-missions.org",
+            generation: 11,
+            site_id: SITE_A,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            expected_project: "donor",
+            state: "ready",
+            is_home: true,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: "2026-12-01T00:02:00Z",
+            https_proved_at: "2026-12-01T00:03:00Z",
+            sign_in_ready_at: "2026-12-01T00:04:00Z",
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+        ],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const response = await handlers.listGET(get("/api/admin/domains"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as {
+      domains: Array<{
+        host: string;
+        pointing: { visible: boolean; records: unknown[] };
+        reviewUrl: string | null;
+      }>;
+    };
+    const claimed = body.domains.find(
+      (d) => d.host === "claimed.hope-missions.org",
+    )!;
+    const ready = body.domains.find(
+      (d) => d.host === "ready.hope-missions.org",
+    )!;
+    expect(claimed.pointing.visible).toBe(false);
+    expect(claimed.pointing.records).toEqual([]);
+    expect(claimed.reviewUrl).toBeNull();
+    expect(ready.pointing.visible).toBe(true);
+    expect(ready.pointing.records.length).toBeGreaterThan(0);
+    expect(ready.reviewUrl).toBe("https://ready.hope-missions.org/admin");
+    expect(ready.reviewUrl).not.toContain("vercel.app");
+  });
+
+  it("Org A naming Org B's host or generation on Check starts zero external checks and writes nothing", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        home_primary_domain: null,
+        domains: [],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", {
+        host: "org-b.hope-missions.org",
+        generation: 999,
+        attemptId: ATTEMPT_B,
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+    expect(dnsResolveAddress).not.toHaveBeenCalled();
+    expect(readAttachment).not.toHaveBeenCalled();
+    expect(fetchSignedProbe).not.toHaveBeenCalled();
+    expect(h.workerClaim).not.toHaveBeenCalled();
+    expect(h.workerRecordProof).not.toHaveBeenCalled();
+  });
+
+  it("refuses reserved hosts before any RPC on Add, and rejects non-sites.manage callers with 403", async () => {
+    const rpc = vi.fn();
+    h.session.mockResolvedValue({ rpc });
+    const handlers = createAdminDomainRouteHandlers({ ports });
+
+    const reservedRes = await handlers.addPOST(
+      post("/api/admin/domains", {
+        host: "evil.asymmetric.al",
+        siteId: SITE_A,
+        surfaces: ["website"],
+      }),
+    );
+    expect(reservedRes.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+
+    h.auth.mockResolvedValue(makeAuth(false));
+    const forbiddenRes = await handlers.addPOST(
+      post("/api/admin/domains", {
+        host: "good.hope-missions.org",
+        siteId: SITE_A,
+        surfaces: ["website"],
+      }),
+    );
+    expect(forbiddenRes.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing and names the missing proof on partial or failed check, and labels hosting-provider 2nd TXT correctly", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "apex.hope-missions.org",
+            generation: 20,
+            site_id: SITE_A,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+        ],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    readAttachment.mockResolvedValue({
+      kind: "attached",
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: {
+        name: "_vercel.apex.hope-missions.org",
+        value: "vc-domain-verify=example",
+      },
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const secondTxtRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "apex.hope-missions.org" }),
+    );
+    expect(secondTxtRes.status).toBe(200);
+    const secondTxtBody = (await secondTxtRes.json()) as {
+      ok: boolean;
+      missingProof: string;
+      hostingProviderVerification?: { label: string; recordName: string };
+    };
+    expect(secondTxtBody.ok).toBe(false);
+    expect(secondTxtBody.missingProof).toBe("routing");
+    expect(secondTxtBody.hostingProviderVerification?.label).toBe(
+      "Verify with the hosting provider",
+    );
+    expect(h.workerRecordProof).not.toHaveBeenCalled();
+
+    readAttachment.mockResolvedValue({
+      kind: "attached",
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: null,
+    });
+    fetchSignedProbe.mockImplementation(async ({ url }: { url: string }) => {
+      if (url.endsWith(DOMAIN_PROBE_PATH)) {
+        return { ok: false, reason: "TLS certificate mismatch" };
+      }
+      return { ok: false, reason: "unreachable" };
+    });
+
+    const partialRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "apex.hope-missions.org" }),
+    );
+    expect(partialRes.status).toBe(200);
+    const partialBody = (await partialRes.json()) as {
+      ok: boolean;
+      missingProof: string;
+    };
+    expect(partialBody.ok).toBe(false);
+    expect(partialBody.missingProof).toBe("https");
+    expect(h.workerRecordProof).not.toHaveBeenCalled();
+  });
+
+  it("checks apex and www separately and records proofs 3-5 in order only when all pass", async () => {
+    const rpc = vi.fn(async () => ({
+      data: {
+        home_primary_domain: null,
+        domains: [
+          {
+            host: "hope-missions.org",
+            generation: 30,
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_A,
+          },
+          {
+            host: "www.hope-missions.org",
+            generation: 31,
+            site_id: SITE_A,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "claimed",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            claim_attempt_id: ATTEMPT_B,
+          },
+        ],
+        attempts: [],
+      },
+      error: null,
+    }));
+    h.session.mockResolvedValue({ rpc });
+    dnsResolveAddress.mockImplementation(async (host: string) =>
+      host === "hope-missions.org"
+        ? { a: ["76.76.21.21"], aaaa: [], cname: [] }
+        : { a: [], aaaa: [], cname: [] },
+    );
+    readAttachment.mockResolvedValue({
+      kind: "attached",
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: null,
+    });
+    h.workerRecordProof.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "hope-missions.org", state: "ready" },
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const wwwRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "www.hope-missions.org" }),
+    );
+    expect((await wwwRes.json()).ok).toBe(false);
+    expect(h.workerRecordProof).not.toHaveBeenCalled();
+
+    const apexRes = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: "hope-missions.org" }),
+    );
+    expect((await apexRes.json()).ok).toBe(true);
+    expect(h.workerRecordProof.mock.calls.map((c) => c[0].proofStep)).toEqual([
+      "routing",
+      "https",
+      "sign_in_ready",
+    ]);
+    for (const call of h.workerRecordProof.mock.calls) {
+      expect(call[0].generation).toBe(30);
+    }
+  });
+
+  it("refuses activation when tenant mail sender is not ready (no Asym fallback), and activates once checks and mail pass", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            home_primary_domain: "hope-missions.org",
+            domains: [
+              {
+                host: "hope-missions.org",
+                generation: 40,
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                state: "ready",
+                is_home: true,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: "2026-12-01T00:02:00Z",
+                https_proved_at: "2026-12-01T00:03:00Z",
+                sign_in_ready_at: "2026-12-01T00:04:00Z",
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      if (fn === "activate_domain") {
+        return {
+          data: {
+            domain: {
+              host: "hope-missions.org",
+              generation: 40,
+              state: "active",
+            },
+            bound_site_primary: true,
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { code: "P0001" } };
+    });
+    h.session.mockResolvedValue({ rpc });
+    dnsResolveAddress.mockResolvedValue({
+      a: ["76.76.21.21"],
+      aaaa: [],
+      cname: [],
+    });
+    readAttachment.mockResolvedValue({
+      kind: "attached",
+      projectId: EXPECTED_PROJECT_IDS.donor,
+      verificationTxt: null,
+    });
+    h.workerRecordProof.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "hope-missions.org", state: "ready" },
+    });
+
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    isTenantMailReady.mockResolvedValue(false);
+    const noMail = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: "hope-missions.org" }),
+    );
+    expect(noMail.status).toBe(409);
+    expect((await noMail.json()).code).toBe("MAIL_SENDER_NOT_READY");
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+    expect(h.workerRecordProof).not.toHaveBeenCalled();
+
+    isTenantMailReady.mockResolvedValue(true);
+    const okRes = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: "hope-missions.org" }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("cache-control")).toBe("no-store");
+    expect((await okRes.json()).domain.state).toBe("active");
+    expect(rpc).toHaveBeenCalledWith(
+      "activate_domain",
+      expect.objectContaining({
+        p_tenant_id: TENANT_A,
+        p_host: "hope-missions.org",
+      }),
+    );
+  });
+});
