@@ -1,0 +1,16 @@
+{
+  "name": "ticket",
+  "checks": {
+    "createdHTTP": 201,
+    "detail": {
+      "route": "/00000000-0000-0000-0000-000000000001/support/tickets/SUP-1796120944352-FA85E8D8EE94",
+      "overflow": 0
+    },
+    "detailID": "/00000000-0000-0000-0000-000000000001/support/tickets/SUP-1796120944352-FA85E8D8EE94",
+    "readOnly": true,
+    "filtered": true
+  },
+  "errors": [],
+  "pass": true,
+  "lastPath": "/00000000-0000-0000-0000-000000000001/support/tickets"
+}
