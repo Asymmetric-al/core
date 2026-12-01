@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   take: vi.fn(),
   release: vi.fn(),
   transport: vi.fn(),
+  forwarded: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
@@ -66,7 +67,14 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: async () => undefined,
 }));
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: (visitor: string | null) => ({ visitor }),
+  visitorForwardingFetch: (visitor: string | null) =>
+    Object.assign(
+      async () => {
+        h.forwarded(visitor);
+        return Response.json({});
+      },
+      { visitor },
+    ),
 }));
 
 import { GET as readHistory } from "../../../../packages/api/src/operator/history";
@@ -127,6 +135,7 @@ beforeEach(() => {
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   h.release.mockReset().mockResolvedValue(undefined);
   h.transport.mockReset();
+  h.forwarded.mockReset();
   logged = [];
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
     vi.spyOn(console, level).mockImplementation((...args) => {
@@ -204,7 +213,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
   });
 
-  it("verifies the owner's existing factor in one provider call under Core's limit on the visitor's address, forwarding that address, and gives the attempt back", async () => {
+  it("verifies the owner's existing factor in one provider call under Core's limit on the visitor's address, forwarding that address, and gives the attempt back (D-18, addendum 1, A1: the forwarding fetch is wrapped by the request's deadline)", async () => {
     const response = await verifyPOST(
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
@@ -219,7 +228,11 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       factorId: "f-1",
       code: CODE,
     });
-    expect(h.transport).toHaveBeenCalledWith({ fetch: { visitor: VISITOR } });
+    const { fetch: sent } = h.transport.mock.calls.at(-1)![0] as {
+      fetch: typeof fetch;
+    };
+    await sent("https://example.supabase.co/auth/v1/user");
+    expect(h.forwarded).toHaveBeenCalledWith(VISITOR);
     expect(h.release).toHaveBeenCalledWith(
       expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
       { cleared: true },

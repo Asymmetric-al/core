@@ -135,14 +135,26 @@ path of the tenant flow, and no application code called
    scope's headers, as `operator-area-server.ts` does, then reads the session
    and `caller_is_platform_operator()` again, before it reads the body, on
    the request's own session client, which writes the `aal2` session and
-   every refresh back through the one session-cookie module. The state,
-   enrolment and removal handlers also re-read the factor list and the
-   session's level on every call. With a verified factor on the account,
-   enrolment and removal need `aal2` and are refused `403` before any call
-   that changes the provider; the first enrolment (no verified factor yet)
-   and its cancel are allowed at `aal1`, to a caller
-   `caller_is_platform_operator()` admits. A factor id that is not among the
-   caller's own answers `404`, as an unknown one does. The challenge and the
+   every refresh back through the one session-cookie module. The state
+   handler re-reads the factor list and the session's level on every call.
+   Enrolment, verification and removal (Cancel is the removal of the
+   pending factor) change the provider only inside one section per operator
+   account, decision 11's lease: each reads the factor list and the level
+   and refuses before it takes the lease, then, holding it, reads them again
+   immediately before every call that changes the provider. With a verified
+   factor on the account, enrolment and removal need `aal2`, and so does the
+   verification of a factor that is not yet verified; a refusal is `403`
+   before any such call. While no factor is verified, at most one enrolment
+   is pending: a new start removes the pending one under the lease, then
+   enrols, at `aal1` too, to a caller `caller_is_platform_operator()`
+   admits. When a pending factor is verified, every other factor still
+   pending at that moment is removed. A factor id that is not among the
+   caller's own answers `404`, as an unknown one does, before any code is
+   judged. Every provider call of a request ends at the latest thirty
+   seconds after the request began (an abort signal on the session client's
+   fetch), well inside the lease's two minutes. A request that finds the
+   lease held answers `409`, changes nothing, and the screen re-reads. The
+   challenge and the
    verification are one provider call (`challengeAndVerify`), so both come
    from one address. The provider now sees the server, so its per-address
    MFA limit no longer tells visitors apart: `/verify` first takes an attempt
@@ -197,15 +209,18 @@ path of the tenant flow, and no application code called
     other read resolves in between, so a second removal can never be
     confirmed from a stale list; a removal that did not happen says so. The
     product never removes the last verified factor; the release owner does,
-    by the runbook. Core's `/remove` holds that floor itself (amended by N6
-    pull request 1, fix round 1): it removes a verified factor only while it
-    holds the operator account's lease (`take_link_issuance_lease`: one per
-    login address, two minutes, let go at once after) and only after a read
-    made under the lease still finds two or more verified factors. A second
-    removal at the same moment finds the lease held, or re-reads one factor;
-    both answer `409` and change nothing. A protected link asked for that
-    address while the lease is held is not sent, as when two link requests
-    overlap.
+    by the runbook. Core holds that floor itself (amended by N6 pull request
+    1, fix round 1 and addendum 1): every change to an operator's factors
+    (decision 9) runs while Core holds the operator account's lease
+    (`take_link_issuance_lease`: one per login address, two minutes, let go
+    at once after), so enrolment with its clean-up, verification, removal
+    and Cancel run one at a time. A verified factor is removed only after a
+    read made under the lease, immediately before the removal, still finds
+    another verified factor; a clean-up removes only a factor that such a
+    read still finds pending. A second change at the same moment finds the
+    lease held and answers `409`, changing nothing. A protected link asked
+    for that address while the lease is held is not sent, as when two link
+    requests overlap.
 
 12. **Who may enrol (ruling Q7).** The product offers enrolment and the
     challenge only inside `/operator`, which only listed people reach.

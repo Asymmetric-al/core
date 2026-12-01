@@ -40,8 +40,8 @@ vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   releaseSignInAttempt: async () => undefined,
 }));
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: vi.fn(),
-  releaseLinkIssuanceLease: vi.fn(),
+  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
+  releaseLinkIssuanceLease: async () => undefined,
 }));
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
@@ -127,6 +127,19 @@ afterEach(() => {
 
 describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes", () => {
   it("(a) the code check counts in buckets of its own, never the sign-in route's", async () => {
+    h.listFactors.mockResolvedValue({
+      data: {
+        all: [
+          {
+            id: "f-1",
+            status: "verified",
+            factor_type: "totp",
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+      error: null,
+    });
     await HANDLERS[3][1]({});
     expect(h.take).toHaveBeenCalledWith({
       account: `operator-totp:${OPERATOR.id}`,

@@ -300,20 +300,11 @@ function enrol(client: OperatorMfaClient, friendlyName: string) {
   });
 }
 
-export async function startEnrolment(
+export async function enrolFactor(
   client: OperatorMfaClient,
   now: Date = new Date(),
 ): Promise<Enrolment | OperatorMfaFailure> {
   try {
-    const listed = await client.auth.mfa.listFactors();
-    if (listed.error || !listed.data) return operatorMfaFailure(listed.error);
-    for (const factor of listed.data.all) {
-      if (factor.factor_type !== "totp" || factor.status !== "unverified") {
-        continue;
-      }
-      const removed = await client.auth.mfa.unenroll({ factorId: factor.id });
-      if (removed.error) return operatorMfaFailure(removed.error);
-    }
     const friendlyName = `Authenticator ${utcStamp(now)} UTC`;
     let enrolled = await enrol(client, friendlyName);
     if (enrolled.error?.code === "mfa_factor_name_conflict") {
