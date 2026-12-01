@@ -650,7 +650,7 @@ BEGIN
   END IF;
   v := pg_catalog.regexp_replace(
     p_text,
-    E'[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0]+',
+    E'[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0]+',
     '',
     'g'
   );
@@ -726,14 +726,15 @@ AS $$
         ON prof.id = tw.profile_id
         OR EXISTS (
           SELECT 1
-            FROM authz.account_links AS al
+            FROM public.account_links AS al
            WHERE al.tenant_id = p_tenant_id
              AND al.party_id = tw.party_id
-             AND al.user_id = prof.id
+             AND al.user_id = prof.user_id
         )
       CROSS JOIN LATERAL (
         VALUES
           (prof.full_name),
+          (prof.display_name),
           (CASE
              WHEN NULLIF(pg_catalog.btrim(COALESCE(prof.first_name, '')), '') IS NOT NULL
               AND NULLIF(pg_catalog.btrim(COALESCE(prof.last_name, '')), '') IS NOT NULL
@@ -753,16 +754,8 @@ AS $$
       FROM target_workers AS tw
       JOIN public.ministry_profile_revisions AS rev
         ON rev.tenant_id = p_tenant_id
-       AND rev.missionary_id = tw.worker_id
+       AND rev.ministry_assignment_id = tw.worker_id
      WHERE rev.display_name IS NOT NULL
-    UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, f.name AS raw_name
-      FROM target_workers AS tw
-      JOIN public.funds AS f
-        ON f.tenant_id = p_tenant_id
-       AND f.missionary_id = tw.worker_id
-       AND f.system_purpose IS NULL
-     WHERE f.name IS NOT NULL
   ),
   folded_names AS (
     SELECT private.fold_name_for_screening(rn.raw_name) AS folded,

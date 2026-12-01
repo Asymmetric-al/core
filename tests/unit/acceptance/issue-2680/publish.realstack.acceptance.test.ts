@@ -3536,8 +3536,8 @@ describe.skipIf(!ADMIN_URL)(
       const linkDoc = randomUUID();
 
       await superSql(
-        `insert into public.parties (id, tenant_id, display_name, legal_name, security_level, do_not_publish)
-         values (${lit(partyId)}::uuid, ${lit(id.TA)}::uuid, 'Nadia Brooks', 'Nadia Brooks', 'standard', false);
+        `insert into public.parties (id, tenant_id, display_name, security_level, do_not_publish)
+         values (${lit(partyId)}::uuid, ${lit(id.TA)}::uuid, 'Nadia Brooks', 'standard', false);
          insert into public.missionaries (id, tenant_id, party_id)
          values (${lit(workerId)}::uuid, ${lit(id.TA)}::uuid, ${lit(partyId)}::uuid);`,
       );
