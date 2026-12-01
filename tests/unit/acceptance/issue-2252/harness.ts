@@ -46,16 +46,17 @@ export const SPINE: [string, string][] = [
 export const FOLLOW_UPS = `campaigns_creator_donor_id_fkey
   contribution_notification_events_recipient_donor_id_fkey
   contribution_operation_audit_events_donor_id_fkey
-  donation_saga_outbox_donor_id_fkey
   donor_feed_preferences_donor_id_fkey donor_pledges_donor_id_fkey
   follower_requests_donor_id_fkey follows_donor_id_fkey
   notification_queue_donor_id_fkey
   notification_queue_recipient_donor_id_fkey
-  pledge_charge_attempts_donor_id_fkey staged_gifts_donor_id_fkey`
+  pledge_charge_attempts_donor_id_fkey`
   .split(/\s+/)
   .filter(Boolean);
 export const AL2678_D18 =
   "D-18, AL-2678 (WP5 part 1): donor_activities_donor_id_fkey and missionary_tasks_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (14 to 12) for OTHER_COMPOSITE, beside the new external_identifiers_donor_same_tenant_fk; follower_requests_donor_id_fkey stays on the list until part 2 moves the running build's embed of donors by a column hint on donor_id";
+export const AL2681_WP8B =
+  "AL-2681 (WP8b pull request 1, 20261201030000): staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (12 to 10) for OTHER_COMPOSITE";
 /**
  * Composite donor FKs added by other issues: tenant-safe already, so neither
  * spine nor follow-up. #2255's claim tables (20261025090000, develop d1f0af94).
@@ -67,6 +68,8 @@ export const OTHER_COMPOSITE = [
   "donor_activities_donor_same_tenant_fk",
   "missionary_tasks_donor_id_fkey",
   "external_identifiers_donor_same_tenant_fk",
+  "staged_gifts_donor_id_fkey",
+  "donation_saga_outbox_donor_id_fkey",
 ];
 
 /** Spec §2 In 3, verbatim: the read-only operator preflight query. */

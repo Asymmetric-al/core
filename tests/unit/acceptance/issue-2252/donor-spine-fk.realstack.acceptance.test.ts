@@ -22,6 +22,7 @@ import {
   OLD_FK,
   OTHER_COMPOSITE,
   AL2678_D18,
+  AL2681_WP8B,
   PREFLIGHT_QUERY,
   ROLLBACK,
   SPINE,
@@ -294,7 +295,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
       }));
 
-  it(`C5/C6: the evaluator passes: 7 spine FKs, 24 FKs into donors = 7 spine + 12 follow-ups + 5 other composite (#2255's 2, AL-2678's 3); ${AL2678_D18}`, () =>
+  it(`C5/C6: the evaluator passes: 7 spine FKs, 24 FKs into donors = 7 spine + 10 follow-ups + 7 other composite (#2255's 2, AL-2678's 3, AL-2681's 2); ${AL2678_D18}; ${AL2681_WP8B}`, () =>
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);
@@ -360,9 +361,9 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         "t2252_probe: new single-column donor reference",
       );
       await mutant(
-        `alter table public.staged_gifts drop constraint staged_gifts_donor_id_fkey;
-         alter table public.staged_gifts add constraint staged_gifts_donor_id_fkey foreign key (tenant_id, donor_id) references public.donors(tenant_id, id) not valid`,
-        "staged_gifts_donor_id_fkey: stale entry: remove it from the follow-up list",
+        `alter table public.donor_pledges drop constraint donor_pledges_donor_id_fkey;
+         alter table public.donor_pledges add constraint donor_pledges_donor_id_fkey foreign key (tenant_id, donor_id) references public.donors(tenant_id, id) not valid`,
+        "donor_pledges_donor_id_fkey: stale entry: remove it from the follow-up list",
       );
     }));
 
