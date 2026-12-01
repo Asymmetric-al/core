@@ -232,6 +232,9 @@ extract_ubuntu_uris_from_file() {
     function is_ubuntu_uri(uri) {
       return (uri ~ /^https?:\/\/([^\/@]+@)?([A-Za-z0-9-]+\.)*ubuntu\.com(:[0-9]+)?(\/|$)/ || uri ~ /^https?:\/\/[^\/]+\/ubuntu-ports(\/|$)/)
     }
+    function is_ubuntu_keyring(text) {
+      return (tolower(text) ~ /(^|[[:space:]\/=,])ubuntu-(archive-)?keyring/)
+    }
     function flush_stanza(i) {
       if (stanza_enabled && stanza_has_deb && stanza_uri_count > 0) {
         for (i = 1; i <= stanza_uri_count; i++) {
@@ -303,21 +306,21 @@ extract_ubuntu_uris_from_file() {
             if (tolower(rest) !~ /^(yes|true|1|on)$/) stanza_enabled = 0
           } else if (in_types) {
             scan_types(rest)
-          } else if (in_signed_by && tolower(rest) ~ /ubuntu-(archive-)?keyring/) {
+          } else if (in_signed_by && is_ubuntu_keyring(rest)) {
             stanza_ubuntu_keyring = 1
           }
         } else if (in_uris && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
           scan_values(line, 1)
         } else if (in_types && line ~ /^[[:space:]]/ && line !~ /^[[:space:]]*#/) {
           scan_types(line)
-        } else if (in_signed_by && line ~ /^[[:space:]]/ && tolower(line) ~ /ubuntu-(archive-)?keyring/) {
+        } else if (in_signed_by && line ~ /^[[:space:]]/ && is_ubuntu_keyring(line)) {
           stanza_ubuntu_keyring = 1
         }
       } else if (match(line, /^[[:space:]]*deb[[:space:]]+(\[[^]]*\][[:space:]]+)?/)) {
         prefix = substr(line, 1, RLENGTH)
         uri = scan_values(substr(line, RLENGTH + 1), 0)
         if (uri != "") {
-          if (tolower(prefix) ~ /ubuntu-(archive-)?keyring/ || is_ubuntu_file_name(base_name) || is_ubuntu_uri(uri)) {
+          if (is_ubuntu_keyring(prefix) || is_ubuntu_file_name(base_name) || is_ubuntu_uri(uri)) {
             print uri
           }
         }
