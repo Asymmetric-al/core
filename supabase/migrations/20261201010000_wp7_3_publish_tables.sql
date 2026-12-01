@@ -19,17 +19,23 @@
 --     public.missionaries, public.funds)
 --   - ROW EXCLUSIVE on public.field_policies
 --
--- Down precondition: Down restores the pre-migration two-way media_use_subject
--- check constraint and therefore fails atomically with SQLSTATE 23514 (leaving
--- no partial change) once any page with an image has been published, i.e. when
--- EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL). Down
--- succeeds cleanly only when NOT EXISTS (SELECT 1 FROM public.media_uses WHERE
--- release_id IS NOT NULL).
+-- Down precondition: Down restores both pre-migration check constraints and
+-- therefore fails atomically with SQLSTATE 23514 (leaving no partial change)
+-- whenever either:
+--   1. EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL)
+--      (media_use_subject rejects live release media references), or
+--   2. EXISTS (SELECT 1 FROM public.media_assets WHERE status = 'contained')
+--      (media_assets_status_check rejects contained assets).
+-- Otherwise Down succeeds and drops site_release_heads, site_releases,
+-- publish_intents, and publication_reach_defaults with their rows.
 --
 -- Recovery. Re-running fails at the first CREATE TABLE (42P07) with no partial
 -- change. Once EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT
--- NULL), the Down block below refuses atomically with 23514 rather than
--- dropping live release media references. This file has committed when this
+-- NULL) or EXISTS (SELECT 1 FROM public.media_assets WHERE status = 'contained'),
+-- the Down block below refuses atomically with 23514 rather than dropping live
+-- release media references or contained-asset status. Otherwise Down drops
+-- site_release_heads, site_releases, publish_intents, and
+-- publication_reach_defaults with their rows. This file has committed when this
 -- read-only check returns true (false before it, never an error):
 -- Check begins
 --   SELECT to_regclass('public.publication_reach_defaults') IS NOT NULL
@@ -50,7 +56,10 @@
 -- Check ends
 --
 -- Down (one transaction; run after 20261201010100's Down; fails atomically
--- with 23514 if EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL)):
+-- with 23514 if EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL)
+-- or EXISTS (SELECT 1 FROM public.media_assets WHERE status = 'contained');
+-- otherwise drops site_release_heads, site_releases, publish_intents, and
+-- publication_reach_defaults with their rows):
 -- Down begins
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
