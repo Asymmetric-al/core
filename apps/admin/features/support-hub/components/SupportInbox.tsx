@@ -416,7 +416,12 @@ function SupportInboxBody({
     },
   });
 
-  const setupNotice = <SupportAgentSetupNotice {...agentSetup} />;
+  const setupNotice = (
+    <SupportAgentSetupNotice
+      visible={agentSetup.visible}
+      canManageAll={agentSetup.canManageAll}
+    />
+  );
 
   return (
     <div

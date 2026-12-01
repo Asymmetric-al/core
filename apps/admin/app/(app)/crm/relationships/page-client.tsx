@@ -109,6 +109,7 @@ import {
 const RELATIONSHIP_ROW_HEIGHT = 56;
 
 const ALL_DOMAINS = "all";
+const DETAIL_PLACEHOLDER = <span aria-hidden="true" className="block h-lh" />;
 
 /** Server sort choices for phones, where the table headers are not shown. */
 const CRM_RELATIONSHIP_SORT_LABELS: Record<string, string> = {
@@ -203,7 +204,6 @@ function CrmRelationshipsMetrics({
     : excludedCare > 0
       ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
       : "From Member Care";
-  const detailPlaceholder = <span aria-hidden="true" className="block h-lh" />;
   return (
     <MetricGrid
       label="Relationship summary"
@@ -216,7 +216,7 @@ function CrmRelationshipsMetrics({
         label="Relationships"
         state={state}
         value={report?.totalRows}
-        detail={relationshipsDetail ?? detailPlaceholder}
+        detail={relationshipsDetail ?? DETAIL_PLACEHOLDER}
       />
       <MetricCard
         compactOnPhone
@@ -224,7 +224,7 @@ function CrmRelationshipsMetrics({
         label="Monthly commitments"
         state={commitmentsState}
         value={monthly}
-        detail={pledges ?? detailPlaceholder}
+        detail={pledges ?? DETAIL_PLACEHOLDER}
       />
       <MetricCard
         compactOnPhone
@@ -240,7 +240,7 @@ function CrmRelationshipsMetrics({
         label="Activity"
         state={state}
         value={report?.recentActivityCount}
-        detail={activityDetail ?? detailPlaceholder}
+        detail={activityDetail ?? DETAIL_PLACEHOLDER}
       />
     </MetricGrid>
   );
