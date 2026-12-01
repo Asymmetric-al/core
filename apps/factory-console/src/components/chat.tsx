@@ -682,7 +682,7 @@ function ConversationsPanel({
       title="Conversations"
       id={heading}
       description={
-        <span className="block min-h-10 tabular-nums sm:min-h-5">
+        <span className="block min-h-10 tabular-nums">
           {view ? (
             <>
               Read <When value={view.observedAt} /> (
@@ -733,7 +733,7 @@ function ConversationsPanel({
                       <span className="truncate">
                         {previewOf(conversation)}
                       </span>
-                      <span className="shrink-0 text-xs">
+                      <span className="w-20 shrink-0 text-right text-xs tabular-nums">
                         {conversation.updatedAt ? (
                           <Ago value={conversation.updatedAt} />
                         ) : (
@@ -1211,7 +1211,10 @@ function Answering({ view }: { view: ChatView }) {
             {view.answering.map((run) => (
               <li key={run.runId} className="break-words">
                 Samson is answering (run <RunButton run={run.runId} />) since{" "}
-                <Ago value={run.startedAt} /> <StatusBadge value={run.status} />
+                <span className="inline-block w-16 tabular-nums">
+                  <Ago value={run.startedAt} />
+                </span>{" "}
+                <StatusBadge value={run.status} />
               </li>
             ))}
           </ul>
@@ -1276,7 +1279,7 @@ function Composer({
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-3">
         <Button
           type="submit"
           disabled={!draft.trim() || blockedReason !== null}
@@ -1288,11 +1291,12 @@ function Composer({
           )}
           Send to Samson
         </Button>
-        {blockedReason ? (
-          <p className="min-w-0 text-xs text-muted-foreground">
-            {blockedReason}
-          </p>
-        ) : null}
+        <p
+          role="status"
+          className="min-h-12 w-full text-xs text-muted-foreground sm:min-h-8"
+        >
+          {blockedReason}
+        </p>
       </div>
     </form>
   );
