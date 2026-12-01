@@ -1,1 +1,1 @@
-export { default } from "isomorphic-dompurify";
+export { default } from "dompurify";
