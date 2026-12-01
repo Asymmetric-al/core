@@ -11,19 +11,18 @@ import {
 } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
 
-import type { SessionProfile } from "./session-profile";
-import type { User } from "@supabase/supabase-js";
+import type { SessionProfile, SessionUser } from "./session-profile";
 
 const DEFAULT_SIGN_OUT_ERROR = "Unable to sign out. Please try again.";
 const DEFAULT_SIGN_OUT_REDIRECT = "/login";
 
 export interface ClientAuthState {
-  user: User | null;
+  user: SessionUser | null;
   profile: SessionProfile | null;
   loading: boolean;
 }
 
-export type ReadSessionUser = () => Promise<User | null>;
+export type ReadSessionUser = () => Promise<SessionUser | null>;
 
 export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
@@ -81,7 +80,7 @@ function clearClientQueryCache(logger: Pick<Console, "warn">) {
 }
 
 function isolateQueryCacheForUser(
-  user: User | null,
+  user: SessionUser | null,
   logger: Pick<Console, "warn">,
 ) {
   const nextUserId = user?.id ?? null;
@@ -101,10 +100,12 @@ function isolateQueryCacheForUser(
   }
 }
 
-export async function readSessionUser(): Promise<User | null> {
+export async function readSessionUser(): Promise<SessionUser | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
   if (!response.ok) return null;
-  const body = (await response.json()) as { user?: User | null } | null;
+  const body = (await response.json()) as {
+    user?: SessionUser | null;
+  } | null;
   return body?.user ?? null;
 }
 
@@ -119,7 +120,7 @@ export async function loadClientAuthState(
     );
     if (!response.ok) return createSignedOutState();
     const body = (await response.json()) as {
-      user?: User | null;
+      user?: SessionUser | null;
       profile?: SessionProfile | null;
     } | null;
     const user = body?.user ?? null;

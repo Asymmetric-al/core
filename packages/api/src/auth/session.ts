@@ -1,5 +1,6 @@
 import {
   sessionProfileOf,
+  sessionUserOf,
   type SessionProfile,
 } from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
@@ -42,9 +43,9 @@ export async function GET(request: Request) {
         ? noStoreJson(body, 503)
         : noStoreJson(body);
     }
-    if (!withProfile) return noStoreJson({ user: user ?? null });
+    if (!withProfile) return noStoreJson({ user: sessionUserOf(user) });
     return noStoreJson({
-      user: user ?? null,
+      user: sessionUserOf(user),
       profile: user ? await readProfile(supabase, user) : null,
     });
   } catch {

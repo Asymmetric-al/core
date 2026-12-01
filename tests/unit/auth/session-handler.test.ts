@@ -78,12 +78,15 @@ describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("answers a signed-in browser with the user the provider verified, and no token", async () => {
+  it("answers a signed-in browser with the user the provider verified, and no token (D-18, AL-2671 N6 PR 1 addendum 1, A3: the user's named fields, id and email, no metadata)", async () => {
     withSessionCookie();
     const response = await GET(new Request(SESSION_ROUTE));
     const body = await response.text();
     expect(response.status).toBe(200);
-    expect(JSON.parse(body)).toEqual({ user: USER });
+    expect(JSON.parse(body)).toEqual({
+      user: { id: USER.id, email: USER.email },
+    });
+    expect(body).not.toContain("user_metadata");
     expect(body).not.toContain("fixture-access-token");
     expect(body).not.toContain("fixture-refresh-token");
     expect(response.headers.get("cache-control")).toContain("no-store");
