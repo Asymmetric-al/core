@@ -292,6 +292,40 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     expect(await answer(recipient)).toMatchObject({ recipientName: null });
   });
 
+  it("rejects control and bidi characters in a fund target's f.name too (WP8d PR 1, item 69)", async () => {
+    for (const badName of [
+      "General\u202EFund",
+      "General\u0007Fund",
+      "General\u2028Fund",
+      "   \u00A0  ",
+    ]) {
+      const res = await setup({
+        rows: [
+          {
+            connected_account_id: "acct_alpha1",
+            way_back_host: null,
+            recipient_name: badName,
+          },
+        ],
+      }).handler(request({ targets: [{ fundId: FUND }] }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ recipientName: null });
+    }
+    const ok = await setup({
+      rows: [
+        {
+          connected_account_id: "acct_alpha1",
+          way_back_host: null,
+          recipient_name: "General Ministry Fund",
+        },
+      ],
+    }).handler(request({ targets: [{ fundId: FUND }] }));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({
+      recipientName: "General Ministry Fund",
+    });
+  });
+
   it.each([
     ["accents", "Équipe Nørd"],
     ["an apostrophe and a hyphen", "O'Brien-Smith Family"],
