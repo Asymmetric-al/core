@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { readCheckoutLink } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -698,6 +699,288 @@ describe.skipIf(!ADMIN_URL)(
           code: "22023",
           message: "reserved_fund_line",
         });
+      }));
+
+    it("R5: list_public_organization_funds orders by public name and id only, ignoring internal shortcut_rank pin order", () =>
+      inTx(db, async () => {
+        const { fx, hostsA, adminA } = await world();
+
+        const alpha = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Alpha Ministry', 'unrestricted', 'listed', 'First alphabetically') AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        const zeta = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Zeta Ministry', 'unrestricted', 'listed', 'Pinned first internally') AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, [zeta.id, alpha.id]],
+          ),
+        );
+
+        const rows = await publicOrgFunds(hostsA.site);
+        expect(rows.map((r) => r.name)).toEqual([
+          "Alpha Ministry",
+          "Zeta Ministry",
+        ]);
+      }));
+
+    it("R7: review of a staged gift containing a closed or hidden intake fund permits keeping or lowering that fund, and refuses raising its amount or adding extra lines to it", () =>
+      inTx(db, async () => {
+        const { fx, hostsA, adminA, financeA } = await world();
+
+        const fundY = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Active Companion Fund', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+
+        for (const mode of ["closed", "hidden"] as const) {
+          const fundX = outcomeOf(
+            await asCaller(
+              db,
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, $3, 'purpose_restricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity, `Unavailable ${mode} Fund`],
+            ),
+          );
+
+          const intake = begun(
+            await begin(db, {
+              host: hostsA.site,
+              lines: [
+                { fund: fundX.id as string, amount: 5000 },
+                { fund: fundY.id as string, amount: 5000 },
+              ],
+              contact: {
+                email: uniqueEmail(`r7-${mode}`),
+                first_name: "Ada",
+                last_name: "Lovelace",
+              },
+            }),
+          );
+
+          if (mode === "closed") {
+            outcomeOf(
+              await asCaller(
+                db,
+                adminA,
+                "SELECT public.close_organization_fund($1, $2, 'Closed after split intake') AS r",
+                [fx.A.tenant, fundX.id],
+              ),
+            );
+          } else {
+            outcomeOf(
+              await asCaller(
+                db,
+                adminA,
+                "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hidden after split intake') AS r",
+                [fx.A.tenant, fundX.id],
+              ),
+            );
+          }
+
+          const pi = paymentIntent();
+          const cl = await claim(db, intake.operation_id);
+          await report(db, intake.operation_id, cl.attempt as number, {
+            result: "succeeded",
+            provider_object_id: pi,
+          });
+          const ev = await storeEvent(db, fx.A, {
+            pi,
+            amount: 10000,
+            metadata: {
+              asym_operation: intake.operation_id,
+              asym_intake: intake.donation_id,
+            },
+          });
+          expect((await work(db, ev.id)).outcome).toBe("applied");
+
+          const staged = (await giftOf(db, intake.donation_id))!;
+          const readUpd = async () => {
+            await role(db, null);
+            return (
+              await db.query(
+                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                [staged.id],
+              )
+            ).rows[0].u as string;
+          };
+
+          const raised = await asCaller(
+            db,
+            financeA,
+            "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+            [
+              fx.A.tenant,
+              staged.id,
+              JSON.stringify([{ fund_id: fundX.id, amount: 10000 }]),
+              await readUpd(),
+              `Attempt raising ${mode} fund from 5000 to 10000`,
+            ],
+          );
+          expect(raised.ok, `${mode} raise`).toBe(false);
+          expect(raised.code, `${mode} raise`).toBe("23514");
+          expect(raised.message, `${mode} raise`).toBe(
+            "staged_gift_allocation_fund_unavailable",
+          );
+
+          const extraLine = await asCaller(
+            db,
+            financeA,
+            "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+            [
+              fx.A.tenant,
+              staged.id,
+              JSON.stringify([
+                { fund_id: fundX.id, amount: 2500 },
+                { fund_id: fundX.id, amount: 2500 },
+                { fund_id: fundY.id, amount: 5000 },
+              ]),
+              await readUpd(),
+              `Attempt splitting ${mode} fund into two lines`,
+            ],
+          );
+          expect(extraLine.ok, `${mode} extra line`).toBe(false);
+          expect(extraLine.code, `${mode} extra line`).toBe("23514");
+          expect(extraLine.message, `${mode} extra line`).toBe(
+            "staged_gift_allocation_fund_unavailable",
+          );
+
+          const keptEqual = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                JSON.stringify([
+                  { fund_id: fundX.id, amount: 5000 },
+                  { fund_id: fundY.id, amount: 5000 },
+                ]),
+                await readUpd(),
+                `Keep ${mode} fund unchanged`,
+              ],
+            ),
+          );
+          expect(keptEqual.allocation_status).toBe("split");
+
+          const lowered = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                JSON.stringify([
+                  { fund_id: fundX.id, amount: 3000 },
+                  { fund_id: fundY.id, amount: 7000 },
+                ]),
+                await readUpd(),
+                `Lower ${mode} fund and shift remainder to active fund`,
+              ],
+            ),
+          );
+          expect(lowered.allocation_status).toBe("split");
+
+          const posted = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                await readUpd(),
+                randomUUID(),
+                `Post after ${mode} review`,
+              ],
+            ),
+          );
+          expect(posted.posted_gift_id).toBeTruthy();
+
+          await role(db, null);
+          const postedCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+              [staged.id],
+            )
+          ).rows[0].n as number;
+          expect(postedCount).toBe(1);
+        }
+      }));
+
+    it("R8d: isolated tenant with strictly one listed organization-level fund never falls back to it on empty target, ?fund=general, or unknown UUID", () =>
+      inTx(db, async () => {
+        const { fx, hostsA, adminA } = await world();
+
+        const soleListed = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'Sole General Fund', 'unrestricted', 'listed', 'Only listed org fund') AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+
+        const publicList = await publicOrgFunds(hostsA.site);
+        expect(publicList).toHaveLength(1);
+        expect(publicList[0]?.id).toBe(soleListed.id);
+
+        await role(db, null);
+        const totalListedInTenant = (
+          await db.query(
+            `SELECT count(*)::int AS n FROM public.funds
+              WHERE tenant_id = $1 AND public_visibility = 'listed'`,
+            [fx.A.tenant],
+          )
+        ).rows[0].n as number;
+        expect(totalListedInTenant).toBe(1);
+
+        expect(readCheckoutLink({}).target).toBeNull();
+        expect(readCheckoutLink({ fund: "general" }).target).toBeNull();
+        expect(readCheckoutLink({ fund_id: "general" }).target).toBeNull();
+        expect(readCheckoutLink({ fund_id: "not-a-uuid" }).target).toBeNull();
+
+        const noTarget = await begin(db, { host: hostsA.site, lines: [] });
+        expect(`${noTarget.code} ${noTarget.message}`).toBe(
+          "22023 lines_invalid",
+        );
+
+        const unknownTarget = await begin(db, {
+          host: hostsA.site,
+          lines: [{ fund: randomUUID(), amount: 2000 }],
+        });
+        expect(`${unknownTarget.code} ${unknownTarget.message}`).toBe(
+          "22023 target_not_found",
+        );
+
+        await role(db, null);
+        const soleLines = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
+            [fx.A.tenant, soleListed.id],
+          )
+        ).rows[0].n as number;
+        expect(soleLines).toBe(0);
       }));
   },
 );

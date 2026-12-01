@@ -8,9 +8,7 @@ import {
   BEGIN_SQL,
   IN_MIGRATE_JOB,
   asCaller,
-  begin,
   beginArgs,
-  begun,
   blockedBy,
   claim,
   feeFund,
@@ -52,18 +50,6 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       try {
         const res = outcomeOf(await asCaller(db, who, sql, params));
-        await db.query("COMMIT");
-        return res;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      }
-    }
-
-    async function commitBegin(args: Parameters<typeof begin>[1]) {
-      await db.query("BEGIN");
-      try {
-        const res = begun(await begin(db, args));
         await db.query("COMMIT");
         return res;
       } catch (error) {
@@ -246,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("R2 race: begun gift stages, reviews (keeping intake fund), and posts once after close; concurrent intake waiting on close fails target_not_found", () =>
+    it("R2 race (R8b + R8c): gift vs close and gift vs hide in both orders (4 two-session sequences), with begun gifts posting strictly once", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await feeFund(db, fx.A);
         const adminA = await staff(db, fx.A, "admin");
@@ -256,100 +242,75 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.entity],
         );
 
-        const orgFund = (
-          await commitAsCaller(
-            adminA,
-            "SELECT public.create_organization_fund($1, $2, 'Race R2 Fund', 'unrestricted', 'listed', NULL) AS r",
-            [fx.A.tenant, fx.A.entity],
-          )
-        ).id as string;
+        const stageReviewAndPostOnce = async (
+          intake: { donation_id: string; operation_id: string },
+          fundId: string,
+          amount: number,
+          label: string,
+        ) => {
+          let stagedId = "";
+          let postedGiftId = "";
+          await commitWork(async () => {
+            const pi = paymentIntent();
+            const cl = await claim(db, intake.operation_id);
+            await report(db, intake.operation_id, cl.attempt as number, {
+              result: "succeeded",
+              provider_object_id: pi,
+            });
+            const ev = await storeEvent(db, fx.A, {
+              pi,
+              amount,
+              metadata: {
+                asym_operation: intake.operation_id,
+                asym_intake: intake.donation_id,
+              },
+            });
+            expect((await work(db, ev.id)).outcome).toBe("applied");
 
-        const begunGift = await commitBegin({
-          host: hosts.site,
-          lines: [{ fund: orgFund, amount: 4000 }],
-          contact: {
-            email: uniqueEmail("r2donor"),
-            first_name: "Katherine",
-            last_name: "Johnson",
-          },
-        });
+            const staged = (await giftOf(db, intake.donation_id))!;
+            stagedId = staged.id;
+            const readUpd = async () => {
+              await role(db, null);
+              return (
+                await db.query(
+                  "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+                  [staged.id],
+                )
+              ).rows[0].u as string;
+            };
 
-        const pid2 = await pidOf(s2);
-        await s1.query("BEGIN");
-        await setCallerSession(s1, adminA);
-        await s1.query(
-          "SELECT public.close_organization_fund($1, $2, 'Closing while new gift races') AS r",
-          [fx.A.tenant, orgFund],
-        );
+            outcomeOf(
+              await asCaller(
+                db,
+                financeA,
+                "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+                [
+                  fx.A.tenant,
+                  staged.id,
+                  JSON.stringify([{ fund_id: fundId, amount }]),
+                  await readUpd(),
+                  `Review keeping ${label} intake fund`,
+                ],
+              ),
+            );
 
-        await s2.query("BEGIN");
-        await s2.query("SET LOCAL ROLE service_role");
-        const racingNewGift = launch(
-          s2,
-          BEGIN_SQL,
-          beginArgs({
-            host: hosts.site,
-            lines: [{ fund: orgFund, amount: 1500 }],
-          }),
-        );
-        expect(await blockedBy(db, pid2)).toBe(true);
+            const posted = outcomeOf(
+              await asCaller(
+                db,
+                financeA,
+                "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+                [
+                  fx.A.tenant,
+                  staged.id,
+                  await readUpd(),
+                  randomUUID(),
+                  `First post after ${label}`,
+                ],
+              ),
+            );
+            postedGiftId = posted.posted_gift_id as string;
 
-        await s1.query("COMMIT");
-        const racedResult = await racingNewGift;
-        await s2.query("ROLLBACK");
-
-        expect(racedResult.ok).toBe(false);
-        if (!racedResult.ok) {
-          expect(racedResult.code).toBe("22023");
-          expect(racedResult.message).toBe("target_not_found");
-        }
-
-        let postedGiftId = "";
-        await commitWork(async () => {
-          const pi = paymentIntent();
-          const cl = await claim(db, begunGift.operation_id);
-          await report(db, begunGift.operation_id, cl.attempt as number, {
-            result: "succeeded",
-            provider_object_id: pi,
-          });
-          const ev = await storeEvent(db, fx.A, {
-            pi,
-            amount: 4000,
-            metadata: {
-              asym_operation: begunGift.operation_id,
-              asym_intake: begunGift.donation_id,
-            },
-          });
-          expect((await work(db, ev.id)).outcome).toBe("applied");
-
-          const staged = (await giftOf(db, begunGift.donation_id))!;
-          const readUpd = async () => {
-            await role(db, null);
-            return (
-              await db.query(
-                "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
-                [staged.id],
-              )
-            ).rows[0].u as string;
-          };
-
-          outcomeOf(
-            await asCaller(
-              db,
-              financeA,
-              "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
-              [
-                fx.A.tenant,
-                staged.id,
-                JSON.stringify([{ fund_id: orgFund, amount: 4000 }]),
-                await readUpd(),
-                "Review keeping closed intake fund",
-              ],
-            ),
-          );
-
-          const posted = outcomeOf(
-            await asCaller(
+            const secondPost = await asCaller(
               db,
               financeA,
               "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -358,24 +319,129 @@ describe.skipIf(!ADMIN_URL)(
                 staged.id,
                 await readUpd(),
                 randomUUID(),
-                "Post begun gift after close",
+                `Second post attempt after ${label}`,
               ],
-            ),
-          );
-          postedGiftId = posted.posted_gift_id as string;
-        });
-        expect(postedGiftId).toBeTruthy();
+            );
+            expect(secondPost.ok, `${label} second post`).toBe(false);
+            expect(secondPost.code, `${label} second post`).toBe("23514");
+            expect(secondPost.message, `${label} second post`).toBe(
+              "staged_gift_already_posted",
+            );
+          });
 
-        const lines = (
-          await db.query(
-            "SELECT fund_id, amount::int FROM public.posted_gift_lines WHERE posted_gift_id = $1",
-            [postedGiftId],
-          )
-        ).rows;
-        expect(lines).toEqual([{ fund_id: orgFund, amount: 4000 }]);
+          await role(db, null);
+          const postedCount = (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+              [stagedId],
+            )
+          ).rows[0].n as number;
+          expect(postedCount, `${label} posted_gifts count`).toBe(1);
+
+          const lines = (
+            await db.query(
+              "SELECT fund_id, amount::int FROM public.posted_gift_lines WHERE posted_gift_id = $1",
+              [postedGiftId],
+            )
+          ).rows;
+          expect(lines, `${label} posted lines`).toEqual([
+            { fund_id: fundId, amount },
+          ]);
+        };
+
+        for (const action of ["close", "hide"] as const) {
+          const adminSql =
+            action === "close"
+              ? "SELECT public.close_organization_fund($1, $2, 'Closing while racing') AS r"
+              : "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hiding while racing') AS r";
+
+          const fundActionFirst = (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity, `Race ${action} first fund`],
+            )
+          ).id as string;
+
+          const pid2 = await pidOf(s2);
+          await s1.query("BEGIN");
+          await setCallerSession(s1, adminA);
+          await s1.query(adminSql, [fx.A.tenant, fundActionFirst]);
+
+          await s2.query("BEGIN");
+          await s2.query("SET LOCAL ROLE service_role");
+          const racingGift = launch(
+            s2,
+            BEGIN_SQL,
+            beginArgs({
+              host: hosts.site,
+              lines: [{ fund: fundActionFirst, amount: 1500 }],
+            }),
+          );
+          expect(await blockedBy(db, pid2), `${action}-first blocks gift`).toBe(
+            true,
+          );
+
+          await s1.query("COMMIT");
+          const racedGiftRes = await racingGift;
+          await s2.query("ROLLBACK");
+
+          expect(racedGiftRes.ok, `${action}-first refuses gift`).toBe(false);
+          if (!racedGiftRes.ok) {
+            expect(racedGiftRes.code).toBe("22023");
+            expect(racedGiftRes.message).toBe("target_not_found");
+          }
+
+          const fundGiftFirst = (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity, `Race gift before ${action} fund`],
+            )
+          ).id as string;
+
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          const begunRow = (
+            await s1.query(
+              BEGIN_SQL,
+              beginArgs({
+                host: hosts.site,
+                lines: [{ fund: fundGiftFirst, amount: 4000 }],
+                contact: {
+                  email: uniqueEmail(`r2-${action}`),
+                  first_name: "Katherine",
+                  last_name: "Johnson",
+                },
+              }),
+            )
+          ).rows[0].r as { donation_id: string; operation_id: string };
+
+          await s2.query("BEGIN");
+          await setCallerSession(s2, adminA);
+          const pendingAdmin = launch(s2, adminSql, [
+            fx.A.tenant,
+            fundGiftFirst,
+          ]);
+          expect(await blockedBy(db, pid2), `gift-first blocks ${action}`).toBe(
+            true,
+          );
+
+          await s1.query("COMMIT");
+          const adminRes = await pendingAdmin;
+          expect(adminRes.ok, `gift-first ${action} succeeds`).toBe(true);
+          await s2.query("COMMIT");
+
+          await stageReviewAndPostOnce(
+            begunRow,
+            fundGiftFirst,
+            4000,
+            `gift-before-${action}`,
+          );
+        }
       }));
 
-    it("B1 race: at 5 pins, two concurrent pin_organization_fund calls serialize on org_fund_pins; 6th commits and 7th is refused (never 7 rows)", () =>
+    it("B1 + R8a + B6 race: 5-pin pin_organization_fund records rank 6 on the pinned row, and 0-pin disjoint set_organization_fund_shortcuts([1..6]) vs pin_organization_fund(7) serializes cleanly in both orders", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
         const adminA = await staff(db, fx.A, "admin");
         const ids: string[] = [];
@@ -421,6 +487,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(res7.message).toBe("fund_shortcut_cap_exceeded");
         }
 
+        const rank6Row = (
+          await db.query(
+            "SELECT id FROM public.funds WHERE tenant_id = $1 AND shortcut_rank = 6",
+            [fx.A.tenant],
+          )
+        ).rows;
+        expect(rank6Row).toEqual([{ id: ids[5] }]);
+
         const count = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.funds WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL",
@@ -428,6 +502,139 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n as number;
         expect(count).toBe(6);
+
+        await commitAsCaller(
+          adminA,
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, []],
+        );
+
+        await s1.query("BEGIN");
+        await setCallerSession(s1, adminA);
+        await s1.query(
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, ids.slice(0, 6)],
+        );
+
+        await s2.query("BEGIN");
+        await setCallerSession(s2, adminA);
+        const pendingDisjointPin7 = launch(
+          s2,
+          "SELECT public.pin_organization_fund($1, $2) AS r",
+          [fx.A.tenant, ids[6]],
+        );
+        expect(
+          await blockedBy(db, pid2),
+          "advisory lock blocks disjoint pin(F7) behind set([F1..F6])",
+        ).toBe(true);
+
+        await s1.query("COMMIT");
+        const disjointPinRes = await pendingDisjointPin7;
+        await s2.query("ROLLBACK");
+        expect(disjointPinRes.ok).toBe(false);
+        if (!disjointPinRes.ok) {
+          expect(disjointPinRes.code).toBe("23514");
+          expect(disjointPinRes.message).toBe("fund_shortcut_cap_exceeded");
+        }
+
+        const pinnedAfterOrder1 = (
+          await db.query(
+            `SELECT id FROM public.funds
+              WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
+              ORDER BY shortcut_rank ASC`,
+            [fx.A.tenant],
+          )
+        ).rows.map((r) => r.id);
+        expect(pinnedAfterOrder1).toEqual(ids.slice(0, 6));
+
+        await commitAsCaller(
+          adminA,
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, []],
+        );
+
+        await s1.query("BEGIN");
+        await setCallerSession(s1, adminA);
+        await s1.query("SELECT public.pin_organization_fund($1, $2) AS r", [
+          fx.A.tenant,
+          ids[6],
+        ]);
+
+        await s2.query("BEGIN");
+        await setCallerSession(s2, adminA);
+        const pendingDisjointSet6 = launch(
+          s2,
+          "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+          [fx.A.tenant, ids.slice(0, 6)],
+        );
+        expect(
+          await blockedBy(db, pid2),
+          "advisory lock blocks disjoint set([F1..F6]) behind pin(F7)",
+        ).toBe(true);
+
+        await s1.query("COMMIT");
+        const disjointSetRes = await pendingDisjointSet6;
+        expect(disjointSetRes.ok).toBe(true);
+        await s2.query("COMMIT");
+
+        const pinnedAfterOrder2 = (
+          await db.query(
+            `SELECT id FROM public.funds
+              WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
+              ORDER BY shortcut_rank ASC`,
+            [fx.A.tenant],
+          )
+        ).rows.map((r) => r.id);
+        expect(pinnedAfterOrder2).toEqual(ids.slice(0, 6));
+      }));
+
+    it("B2/T7: create_organization_fund locks and reads tenant legal entities in one statement without STRICT and answers legal_entity_required unless exactly one exists", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        const fnDef = (
+          await db.query(
+            "SELECT pg_get_functiondef('tenant_guard.create_organization_fund(uuid,uuid,text,text,text,text)'::regprocedure) AS def",
+          )
+        ).rows[0].def as string;
+        expect(fnDef).not.toMatch(/INTO\s+STRICT/i);
+        expect(fnDef).not.toMatch(/\bEXCEPTION\b/i);
+
+        const adminA = await staff(db, fx.A, "admin");
+        await role(db, null);
+        await db.query("DELETE FROM public.legal_entities WHERE id = $1", [
+          fx.A.otherEntity,
+        ]);
+
+        const singleEntityCreated = await commitAsCaller(
+          adminA,
+          "SELECT public.create_organization_fund($1, NULL, 'Single Entity Fund', 'unrestricted', 'hidden', NULL) AS r",
+          [fx.A.tenant],
+        );
+        expect(singleEntityCreated.legal_entity_id).toBe(fx.A.entity);
+
+        await s1.query("BEGIN");
+        const secondEntity = (
+          await s1.query(
+            "SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Racing Second Entity', 'US', 'usd', 'Racing Second Entity Inc.')",
+            [fx.A.tenant],
+          )
+        ).rows[0] as { legal_entity_id: string };
+        await s1.query("COMMIT");
+        expect(secondEntity.legal_entity_id).toBeTruthy();
+
+        await s2.query("BEGIN");
+        await setCallerSession(s2, adminA);
+        const twoEntityRes = await launch(
+          s2,
+          "SELECT public.create_organization_fund($1, NULL, 'Ambiguous Entity Fund', 'unrestricted', 'hidden', NULL) AS r",
+          [fx.A.tenant],
+        );
+        await s2.query("ROLLBACK");
+
+        expect(twoEntityRes.ok).toBe(false);
+        if (!twoEntityRes.ok) {
+          expect(twoEntityRes.code).toBe("22023");
+          expect(twoEntityRes.message).toBe("legal_entity_required");
+        }
       }));
 
     it("B3 race: two concurrent Legal Entity creations for the same tenant each commit atomically with their own Fee cover and hidden starter org fund", () =>

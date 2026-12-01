@@ -214,7 +214,95 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       p_name: "Ministry Fund",
       p_public_note: null,
       p_restriction_class: "purpose_restricted",
+      p_clear_public_note: true,
     });
+  });
+
+  it("PATCH leaves omitted fields unchanged, clears publicNote only on explicit null or empty string, and rejects empty bodies (R6)", async () => {
+    const renameClient = makeRpcClient({
+      data: { id: FUND_ID, name: "Renamed Only", public_note: "Kept note" },
+      error: null,
+    });
+    const renameRes = await (updateFund as unknown as HandlerFn)(
+      {
+        auth: { tenantId: TENANT_ID },
+        sessionClient: renameClient.sessionClient,
+        request: jsonRequest("PATCH", { name: "  Renamed Only  " }),
+        requestId: "req-r6-rename",
+      },
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+    expect(renameRes.status).toBe(200);
+    expect(renameClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
+      p_tenant_id: TENANT_ID,
+      p_fund_id: FUND_ID,
+      p_name: "Renamed Only",
+      p_public_note: null,
+      p_restriction_class: null,
+      p_clear_public_note: false,
+    });
+
+    const clearEmptyClient = makeRpcClient({
+      data: { id: FUND_ID, name: "Kept Name", public_note: null },
+      error: null,
+    });
+    const clearEmptyRes = await (updateFund as unknown as HandlerFn)(
+      {
+        auth: { tenantId: TENANT_ID },
+        sessionClient: clearEmptyClient.sessionClient,
+        request: jsonRequest("PATCH", { publicNote: "" }),
+        requestId: "req-r6-clear-empty",
+      },
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+    expect(clearEmptyRes.status).toBe(200);
+    expect(clearEmptyClient.rpc).toHaveBeenCalledWith(
+      "update_organization_fund",
+      {
+        p_tenant_id: TENANT_ID,
+        p_fund_id: FUND_ID,
+        p_name: null,
+        p_public_note: null,
+        p_restriction_class: null,
+        p_clear_public_note: true,
+      },
+    );
+
+    const setNoteClient = makeRpcClient({
+      data: { id: FUND_ID, name: "Kept Name", public_note: "Fresh note" },
+      error: null,
+    });
+    const setNoteRes = await (updateFund as unknown as HandlerFn)(
+      {
+        auth: { tenantId: TENANT_ID },
+        sessionClient: setNoteClient.sessionClient,
+        request: jsonRequest("PATCH", { publicNote: "  Fresh note  " }),
+        requestId: "req-r6-set-note",
+      },
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+    expect(setNoteRes.status).toBe(200);
+    expect(setNoteClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
+      p_tenant_id: TENANT_ID,
+      p_fund_id: FUND_ID,
+      p_name: null,
+      p_public_note: "Fresh note",
+      p_restriction_class: null,
+      p_clear_public_note: false,
+    });
+
+    const emptyClient = makeRpcClient();
+    const emptyRes = await (updateFund as unknown as HandlerFn)(
+      {
+        auth: { tenantId: TENANT_ID },
+        sessionClient: emptyClient.sessionClient,
+        request: jsonRequest("PATCH", {}),
+        requestId: "req-r6-empty",
+      },
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+    expect(emptyRes.status).toBe(400);
+    expect(emptyClient.rpc).not.toHaveBeenCalled();
   });
 
   it("POST visibility and close call their RPCs and reject Rule 13 blank/NBSP/zero-width/bidi close reasons", async () => {

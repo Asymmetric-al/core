@@ -268,13 +268,120 @@ describe.skipIf(!ADMIN_URL)(
         expect(deleteHistoryCode).toBe("23503");
       }));
 
-    it("saves 2 of 5 pins, 0 pins, 6 pins, refuses 7th pin, rejects Rule 13 blank/NBSP/zero-width/bidi/control reasons, and drops pin atomically on close in the same audit row", () =>
+    it("leaves absent fields unchanged on update_organization_fund and clears public_note only on explicit empty string or p_clear_public_note=true (R6)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const adminA = await staff(db, fx.A, "admin");
 
+        const created = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "Initial Fund Name",
+            "unrestricted",
+            "listed",
+            "Original donor note",
+          ),
+        );
+        const fundId = created.id as string;
+
+        const renameOnly = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+            [fx.A.tenant, fundId, "Renamed Only", null, null, false],
+          ),
+        );
+        expect(renameOnly).toMatchObject({
+          id: fundId,
+          name: "Renamed Only",
+          public_note: "Original donor note",
+          restriction_class: "unrestricted",
+        });
+
+        const noteOnly = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+            [fx.A.tenant, fundId, null, "  Replaced note  ", null, false],
+          ),
+        );
+        expect(noteOnly).toMatchObject({
+          id: fundId,
+          name: "Renamed Only",
+          public_note: "Replaced note",
+          restriction_class: "unrestricted",
+        });
+
+        const clearViaEmpty = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+            [fx.A.tenant, fundId, null, "", null, false],
+          ),
+        );
+        expect(clearViaEmpty).toMatchObject({
+          id: fundId,
+          name: "Renamed Only",
+          public_note: null,
+          restriction_class: "unrestricted",
+        });
+
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+            [fx.A.tenant, fundId, null, "Note before flag clear", null, false],
+          ),
+        );
+
+        const clearViaFlag = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+            [fx.A.tenant, fundId, null, null, null, true],
+          ),
+        );
+        expect(clearViaFlag).toMatchObject({
+          id: fundId,
+          name: "Renamed Only",
+          public_note: null,
+          restriction_class: "unrestricted",
+        });
+
+        const conflictingClear = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+          [fx.A.tenant, fundId, null, "Non-empty note", null, true],
+        );
+        expect(conflictingClear.ok).toBe(false);
+        expect(conflictingClear.code).toBe("22023");
+      }));
+
+    it("saves 2 of 5 pins, reorders existing pins, refuses 2D arrays, saves 0 pins with strictly 5 active funds, then adds 2 more for 6-pin and 7th-pin cap checks, and drops pin atomically on close", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+
+        await role(db, null);
+        const initialActiveOrgCount = (
+          await db.query(
+            `SELECT count(*)::int AS n FROM public.funds
+              WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
+            [fx.A.tenant],
+          )
+        ).rows[0].n as number;
+        expect(initialActiveOrgCount).toBe(0);
+
         const ids: string[] = [];
-        for (let i = 1; i <= 7; i += 1) {
+        for (let i = 1; i <= 5; i += 1) {
           const created = outcomeOf(
             await createOrgFund(
               adminA,
@@ -289,6 +396,16 @@ describe.skipIf(!ADMIN_URL)(
           ids.push(created.id as string);
         }
 
+        await role(db, null);
+        const fiveActiveCount = (
+          await db.query(
+            `SELECT count(*)::int AS n FROM public.funds
+              WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
+            [fx.A.tenant],
+          )
+        ).rows[0].n as number;
+        expect(fiveActiveCount).toBe(5);
+
         const twoOfFive = outcomeOf(
           await asCaller(
             db,
@@ -302,6 +419,43 @@ describe.skipIf(!ADMIN_URL)(
           shortcut_fund_ids: [ids[2], ids[0]],
         });
 
+        const reorderedPins = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
+            [fx.A.tenant, [ids[0], ids[2]]],
+          ),
+        );
+        expect(reorderedPins).toMatchObject({
+          count: 2,
+          shortcut_fund_ids: [ids[0], ids[2]],
+        });
+
+        await role(db, null);
+        const storedReorder = (
+          await db.query(
+            `SELECT id, shortcut_rank FROM public.funds
+              WHERE tenant_id = $1 AND shortcut_rank IS NOT NULL
+              ORDER BY shortcut_rank ASC`,
+            [fx.A.tenant],
+          )
+        ).rows;
+        expect(storedReorder).toEqual([
+          { id: ids[0], shortcut_rank: 1 },
+          { id: ids[2], shortcut_rank: 2 },
+        ]);
+
+        const nestedArrayRefused = await asCaller(
+          db,
+          adminA,
+          "SELECT public.set_organization_fund_shortcuts($1, ARRAY[ARRAY[$2::uuid], ARRAY[$3::uuid]]) AS r",
+          [fx.A.tenant, ids[0], ids[1]],
+        );
+        expect(nestedArrayRefused.ok).toBe(false);
+        expect(nestedArrayRefused.code).toBe("22023");
+        expect(nestedArrayRefused.message).toBe("fund_shortcut_invalid");
+
         const zeroPins = outcomeOf(
           await asCaller(
             db,
@@ -311,6 +465,21 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         expect(zeroPins).toMatchObject({ count: 0, shortcut_fund_ids: [] });
+
+        for (let i = 6; i <= 7; i += 1) {
+          const created = outcomeOf(
+            await createOrgFund(
+              adminA,
+              fx.A.tenant,
+              fx.A.entity,
+              `Org Fund ${i}`,
+              "unrestricted",
+              "listed",
+              null,
+            ),
+          );
+          ids.push(created.id as string);
+        }
 
         const sevenRefused = await asCaller(
           db,

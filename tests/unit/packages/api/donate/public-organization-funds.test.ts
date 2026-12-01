@@ -55,6 +55,57 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
     ]);
   });
 
+  it("counts Unicode characters like the database so 495-char note and 160-char name with emoji stay visible (B1/T4)", async () => {
+    const emojiNote495 = `${"a".repeat(489)}${"🙏".repeat(6)}`;
+    const emojiName160 = `${"N".repeat(154)}${"🙏".repeat(6)}`;
+    const emojiNote501 = `${"b".repeat(495)}${"🙏".repeat(6)}`;
+    const emojiName161 = `${"M".repeat(155)}${"🙏".repeat(6)}`;
+
+    expect([...emojiNote495].length).toBe(495);
+    expect(emojiNote495.length).toBe(501);
+    expect([...emojiName160].length).toBe(160);
+    expect(emojiName160.length).toBe(166);
+
+    const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
+      data: [
+        {
+          id: FUND_1,
+          name: emojiName160,
+          public_note: emojiNote495,
+        },
+        {
+          id: FUND_2,
+          name: "Fund With Overlong Note",
+          public_note: emojiNote501,
+        },
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          name: emojiName161,
+          public_note: "Valid note",
+        },
+      ],
+      error: null,
+    }));
+
+    const funds = await listPublicOrganizationFundsForHost(
+      "give.example.test",
+      () => rpc,
+    );
+
+    expect(funds).toEqual([
+      {
+        id: FUND_1,
+        name: emojiName160,
+        publicNote: emojiNote495,
+      },
+      {
+        id: FUND_2,
+        name: "Fund With Overlong Note",
+        publicNote: null,
+      },
+    ]);
+  });
+
   it("fails closed to an empty array on blank host, missing client, RPC error, or malformed data", async () => {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
       data: null,
