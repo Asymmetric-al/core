@@ -1642,5 +1642,139 @@ describe.skipIf(!ADMIN_URL)(
         ).attempt;
         expect(opAttempt.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
       }));
+
+    it("A2: activation requires fresh control proof within 10 minutes on an unexpired 7-day attempt", () =>
+      fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A2 open')",
+          [id.TA],
+        );
+        const host = `a2-control-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const started = await runAs(
+          "authenticated",
+          ADM,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          true,
+        );
+        expect(started.code, started.message).toBeNull();
+        const attemptId = (
+          started.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        const claimed = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${attemptId}', null, '{"matched":true}'::jsonb) as result`,
+          true,
+        );
+        expect(claimed.code, claimed.message).toBeNull();
+        const gen = (
+          claimed.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+
+        const attached = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TA}','${host}','A2 attach') as result`,
+          true,
+        );
+        expect(attached.code, attached.message).toBeNull();
+
+        await db.query(
+          `insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email)
+           values ($1,true,true,'enc','noreply@hope-missions.org')`,
+          [id.TA],
+        );
+
+        const initialCheck = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+          true,
+        );
+        expect(initialCheck.code, initialCheck.message).toBeNull();
+
+        await db.query(
+          `update public.site_domain_proof_evidence
+              set observed_at = now() - interval '11 minutes'
+            where tenant_id = $1 and host = $2 and generation = $3 and proof_step = 'control'`,
+          [id.TA, host, gen],
+        );
+
+        const staleControlActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}')`,
+        );
+        expect(staleControlActivate.code).toBe("23514");
+
+        await db.query(
+          `update public.site_domain_verification_attempts
+              set created_at = now() - interval '8 days',
+                  expires_at = now() - interval '1 minute'
+            where id = $1`,
+          [attemptId],
+        );
+
+        const expiredAttemptControlRecheck = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}}]'::jsonb)`,
+        );
+        expect(expiredAttemptControlRecheck.code).toBe("23514");
+
+        const expiredAttemptActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}')`,
+        );
+        expect(expiredAttemptActivate.code).toBe("23514");
+
+        await db.query(
+          `update public.site_domain_verification_attempts
+              set created_at = now() - interval '1 day',
+                  expires_at = now() + interval '6 days'
+            where id = $1`,
+          [attemptId],
+        );
+
+        const freshControlCheck = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+          true,
+        );
+        expect(freshControlCheck.code, freshControlCheck.message).toBeNull();
+
+        const okActivate = await runAs(
+          "authenticated",
+          ADM,
+          `select public.activate_domain('${id.TA}','${host}') as result`,
+          true,
+        );
+        expect(okActivate.code, okActivate.message).toBeNull();
+        expect(
+          (okActivate.rows[0]!.result as { domain: { state: string } }).domain
+            .state,
+        ).toBe("active");
+
+        const actRow = await db.query(
+          `select evidence from public.site_domain_proof_evidence
+            where tenant_id = $1 and host = $2 and generation = $3 and proof_step = 'activation'`,
+          [id.TA, host, gen],
+        );
+        expect(actRow.rows[0]!.evidence).toMatchObject({
+          source: "database_verified",
+          freshness_window_seconds: 600,
+          mail_ready: true,
+        });
+        expect(
+          (actRow.rows[0]!.evidence as Record<string, unknown>)
+            .control_observed_at,
+        ).toBeTruthy();
+      }));
   },
 );
