@@ -136,7 +136,12 @@ beforeEach(() => {
         if (url === "/api/admin/domains") {
           return respond({
             status: 200,
-            body: { home_primary_domain: null, domains: [], attempts: [] },
+            body: {
+              onboarding_enabled: false,
+              home_primary_domain: null,
+              domains: [],
+              attempts: [],
+            },
           });
         }
         const next = server.reads.shift();
@@ -310,7 +315,7 @@ describe("Mission Control's Sites screen (T4)", () => {
       within(old).getByRole("button", { name: "Reactivate Old site" }),
     ).toBeTruthy();
     expect(view.getByRole("region", { name: "Domains" })).toBeTruthy();
-    expect(view.getByRole("button", { name: "Add domain" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: /domain/i })).toBeNull();
   });
 
   it("creates a Site once for two clicks, sends the stripped name, and shows what the refetched read holds", async () => {
