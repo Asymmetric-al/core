@@ -155,8 +155,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function cleanup(orgs: OrgSeed[], operators: string[]) {
-      await s1.query("rollback").catch(() => {});
-      await s2.query("rollback").catch(() => {});
+      await Promise.allSettled([
+        s1.query("rollback"),
+        s2.query("rollback"),
+        observer.query("rollback"),
+      ]);
       const tenants = orgs.map((o) => o.tenantId);
       const users = [...orgs.map((o) => o.userId), ...operators];
       await observer.query("begin");
@@ -1091,12 +1094,6 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("rollback");
         expect(postDelCode).toBe("42501");
       } finally {
-        await observer
-          .query(
-            `delete from private.domain_onboarding_enabled_tenants where tenant_id = any($1::uuid[])`,
-            [[orgRev.tenantId, orgSus.tenantId]],
-          )
-          .catch(() => {});
         await cleanup([orgA, orgB, orgRev, orgSus, orgOp], [op1, op2, opRev]);
       }
     });
