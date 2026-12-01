@@ -18,6 +18,7 @@ import {
   findTests,
   inRootVitest,
   MANIFEST_GUARDS,
+  readWorkspaces,
   ROOT_VITEST_INCLUDE,
   searchFor,
   vitestCommand,
@@ -49,13 +50,25 @@ const TRACKED = [
   "tests/e2e/helpers/demo-auth.ts",
 ];
 
-const matches = (file: string, text: string, from = "tests/unit/x.test.ts") => {
-  const search = searchFor(file, TRACKED);
+type Local = { dir: string; pattern: RegExp };
+
+const localsOf = (search: { locals?: Local[]; local?: Local | null }) =>
+  search.locals ?? (search.local ? [search.local] : []);
+
+const matches = (
+  file: string,
+  text: string,
+  from = "tests/unit/x.test.ts",
+  tracked: string[] = TRACKED,
+  workspaces: unknown[] = [],
+) => {
+  const search = searchFor(file, tracked, undefined, workspaces);
   return (
     search.patterns.some((pattern: RegExp) => pattern.test(text)) ||
-    (search.local !== null &&
-      from.startsWith(`${search.local.dir}/`) &&
-      search.local.pattern.test(text))
+    localsOf(search).some(
+      (local: Local) =>
+        from.startsWith(`${local.dir}/`) && local.pattern.test(text),
+    )
   );
 };
 
@@ -66,7 +79,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       const search = searchFor(file, TRACKED);
       const all = [
         ...search.patterns,
-        ...(search.local ? [search.local.pattern] : []),
+        ...localsOf(search).map((local: Local) => local.pattern),
       ];
       for (const pattern of all) {
         expect(pattern.test(""), String(pattern)).toBe(false);
@@ -112,7 +125,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     (file) => {
       const search = searchFor(file, TRACKED);
       expect(search.patterns).toEqual([]);
-      expect(search.local).toBeNull();
+      expect(localsOf(search)).toEqual([]);
       expect(search.guards).toEqual(MANIFEST_GUARDS);
       expect(search.note).toMatch(/root manifest/);
     },
@@ -171,7 +184,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
 
   it("searches a file with a name of its own by that name, with or without the extension", () => {
     const file = "scripts/release/release-blockers.mjs";
-    expect(searchFor(file, TRACKED).local).toBeNull();
+    expect(localsOf(searchFor(file, TRACKED))).toEqual([]);
     for (const named of [
       'from "../../../scripts/release/release-blockers.mjs"',
       'from "./release-blockers"',
@@ -378,6 +391,282 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     expect(
       vitestCommand(["tests/e2e/a.spec.ts", "tests/unit/a.test.ts"]),
     ).toEqual(["bunx", ["vitest", "run", "tests/unit/a.test.ts"]]);
+  });
+});
+
+const BARRELS = [
+  "packages/api/src/admin/crm/notes/index.ts",
+  "packages/api/src/admin/crm/notes/helpers.ts",
+  "packages/api/src/admin/crm/relationships/index.ts",
+  "packages/api/src/donations/index.ts",
+  "packages/api/src/donations/embed.ts",
+  "packages/api/src/donor-portal/index.ts",
+  "packages/api/src/money/index.ts",
+  "packages/api/src/posts/post.ts",
+  "packages/api/src/admin/users.ts",
+  "packages/api/src/operator/users.ts",
+  "packages/api/package.json",
+  "apps/admin/components/notes.tsx",
+  "apps/donor/components/donations.tsx",
+  "packages/lib/utils.ts",
+  "packages/lib/package.json",
+  "packages/ui/lib/utils.ts",
+  "packages/ui/index.ts",
+  "packages/ui/components/shadcn/button.tsx",
+  "packages/ui/package.json",
+  "apps/factory-console/src/lib/runs.ts",
+  "apps/factory-console/src/panels/lib/runs.ts",
+  "apps/factory-console/package.json",
+  "apps/factory-console/tsconfig.json",
+];
+
+const WORKSPACES = [
+  {
+    dir: "packages/api",
+    name: "@asym/api",
+    exports: {
+      "./money": "./src/money/index.ts",
+      "./posts/post": "./src/posts/post.ts",
+    },
+  },
+  {
+    dir: "packages/lib",
+    name: "@asym/lib",
+    exports: { "./utils": "./utils.ts" },
+  },
+  {
+    dir: "packages/ui",
+    name: "@asym/ui",
+    exports: {
+      ".": "./index.ts",
+      "./components/shadcn/*": {
+        types: "./components/shadcn/*.tsx",
+        default: "./components/shadcn/*.tsx",
+      },
+    },
+  },
+  {
+    dir: "apps/factory-console",
+    name: "@asym/factory-console",
+    paths: { "@/*": ["./src/*"] },
+  },
+];
+
+const names = (file: string, text: string, from = "tests/unit/x.test.ts") =>
+  matches(file, text, from, BARRELS, WORKSPACES);
+
+describe("the search finds a barrel file by its folder (AL-2671, fix round 2, S1)", () => {
+  it("finds the tests that import the folder of an index file, as the two CRM acceptance suites do", () => {
+    const file = "packages/api/src/admin/crm/notes/index.ts";
+    for (const named of [
+      '} from "../../../../packages/api/src/admin/crm/notes";',
+      'import { GET as notes } from "../../../../packages/api/src/admin/crm/notes";',
+      'await import("../../../../packages/api/src/admin/crm/notes/index")',
+    ]) {
+      expect(names(file, named), named).toBe(true);
+    }
+    for (const other of [
+      'from "../../../../packages/api/src/admin/crm/notes/helpers"',
+      'from "../../../../packages/api/src/admin/crm/relationships"',
+      'from "../../../../packages/api/src/admin/crm/notes-list"',
+      'from "../../../apps/admin/components/notes"',
+      "the crm notes of a person",
+      'shellState.pathname = "/crm/notes";',
+      'const path = "/api/admin/crm/notes";',
+    ]) {
+      expect(names(file, other), other).toBe(false);
+    }
+  });
+
+  it("finds them for donations and the donor portal too, and not the tests of a file inside the folder", () => {
+    expect(
+      names(
+        "packages/api/src/donations/index.ts",
+        'import { GET } from "../../../packages/api/src/donations";',
+      ),
+    ).toBe(true);
+    expect(
+      names(
+        "packages/api/src/donor-portal/index.ts",
+        ': await import("../../../../packages/api/src/donor-portal");',
+      ),
+    ).toBe(true);
+    for (const other of [
+      'from "../../../packages/api/src/donations/embed"',
+      'from "../../../apps/donor/components/donations"',
+      "the donations of a donor",
+    ]) {
+      expect(names("packages/api/src/donations/index.ts", other), other).toBe(
+        false,
+      );
+    }
+  });
+
+  it("finds a test beside the folder that imports it by its bare name", () => {
+    const file = "packages/api/src/admin/crm/notes/index.ts";
+    const beside = "packages/api/src/admin/crm/crm.test.ts";
+    expect(names(file, 'from "./notes";', beside)).toBe(true);
+    expect(names(file, 'from "./notes";')).toBe(false);
+    expect(names(file, 'from "./notes/helpers";', beside)).toBe(false);
+  });
+
+  it("prints both CRM suites for the index file, end to end", () => {
+    const tests = {
+      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts":
+        'import {\n  GET as notes,\n} from "../../../../packages/api/src/admin/crm/notes";\n',
+      "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts":
+        'import { GET as notes } from "../../../../packages/api/src/admin/crm/notes";\n',
+      "tests/unit/other.test.ts":
+        'import { x } from "../../packages/api/src/admin/crm/relationships";\n',
+    };
+    const found = findTests({
+      changed: ["packages/api/src/admin/crm/notes/index.ts"],
+      tracked: [...BARRELS, ...Object.keys(tests)],
+      testFiles: Object.keys(tests),
+      read: (file: string) => tests[file as keyof typeof tests],
+      workspaces: WORKSPACES,
+    });
+    expect(found.files).toEqual([
+      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
+    ]);
+  });
+});
+
+describe("the search finds a workspace file by its package's alias (AL-2671, fix round 2, S2)", () => {
+  it("finds @asym/lib/utils for packages/lib/utils.ts although another utils shares its folder name, and keeps the two apart", () => {
+    for (const named of [
+      'import { formatCurrency, getInitials } from "@asym/lib/utils";',
+      'vi.mock("@asym/lib/utils", () => ({}))',
+      'from "../../packages/lib/utils"',
+    ]) {
+      expect(names("packages/lib/utils.ts", named), named).toBe(true);
+    }
+    for (const other of [
+      'import { cn } from "@asym/ui/lib/utils";',
+      'from "@asym/lib/utils-extra"',
+      'from "@asym/lib/utils/deep"',
+      'from "../../packages/ui/lib/utils"',
+    ]) {
+      expect(names("packages/lib/utils.ts", other), other).toBe(false);
+    }
+    expect(
+      names(
+        "packages/ui/lib/utils.ts",
+        'import { cn } from "@asym/ui/lib/utils";',
+      ),
+    ).toBe(true);
+    expect(names("packages/ui/lib/utils.ts", 'from "@asym/lib/utils"')).toBe(
+      false,
+    );
+  });
+
+  it("reads the alias from the package's own exports: another folder, a wildcard, the package itself", () => {
+    expect(
+      names("packages/api/src/money/index.ts", 'from "@asym/api/money"'),
+    ).toBe(true);
+    expect(
+      names("packages/api/src/posts/post.ts", 'from "@asym/api/posts/post"'),
+    ).toBe(true);
+    expect(
+      names("packages/api/src/posts/post.ts", 'from "@asym/api/posts/poster"'),
+    ).toBe(false);
+    expect(
+      names(
+        "packages/ui/components/shadcn/button.tsx",
+        'from "@asym/ui/components/shadcn/button"',
+      ),
+    ).toBe(true);
+    expect(names("packages/ui/index.ts", 'from "@asym/ui"')).toBe(true);
+    expect(names("packages/ui/index.ts", 'from "@asym/ui/lib/utils"')).toBe(
+      false,
+    );
+    expect(names("packages/ui/index.ts", 'from "@asym/ui-kit"')).toBe(false);
+  });
+
+  it("reads a workspace's own TypeScript paths for the tests inside that workspace", () => {
+    const file = "apps/factory-console/src/lib/runs.ts";
+    const inside = "apps/factory-console/tests/unit/runs.test.ts";
+    expect(names(file, 'from "@/lib/runs"', inside)).toBe(true);
+    expect(names(file, 'from "@/lib/runs"')).toBe(false);
+    expect(names(file, 'from "@/panels/lib/runs"', inside)).toBe(false);
+  });
+
+  it("reads the workspaces from the manifests and tsconfig files it is given, and skips what it cannot parse", () => {
+    const files: Record<string, string> = {
+      "package.json": '{"name":"core"}',
+      "packages/lib/package.json":
+        '{"name":"@asym/lib","exports":{"./utils":"./utils.ts"}}',
+      "apps/factory-console/package.json": '{"name":"@asym/factory-console"}',
+      "apps/factory-console/tsconfig.json":
+        '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+      "packages/broken/package.json": "{ not json",
+      "packages/nameless/package.json": "{}",
+    };
+    expect(
+      readWorkspaces(Object.keys(files), (file: string) => files[file]),
+    ).toEqual([
+      {
+        dir: "apps/factory-console",
+        name: "@asym/factory-console",
+        exports: undefined,
+        paths: { "@/*": ["./src/*"] },
+      },
+      {
+        dir: "packages/lib",
+        name: "@asym/lib",
+        exports: { "./utils": "./utils.ts" },
+        paths: undefined,
+      },
+    ]);
+  });
+
+  it("prints the file's own unit test, end to end", () => {
+    const tests = {
+      "tests/unit/utils.test.ts":
+        'import { formatCurrency, getInitials } from "@asym/lib/utils";\n',
+      "tests/unit/apps/admin/app/crm-activity-timeline.test.tsx":
+        'import { formatCurrency } from "@asym/lib/utils";\n',
+      "tests/unit/ui.test.ts": 'import { cn } from "@asym/ui/lib/utils";\n',
+    };
+    const found = findTests({
+      changed: ["packages/lib/utils.ts"],
+      tracked: [...BARRELS, ...Object.keys(tests)],
+      testFiles: Object.keys(tests),
+      read: (file: string) => tests[file as keyof typeof tests],
+      workspaces: WORKSPACES,
+    });
+    expect(found.files).toEqual([
+      "tests/unit/apps/admin/app/crm-activity-timeline.test.tsx",
+      "tests/unit/utils.test.ts",
+    ]);
+  });
+});
+
+describe("the search does not take a longer path for the file (AL-2671, fix round 2, S3)", () => {
+  it("does not match a URL or a folder that goes on after the name", () => {
+    const file = "packages/api/src/admin/users.ts";
+    for (const other of [
+      "fetch(`${url}/auth/v1/admin/users/${id}`)",
+      'fetch("/auth/v1/admin/users/42")',
+      'created = await api("auth/v1/admin/users", body)',
+      "await fetch(`${API}/auth/v1/admin/users`, init)",
+      'request("http://localhost:3030/api/admin/users")',
+      'page.goto("/admin/users")',
+      'from "../../packages/api/src/admin/users/list"',
+    ]) {
+      expect(names(file, other), other).toBe(false);
+    }
+    for (const named of [
+      'from "../../packages/api/src/admin/users"',
+      'from "../../packages/api/src/admin/users.ts"',
+      'join(API, "admin/users.ts")',
+      'readFileSync("src/admin/users.ts")',
+      "`${root}/packages/api/src/admin/users.ts`",
+      "see packages/api/src/admin/users.",
+    ]) {
+      expect(names(file, named), named).toBe(true);
+    }
   });
 });
 
