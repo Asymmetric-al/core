@@ -6,6 +6,7 @@ import {
 } from "@asym/api/donate/fee-policy";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
+import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card } from "@asym/ui/components/shadcn/card";
@@ -470,18 +471,10 @@ function GiveForm(props: {
     });
   };
 
-  useEffect(() => {
-    if (!repeat) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const root = document.querySelector("[data-checkout-gift]");
-      if (!root || !(event.target instanceof Node)) return;
-      if (!root.contains(event.target)) return;
-      event.preventDefault();
-      stopRepeat();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+  useShortcut(repeat ? "escape" : null, () => stopRepeat(), {
+    description: "Stop the earlier-gift prompt and take no payment",
+    allowInInput: true,
+    within: () => document.querySelector("[data-checkout-gift]"),
   });
 
   const give = async (decision?: RepeatDecision) => {
