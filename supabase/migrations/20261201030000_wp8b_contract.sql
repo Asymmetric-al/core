@@ -34,7 +34,10 @@
 --    legacy_saga outbox row (23514), whether it names the format or leaves
 --    it to the default, or moves a staged gift onto a legacy_header intake
 --    it did not point at (23514); a row's format never changes (as before);
---    existing rows are not touched.
+--    existing rows are not touched. A legacy_saga outbox row is history: no
+--    role but postgres updates, deletes or truncates one (23514,
+--    donation_saga_outbox_legacy_frozen); a delete that cascades from its
+--    gift runs as the table's owner and goes on as before.
 -- 6. staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey become
 --    (tenant_id, donor_id) keys to donors (tenant_id, id): a donor of
 --    another organization can no longer be attached, and deleting a donor
@@ -573,6 +576,43 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+CREATE FUNCTION private.donation_saga_outbox_legacy_frozen()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_user <> 'postgres'
+     AND (TG_OP <> 'TRUNCATE'
+          OR EXISTS (SELECT 1 FROM public.donation_saga_outbox AS o WHERE o.kind = 'legacy_saga')) THEN
+    RAISE EXCEPTION 'donation_saga_outbox_legacy_frozen'
+      USING ERRCODE = '23514',
+            DETAIL = 'A legacy saga outbox row is history: no runtime role changes or removes it.';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  IF TG_OP = 'TRUNCATE' THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.donation_saga_outbox_legacy_frozen() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER donation_saga_outbox_legacy_frozen
+  BEFORE UPDATE OR DELETE ON public.donation_saga_outbox
+  FOR EACH ROW
+  WHEN (OLD.kind = 'legacy_saga')
+  EXECUTE FUNCTION private.donation_saga_outbox_legacy_frozen();
+
+CREATE TRIGGER donation_saga_outbox_legacy_no_truncate
+  BEFORE TRUNCATE ON public.donation_saga_outbox
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.donation_saga_outbox_legacy_frozen();
 
 -- 6. The two donor keys, and the outbox's gift, name the organization.
 ALTER TABLE public.staged_gifts

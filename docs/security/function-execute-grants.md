@@ -1033,9 +1033,10 @@ grantees unchanged; it also removes expired pause rows.
 
 ## Functions changed by AL-2681 (WP8b pull request 1, the contract)
 
-| Function                                       | Security | EXECUTE grantees (exact) |
-| ---------------------------------------------- | -------- | ------------------------ |
-| `private.stripe_raw_events_sealed()` (trigger) | INVOKER  | `postgres` (owner)       |
+| Function                                                 | Security | EXECUTE grantees (exact) |
+| -------------------------------------------------------- | -------- | ------------------------ |
+| `private.stripe_raw_events_sealed()` (trigger)           | INVOKER  | `postgres` (owner)       |
+| `private.donation_saga_outbox_legacy_frozen()` (trigger) | INVOKER  | `postgres` (owner)       |
 
 `20261201030000_wp8b_contract.sql` drops, with their grants, the legacy
 saga's thirteen signatures: `public.begin_donation_saga`,
@@ -1058,3 +1059,8 @@ every role but `postgres` (`23514`). `private.stripe_raw_events_sealed()` is
 a `postgres`-owned invoker with EXECUTE revoked from `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name; it backs the triggers that refuse
 every write to `public.stripe_raw_events` (`23514`).
+`private.donation_saga_outbox_legacy_frozen()` is a `postgres`-owned invoker
+with EXECUTE revoked from `PUBLIC`, `anon`, `authenticated` and
+`service_role` by name; it backs the triggers that refuse an update, delete
+or truncate of a `legacy_saga` outbox row to every role but `postgres`
+(`23514`).
