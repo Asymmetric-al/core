@@ -279,31 +279,38 @@ export function OperatorDomainsPanel() {
                     {attempt.challenge_record_name}
                   </code>
                   {attempt.challenge_token ? (
-                    <code dir="ltr" className="break-all font-mono text-xs">
-                      {attempt.challenge_token}
-                    </code>
-                  ) : null}
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() =>
-                        void postAction(
-                          "/api/operator/domains/check",
-                          {
-                            tenantId: loadedTenantId,
-                            attemptId: attempt.id,
-                            host: attempt.host,
-                          },
-                          `Checked TXT record for ${attempt.host}.`,
-                        )
-                      }
-                    >
-                      Check TXT
-                    </Button>
-                  </div>
+                    <>
+                      <code dir="ltr" className="break-all font-mono text-xs">
+                        {attempt.challenge_token}
+                      </code>
+                      <div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void postAction(
+                              "/api/operator/domains/check",
+                              {
+                                tenantId: loadedTenantId,
+                                attemptId: attempt.id,
+                                host: attempt.host,
+                              },
+                              `Checked TXT record for ${attempt.host}.`,
+                            )
+                          }
+                        >
+                          Check TXT
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Pending verification challenge; TXT value is hidden from
+                      platform operators.
+                    </p>
+                  )}
                 </div>
               ))}
 

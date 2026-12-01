@@ -2095,7 +2095,12 @@ BEGIN
 
   v_now := pg_catalog.now();
   IF v_existing_found IS TRUE THEN
+    IF v_existing.expires_at > v_now AND v_existing.started_by_kind <> 'operator' THEN
+      RAISE EXCEPTION 'platform: an active organization-started verification attempt already exists for this host'
+        USING ERRCODE = '55000';
+    END IF;
     IF v_existing.expires_at > v_now
+       AND v_existing.started_by_kind = 'operator'
        AND v_existing.site_id IS NOT DISTINCT FROM p_site_id
        AND v_existing.surfaces @> p_surfaces
        AND p_surfaces @> v_existing.surfaces THEN
@@ -2108,7 +2113,27 @@ BEGIN
       RETURNING * INTO STRICT v_attempt;
       RETURN pg_catalog.jsonb_build_object(
         'resumed', true,
-        'attempt', pg_catalog.to_jsonb(v_attempt)
+        'attempt', pg_catalog.jsonb_build_object(
+          'id', v_attempt.id,
+          'environment', v_attempt.environment,
+          'host', v_attempt.host,
+          'site_id', v_attempt.site_id,
+          'surfaces', v_attempt.surfaces,
+          'expected_project', v_attempt.expected_project,
+          'challenge_record_name', v_attempt.challenge_record_name,
+          'challenge_token', CASE
+            WHEN v_attempt.started_by_kind = 'operator'
+                 AND v_home.primary_domain IS NULL
+                 AND v_attempt.attempt_status = 'pending'
+                 AND v_attempt.expires_at > v_now
+            THEN v_attempt.challenge_token
+            ELSE NULL
+          END,
+          'attempt_status', v_attempt.attempt_status,
+          'last_checked_at', v_attempt.last_checked_at,
+          'expires_at', v_attempt.expires_at,
+          'created_at', v_attempt.created_at
+        )
       );
     END IF;
     UPDATE public.site_domain_verification_attempts
@@ -2178,7 +2203,27 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'resumed', false,
-    'attempt', pg_catalog.to_jsonb(v_attempt)
+    'attempt', pg_catalog.jsonb_build_object(
+      'id', v_attempt.id,
+      'environment', v_attempt.environment,
+      'host', v_attempt.host,
+      'site_id', v_attempt.site_id,
+      'surfaces', v_attempt.surfaces,
+      'expected_project', v_attempt.expected_project,
+      'challenge_record_name', v_attempt.challenge_record_name,
+      'challenge_token', CASE
+        WHEN v_attempt.started_by_kind = 'operator'
+             AND v_home.primary_domain IS NULL
+             AND v_attempt.attempt_status = 'pending'
+             AND v_attempt.expires_at > v_now
+        THEN v_attempt.challenge_token
+        ELSE NULL
+      END,
+      'attempt_status', v_attempt.attempt_status,
+      'last_checked_at', v_attempt.last_checked_at,
+      'expires_at', v_attempt.expires_at,
+      'created_at', v_attempt.created_at
+    )
   );
 END;
 $$;
@@ -2196,6 +2241,7 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
   v_tenant_status text;
+  v_home_primary text;
   v_attempt public.site_domain_verification_attempts;
   v_found boolean;
   v_now timestamptz;
@@ -2215,6 +2261,12 @@ BEGIN
     WHERE o.user_id = v_operator
       FOR SHARE;
   PERFORM platform.require_operator();
+
+  SELECT h.primary_domain
+    INTO v_home_primary
+    FROM public.donor_portal_hosts AS h
+   WHERE h.tenant_id = p_tenant_id
+     FOR SHARE;
 
   SELECT *
     INTO v_attempt
@@ -2248,7 +2300,27 @@ BEGIN
    WHERE id = v_attempt.id
   RETURNING * INTO STRICT v_attempt;
 
-  RETURN pg_catalog.to_jsonb(v_attempt);
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_attempt.id,
+    'environment', v_attempt.environment,
+    'host', v_attempt.host,
+    'site_id', v_attempt.site_id,
+    'surfaces', v_attempt.surfaces,
+    'expected_project', v_attempt.expected_project,
+    'challenge_record_name', v_attempt.challenge_record_name,
+    'challenge_token', CASE
+      WHEN v_attempt.started_by_kind = 'operator'
+           AND v_home_primary IS NULL
+           AND v_attempt.attempt_status = 'pending'
+           AND v_attempt.expires_at > v_now
+      THEN v_attempt.challenge_token
+      ELSE NULL
+    END,
+    'attempt_status', v_attempt.attempt_status,
+    'last_checked_at', v_attempt.last_checked_at,
+    'expires_at', v_attempt.expires_at,
+    'created_at', v_attempt.created_at
+  );
 END;
 $$;
 

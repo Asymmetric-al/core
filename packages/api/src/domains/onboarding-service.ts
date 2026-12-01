@@ -35,6 +35,7 @@ export type DomainCheckOutcome =
       ok: false;
       status: number;
       code: string;
+      attemptStatus?: "pending";
       missingProof:
         "control" | "attachment" | "routing" | "https" | "sign_in_ready";
       message: string;
@@ -104,7 +105,7 @@ export async function verifyAndClaimAttempt(input: {
 }): Promise<DomainCheckOutcome> {
   const { attempt, ports, touchCheck } = input;
   const nowMs = input.now ?? Date.now();
-  if (attempt.attempt_status !== "pending" || !attempt.challenge_token) {
+  if (attempt.attempt_status !== "pending") {
     return {
       ok: false,
       status: 409,
@@ -122,6 +123,18 @@ export async function verifyAndClaimAttempt(input: {
       code: "CHALLENGE_EXPIRED",
       missingProof: "control",
       message: "This verification challenge has expired. Start a new one.",
+      staffLoginChecked: false,
+    };
+  }
+  if (!attempt.challenge_token) {
+    return {
+      ok: false,
+      status: 200,
+      code: "CHALLENGE_PENDING_UNAVAILABLE_TO_OPERATOR",
+      attemptStatus: "pending",
+      missingProof: "control",
+      message:
+        "This verification challenge is still pending, but its TXT value is hidden from platform operators.",
       staffLoginChecked: false,
     };
   }
