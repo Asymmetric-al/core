@@ -110,6 +110,7 @@ export function carriesNameGeneration(normalizedPathname: string): boolean {
   return (
     normalizedPathname === "/api/auth/recovery" ||
     normalizedPathname === "/api/auth/registration" ||
+    normalizedPathname === "/api/auth/email-change" ||
     normalizedPathname.startsWith("/auth/link/")
   );
 }

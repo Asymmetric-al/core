@@ -9,6 +9,7 @@ import {
   postTitle,
   useDonorFeedPostPages,
 } from "@asym/database/hooks";
+import { custodyImageSource } from "@asym/database/media-address";
 import { motion } from "@asym/lib/motion";
 import {
   MinistryUpdateMediaUnavailable,
@@ -235,7 +236,7 @@ function toFeedPost(post: PostWithAuthor): Post {
     id: post.id,
     workerId: post.missionary_id ?? ORGANIZATION,
     workerName: postAuthorName(post),
-    workerAvatar: post.author?.avatar_url ?? "",
+    workerAvatar: custodyImageSource(post.author?.avatar_url) ?? "",
     time: formatPostRelativeTime(post.created_at),
     readTime: postReadTime(post),
     category: postCategory(post),

@@ -31,9 +31,9 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     expect(deletion).toContain("public.ministry_media_uploads");
   });
 
-  it("the missionary app retains its profile photo route; the donor's photo route and Mission Control's care route stay", () => {
+  it("the missionary app retires its legacy profile photo route; the donor's photo route and Mission Control's care route stay", () => {
     expect(existsSync("apps/missionary/app/api/upload/image/route.ts")).toBe(
-      true,
+      false,
     );
     expect(
       existsSync("apps/missionary/app/api/upload/editor-image/route.ts"),
@@ -67,8 +67,8 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     ).toBe("./src/media/own-upload.ts");
   });
 
-  it("the runtime map names the new routes and the retained profile route", () => {
-    expect(runtimeRows("missionary", "/api/upload/image")).toHaveLength(1);
+  it("the runtime map names only the custody routes for missionary images", () => {
+    expect(runtimeRows("missionary", "/api/upload/image")).toHaveLength(0);
     expect(runtimeRows("missionary", "/api/upload/editor-image")).toHaveLength(
       0,
     );

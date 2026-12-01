@@ -1,0 +1,6 @@
+interface:
+  display_name: "UI SDK Expert Review"
+  short_description: "Review UI SDK changes using framework-expert checklists"
+
+policy:
+  allow_implicit_invocation: false

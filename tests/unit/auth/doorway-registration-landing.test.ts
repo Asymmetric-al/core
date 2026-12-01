@@ -94,7 +94,10 @@ const jwt = (method: string) =>
 
 type Call = { method: string; url: string; body: string; auth: string };
 
-function provider(refuse: string[] = []) {
+function provider(
+  refuse: string[] = [],
+  options: { down?: string[]; signInDown?: boolean } = {},
+) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -119,6 +122,8 @@ function provider(refuse: string[] = []) {
             { code: 422, error_code: "weak_password", msg: "weak" },
             { status: 422 },
           );
+        if (options.down?.includes(typed))
+          return Response.json({}, { status: 503 });
         return Response.json(USER);
       }
       if (url.includes("/auth/v1/logout")) {
@@ -127,6 +132,7 @@ function provider(refuse: string[] = []) {
       }
       if (url.includes("grant_type=password")) {
         h.timeline.push("sign-in");
+        if (options.signInDown) return Response.json({}, { status: 503 });
         return Response.json({
           access_token: jwt("password"),
           token_type: "bearer",
@@ -228,7 +234,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     const response = await producer().act(context(landing), form(WEAK));
     expect(response.status).toBe(422);
     const [unkept, typed] = saves(calls);
-    expect(unkept).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(unkept).toHaveLength(64);
+    expect(unkept).not.toBe(WEAK);
     expect(typed).toBe(WEAK);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.consume).not.toHaveBeenCalled();
@@ -287,6 +294,157 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       [],
     );
     expect(h.confirm).not.toHaveBeenCalled();
+    expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671 N4 2c item zero: the landing step around the password save", () => {
+  const sealedOpening = (landing: string) => ({
+    status: "sealed" as const,
+    recipientUserId: USER.id,
+    sealed: sealWithLanding(HASH, landing, LINK),
+    awaitsConfirmation: true,
+  });
+
+  for (const [outcome, refuse, down] of [
+    [422, [WEAK], []],
+    [503, [], [WEAK]],
+  ] as const)
+    it(`keeps the retry in the same landing when the session stash fails on a database error and the password then answers ${outcome} (item 31)`, async () => {
+      let failures = 2;
+      let written: Buffer | null = null;
+      h.stash.mockImplementation(
+        async (
+          _key: unknown,
+          _kind: unknown,
+          _user: unknown,
+          sealed: Buffer,
+        ) => {
+          if (failures > 0) {
+            failures -= 1;
+            throw new Error("database");
+          }
+          written = sealed;
+          return true;
+        },
+      );
+      provider([...refuse], { down: [...down] });
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await producer().act(context(landing), form(WEAK));
+      expect(response.status).toBe(outcome);
+      expect(landingCleared(response)).toBe(false);
+      expect(
+        written,
+        "the verified session is kept for the retry",
+      ).not.toBeNull();
+
+      h.open.mockResolvedValue({
+        status: "session",
+        recipientUserId: USER.id,
+        sealed: written!,
+      });
+      provider();
+      const retry = await producer().act(context(landing), form(STRONG));
+      expect(retry.status).toBe(303);
+      expect(h.redeem).toHaveBeenCalledOnce();
+    });
+
+  it("answers 503 and keeps the landing while, after the save, the landing can be neither confirmed nor used and the login's earlier links cannot be ended; it finishes once the advance is acknowledged (item 38)", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.confirm.mockRejectedValue(new Error("down"));
+    h.advance.mockRejectedValue(new Error("down"));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(503);
+    expect(h.advance.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(landingCleared(response)).toBe(false);
+    expect(authSetCookies(response)).toEqual([]);
+
+    const stashed = h.stash.mock.calls[0]![3] as Buffer;
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: stashed,
+    });
+    h.advance.mockReset();
+    h.advance
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(undefined);
+    provider();
+    const retry = await producer().act(context(landing), form(STRONG));
+    expect(retry.status).toBe(303);
+    expect(h.advance.mock.calls.length).toBe(2);
+  });
+
+  it("stashes again before it answers 503 after a saved password when every first stash failed, so the retry lands in the same landing (R7, the review's case)", async () => {
+    let failures = 3;
+    let written: Buffer | null = null;
+    h.stash.mockImplementation(
+      async (_key: unknown, _kind: unknown, _user: unknown, sealed: Buffer) => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("database");
+        }
+        written = sealed;
+        return true;
+      },
+    );
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.confirm.mockRejectedValue(new Error("down"));
+    h.advance.mockRejectedValue(new Error("down"));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.stash).toHaveBeenCalledTimes(4);
+    expect(
+      written,
+      "the verified session is kept for the retry",
+    ).not.toBeNull();
+
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: written!,
+    });
+    h.confirm.mockReset();
+    h.confirm.mockResolvedValue(true);
+    h.advance.mockReset();
+    h.advance.mockResolvedValue(undefined);
+    provider();
+    const retry = await producer().act(context(landing), form(STRONG));
+    expect(retry.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
+  it("counts a stash that did not happen as not done: while the records stay down it tries again with its own attempts before the 503, and keeps the landing (R7)", async () => {
+    h.stash.mockRejectedValue(new Error("database"));
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.confirm.mockRejectedValue(new Error("down"));
+    h.advance.mockRejectedValue(new Error("down"));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(h.stash).toHaveBeenCalledTimes(6);
+  });
+
+  it("sends a person whose fresh sign-in fails after the save to sign in, with a sentence that the password was saved (item 39)", async () => {
+    provider([], { signInDown: true });
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await producer().act(context(landing), form(STRONG));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain("Your password is saved");
+    expect(html).toContain('href="/login"');
+    expect(landingCleared(response)).toBe(true);
+    expect(h.consume).toHaveBeenCalledOnce();
     expect(authCookies()).toEqual([]);
   });
 });

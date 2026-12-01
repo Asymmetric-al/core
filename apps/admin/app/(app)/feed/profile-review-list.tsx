@@ -1,0 +1,262 @@
+"use client";
+
+import { custodyImageSource } from "@asym/database/media-address";
+import {
+  Avatar,
+  AvatarImage,
+  AvatarFallback,
+} from "@asym/ui/components/shadcn/avatar";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@asym/ui/components/shadcn/card";
+import { useState } from "react";
+
+import {
+  PublicationPolicyDialog,
+  ReasonDialog,
+} from "./update-review-controls";
+import {
+  useModerationActions,
+  useProfileReviews,
+  type ModerationProfile,
+  type PublicationPolicy,
+} from "./use-moderation-feed";
+import { WorkerBadges } from "../../../features/mission-control/workers/worker-display";
+
+const states = {
+  submitted: "Waiting for review",
+  approved: "Approved",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+} as const;
+
+function workerLabel(revision: ModerationProfile): string {
+  const staffName = revision.worker?.display_name?.trim();
+  if (staffName) return staffName;
+  return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
+}
+
+function ProfileCard({
+  revision,
+  policy,
+  canSetPolicy,
+}: {
+  revision: ModerationProfile;
+  policy: PublicationPolicy["mode"] | undefined;
+  canSetPolicy: boolean;
+}) {
+  const { decideProfile } = useModerationActions();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const workerName = workerLabel(revision);
+  const revisionTarget = `${revision.review_state === "approved" ? "approved revision" : "waiting revision"} for ${workerName}`;
+  const image = custodyImageSource(`/api/media/${revision.photo_asset_id}`);
+  const approve = async () => {
+    setPending(true);
+    try {
+      setError(await decideProfile(revision, "approve"));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader className="gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1 break-words">
+            <CardTitle role="heading" aria-level={3}>
+              {workerName}
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span>{states[revision.review_state]}</span>
+              {revision.worker?.public_alias ? (
+                <span className="break-words">
+                  Public alias:{" "}
+                  <strong className="font-medium text-foreground">
+                    {revision.worker.public_alias}
+                  </strong>
+                </span>
+              ) : null}
+            </div>
+          </div>
+          {revision.worker ? (
+            <WorkerBadges
+              worker={{
+                securityLevel: revision.worker.security_level,
+                securityLevelSource: revision.worker.security_level_source,
+                doNotPublish: revision.worker.do_not_publish,
+              }}
+            />
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-3 rounded-md border border-border/70 bg-muted/30 p-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Proposed public profile
+          </p>
+          {image && (
+            <Avatar className="size-16 shrink-0">
+              <AvatarImage
+                src={image}
+                alt={`Proposed profile photo for ${workerName}`}
+              />
+              <AvatarFallback>
+                {(revision.display_name || workerName).slice(0, 1)}
+              </AvatarFallback>
+            </Avatar>
+          )}
+          <dl className="space-y-2 text-sm">
+            <div>
+              <dt className="text-xs font-medium text-muted-foreground">
+                Proposed public name
+              </dt>
+              <dd className="break-words text-foreground">
+                {revision.display_name || "None proposed"}
+              </dd>
+            </div>
+            {revision.tagline && (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Proposed tagline
+                </dt>
+                <dd className="break-words text-foreground">
+                  {revision.tagline}
+                </dd>
+              </div>
+            )}
+            {revision.story && (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Proposed story
+                </dt>
+                <dd className="whitespace-pre-wrap break-words text-foreground">
+                  {revision.story}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {revision.review_state === "submitted" && (
+            <>
+              <Button
+                size="sm"
+                disabled={pending}
+                focusableWhenDisabled
+                aria-label={`Approve ${revisionTarget}`}
+                onClick={() => void approve()}
+              >
+                Approve
+              </Button>
+              <ReasonDialog
+                trigger="Reject"
+                triggerLabel={`Reject ${revisionTarget}`}
+                title={`Reject ${revisionTarget}`}
+                description="Give a reason for rejecting this revision."
+                submitLabel="Reject revision"
+                onSubmit={(reason) => decideProfile(revision, "reject", reason)}
+              />
+            </>
+          )}
+          {(revision.review_state === "submitted" ||
+            revision.review_state === "approved") && (
+            <ReasonDialog
+              trigger="Withdraw"
+              triggerLabel={`Withdraw ${revisionTarget}`}
+              title={`Withdraw ${revisionTarget}`}
+              description={
+                revision.review_state === "approved"
+                  ? "Withdrawing this approved revision removes it from public profile reads."
+                  : "Withdrawing this waiting revision removes it from the review queue."
+              }
+              submitLabel="Withdraw revision"
+              onSubmit={(reason) => decideProfile(revision, "withdraw", reason)}
+            />
+          )}
+          {canSetPolicy && policy && (
+            <PublicationPolicyDialog
+              path="profile"
+              ministryAssignmentId={revision.ministry_assignment_id}
+              author={workerName}
+              mode={policy}
+            />
+          )}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function ProfileReviewList({
+  policies,
+  canSetPolicy,
+}: {
+  policies: PublicationPolicy[] | undefined;
+  canSetPolicy: boolean;
+}) {
+  const [offset, setOffset] = useState(0);
+  const query = useProfileReviews(offset);
+  return (
+    <section aria-label="Profile revisions" className="space-y-3">
+      {query.isPending ? (
+        <p role="status">Loading profile revisions…</p>
+      ) : query.isError ? (
+        <>
+          <p role="alert">Couldn’t load profile revisions.</p>
+          <Button variant="outline" onClick={() => void query.refetch()}>
+            Try again
+          </Button>
+        </>
+      ) : query.data.revisions.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No profile revisions yet.
+        </p>
+      ) : (
+        <>
+          {query.data.revisions.map((revision) => {
+            const policy =
+              policies?.find(
+                (item) =>
+                  item.ministry_assignment_id ===
+                    revision.ministry_assignment_id && item.path === "profile",
+              )?.mode ?? "review";
+            return (
+              <ProfileCard
+                key={revision.id}
+                revision={revision}
+                policy={policy}
+                canSetPolicy={canSetPolicy}
+              />
+            );
+          })}
+          <div className="flex flex-wrap gap-2">
+            {offset > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setOffset(Math.max(0, offset - 20))}
+              >
+                Previous
+              </Button>
+            )}
+            {query.data.hasMore && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setOffset(offset + 20)}
+              >
+                Next
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

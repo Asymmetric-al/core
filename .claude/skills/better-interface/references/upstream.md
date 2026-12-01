@@ -5,9 +5,9 @@ source_path: skills/better-interface/
 source_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 upstream_skill_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63
-skills_lock_hash: 23416fef4d08e0417927b6eb6763b7b08ed832451abfb9e26ea699262a28abcb
+last_reviewed: 2026-12-01
+reviewed_commit: 672ae44ace6aaed65b86cbb1e2fd6fbea0e79578
+skills_lock_hash: f171c22072f6950897920c9bb65c2550073478baf66f19f8c9908c9340bda791
 ---
 
 # Upstream: better-interface
@@ -48,5 +48,5 @@ Canonical copy in this repo: `docs/ai/skills/better-interface/`, mirrored to
 
 - Source: `jakubkrehel/skills` at `4c66b1fa86e9ab70187b43d7da9b6fdb29f2ef63`.
 - Complete upstream skill tree: `skills/better-interface/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `23416fef4d08e0417927b6eb6763b7b08ed832451abfb9e26ea699262a28abcb`.
+- Raw upstream `SKILL.md` SHA-256: `e93f1b6e60337ccca0b7caaea9da7cc60ba9dd86b08f958e03b0d1defa23100c`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

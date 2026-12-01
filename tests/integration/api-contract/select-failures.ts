@@ -4,6 +4,7 @@
  */
 import type { KnownSelectDefect } from "./known-defects";
 import type { SelectSite } from "./select-inventory";
+import type { SessionReadSelect } from "./session-read-selects";
 
 /** One distinct select (all its call sites) that PostgREST refused. */
 export type SelectFailure = {
@@ -76,4 +77,35 @@ export function triageFailures(
     else triage.unexpected.push(failure);
   }
   return triage;
+}
+
+export type SelectProbeError = Omit<SelectFailure, "sites">;
+
+export async function verifySessionSelects(
+  serviceFailures: readonly SelectFailure[],
+  entries: readonly SessionReadSelect[],
+  runAsUser: (site: SelectSite) => Promise<SelectProbeError | null>,
+) {
+  const triage = triageFailures(
+    serviceFailures,
+    entries.map((e) => ({
+      ...e,
+      code: "42501",
+      message: "permission denied",
+      defect: e.reason,
+    })),
+  );
+  const failures = [...triage.unexpected];
+  const verified: SelectSite[][] = [];
+  for (const { failure } of triage.known) {
+    const error = await runAsUser(failure.sites[0]!);
+    if (error) failures.push({ sites: failure.sites, ...error });
+    else verified.push(failure.sites);
+  }
+  return {
+    failures,
+    verified,
+    stale: triage.stale,
+    ambiguous: triage.ambiguous,
+  };
 }

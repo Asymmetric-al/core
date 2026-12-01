@@ -3,17 +3,17 @@ source_name: resend/react-email
 source_url: https://github.com/resend/react-email
 source_type: github
 upstream_path: skills/react-email/SKILL.md
-reviewed_commit: e0561e164e9c28859d24373804e30b364931ee77
-skills_lock_hash: 5d989d8109068b40bfc00111013d8488b577c21d8973013f0e810e946a670987
+reviewed_commit: e1c0044ade09030902730f4bc504ad755fc68ad9
+skills_lock_hash: 43a4cbdafb5f03d522f80fec28dce541167c03c0769fa2a94ba469d0179cfc06
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream: react-email
 
-Reviewed source: https://github.com/resend/react-email/tree/e0561e164e9c28859d24373804e30b364931ee77/skills/react-email
+Reviewed source: https://github.com/resend/react-email/tree/e1c0044ade09030902730f4bc504ad755fc68ad9/skills/react-email
 The commit is the one `docs/ai/skill-source-audit.json` records as examined in the 2026-10-22 installed-skill audit (AL-2186), which is the date above. This file was written on 2026-11-18 (AL-2715) from that audit record and the `skills-lock.json` value above; no fresh upstream comparison was made then. License notices are preserved in `UPSTREAM-LICENSE`.
 
 ## Core adaptations

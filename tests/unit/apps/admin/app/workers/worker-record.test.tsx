@@ -174,16 +174,12 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(document.body.textContent).toContain(
       "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted.",
     );
-    expect(
-      screen.getByText(
-        'Turning on "Do not publish" takes their ministry updates out of every feed but their own and a reviewer’s, and off the public site, at once, but does not hide profiles or giving pages yet; that enforcement comes in a later publishing update.',
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "The worker's login photo on gift rows still shows, and a photo or media file already attached to one of their updates stays reachable at its address, until a later publishing update.",
-      ),
-    ).toBeTruthy();
+    expect(document.body.textContent).toContain(
+      "Their public profile is withdrawn. Their story and photo need fresh approval after a lift.",
+    );
+    expect(document.body.textContent).not.toContain(
+      "login photo on gift rows still shows",
+    );
     expect(screen.queryByText(NOT_PERMITTED)).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
   });
@@ -969,6 +965,74 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(within(dialog).queryByRole("textbox")).toBeNull();
       expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
       expect(dialog.textContent).not.toContain("/invite/");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      state.mc = {
+        capabilities: ["safety.restrict_publication", "people.manage_members"],
+      };
+      let delivery: "mailed" | "not-mailed" = "mailed";
+      current = worker({ hasLogin: false });
+      postReply = (path) =>
+        path.endsWith("/invite")
+          ? {
+              status: 201,
+              body: {
+                invitation: {
+                  invitationId: "00000000-0000-4000-8000-00000000e0e2",
+                  email: "heron@example.org",
+                  expiresAt: "2026-12-05T09:00:00+00:00",
+                },
+                delivery,
+              },
+            }
+          : { status: 200, body: { worker: current } };
+      show();
+      const ask = async () => {
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Invite to sign in: Worker Kestrel",
+          }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        return dialog;
+      };
+      const send = (dialog: HTMLElement) => {
+        fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+          target: { value: "heron@example.org" },
+        });
+        fireEvent.change(within(dialog).getByLabelText("Reason"), {
+          target: { value: "Sign in to your record" },
+        });
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Create invitation" }),
+        );
+      };
+      const dialog = await ask();
+      const region = dialog.querySelector('[role="status"]');
+      expect(region, "mounted before the submit").not.toBeNull();
+      expect(region!.textContent).toBe("");
+      send(dialog);
+      await waitFor(() =>
+        expect(region!.textContent).toBe(
+          "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
+        ),
+      );
+      expect(region!.isConnected).toBe(true);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+      delivery = "not-mailed";
+      const again = await ask();
+      send(again);
+      expect(
+        await within(again).findByText("Invitation not sent"),
+      ).toBeTruthy();
+      expect(again.textContent).not.toContain("accept from the email");
+      expect(again.textContent).toContain("No email was sent.");
     } finally {
       vi.unstubAllEnvs();
     }

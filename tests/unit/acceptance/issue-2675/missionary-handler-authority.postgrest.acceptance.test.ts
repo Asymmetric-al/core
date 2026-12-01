@@ -36,6 +36,10 @@ let client: ReturnType<typeof createClient>;
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client, error: null }),
 }));
+vi.mock("../../../../packages/api/src/profile/revisions", () => ({
+  readOwnProfileRevision: async () => null,
+  submitProfileChanges: async () => null,
+}));
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
@@ -341,12 +345,12 @@ describe.skipIf(!configured)(
           (
             await json(
               await profile.PATCH(
-                request("PATCH", "/api/profile", { bio: org.tenant }),
+                request("PATCH", "/api/profile", { location: org.tenant }),
               ),
               200,
             )
           ).profile.missionary,
-        ).toMatchObject({ id: org.missionary, bio: org.tenant });
+        ).toMatchObject({ id: org.missionary, location: org.tenant });
         const activity = () =>
           POST_ACTIVITY(
             request(

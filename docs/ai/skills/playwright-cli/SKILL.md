@@ -76,10 +76,14 @@ playwright-cli screenshot --filename=test-results/playwright-cli/result.png
 playwright-cli close
 ```
 
-For multiple roles or apps, use named sessions (`-s=<name>`) rather than
-sharing cookies or page state. Prefer demo/test accounts and Core's existing
-auth helpers. Do not use `eval` or storage mutation to bypass the behavior being
-verified; reserve them for narrow inspection or explicitly tested setup.
+For multiple roles or apps, use named sessions (`-s=<name>`) or isolated tab
+contexts (`tab-new <url> --isolated-context=<name>`) rather than sharing
+cookies or page state. Prefer demo/test accounts and Core's existing auth
+helpers. When tracing, open a browser first (`open`) before `tracing-start`
+and navigate with `goto`. When piping output with `--raw`, remember it keeps
+the result value, errors, and page snapshot while stripping status and
+generated code. Do not use `eval` or storage mutation to bypass the behavior
+being verified; reserve them for narrow inspection or explicitly tested setup.
 
 ## Checklist
 

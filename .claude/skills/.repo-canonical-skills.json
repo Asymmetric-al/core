@@ -24,6 +24,7 @@
     "better-ui",
     "better-writing",
     "blast-radius",
+    "break-ui",
     "bro",
     "cache-components",
     "check-compiler-errors",
@@ -63,6 +64,7 @@
     "idempotency-handling",
     "impeccable",
     "implement",
+    "implement-spec",
     "improve",
     "improve-animations",
     "improve-codebase-architecture",
@@ -81,6 +83,7 @@
     "inngest-v3-v4-migration",
     "interface-review",
     "interrogate",
+    "learn-taste",
     "loop-on-ci",
     "maintain-verification-skill",
     "make-bot-ui",
@@ -112,6 +115,7 @@
     "pick-ui-library",
     "playwright-best-practices",
     "playwright-cli",
+    "pr",
     "pr-review-canvas",
     "prd-to-plan",
     "principle-attack-the-premise",
@@ -149,6 +153,7 @@
     "research",
     "resend-cli",
     "resolving-merge-conflicts",
+    "retro",
     "reui",
     "review-and-ship",
     "review-animations",
@@ -172,6 +177,10 @@
     "triage",
     "typescript-best-practices",
     "ui-sdk",
+    "ui-sdk-expert-review",
+    "ui-sdk-unslop",
+    "ui-sdk-write-code",
+    "ui-sdk-write-docs",
     "unslop",
     "vercel-react-best-practices",
     "vercel-react-view-transitions",
@@ -281,6 +290,7 @@
       "motion-and-zoom.md",
       "references/LICENSE.md",
       "references/upstream.md",
+      "reporting.md",
       "screen-readers.md",
       "semantics-and-aria.md"
     ],
@@ -294,6 +304,7 @@
       "palette-structure.md",
       "references/LICENSE.md",
       "references/upstream.md",
+      "reporting.md",
       "token-naming.md"
     ],
     "better-interface": [
@@ -309,6 +320,7 @@
       "grouping-and-alignment.md",
       "references/LICENSE.md",
       "references/upstream.md",
+      "reporting.md",
       "spacing-and-adaptivity.md"
     ],
     "better-typography": [
@@ -319,6 +331,7 @@
       "details-and-accessibility.md",
       "references/LICENSE.md",
       "references/upstream.md",
+      "reporting.md",
       "spacing-and-sizing.md",
       "variable-fonts-and-opentype.md",
       "wrapping-and-punctuation.md"
@@ -326,13 +339,10 @@
     "better-ui": [
       "SKILL.md",
       "agents/openai.yaml",
-      "animations.md",
-      "enter-exit.md",
-      "icon-transitions.md",
       "icons.md",
-      "performance.md",
       "references/LICENSE.md",
       "references/upstream.md",
+      "reporting.md",
       "surfaces.md"
     ],
     "better-writing": [
@@ -340,12 +350,20 @@
       "agents/openai.yaml",
       "patterns.md",
       "references/LICENSE.md",
-      "references/upstream.md"
+      "references/upstream.md",
+      "reporting.md"
     ],
     "blast-radius": [
       "LICENSE",
       "SKILL.md",
       "agents/openai.yaml",
+      "references/upstream.md"
+    ],
+    "break-ui": [
+      "CATALOG.md",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/LICENSE.md",
       "references/upstream.md"
     ],
     "bro": [
@@ -630,6 +648,7 @@
       "agents/impeccable_documenter.toml",
       "agents/impeccable_finish_reviewer.toml",
       "agents/impeccable_manual_edit_applier.toml",
+      "agents/impeccable_motion_reviewer.toml",
       "agents/openai.yaml",
       "reference/adapt.md",
       "reference/adapt.native.md",
@@ -643,16 +662,19 @@
       "reference/component-review.md",
       "reference/craft-floor.md",
       "reference/craft.md",
+      "reference/critique-rubric.md",
       "reference/critique.md",
       "reference/degraded/asset-producer.md",
       "reference/degraded/documenter.md",
       "reference/degraded/finish-reviewer.md",
       "reference/degraded/manual-edit-applier.md",
+      "reference/degraded/motion-reviewer.md",
       "reference/delight.md",
       "reference/distill.md",
       "reference/doctor.md",
       "reference/document.md",
       "reference/extract.md",
+      "reference/foundations.md",
       "reference/generate.md",
       "reference/harden.md",
       "reference/hooks.md",
@@ -664,6 +686,8 @@
       "reference/mode-operate.md",
       "reference/mode-persuade.md",
       "reference/mode-read.md",
+      "reference/new-work-comp.md",
+      "reference/new-work-world.md",
       "reference/new-work.md",
       "reference/onboard.md",
       "reference/operate.md",
@@ -683,6 +707,7 @@
       "scripts/command-metadata.json",
       "scripts/data/font-index-failures.json",
       "scripts/data/font-index.json",
+      "scripts/engine-checksums.txt",
       "scripts/impeccable",
       "scripts/impeccable.cmd",
       "scripts/live-browser-dom.js",
@@ -692,6 +717,12 @@
       "scripts/modern-screenshot.umd.js"
     ],
     "implement": [
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/LICENSE.md",
+      "references/upstream.md"
+    ],
+    "implement-spec": [
       "SKILL.md",
       "agents/openai.yaml",
       "references/LICENSE.md",
@@ -786,6 +817,12 @@
       "references/lead-judgment.md",
       "references/reviewer-prompt.md",
       "references/rubric.md",
+      "references/upstream.md"
+    ],
+    "learn-taste": [
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/LICENSE.md",
       "references/upstream.md"
     ],
     "loop-on-ci": [
@@ -1083,6 +1120,13 @@
       "SKILL.md",
       "references/upstream.md"
     ],
+    "pr": [
+      "CREDITS.md",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/LICENSE.md",
+      "references/upstream.md"
+    ],
     "pr-review-canvas": [
       "SKILL.md",
       "agents/openai.yaml",
@@ -1316,6 +1360,12 @@
       "references/UPSTREAM-LICENSE",
       "references/upstream.md"
     ],
+    "retro": [
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/LICENSE.md",
+      "references/upstream.md"
+    ],
     "reui": [
       "SKILL.md",
       "agents/openai.yaml",
@@ -1544,6 +1594,30 @@
       "references/testing.md",
       "references/upstream.md",
       "references/web-components.md"
+    ],
+    "ui-sdk-expert-review": [
+      "LICENSE",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/upstream.md"
+    ],
+    "ui-sdk-unslop": [
+      "LICENSE",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/upstream.md"
+    ],
+    "ui-sdk-write-code": [
+      "LICENSE",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/upstream.md"
+    ],
+    "ui-sdk-write-docs": [
+      "LICENSE",
+      "SKILL.md",
+      "agents/openai.yaml",
+      "references/upstream.md"
     ],
     "unslop": [
       "LICENSE",

@@ -201,7 +201,9 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)",
       "tenant_guard.start_own_media_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
       "tenant_guard.submit_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)",
+      "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)",
       "tenant_guard.withdraw_own_ministry_update(p_tenant_id uuid, p_post_id uuid)",
+      "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)",
     ]);
   });
 });

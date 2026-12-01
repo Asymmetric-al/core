@@ -733,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
         const got = await authorsAs(member, id.postOrg);
         expect(got).toEqual({
           [id.UM]: ["Cedar", null],
-          [id.UM2]: ["Party Vale", avatar(id.UM2)],
+          [id.UM2]: ["Party Vale", null],
           [id.UX]: [null, null],
           [id.UDA]: ["Donor Dee", avatar(id.UDA)],
           [k.UY!]: [null, null],
@@ -1004,7 +1004,7 @@ describe.skipIf(!ADMIN_URL)(
           UA: ["Linden", avatar(k.UA!)],
           UHW: ["Holly", null],
           UHN: [null, null],
-          USW: ["Party Sage", avatar(k.USW!)],
+          USW: ["Party Sage", null],
           USN: ["Sorrel Shown", avatar(k.USN!)],
           URI: [null, null],
           UWS: ["Whit Shown", avatar(k.UWS!)],

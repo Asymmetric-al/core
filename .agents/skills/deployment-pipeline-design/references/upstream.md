@@ -2,17 +2,17 @@
 source_url: https://github.com/wshobson/agents
 source_type: github
 upstream_path: plugins/cicd-automation/skills/deployment-pipeline-design
-reviewed_commit: 0874a27b17a22e2b7c2e2bcd725768e0803cad06
-skills_lock_hash: 9a56bd9401c1dc8ef5a15758d7234f211193097ddb3895d46d1ddcd730687b18
+reviewed_commit: c96b5f6552dba32e4492307493ee613581430715
+skills_lock_hash: 4b7898c826fc2247380b00a8c893c1af73ee465eb03afc7a84c9498577b34183
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-01
 status: reviewed
 ownership: ecosystem
 ---
 
 # Upstream source
 
-This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/0874a27b17a22e2b7c2e2bcd725768e0803cad06/plugins/cicd-automation/skills/deployment-pipeline-design) at the immutable reviewed commit above. The installed Core slug is `deployment-pipeline-design`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
+This complete skill tree is vendored from [wshobson/agents](https://github.com/wshobson/agents/tree/c96b5f6552dba32e4492307493ee613581430715/plugins/cicd-automation/skills/deployment-pipeline-design) at the immutable reviewed commit above. The installed Core slug is `deployment-pipeline-design`; the license notice is retained at `references/LICENSE.md`. Core changes are adaptations, not upstream changes.
 
 ## Core adaptations
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +8,9 @@ import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
+  submit: vi.fn(),
+  readRevision: vi.fn(),
+  sessionRpc: vi.fn(),
   profileSelects: [] as string[],
   missionarySelects: [] as string[],
   missionaryPatches: [] as Record<string, unknown>[],
@@ -14,6 +18,19 @@ const state = vi.hoisted(() => ({
   missionaryRow: null as Record<string, unknown> | null,
 }));
 
+vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
+  readOwnProfileRevision: state.readRevision,
+  submitProfileChanges: state.submit,
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: async () => ({ rpc: state.sessionRpc }),
+  }),
+);
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => state.auth,
@@ -118,6 +135,15 @@ function setActor(role: "missionary" | "donor") {
 
 describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
+    state.readRevision.mockResolvedValue(null);
+    state.submit.mockResolvedValue({
+      id: "revision",
+      review_state: "submitted",
+      display_name: "Field worker",
+      story: "Updated bio",
+      tagline: null,
+      photo_asset_id: null,
+    });
     state.profileSelects = [];
     state.missionarySelects = [];
     state.missionaryPatches = [];
@@ -185,10 +211,12 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     };
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
+      "display_name",
       "email",
       "first_name",
       "last_name",
       "missionary",
+      "public_revision",
     ]);
     const missionary = body.profile.missionary as Record<string, unknown>;
     expect(Object.keys(missionary).sort()).toEqual([
@@ -211,14 +239,16 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       first_name: "Ada",
       last_name: "Lovelace",
       email: "worker@example.test",
-      avatar_url: "https://example.test/avatar.webp",
+      avatar_url: null,
+      display_name: null,
+      public_revision: null,
       missionary: {
         id: MISSIONARY_ID,
         phone: "+15551112222",
         location: "Chiang Mai",
         tagline: "Community education",
         bio: "Serving families in northern Thailand.",
-        cover_url: "https://example.test/cover.webp",
+        cover_url: null,
         social_links: {
           facebook: "https://facebook.com/ada",
           instagram: "https://instagram.com/ada",
@@ -270,7 +300,6 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(response.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
-        bio: "Updated bio",
         mission_field: "Central Asia",
         social_links: {
           website: "https://updated.example.test",
@@ -292,10 +321,12 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     };
     expect(Object.keys(body.profile).sort()).toEqual([
       "avatar_url",
+      "display_name",
       "email",
       "first_name",
       "last_name",
       "missionary",
+      "public_revision",
     ]);
     const missionary = body.profile.missionary as Record<string, unknown>;
     expect(Object.keys(missionary).sort()).toEqual([
@@ -320,5 +351,144 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(missionary).not.toHaveProperty("last_check_in");
     expect(missionary).not.toHaveProperty("manual_attention");
     expect(missionary).not.toHaveProperty("health_signals");
+  });
+
+  it("GET withholds a withdrawn revision photo address so the profile editor does not request an unreadable asset", async () => {
+    state.readRevision.mockResolvedValue({
+      id: "50000000-0000-4000-8000-000000000001",
+      review_state: "withdrawn",
+      display_name: "Field worker",
+      story: "Withdrawn bio",
+      tagline: "Serving locally",
+      photo_asset_id: "60000000-0000-4000-8000-000000000001",
+    });
+    const { GET } =
+      await import("../../../../../packages/api/src/profile/index");
+    const response = await GET(new NextRequest("http://localhost/api/profile"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      profile: { avatar_url: string | null; public_revision: unknown };
+    };
+    expect(body.profile.avatar_url).toBeNull();
+    expect(body.profile.public_revision).toEqual({
+      id: "50000000-0000-4000-8000-000000000001",
+      state: "withdrawn",
+    });
+  });
+});
+
+describe("POST /api/profile/withdraw (WP7 2b)", () => {
+  const REVISION_ID = "50000000-0000-4000-8000-000000000001";
+
+  beforeEach(() => {
+    setActor("missionary");
+    state.sessionRpc.mockReset();
+    state.sessionRpc.mockResolvedValue({ data: null, error: null });
+  });
+
+  const withdrawRequest = (body: unknown) =>
+    new NextRequest("http://localhost/api/profile/withdraw", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer test-token",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify(body),
+    });
+
+  it("withdraws the missionary's own revision on their session token and mounts the thin missionary route", async () => {
+    const routeSource = readFileSync(
+      "apps/missionary/app/api/profile/withdraw/route.ts",
+      "utf8",
+    );
+    expect(routeSource).toContain("@asym/api/profile/withdraw");
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    const response = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ success: true });
+    expect(state.sessionRpc).toHaveBeenCalledWith(
+      "withdraw_own_profile_revision",
+      { p_tenant_id: TENANT_ID, p_revision_id: REVISION_ID },
+    );
+  });
+
+  it("refuses non-missionary callers with 403 and invalid revision ids with 400", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    setActor("donor");
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(403);
+    expect(state.sessionRpc).not.toHaveBeenCalled();
+
+    setActor("missionary");
+    expect(
+      (await POST(withdrawRequest({ revisionId: "not-a-uuid" }))).status,
+    ).toBe(400);
+    expect(state.sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it("maps unplaced, unauthorized and stale withdrawal database errors to 409, 404 and 409", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "42501",
+        hint: "worker_record_not_set_up",
+        message: "Not set up",
+      },
+    });
+    const notSetUp = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+    expect(notSetUp.status).toBe(409);
+    expect(await notSetUp.json()).toMatchObject({
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
+
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "Revision unavailable" },
+    });
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(404);
+
+    state.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "22023", message: "Revision no longer current" },
+    });
+    expect(
+      (await POST(withdrawRequest({ revisionId: REVISION_ID }))).status,
+    ).toBe(409);
+  });
+
+  it("R10: answers 503 UNCONFIRMED when withdrawal outcome is unknown and 500 only when rollback is proved", async () => {
+    const { POST } =
+      await import("../../../../../packages/api/src/profile/withdraw");
+    for (const code of ["", "08006", "57P01", "PGRST001", "XX000"]) {
+      state.sessionRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, message: "connection lost" },
+      });
+      const lost = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+      expect(lost.status, code || "empty").toBe(503);
+      expect(await lost.json(), code || "empty").toMatchObject({
+        code: "UNCONFIRMED",
+      });
+    }
+    for (const code of ["57014", "40001", "40P01", "55P03"]) {
+      state.sessionRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, message: "rolled back" },
+      });
+      const failed = await POST(withdrawRequest({ revisionId: REVISION_ID }));
+      expect(failed.status, code).toBe(500);
+      expect(await failed.json(), code).toMatchObject({
+        error: expect.stringMatching(/Nothing was changed/i),
+      });
+    }
   });
 });

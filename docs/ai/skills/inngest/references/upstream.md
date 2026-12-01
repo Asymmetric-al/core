@@ -14,11 +14,11 @@ vendored into `docs/ai/skills/inngest-*`.
 | `inngest-flow-control`      | `inngest/inngest-skills`       | `skills/inngest-flow-control/SKILL.md`                     | `082798a627bbe9c3ed3a6638a9f56116a035f122` | Apache-2.0 |
 | `inngest-middleware`        | `inngest/inngest-skills`       | `skills/inngest-middleware/SKILL.md`                       | `082798a627bbe9c3ed3a6638a9f56116a035f122` | Apache-2.0 |
 | `inngest-realtime`          | `inngest/inngest-skills`       | `skills/inngest-realtime/SKILL.md`                         | `082798a627bbe9c3ed3a6638a9f56116a035f122` | Apache-2.0 |
-| `inngest-brownfield-audit`  | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-brownfield-audit/SKILL.md` | `351e14c55a01f3924ab47f9feb69bae615b8bb52` | MIT        |
-| `inngest-agents`            | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-agents/SKILL.md`           | `351e14c55a01f3924ab47f9feb69bae615b8bb52` | MIT        |
-| `inngest-v3-v4-migration`   | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-v3-v4-migration/SKILL.md`  | `351e14c55a01f3924ab47f9feb69bae615b8bb52` | MIT        |
-| `inngest-api`               | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-api/SKILL.md`              | `351e14c55a01f3924ab47f9feb69bae615b8bb52` | MIT        |
-| `inngest-api-cli`           | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-api-cli/SKILL.md`          | `351e14c55a01f3924ab47f9feb69bae615b8bb52` | MIT        |
+| `inngest-brownfield-audit`  | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-brownfield-audit/SKILL.md` | `c6fb94699c9ead893170cc510721fdcf3471460a` | MIT        |
+| `inngest-agents`            | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-agents/SKILL.md`           | `c6fb94699c9ead893170cc510721fdcf3471460a` | MIT        |
+| `inngest-v3-v4-migration`   | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-v3-v4-migration/SKILL.md`  | `c6fb94699c9ead893170cc510721fdcf3471460a` | MIT        |
+| `inngest-api`               | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-api/SKILL.md`              | `c6fb94699c9ead893170cc510721fdcf3471460a` | MIT        |
+| `inngest-api-cli`           | `inngest/inngest-codex-plugin` | `plugins/inngest/skills/inngest-api-cli/SKILL.md`          | `c6fb94699c9ead893170cc510721fdcf3471460a` | MIT        |
 
 The `inngest` skill in this repository is a repo-local router that replaces an
 older mirror-only unofficial skill. It is not copied from upstream.
@@ -67,7 +67,7 @@ git clone https://github.com/inngest/inngest-skills.git /tmp/inngest-skills
 git -C /tmp/inngest-skills checkout 082798a627bbe9c3ed3a6638a9f56116a035f122
 
 git clone https://github.com/inngest/inngest-codex-plugin.git /tmp/inngest-codex-plugin
-git -C /tmp/inngest-codex-plugin checkout 351e14c55a01f3924ab47f9feb69bae615b8bb52
+git -C /tmp/inngest-codex-plugin checkout c6fb94699c9ead893170cc510721fdcf3471460a
 ```
 
 Copy the files listed in the source table into their matching

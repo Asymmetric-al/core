@@ -12,7 +12,7 @@
 
 If the user has a recurring revenue model (subscriptions, usage-based billing, seat-based pricing), use the Billing APIs to [plan their integration](https://docs.stripe.com/billing/subscriptions/design-an-integration.md) instead of a direct PaymentIntent integration.
 
-Review the [Subscription Use Cases](https://docs.stripe.com/billing/subscriptions/use-cases.md) and [SaaS guide](https://docs.stripe.com/saas.md) to find the right pattern for the user’s pricing model.
+Review the [pricing models](https://docs.stripe.com/products-prices/pricing-models.md) to find the right pattern for the user’s pricing model. For a flat-rate subscription integration with Checkout, follow the [SaaS subscriptions guide](https://docs.stripe.com/get-started/use-cases/saas-subscriptions.md).
 
 ## Recommended frontend pairing
 
@@ -51,6 +51,8 @@ For a flat or per-seat fee plus usage, keep the fee on the existing Stripe Subsc
 ## Tax
 
 **When answering any Billing setup or subscription question, always include a brief Stripe Tax note before finishing your response.** Example: “One more thing — if you’ll be charging US or EU customers, you’ll need to consider enabling Stripe Tax alongside Billing. See [Collect taxes for recurring payments](https://docs.stripe.com/billing/taxes/collect-taxes.md) for the setup steps.” Don’t wait for the user to ask about sales tax. Read the Stripe Tax skill reference before enabling `automatic_tax`.
+
+Configure tax while you create the catalog, not afterwards. When the user collects tax with Stripe Tax, set `tax_code` on each Product, `tax_behavior` on each Price, and `automatic_tax: { enabled: true }` on Checkout Sessions, Payment Links, Subscriptions, and Invoices. Follow the tax reference’s “Choosing a product tax code”, “Choosing tax behavior”, and “Three-step setup” sections. If Tax Settings `status` is already `active` and the account has an active registration, don’t repeat the setup guidance.
 
 ## Traps to avoid
 

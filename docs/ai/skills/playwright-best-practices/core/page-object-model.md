@@ -28,14 +28,14 @@ import { Page, Locator, expect } from "@playwright/test";
 export class LoginPage {
   readonly page: Page;
   readonly emailInput: Locator;
-  readonly passwordInput: Locator; // pragma: allowlist secret
+  readonly passwordInput: Locator;
   readonly submitButton: Locator;
   readonly errorMessage: Locator;
 
   constructor(page: Page) {
     this.page = page;
     this.emailInput = page.getByLabel("Email");
-    this.passwordInput = page.getByLabel("Password"); // pragma: allowlist secret
+    this.passwordInput = page.getByLabel("Password");
     this.submitButton = page.getByRole("button", { name: "Sign in" });
     this.errorMessage = page.getByRole("alert");
   }
@@ -44,12 +44,9 @@ export class LoginPage {
     await this.page.goto("/login");
   }
 
-  async login(email: string, password: string) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
+  async login(email: string, password: string) {
     await this.emailInput.fill(email);
-    await this.passwordInput.fill(password); // pragma: allowlist secret
+    await this.passwordInput.fill(password);
     await this.submitButton.click();
   }
 
@@ -70,7 +67,7 @@ test.describe("Login", () => {
   test("successful login redirects to dashboard", async ({ page }) => {
     const loginPage = new LoginPage(page);
     await loginPage.goto();
-    await loginPage.login("user@example.com", "password123"); // pragma: allowlist secret
+    await loginPage.login("user@example.com", "password123");
     await expect(page).toHaveURL("/dashboard");
   });
 
@@ -198,12 +195,9 @@ export abstract class BasePage {
 ```typescript
 // Return new page object on navigation
 export class LoginPage extends BasePage {
-  async login(email: string, password: string): Promise<DashboardPage> { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
+  async login(email: string, password: string): Promise<DashboardPage> {
     await this.emailInput.fill(email);
-    await this.passwordInput.fill(password); // pragma: allowlist secret
+    await this.passwordInput.fill(password);
     await this.submitButton.click();
     return new DashboardPage(this.page);
   }
@@ -226,21 +220,18 @@ import { Page } from "@playwright/test";
 
 export function createLoginPage(page: Page) {
   const emailInput = page.getByLabel("Email");
-  const passwordInput = page.getByLabel("Password"); // pragma: allowlist secret
+  const passwordInput = page.getByLabel("Password");
   const submitButton = page.getByRole("button", { name: "Sign in" });
 
   return {
     goto: () => page.goto("/login"),
-    login: async (email: string, password: string) => { // pragma: allowlist secret
-      // pragma: allowlist secret
-      // pragma: allowlist secret
-      // pragma: allowlist secret
+    login: async (email: string, password: string) => {
       await emailInput.fill(email);
-      await passwordInput.fill(password); // pragma: allowlist secret
+      await passwordInput.fill(password);
       await submitButton.click();
     },
     emailInput,
-    passwordInput, // pragma: allowlist secret
+    passwordInput,
     submitButton,
   };
 }
@@ -248,7 +239,7 @@ export function createLoginPage(page: Page) {
 // Usage
 const loginPage = createLoginPage(page);
 await loginPage.goto();
-await loginPage.login("user@example.com", "password"); // pragma: allowlist secret
+await loginPage.login("user@example.com", "password");
 ```
 
 ## Best Practices
@@ -313,7 +304,7 @@ export const test = base.extend<Pages>({
 // Usage in tests
 test("can login", async ({ loginPage }) => {
   await loginPage.goto();
-  await loginPage.login("user@example.com", "password"); // pragma: allowlist secret
+  await loginPage.login("user@example.com", "password");
 });
 ```
 

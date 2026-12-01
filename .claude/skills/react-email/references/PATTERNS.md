@@ -58,7 +58,7 @@ export default function PasswordReset({ resetUrl, email, expiryHours = 1 }: Pass
             </Button>
             <Hr className="border-solid border-gray-200 my-6" />
             <Text className="text-sm text-gray-500 leading-5 my-2">
-              If you didn't request this, please ignore this email. Your password will remain unchanged. // pragma: allowlist secret
+              If you didn't request this, please ignore this email. Your password will remain unchanged.
             </Text>
             <Text className="text-sm text-gray-500 leading-5 my-2">
               For security, this link will only work once.
@@ -70,7 +70,7 @@ export default function PasswordReset({ resetUrl, email, expiryHours = 1 }: Pass
   );
 }
 
-PasswordReset.PreviewProps = { // pragma: allowlist secret
+PasswordReset.PreviewProps = {
   resetUrl: 'https://example.com/reset/abc123',
   email: 'user@example.com',
   expiryHours: 1

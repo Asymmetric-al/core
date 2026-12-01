@@ -238,7 +238,7 @@ test("form submission shows server-side validation errors", async ({
   await page.goto("/signup");
 
   await page.getByLabel("Email").fill("existing@test.com");
-  await page.getByLabel("Password", { exact: true }).fill("Secure1@pass"); // pragma: allowlist secret
+  await page.getByLabel("Password", { exact: true }).fill("Secure1@pass");
   await page.getByRole("button", { name: "Sign up" }).click();
 
   await expect(
@@ -269,7 +269,7 @@ test("form redirects after successful submission", async ({ page }) => {
   await page.goto("/auth/login");
 
   await page.getByLabel("Email").fill("admin@test.com");
-  await page.getByLabel("Password").fill("admin123"); // pragma: allowlist secret
+  await page.getByLabel("Password").fill("admin123");
   await page.getByRole("button", { name: "Log in" }).click();
 
   await page.waitForURL("/home");
@@ -279,7 +279,7 @@ test("form redirects after successful submission", async ({ page }) => {
 
 ### Filling Basic Form Fields
 
-**Use when**: Testing any form with standard HTML inputs — text, email, password, number, textarea, select, checkbox, radio. <!-- pragma: allowlist secret -->
+**Use when**: Testing any form with standard HTML inputs — text, email, password, number, textarea, select, checkbox, radio.
 
 ```typescript
 test("fill and submit a signup form", async ({ page }) => {
@@ -288,8 +288,8 @@ test("fill and submit a signup form", async ({ page }) => {
   await page.getByLabel("First name").fill("Bob");
   await page.getByLabel("Last name").fill("Wilson");
   await page.getByLabel("Email").fill("bob@test.com");
-  await page.getByLabel("Password", { exact: true }).fill("P@ssw0rd!"); // pragma: allowlist secret
-  await page.getByLabel("Confirm password").fill("P@ssw0rd!"); // pragma: allowlist secret
+  await page.getByLabel("Password", { exact: true }).fill("P@ssw0rd!");
+  await page.getByLabel("Confirm password").fill("P@ssw0rd!");
 
   await page.getByLabel("About you").fill("Developer with 5 years experience.");
   await page.getByLabel("Years of experience").fill("5");
@@ -381,7 +381,7 @@ test("native HTML5 validation with required attribute", async ({ page }) => {
 
 ### Format Validation and Custom Rules
 
-**Use when**: Testing email format, phone number format, password strength, and business-specific validation rules. <!-- pragma: allowlist secret -->
+**Use when**: Testing email format, phone number format, password strength, and business-specific validation rules.
 
 ```typescript
 test("validates email format", async ({ page }) => {
@@ -407,24 +407,21 @@ test("validates email format", async ({ page }) => {
   await expect(page.getByText("Enter a valid email address")).not.toBeVisible();
 });
 
-test("validates password strength rules", async ({ page }) => { // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
-  // pragma: allowlist secret
+test("validates password strength rules", async ({ page }) => {
   await page.goto("/signup");
 
-  const passwordField = page.getByLabel("Password", { exact: true }); // pragma: allowlist secret
+  const passwordField = page.getByLabel("Password", { exact: true });
 
-  await passwordField.fill("Xy1!"); // pragma: allowlist secret
-  await passwordField.blur(); // pragma: allowlist secret
+  await passwordField.fill("Xy1!");
+  await passwordField.blur();
   await expect(page.getByText("Minimum 8 characters")).toBeVisible();
 
-  await passwordField.fill("lowercase1!"); // pragma: allowlist secret
-  await passwordField.blur(); // pragma: allowlist secret
+  await passwordField.fill("lowercase1!");
+  await passwordField.blur();
   await expect(page.getByText("Include an uppercase letter")).toBeVisible();
 
-  await passwordField.fill("SecureP@ss1"); // pragma: allowlist secret
-  await passwordField.blur(); // pragma: allowlist secret
+  await passwordField.fill("SecureP@ss1");
+  await passwordField.blur();
   await expect(page.getByText(/Minimum|Include/)).not.toBeVisible();
 });
 
@@ -514,22 +511,18 @@ test("confirmation dialog before resetting a dirty form", async ({ page }) => {
 
 ### `fill()` does nothing or clears but doesn't type
 
-**Cause**: The input field uses a contenteditable div (rich text editors), not a real `<input>` or `<textarea>`.
+**Cause**: The editor listens for individual key events. `fill()` works on `<input>`, `<textarea>`, and `[contenteditable]` elements, but it sets the whole value at once and sends no `keydown`/`keypress` events. Type the text with `pressSequentially()` instead.
 
 ```typescript
-const isContentEditable = await page
-  .getByTestId("editor")
-  .evaluate((el) => el.getAttribute("contenteditable"));
-
-if (isContentEditable) {
-  await page.getByTestId("editor").click();
-  await page.getByTestId("editor").pressSequentially("Hello world");
-}
+const editor = page.getByTestId("editor");
+await editor.click();
+await editor.pressSequentially("Hello world");
+await expect(editor).toHaveText("Hello world");
 ```
 
 ### Date picker does not accept `fill()` value
 
-**Cause**: Third-party date pickers often render custom UI over a hidden input. `fill()` sets the hidden input but the UI does not update.
+**Cause**: Third-party date pickers may render custom UI over a hidden or read-only input. `fill()` waits for a visible, enabled, editable element; it does not normally fill a hidden input. Interact with the picker UI, or fill a visible editable input if the library supports it.
 
 ```typescript
 await page.getByLabel("Date").click();
@@ -560,5 +553,5 @@ await page.getByLabel("Email").blur();
 await expect(page.getByText("Enter a valid email")).toBeVisible();
 
 // Or move focus to the next field
-await page.getByLabel("Password").focus(); // pragma: allowlist secret
+await page.getByLabel("Password").focus();
 ```

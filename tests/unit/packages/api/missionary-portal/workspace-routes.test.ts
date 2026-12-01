@@ -26,6 +26,11 @@ const WORKER = "00000000-0000-4000-8000-0000000000c4";
 const OTHER = "00000000-0000-4000-8000-0000000000c5";
 const ID = "00000000-0000-4000-8000-0000000000c6";
 
+vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
+  readOwnProfileRevision: async () => null,
+  submitProfileChanges: async () => null,
+}));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fake, error: null }),
 }));
@@ -321,7 +326,7 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ["own record", () => profile.GET(request("GET"))],
   [
     "own record write",
-    () => profile.PATCH(request("PATCH", "/x", { bio: "Changed" })),
+    () => profile.PATCH(request("PATCH", "/x", { missionField: "Training" })),
   ],
 ];
 
@@ -574,7 +579,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("a profile save asks for the caller's worker once and writes it once, the write's answer being the record it shows (C7; red: the record read three times)", async () => {
     const response = await profile.PATCH(
-      request("PATCH", "/x", { bio: "Changed" }),
+      request("PATCH", "/x", { missionField: "Training" }),
     );
     expect(response.status).toBe(200);
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
@@ -612,7 +617,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   it("the own record write, whose worker row a re-link changed while it ran, answers 409 WORKER_RECORD_CHANGED; the other writers lock the login's key first, so they meet the unplaced answer instead (never-3; C6)", async () => {
     fake.changed = true;
     const response = await profile.PATCH(
-      request("PATCH", "/x", { bio: "Changed" }),
+      request("PATCH", "/x", { missionField: "Training" }),
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({

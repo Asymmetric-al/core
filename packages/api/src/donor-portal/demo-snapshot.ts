@@ -72,11 +72,7 @@ const donations: DonorPortalDonationRow[] = [
     missionary: {
       id: "20000000-0000-0000-0000-000000000001",
       worker_public_name: "Field Team 1",
-      profile: {
-        id: DEMO_PROFILE_ID,
-        avatar_url:
-          "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde",
-      },
+      worker_public_profile: null,
     },
   },
   {
@@ -142,11 +138,7 @@ const pledges: DonorPortalPledgeRow[] = [
     missionary: {
       id: "20000000-0000-0000-0000-000000000001",
       worker_public_name: "Field Team 1",
-      profile: {
-        id: DEMO_PROFILE_ID,
-        avatar_url:
-          "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde",
-      },
+      worker_public_profile: null,
     },
   },
 ];

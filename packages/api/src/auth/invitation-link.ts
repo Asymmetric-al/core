@@ -15,7 +15,7 @@ import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
   nameHomeGeneration,
-  issueProtectedLink,
+  issueInvitationLink,
   releaseLinkIssuanceLease,
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
@@ -143,12 +143,12 @@ export async function mailInvitationLink(
       );
       if (login === "unavailable") return "unavailable";
       const { selector, verifier } = newLinkSecrets();
-      const issued = await issueProtectedLink({
+      const issued = await issueInvitationLink({
         nameGeneration: generation,
         surface,
-        kind: "invitation",
         recipientUserId: login?.userId ?? null,
         recipientEmail: delivery.email,
+        invitationSelector: delivery.invitation.selector,
         selector,
         verifierDigest: verifierDigest(selector, verifier),
         sealedCredential: sealWithVerifier(

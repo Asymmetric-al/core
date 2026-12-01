@@ -5,9 +5,9 @@ source_path: skills/apple-design/
 source_commit: 2d228630ba1446365f614a108cb8252f1feda202
 upstream_skill_commit: 2d228630ba1446365f614a108cb8252f1feda202
 license: MIT
-last_reviewed: 2026-10-22
-reviewed_commit: 2d228630ba1446365f614a108cb8252f1feda202
-skills_lock_hash: 77bb63b7043bb93aca2ff4ab040c249484eef35682bb6ff7163433c31d30adc7
+last_reviewed: 2026-12-01
+reviewed_commit: cdc447ac47ade70daa931b5134a56f9ba0b26e95
+skills_lock_hash: 7fbacf928637e136da6d475358d0639667a3637ba772f03f8e815bb4c0b86946
 ---
 
 # Upstream: apple-design
@@ -53,5 +53,5 @@ Canonical copy in this repo: `docs/ai/skills/apple-design/`, mirrored to
 
 - Source: `emilkowalski/skills` at `2d228630ba1446365f614a108cb8252f1feda202`.
 - Complete upstream skill tree: `skills/apple-design/`; MIT notice: [LICENSE.md](LICENSE.md).
-- Raw upstream `SKILL.md` SHA-256: `77bb63b7043bb93aca2ff4ab040c249484eef35682bb6ff7163433c31d30adc7`.
+- Raw upstream `SKILL.md` SHA-256: `7fbacf928637e136da6d475358d0639667a3637ba772f03f8e815bb4c0b86946`.
 - Preserve Core discovery metadata, explicit-only invocation, existing overlays and compatibility corrections. Raw upstream scripts are vendored data; none were executed during this refresh.

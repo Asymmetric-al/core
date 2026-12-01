@@ -3,8 +3,8 @@ source_name: mattpocock/skills (research)
 source_url: https://github.com/mattpocock/skills
 source_type: github
 upstream_path: skills/engineering/research/SKILL.md
-skills_lock_hash: 88d5ba783b781d7dab941524e629cb2483d7f65ec79ef8d47a55ea9f6f3ee75b
-last_reviewed: 2026-07-09
+skills_lock_hash: 34a7c3808288b05ea422affe978ee4d301239817d822f4f50687f1957c17cf9a
+last_reviewed: 2026-12-01
 ---
 
 # Upstream: research

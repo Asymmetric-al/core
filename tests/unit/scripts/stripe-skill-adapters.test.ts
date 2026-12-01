@@ -74,7 +74,7 @@ describe("current official Stripe bundle adapters", () => {
       await readFile(path.join(source, "source-manifest.json"), "utf8"),
     );
     expect(manifest.sourceIndexSha256).toBe(
-      "05e1a41ba66b644ee5543c0fb8958e4bb3d41ab58aac12a2f8286438d975d406",
+      "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
     );
     for (const [file, hash] of Object.entries(manifest.files))
       expect(
@@ -114,7 +114,7 @@ describe("current official Stripe bundle adapters", () => {
       expect(payments).not.toContain(
         "use " + String.fromCharCode(96) + "allowed_payment_method_types",
       );
-      expect(payments).toContain("2026-09-30.endive");
+      expect(payments).toContain("2026-11-18.endive");
     }
     const before = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),

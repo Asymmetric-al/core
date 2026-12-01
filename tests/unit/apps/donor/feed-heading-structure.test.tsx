@@ -1448,3 +1448,50 @@ it("offers an organization's update in the author filter beside a worker's, and 
   await waitFor(() => expect(screen.getByText("From the field")).toBeTruthy());
   expect(screen.getAllByRole("article")).toHaveLength(1);
 });
+
+it("WP7 2b: renders a worker custody author photo and withholds legacy author avatar addresses", async () => {
+  const loadedSources: string[] = [];
+  vi.stubGlobal(
+    "Image",
+    class {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      referrerPolicy = "";
+      crossOrigin: string | null = null;
+      #src = "";
+      get src() {
+        return this.#src;
+      }
+      set src(value: string) {
+        this.#src = value;
+        loadedSources.push(value);
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
+  const custody = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+  feed.realNames = true;
+  feed.data = [
+    {
+      ...organizationPost,
+      id: "post-custody-avatar",
+      title: "Custody author",
+      missionary_id: "missionary-custody",
+      author: { id: "profile-custody", avatar_url: custody },
+      post_author_public_name: "Cedar",
+    },
+    {
+      ...organizationPost,
+      id: "post-legacy-avatar",
+      title: "Legacy author",
+      missionary_id: "missionary-legacy",
+      author: {
+        id: "profile-legacy",
+        avatar_url: "https://cdn.example/legacy.jpg",
+      },
+      post_author_public_name: "Pine",
+    },
+  ];
+  render(<DonorFeedPage />);
+  await waitFor(() => expect(loadedSources).toEqual([custody]));
+});

@@ -4,7 +4,7 @@ description: Use when working with the Resend email API — sending transactiona
 license: MIT
 metadata:
     author: resend
-    version: "3.16.0"
+    version: "3.18.3"
     homepage: https://resend.com/agent-skills
     source: https://github.com/resend/resend-skills
     openclaw:
@@ -200,9 +200,9 @@ export async function POST(req: Request) {
 
 ## SDK Version Requirements
 
-Always install the latest SDK version. Older SDKs may be missing `webhooks.verify()`, `emails.receiving.get()`, or `domains.claims.*`.
+Always install the latest SDK version. Older SDKs may be missing `webhooks.verify()`, `emails.receiving.get()`, `domains.claims.*`, `domains.forge.*`, or `inboxes.*`.
 
-> **If the project already has a Resend SDK installed**, check its version against the minimum versions in [installation.md](references/installation.md) and upgrade if it's below.
+> **If the project already has a Resend SDK installed**, check its version against the minimum versions in [installation.md](references/installation.md) and upgrade if it's below. Inboxes need higher versions. See [inboxes.md](references/inboxes.md).
 
 See [installation.md](references/installation.md) for the minimum version per language, full installation commands, language detection, and cURL fallback.
 
@@ -298,7 +298,7 @@ See [webhooks.md](references/webhooks.md) for full details, signature verificati
 | 401 | Check API key — `restricted_api_key` means sending-only key used on non-sending endpoint |
 | 403 | Verify domain ownership — common causes: `resend.dev` sandbox, `from` domain mismatch, unverified domain |
 | 409 | Idempotency conflict — use new key or fix payload |
-| 429 | Rate limited — retry with exponential backoff (default rate limit: 2 req/s) |
+| 429 | Rate limited — retry with exponential backoff (default rate limit: 10 req/s) |
 | 500 | Server error — retry with exponential backoff |
 
 ## Resources

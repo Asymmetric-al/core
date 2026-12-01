@@ -27,6 +27,8 @@ describe("profile-model helpers", () => {
     expect(
       mapApiProfileToProfileData({
         first_name: "Jane",
+        display_name: "River",
+        public_revision: { id: "revision-1", state: "submitted" },
         last_name: "Doe",
         email: "jane@example.com",
         avatar_url: "https://example.com/avatar.jpg",
@@ -47,6 +49,9 @@ describe("profile-model helpers", () => {
       }),
     ).toEqual({
       firstName: "Jane",
+      displayName: "River",
+      revisionId: "revision-1",
+      reviewState: "submitted",
       lastName: "Doe",
       email: "jane@example.com",
       phone: "+1 555 111 2222",
@@ -58,8 +63,8 @@ describe("profile-model helpers", () => {
       twitter: "https://x.com/jane",
       youtube: "https://youtube.com/jane",
       website: "https://example.com",
-      avatarUrl: "https://example.com/avatar.jpg",
-      coverUrl: "https://example.com/cover.jpg",
+      avatarUrl: "",
+      coverUrl: "",
     });
   });
 

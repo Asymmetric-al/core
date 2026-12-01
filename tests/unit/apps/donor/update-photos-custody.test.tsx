@@ -21,6 +21,15 @@ it("WP7 2a: the updates rail loads an update's custody photo from its own addres
   );
 });
 
+it("WP7 2b: the updates rail loads an author's custody photo from its own address, unoptimized", () => {
+  const { container } = render(
+    <UpdateRailThumbnail image={null} authorAvatar={ADDRESS} initials="AL" />,
+  );
+  expect(container.querySelector("img")?.src).toBe(
+    new URL(ADDRESS, document.baseURI).href,
+  );
+});
+
 it("WP7 2a: the featured update loads its custody photo from its own address, unoptimized", () => {
   const { container } = render(
     <FeaturedUpdateHero

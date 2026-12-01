@@ -17,12 +17,17 @@ describe("missionary portal model", () => {
         full_name: "Jane Missionary",
         display_name: null,
         phone: null,
-        avatar_url: null,
+        avatar_url: "https://example.com/login-avatar.jpg",
       },
       missionary: {
         id: "missionary-1",
         tenant_id: "tenant-1",
         profile_id: "profile-1",
+        worker_public_profile: {
+          story: "Reviewed story",
+          tagline: "Reviewed tagline",
+          photo_url: "/api/media/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        },
         bio: "Serving locally.",
         mission_field: "Training",
         funding_goal: 600_000,
@@ -175,6 +180,14 @@ describe("missionary portal model", () => {
       ],
     });
 
+    expect(snapshot.publicPage).toMatchObject({
+      bio: "Reviewed story",
+      tagline: "Reviewed tagline",
+      coverUrl: null,
+    });
+    expect(snapshot.profile.avatarUrl).toBe(
+      "/api/media/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    );
     expect(snapshot.profile.displayName).toBe("Jane Missionary");
     expect(snapshot.support).toMatchObject({
       goalCents: null,
