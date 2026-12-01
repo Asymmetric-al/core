@@ -7,6 +7,7 @@ import {
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "../../../../apps/admin/src/cms/publish-serializer";
+import { MEDIA_STATUSES } from "../../../../packages/api/src/storage/media-constants";
 
 import {
   ADMIN_URL,
@@ -1923,6 +1924,247 @@ describe.skipIf(!ADMIN_URL)(
           )
         )?.status,
       ).toBe("withdrawn");
+    });
+
+    it("R6: contained media asset fails closed across delivery resolvers, lists/lookups, and upload/finalize commands without 500 or resurrection", async () => {
+      const r6Ready = randomUUID();
+      const r6Contained = randomUUID();
+      const r6MinistryContained = randomUUID();
+      for (const [assetId, tag] of [
+        [r6Ready, "r6-ready"],
+        [r6Contained, "r6-contained"],
+        [r6MinistryContained, "r6-ministry-contained"],
+      ] as const) {
+        const hash = sha256(tag);
+        await db.query(
+          `insert into public.media_assets (
+             id, tenant_id, status, declared_byte_size, declared_mime_type,
+             mime_type, content_hash, master_key, variants, byte_size, width, height, created_by
+           ) values (
+             $1, $2, 'ready', 2048, 'image/jpeg',
+             'image/jpeg', $3, $4,
+             jsonb_build_object(
+               'w320', jsonb_build_object('key', $5::text, 'width', 320, 'height', 240, 'byte_size', 512, 'mime_type', 'image/jpeg'),
+               'w960', jsonb_build_object('key', $6::text, 'width', 960, 'height', 720, 'byte_size', 1024, 'mime_type', 'image/jpeg'),
+               'w1600', jsonb_build_object('key', $7::text, 'width', 1600, 'height', 1200, 'byte_size', 2048, 'mime_type', 'image/jpeg')
+             ),
+             2048, 1600, 1200, $8
+           )`,
+          [
+            assetId,
+            id.TA,
+            hash,
+            `t/${id.TA}/master/${hash}`,
+            `t/${id.TA}/variants/${hash}/w320.jpg`,
+            `t/${id.TA}/variants/${hash}/w960.jpg`,
+            `t/${id.TA}/variants/${hash}/w1600.jpg`,
+            assetId === r6MinistryContained ? id.UM : id.UST,
+          ],
+        );
+      }
+      await db.query(
+        `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
+         values ($1, $2, $3, $4)`,
+        [id.TA, r6MinistryContained, id.mM, id.UM],
+      );
+
+      for (const target of [r6Contained, r6MinistryContained]) {
+        const res = await runAs(
+          dev,
+          `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(target)}::uuid, 'R6 containment proof') as res`,
+        );
+        expect(res.ok, res.message).toBe(true);
+      }
+
+      const containedRow = await scalar<string>(
+        "select status from public.media_assets where tenant_id = $1 and id = $2",
+        [id.TA, r6Contained],
+      );
+      expect(containedRow?.status).toBe("contained");
+      expect(
+        (MEDIA_STATUSES as readonly string[]).includes(
+          containedRow?.status ?? "",
+        ),
+      ).toBe(true);
+
+      expect(
+        (
+          await runAs(
+            dev,
+            `select * from public.resolve_staff_media_access(${lit(r6Ready)}::uuid)`,
+          )
+        ).rows,
+      ).toHaveLength(1);
+      expect(
+        (
+          await runAs(
+            dev,
+            `select * from public.resolve_staff_media_access(${lit(r6Contained)}::uuid)`,
+          )
+        ).rows,
+      ).toHaveLength(0);
+      for (const caller of [dev, missionaryA, donorA]) {
+        expect(
+          (
+            await runAs(
+              caller,
+              `select * from public.resolve_signed_in_media_tenant(${lit(r6Contained)}::uuid)`,
+            )
+          ).rows,
+        ).toHaveLength(0);
+        expect(
+          (
+            await runAs(
+              caller,
+              `select * from public.resolve_signed_in_media_tenant(${lit(r6MinistryContained)}::uuid)`,
+            )
+          ).rows,
+        ).toHaveLength(0);
+        expect(
+          (
+            await runAs(
+              caller,
+              `select public.resolve_signed_in_media_access(${lit(r6MinistryContained)}::uuid) as readable`,
+            )
+          ).row?.readable,
+        ).toBe(false);
+      }
+
+      const staffList = await runAs(
+        dev,
+        `select id, status from public.media_assets where id in (${lit(r6Ready)}::uuid, ${lit(r6Contained)}::uuid) order by status`,
+      );
+      expect(staffList.ok, staffList.message).toBe(true);
+      expect(staffList.rows).toEqual([
+        { id: r6Contained, status: "contained" },
+        { id: r6Ready, status: "ready" },
+      ]);
+
+      const custodyLookup = await runAs(
+        dev,
+        `select a.id, a.tenant_id, a.status
+           from public.media_assets a
+           left join public.ministry_media_uploads u
+             on u.tenant_id = a.tenant_id and u.asset_id = a.id
+          where u.asset_id is null
+            and a.id = ${lit(r6Contained)}::uuid
+            and a.tenant_id = ${lit(id.TA)}::uuid`,
+      );
+      expect(custodyLookup.ok, custodyLookup.message).toBe(true);
+      expect(custodyLookup.rows).toEqual([
+        { id: r6Contained, tenant_id: id.TA, status: "contained" },
+      ]);
+
+      const missionaryAssets = await runAs(
+        missionaryA,
+        `select id, status from public.media_assets where id = ${lit(r6MinistryContained)}::uuid`,
+      );
+      expect(missionaryAssets.ok).toBe(true);
+      expect(missionaryAssets.rows).toHaveLength(0);
+
+      const missionaryUploads = await runAs(
+        missionaryA,
+        `select asset_id from public.ministry_media_uploads where asset_id = ${lit(r6MinistryContained)}::uuid`,
+      );
+      expect(missionaryUploads.ok, missionaryUploads.message).toBe(true);
+      expect(missionaryUploads.rows).toEqual([
+        { asset_id: r6MinistryContained },
+      ]);
+
+      for (const target of [r6Contained, r6MinistryContained]) {
+        const hash = sha256(`retry-${target}`);
+        const declared = await runService(
+          `select public.declare_media_finalize(
+             ${lit(id.TA)}::uuid,
+             ${lit(target)}::uuid,
+             ${lit(hash)},
+             ${lit(`t/${id.TA}/master/${hash}`)},
+             '{}'::jsonb,
+             'image/jpeg',
+             1024,
+             800,
+             600,
+             now()
+           ) as res`,
+        );
+        expect(declared.ok, declared.message).toBe(true);
+        expect(declared.row?.res).toEqual({
+          outcome: "terminal",
+          status: "contained",
+        });
+
+        const published = await runService(
+          `select public.publish_media_finalize(
+             ${lit(id.TA)}::uuid,
+             ${lit(target)}::uuid,
+             ${lit(hash)},
+             now()
+           ) as res`,
+        );
+        expect(published.ok, published.message).toBe(true);
+        expect(published.row?.res).toEqual({
+          outcome: "terminal",
+          status: "contained",
+        });
+
+        expect(
+          (
+            await scalar<string>(
+              "select status from public.media_assets where tenant_id = $1 and id = $2",
+              [id.TA, target],
+            )
+          )?.status,
+        ).toBe("contained");
+      }
+
+      const admitOwn = await runAs(
+        missionaryA,
+        `select public.admit_own_media_finalize(${lit(id.TA)}::uuid, ${lit(r6MinistryContained)}::uuid) as res`,
+      );
+      expect(admitOwn.ok).toBe(false);
+      expect(admitOwn.code).toBe("42501");
+
+      const repeatContain = await runAs(
+        dev,
+        `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(r6Contained)}::uuid, 'repeat') as res`,
+      );
+      expect(repeatContain.ok).toBe(false);
+      expect(repeatContain.code).toBe("22023");
+
+      const pageDoc = randomUUID();
+      const pageVer = randomUUID();
+      const pubReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteA,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "r6-contained-img",
+          subjectKind: "standard",
+        }),
+      );
+      expect(pubReq.ok, pubReq.message).toBe(true);
+      const pubFul = await runService(
+        fulfilPublishSql({
+          intentId: (pubReq.row?.res as { intent_id: string }).intent_id,
+          pageDoc,
+          pageVersion: pageVer,
+          pageSlug: "r6-contained-img",
+          pageBody: { title: "Contained Image Page", layout: [] },
+          mediaIds: [r6Contained],
+          digest: sha256(`r6-contained-img-${pageDoc}`),
+        }),
+      );
+      expect(pubFul.ok).toBe(false);
+      expect(
+        (
+          await scalar<string>(
+            "select status from public.media_assets where tenant_id = $1 and id = $2",
+            [id.TA, r6Contained],
+          )
+        )?.status,
+      ).toBe("contained");
     });
   },
 );
