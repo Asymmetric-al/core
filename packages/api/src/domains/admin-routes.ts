@@ -213,6 +213,7 @@ export async function executeAdminActivateDomain(input: {
       assignmentId: input.auth.assignmentId,
     },
     ports: input.ports,
+    recheckControl: true,
     env: input.env,
     workerClient: input.workerClient,
   });

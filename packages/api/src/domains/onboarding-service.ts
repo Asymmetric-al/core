@@ -46,6 +46,26 @@ function sha256Buffer(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
 
+function txtMatchesDigestHex(
+  records: readonly string[],
+  expectedHex: string,
+): boolean {
+  const expectedDigest = Buffer.from(expectedHex, "hex");
+  if (expectedDigest.length !== 32) {
+    return false;
+  }
+  for (const candidate of records) {
+    const candidateDigest = sha256Buffer(candidate);
+    if (
+      candidateDigest.length === expectedDigest.length &&
+      timingSafeEqual(candidateDigest, expectedDigest)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function txtMatchesChallenge(
   records: readonly string[],
   expected: string,
@@ -201,6 +221,7 @@ export async function verifyAndRecordLiveProofs(input: {
     assignmentId: string | null;
   };
   ports: DomainOnboardingPorts;
+  recheckControl?: boolean;
   checkStaffLogin?: boolean;
   env?: Record<string, string | undefined>;
   now?: number;
@@ -327,6 +348,53 @@ export async function verifyAndRecordLiveProofs(input: {
   };
 
   const observations: DomainCheckObservationInput[] = [];
+
+  if (input.recheckControl) {
+    const recordName = domain.claim_challenge_record_name;
+    const challengeSha = domain.claim_challenge_sha256;
+    if (!recordName || !challengeSha) {
+      return {
+        ok: false,
+        status: 409,
+        code: "CONTROL_PROOF_MISSING",
+        missingProof: "control",
+        message:
+          "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
+        staffLoginChecked: false,
+      };
+    }
+    const controlTxt = await ports.dns.resolveTxt(recordName);
+    if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
+      observations.push({
+        proofStep: "control",
+        passed: false,
+        evidence: {
+          recordName,
+          code: "CONTROL_PROOF_MISSING",
+          matched: false,
+        },
+      });
+      const saved = await persistObservations(observations, "control");
+      if (!saved.ok) return saved.outcome;
+      return {
+        ok: false,
+        status: 409,
+        code: "CONTROL_PROOF_MISSING",
+        missingProof: "control",
+        message:
+          "The verification TXT record for this domain was not found. Keep it published or start a new verification before activating.",
+        staffLoginChecked: false,
+      };
+    }
+    observations.push({
+      proofStep: "control",
+      passed: true,
+      evidence: {
+        recordName,
+        matched: true,
+      },
+    });
+  }
 
   const dnsAddresses = await ports.dns.resolveAddress(domain.host);
   const hasDnsPointing =

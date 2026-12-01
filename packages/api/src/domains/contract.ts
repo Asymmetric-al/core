@@ -32,6 +32,13 @@ export const domainRecordSchema = z.object({
   sign_in_ready_at: z.string().nullable(),
   activation_proved_at: z.string().nullable(),
   claim_attempt_id: uuidSchema.nullable().optional(),
+  claim_challenge_record_name: z.string().nullable().optional().default(null),
+  claim_challenge_sha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .optional()
+    .default(null),
 });
 
 export type DomainRecord = z.infer<typeof domainRecordSchema>;
@@ -142,31 +149,39 @@ export interface DomainPointingRecord {
   value: string;
 }
 
-export interface DecoratedDomainView extends DomainRecord {
+export type DecoratedDomainView = Omit<
+  DomainRecord,
+  "claim_challenge_record_name" | "claim_challenge_sha256"
+> & {
   pointing: {
     visible: boolean;
     records: DomainPointingRecord[];
   };
   reviewUrl: string | null;
-}
+};
 
 export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
-  const attached = domain.attached_at !== null;
+  const {
+    claim_challenge_record_name: _claimRecordName,
+    claim_challenge_sha256: _claimChallengeSha256,
+    ...publicDomain
+  } = domain;
+  const attached = publicDomain.attached_at !== null;
   const pointing = attached
-    ? { visible: true, records: expectedPointingRecords(domain.host) }
+    ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
     : { visible: false, records: [] };
 
   let reviewUrl: string | null = null;
-  if (domain.state === "ready" || domain.state === "active") {
-    if (domain.surfaces.includes("staff")) {
-      reviewUrl = `https://${domain.host}/admin`;
-    } else if (domain.surfaces.includes("website")) {
-      reviewUrl = `https://${domain.host}/`;
+  if (publicDomain.state === "ready" || publicDomain.state === "active") {
+    if (publicDomain.surfaces.includes("staff")) {
+      reviewUrl = `https://${publicDomain.host}/admin`;
+    } else if (publicDomain.surfaces.includes("website")) {
+      reviewUrl = `https://${publicDomain.host}/`;
     }
   }
 
   return {
-    ...domain,
+    ...publicDomain,
     pointing,
     reviewUrl,
   };

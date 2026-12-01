@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -516,6 +516,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   });
 
   it("refuses activation when tenant mail sender is not ready (no Asym fallback), and activates once checks and mail pass", async () => {
+    const controlToken = `asym-verify=${"f".repeat(64)}`;
+    const controlSha = createHash("sha256")
+      .update(controlToken, "utf8")
+      .digest("hex");
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "read_tenant_domain_onboarding") {
         return {
@@ -538,6 +542,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
                 sign_in_ready_at: "2026-12-01T00:04:00Z",
                 activation_proved_at: null,
                 claim_attempt_id: ATTEMPT_A,
+                claim_challenge_record_name: "_asym-verify.hope-missions.org",
+                claim_challenge_sha256: controlSha,
               },
             ],
             attempts: [],
@@ -561,6 +567,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "P0001" } };
     });
     h.session.mockResolvedValue({ rpc });
+    dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
       aaaa: [],
@@ -677,6 +684,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   });
 
   it("R3: activatePOST calls activate_domain with only tenant and host (no caller observation time or evidence)", async () => {
+    const controlToken = `asym-verify=${"e".repeat(64)}`;
+    const controlSha = createHash("sha256")
+      .update(controlToken, "utf8")
+      .digest("hex");
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "read_tenant_domain_onboarding") {
         return {
@@ -700,6 +711,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
                 sign_in_ready_at: "2026-12-01T00:04:00Z",
                 activation_proved_at: null,
                 claim_attempt_id: ATTEMPT_A,
+                claim_challenge_record_name: "_asym-verify.hope-missions.org",
+                claim_challenge_sha256: controlSha,
               },
             ],
             attempts: [],
@@ -723,6 +736,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "P0001" } };
     });
     h.session.mockResolvedValue({ rpc });
+    dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
       aaaa: [],
@@ -986,6 +1000,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     });
     h.session.mockResolvedValue({ rpc });
     dnsResolveTxt.mockResolvedValue([]);
+    h.workerRecordCheck.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: "transferred.hope-missions.org", state: "ready" },
+    });
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
       aaaa: [],

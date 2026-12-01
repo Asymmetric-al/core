@@ -808,9 +808,16 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error(`unexpected worker rpc: ${fn}`);
           },
         };
+        const journeyTxtByRecord = new Map<string, string[]>([
+          [
+            `_asym-verify.${primaryHost}`,
+            [String(attempt1.challenge_token ?? "")],
+          ],
+        ]);
         const journeyPorts: DomainOnboardingPorts = {
           dns: {
-            resolveTxt: async () => [],
+            resolveTxt: async (recordName) =>
+              journeyTxtByRecord.get(recordName) ?? [],
             resolveAddress: async () => ({
               a: ["76.76.21.21"],
               aaaa: [],
@@ -965,6 +972,9 @@ describe.skipIf(!ADMIN_URL)(
         const attempt2 = (
           start2.rows[0]!.result as { attempt: Record<string, unknown> }
         ).attempt;
+        journeyTxtByRecord.set(`_asym-verify.${secondaryHost}`, [
+          String(attempt2.challenge_token ?? ""),
+        ]);
         const claim2 = await runAs(
           "service_role",
           {},
@@ -1022,6 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
           "routing",
           "https",
           "sign_in_ready",
+          "control",
           "routing",
           "https",
           "sign_in_ready",

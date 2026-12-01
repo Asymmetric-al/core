@@ -972,7 +972,11 @@ DECLARE
   v_now timestamptz := pg_catalog.now();
   v_fresh_after timestamptz := v_now - INTERVAL '10 minutes';
   v_domain public.site_domains;
+  v_attempt public.site_domain_verification_attempts;
+  v_attempt_found boolean := false;
   v_site public.sites;
+  v_control_at timestamptz;
+  v_control_passed boolean;
   v_routing_at timestamptz;
   v_routing_passed boolean;
   v_https_at timestamptz;
@@ -1017,17 +1021,37 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_domain.claim_attempt_id IS NOT NULL THEN
+    SELECT *
+      INTO v_attempt
+      FROM public.site_domain_verification_attempts AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.id = v_domain.claim_attempt_id
+       FOR SHARE;
+    v_attempt_found := FOUND;
+  END IF;
+
   IF v_domain.activation_proved_at IS NOT NULL THEN
     RAISE EXCEPTION 'activate_site_domain: domain is already active' USING ERRCODE = '55000';
   END IF;
 
-  SELECT pg_catalog.max(latest.observed_at) FILTER (WHERE latest.proof_step = 'routing'),
+  IF v_domain.claim_attempt_id IS NULL
+     OR v_attempt_found IS NOT TRUE
+     OR v_attempt.expires_at <= v_now THEN
+    RAISE EXCEPTION 'activate_site_domain: verification attempt has expired after 7 days; start a new verification before activation'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT pg_catalog.max(latest.observed_at) FILTER (WHERE latest.proof_step = 'control'),
+         pg_catalog.bool_and(latest.passed) FILTER (WHERE latest.proof_step = 'control'),
+         pg_catalog.max(latest.observed_at) FILTER (WHERE latest.proof_step = 'routing'),
          pg_catalog.bool_and(latest.passed) FILTER (WHERE latest.proof_step = 'routing'),
          pg_catalog.max(latest.observed_at) FILTER (WHERE latest.proof_step = 'https'),
          pg_catalog.bool_and(latest.passed) FILTER (WHERE latest.proof_step = 'https'),
          pg_catalog.max(latest.observed_at) FILTER (WHERE latest.proof_step = 'sign_in_ready'),
          pg_catalog.bool_and(latest.passed) FILTER (WHERE latest.proof_step = 'sign_in_ready')
-    INTO v_routing_at, v_routing_passed,
+    INTO v_control_at, v_control_passed,
+         v_routing_at, v_routing_passed,
          v_https_at, v_https_passed,
          v_sign_in_ready_at, v_sign_in_ready_passed
     FROM (
@@ -1039,7 +1063,7 @@ BEGIN
        WHERE e.tenant_id = p_tenant_id
          AND e.host = v_domain.host
          AND e.generation = v_domain.generation
-         AND e.proof_step IN ('routing', 'https', 'sign_in_ready')
+         AND e.proof_step IN ('control', 'routing', 'https', 'sign_in_ready')
        ORDER BY e.proof_step, e.observed_at DESC, e.created_at DESC, e.ctid DESC
     ) AS latest;
 
@@ -1048,17 +1072,20 @@ BEGIN
      OR v_domain.routing_proved_at IS NULL
      OR v_domain.https_proved_at IS NULL
      OR v_domain.sign_in_ready_at IS NULL
+     OR v_control_at IS NULL
+     OR v_control_passed IS NOT TRUE
      OR v_routing_at IS NULL
      OR v_routing_passed IS NOT TRUE
      OR v_https_at IS NULL
      OR v_https_passed IS NOT TRUE
      OR v_sign_in_ready_at IS NULL
      OR v_sign_in_ready_passed IS NOT TRUE THEN
-    RAISE EXCEPTION 'activate_site_domain: activation requires passing routing, https and sign-in ready proof evidence'
+    RAISE EXCEPTION 'activate_site_domain: activation requires passing control, routing, https and sign-in ready proof evidence'
       USING ERRCODE = '23514';
   END IF;
 
-  IF v_routing_at > v_now
+  IF v_control_at > v_now
+     OR v_routing_at > v_now
      OR v_https_at > v_now
      OR v_sign_in_ready_at > v_now
      OR v_domain.sign_in_ready_at > v_now THEN
@@ -1066,10 +1093,11 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  IF v_routing_at < v_fresh_after
+  IF v_control_at < v_fresh_after
+     OR v_routing_at < v_fresh_after
      OR v_https_at < v_fresh_after
      OR v_sign_in_ready_at < v_fresh_after THEN
-    RAISE EXCEPTION 'activate_site_domain: routing, https and sign-in ready proofs must be refreshed within 10 minutes before activation'
+    RAISE EXCEPTION 'activate_site_domain: control, routing, https and sign-in ready proofs must be refreshed within 10 minutes before activation'
       USING ERRCODE = '23514';
   END IF;
 
@@ -1113,6 +1141,7 @@ BEGIN
   v_evidence := pg_catalog.jsonb_build_object(
     'source', 'database_verified',
     'freshness_window_seconds', 600,
+    'control_observed_at', v_control_at,
     'routing_observed_at', v_routing_at,
     'https_observed_at', v_https_at,
     'sign_in_ready_observed_at', v_sign_in_ready_at,
@@ -1602,7 +1631,12 @@ BEGIN
                'https_proved_at', d.https_proved_at,
                'sign_in_ready_at', d.sign_in_ready_at,
                'activation_proved_at', d.activation_proved_at,
-               'claim_attempt_id', d.claim_attempt_id
+               'claim_attempt_id', d.claim_attempt_id,
+               'claim_challenge_record_name', ca.challenge_record_name,
+               'claim_challenge_sha256', CASE
+                 WHEN ca.challenge_sha256 IS NOT NULL THEN pg_catalog.encode(ca.challenge_sha256, 'hex')
+                 ELSE NULL
+               END
              )
              ORDER BY (v_home_primary IS NOT NULL AND d.host = v_home_primary) DESC, d.host
            ),
@@ -1610,6 +1644,9 @@ BEGIN
          )
     INTO v_domains
     FROM public.site_domains AS d
+    LEFT JOIN public.site_domain_verification_attempts AS ca
+      ON ca.tenant_id = d.tenant_id
+     AND ca.id = d.claim_attempt_id
    WHERE d.tenant_id = v_ctx.tenant_id;
 
   SELECT COALESCE(
