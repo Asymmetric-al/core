@@ -608,14 +608,18 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
     let resolveRefetch!: (res: Response) => void;
     let callCount = 0;
+    const firstErrorResponse = new Response(
+      JSON.stringify({ error: "Unavailable" }),
+      { status: 503 },
+    );
+    const refetchErrorResponse = new Response(
+      JSON.stringify({ error: "Network blip" }),
+      { status: 503 },
+    );
     fetchMock.mockImplementation(() => {
       callCount += 1;
       if (callCount === 1) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: "Unavailable" }), {
-            status: 503,
-          }),
-        );
+        return Promise.resolve(firstErrorResponse);
       }
       if (callCount === 2) {
         return Promise.resolve(
@@ -660,6 +664,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const retryBtn = await screen.findByRole("button", {
       name: "Retry publication state",
     });
+    expect(firstErrorResponse.bodyUsed).toBe(true);
     expect(screen.getByTestId("head-status").textContent).toBe("unavailable");
     expect(screen.getByTestId("head-path").textContent).toBe("no-link");
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
@@ -687,9 +692,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.getByTestId("head-status").textContent).toBe("ready");
     expect(screen.getByRole("dialog", { name: /Publish page/i })).toBeTruthy();
 
-    resolveRefetch(
-      new Response(JSON.stringify({ error: "Network blip" }), { status: 503 }),
-    );
+    resolveRefetch(refetchErrorResponse);
+    await waitFor(() => expect(refetchErrorResponse.bodyUsed).toBe(true));
     await waitFor(() =>
       expect(screen.getByTestId("head-status").textContent).toBe("ready"),
     );
