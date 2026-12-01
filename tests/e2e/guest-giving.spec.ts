@@ -999,6 +999,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     const email = `repeat3-${Date.now()}@example.test`;
     const password = `Journey-${Date.now()}-pass!`;
     const login = await createDonorLogin(email, password);
+    let releaseFirst = () => {};
+    const firstAnswer = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
     try {
       const states = [
         {
@@ -1020,7 +1024,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         if (route.request().method() !== "POST") return route.continue();
         const repeatCheck = states[Math.min(answered, states.length - 1)];
         answered += 1;
-        if (answered === 1) await new Promise((r) => setTimeout(r, 1500));
+        if (answered === 1) await firstAnswer;
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -1043,12 +1047,16 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         await waitForChallenge(page);
         await give.click();
         if (answered <= 1) {
-          await expect(
-            page.locator('[data-checkout-gift][aria-busy="true"]'),
-          ).toBeAttached();
-          await expect(give).toHaveAttribute("aria-disabled", "true");
-          await expect(page.locator("#checkout-amount")).toBeDisabled();
-          await expectNoSeriousAxeViolations(page);
+          try {
+            await expect(
+              page.locator('[data-checkout-gift][aria-busy="true"]'),
+            ).toBeAttached();
+            await expect(give).toHaveAttribute("aria-disabled", "true");
+            await expect(page.locator("#checkout-amount")).toBeDisabled();
+            await expectNoSeriousAxeViolations(page);
+          } finally {
+            releaseFirst();
+          }
         }
         await expect(panel).toBeVisible();
         await expect(panel).toBeFocused();
@@ -1071,6 +1079,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       const log = await stubLog(page);
       expect(log.confirms).toHaveLength(0);
     } finally {
+      releaseFirst();
       await removeDonorLogin(login);
     }
   });

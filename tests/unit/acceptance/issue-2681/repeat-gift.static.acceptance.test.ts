@@ -85,4 +85,18 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
     );
     expect(checked).toContain("d.created_at >= v_now - INTERVAL '24 hours'");
   });
+  it("bot round B6: each of clear's two FOR SHARE lock queries carries the 24-hour bound itself", () => {
+    const checked = body.slice(
+      body.indexOf("CREATE FUNCTION tenant_guard.begin_checked_line_gift"),
+    );
+    const lockQuery = (alias: string) => {
+      const end = checked.indexOf(`FOR SHARE OF ${alias};`);
+      expect(end, alias).toBeGreaterThan(0);
+      return checked.slice(checked.lastIndexOf("PERFORM 1", end), end);
+    };
+    for (const alias of ["o", "d"])
+      expect(lockQuery(alias), alias).toContain(
+        "AND d.created_at >= v_now - INTERVAL '24 hours'",
+      );
+  });
 });

@@ -127,6 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       r: GiftRequest,
       effect: "succeeded" | "processing" | "payment_failed" | null,
       agoSeconds = 300,
+      at?: number,
     ) {
       const g = begun(await begin(client, { ...r, key: randomUUID() }));
       const pi = paymentIntent();
@@ -139,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
               type: `payment_intent.${effect}`,
               pi,
               amount: g.amount,
-              created: seconds() - agoSeconds,
+              created: at ?? seconds() - agoSeconds,
             })
           ).id,
         );
@@ -217,17 +218,25 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("the window is 15 minutes inclusive: paid 14:59 ago pauses, 15:01 ago is clear; a processing gift pauses as processing", () =>
+    it("the window is 15 minutes, judged by the database's clock: paid 14:50 ago pauses, 15:10 ago is clear; a processing gift pauses as processing (bot round B5: each boundary case is ten seconds from the cutoff by the database's clock)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
+        await role(db, null);
+        const dbNow = Number(
+          (
+            await db.query(
+              "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
+            )
+          ).rows[0].s,
+        );
         const inside = await person(db, w.A);
         const r1 = signed(w.hostsA.home, w.A.fund, inside);
-        await prior(db, w.A, r1, "succeeded", 899);
+        await prior(db, w.A, r1, "succeeded", 0, dbNow - 890);
         expect(await check(db, r1)).toMatchObject({ prior_state: "paid" });
 
         const outside = await person(db, w.A);
         const r2 = signed(w.hostsA.home, w.A.fund, outside);
-        await prior(db, w.A, r2, "succeeded", 901);
+        await prior(db, w.A, r2, "succeeded", 0, dbNow - 910);
         expect(await check(db, r2)).toEqual({ state: "clear" });
 
         const processing = await person(db, w.A);
@@ -290,12 +299,36 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("a linked login is matched by its one donor; two donors on its Party make the check uncertain", () =>
+    it("a linked login is matched by its one donor, on a gift whose contact row does not name the login (bot round B4); two donors on its Party make the check uncertain", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const linked = await person(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, linked);
-        await prior(db, w.A, r, "succeeded", 120);
+        const earlier = await prior(
+          db,
+          w.A,
+          {
+            host: w.hostsA.site,
+            key: randomUUID(),
+            lines: r.lines,
+            contact: guestContact(),
+          } as GiftRequest,
+          "succeeded",
+          120,
+        );
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donations SET donor_id = $2 WHERE id = $1",
+          [earlier.donation_id, linked.donor],
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT actor_user_id FROM public.donation_intake_contacts WHERE donation_id = $1",
+              [earlier.donation_id],
+            )
+          ).rows,
+        ).toEqual([{ actor_user_id: null }]);
         expect(await check(db, r)).toMatchObject({ prior_state: "paid" });
 
         await role(db, null);
