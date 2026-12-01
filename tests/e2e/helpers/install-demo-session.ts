@@ -1,7 +1,4 @@
-import {
-  DEMO_PROFILE_ID,
-  DEMO_TENANT_ID,
-} from "../../../packages/auth/constants";
+import { DEMO_PROFILE_ID } from "../../../packages/auth/constants";
 
 import type { Page } from "@playwright/test";
 
@@ -14,20 +11,15 @@ export type DemoAccountRole =
 
 async function installHermeticDonorClientIdentity(page: Page, origin: string) {
   const userId = "e2e-donor-user";
-  const user = {
-    id: userId,
-    aud: "authenticated",
-    role: "authenticated",
-    email: "hermetic-donor@example.test",
-    app_metadata: { provider: "email", providers: ["email"] },
-    user_metadata: {},
-    created_at: "2026-11-11T00:00:00.000Z",
-  };
+  const user = { id: userId, email: "hermetic-donor@example.test" };
   const profile = {
     id: DEMO_PROFILE_ID,
     user_id: userId,
-    tenant_id: DEMO_TENANT_ID,
-    role: "donor",
+    email: user.email,
+    first_name: null,
+    last_name: null,
+    display_name: null,
+    avatar_url: null,
   };
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",

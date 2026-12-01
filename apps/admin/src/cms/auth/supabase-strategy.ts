@@ -191,7 +191,7 @@ const refused = (refusal: WebStudioRefusal | null): AuthenticationOutcome => ({
   refusal,
 });
 
-type CallerRequest = { method?: string };
+type CallerRequest = { method?: string; url?: string };
 
 export type WebStudioCaller =
   | {
@@ -297,6 +297,14 @@ async function decideE2EBypass({
   };
 }
 
+function requestAddress(request: CallerRequest | null): URL | null {
+  try {
+    return request?.url ? new URL(request.url) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createWebStudioCallerResolver(
   dependencies: SupabaseStrategyDependencies = {},
 ): (input: WebStudioCallerInput) => Promise<WebStudioCaller> {
@@ -332,9 +340,11 @@ export function createWebStudioCallerResolver(
       return (await e2e()) ?? refuse("no_session");
     }
 
-    const policy = sessionCookiePolicyForHeaders(headers, null, {
-      url: supabaseURL,
-    });
+    const policy = sessionCookiePolicyForHeaders(
+      headers,
+      requestAddress(request),
+      { url: supabaseURL },
+    );
     if (!policy) {
       return (await e2e()) ?? refuse("no_session");
     }
@@ -418,7 +428,7 @@ export function createSupabaseAuthStrategy(
     authenticate: async ({ headers, payload, req, isGraphQL }) => {
       const caller = await resolveCaller({
         headers,
-        request: req ? { method: req.method } : null,
+        request: req ? { method: req.method, url: req.url } : null,
         isGraphQL,
       });
       const outcome =

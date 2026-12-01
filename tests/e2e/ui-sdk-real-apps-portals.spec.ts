@@ -142,15 +142,7 @@ async function requireApp(
 async function installClientIdentity(page: Page, app: PortalApp) {
   const origin = new URL(app.baseURL).origin;
   const userId = `e2e-${app.role}-user`;
-  const user = {
-    id: userId,
-    aud: "authenticated",
-    role: "authenticated",
-    email: `hermetic-${app.role}@example.test`,
-    app_metadata: { provider: "email", providers: ["email"] },
-    user_metadata: {},
-    created_at: "2026-11-11T00:00:00.000Z",
-  };
+  const user = { id: userId, email: `hermetic-${app.role}@example.test` };
   const headers = {
     "access-control-allow-origin": origin,
     "access-control-allow-credentials": "true",
@@ -166,11 +158,11 @@ async function installClientIdentity(page: Page, app: PortalApp) {
   const profile = {
     id: DEMO_PROFILE_ID,
     user_id: userId,
-    tenant_id: DEMO_TENANT_ID,
-    role: app.role,
+    email: user.email,
     first_name: app.role === "donor" ? "Avery" : "Sam",
     last_name: app.role === "donor" ? "Brooks" : "Carter",
-    email: user.email,
+    display_name: null,
+    avatar_url: null,
   };
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",

@@ -196,10 +196,6 @@ function emptyRefresh(): Refresh {
   return { cookies: [], headers: new Headers() };
 }
 
-function sessionClient(request: NextRequest, refresh: Refresh) {
-  return sessionFor(request, refresh)?.supabase ?? null;
-}
-
 function sessionFor(request: NextRequest, refresh: Refresh) {
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) {
@@ -326,11 +322,12 @@ export async function admitOperatorArea(
 async function signInPage(request: NextRequest): Promise<NextResponse> {
   const refresh = emptyRefresh();
   try {
-    const supabase = sessionClient(request, refresh);
-    if (!supabase) return unavailable();
+    const session = sessionFor(request, refresh);
+    if (!session) return unavailable();
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await session.supabase.auth.getUser();
+    await session.settle();
     if (user) {
       const target = new URL(
         `${request.nextUrl.basePath}${OPERATOR_AREA_ROOT}`,

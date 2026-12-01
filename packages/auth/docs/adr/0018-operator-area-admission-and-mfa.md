@@ -66,9 +66,12 @@ path of the tenant flow, and no application code called
      `frontNotFound()`: empty, `cache-control: no-store`, nothing else.
    - Missing Supabase configuration answers `503`, empty and `no-store`, with
      one log line naming no value.
-   - The session, read as the middleware reads it. No user: `307` to
-     `<basePath>/login?next=%2Foperator` on the request's own origin, marked
-     `private, no-store, no-transform, max-age=0`.
+   - The session, read as the middleware reads it. No user: the session
+     cookie module settles what it clears (a pre-release cookie, an orphaned
+     signal), then `307` to `<basePath>/login?next=%2Foperator` on the
+     request's own origin, marked with the module's
+     `private, no-cache, no-store, must-revalidate, max-age=0`. The
+     operations sign-in page (decision 13) settles the module the same way.
    - `caller_is_platform_operator()` on that session: `false` answers the same
      `404`; an error, a non-boolean or a thrown read answers `503` (the code
      only is logged); `true` admits.
