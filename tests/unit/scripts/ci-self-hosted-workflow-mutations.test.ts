@@ -278,7 +278,7 @@ describe("hosted-only CI routing", () => {
     migrate: [],
     smoke: ["migrate"],
     "test-e2e-smoke": [],
-    "test-e2e": ["smoke", "test-e2e-smoke"],
+    "test-e2e": ["test-e2e-smoke"],
     "instant-nav": [],
   };
 
