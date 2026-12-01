@@ -35,6 +35,8 @@ const GATES = [
     "--",
     "--commit",
     expect.stringMatching(/^[0-9a-f]{40}$/u),
+    "--write-verdict",
+    expect.any(String),
   ],
 ];
 
@@ -190,7 +192,7 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
   });
 
   it("a real release with none open still pushes production", () => {
-    const box = sandbox({ label: LABEL, lists: [NONE, NONE] });
+    const box = sandbox({ label: LABEL, lists: [NONE, NONE, NONE] });
     const r = box.release();
     expect(r.status, r.output).toBe(0);
     expect(box.productionMoved()).toBe(true);

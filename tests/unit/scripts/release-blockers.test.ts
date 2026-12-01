@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -67,6 +69,42 @@ describe("release blockers query edge cases", () => {
     const result = queryReleaseBlockers({ run });
     expect(result.ok).toBe(false);
     expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no state", { state: undefined }],
+    ["a null state", { state: null }],
+    ["an empty state", { state: "" }],
+    ["no pull_request field", { pull_request: undefined }],
+    [
+      "a pull_request that is neither null nor an object",
+      { pull_request: "yes" },
+    ],
+  ])(
+    "refuses a labelled row with %s, as it refuses an API error",
+    (_label, fields) => {
+      const { run } = fakeRun(LABEL_OK, { status: 0, stdout: issue(fields) });
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+    },
+  );
+
+  it("still ignores a row that says it is closed or a pull request", () => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: [
+        issue({ number: 2, state: "closed" }),
+        issue({ number: 3, pull_request: { url: "https://example.invalid" } }),
+      ].join("\n"),
+    });
+    expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
+  });
+
+  it("asks github.com by name whatever host the environment names", () => {
+    const source = readFileSync("scripts/release/release-blockers.mjs", "utf8");
+    expect(source).toMatch(/GH_HOST: RELEASE_HOST/);
+    expect(source).toMatch(/export const RELEASE_HOST = "github\.com";/);
   });
 
   it("refuses a malformed or absent query result", () => {

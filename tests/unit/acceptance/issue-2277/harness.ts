@@ -21,6 +21,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  installPrePushHook,
+  writeFakeGit,
+} from "../../helpers/release-sandbox";
+
 export const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../..",
@@ -170,14 +175,6 @@ fs.appendFileSync(process.env.ACC2277_BUN_LOG, JSON.stringify(process.argv.slice
 console.log("FAKE_BUN " + process.argv.slice(2).join(" "));
 `;
 
-function which(name: string): string {
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    const candidate = path.join(dir, name);
-    if (dir && existsSync(candidate)) return candidate;
-  }
-  throw new Error(`${name} not found on PATH`);
-}
-
 function cleanEnv(extra: Record<string, string>) {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -203,7 +200,7 @@ export function makeSandbox(scenario: GhScenario | false) {
   const origin = path.join(root, "origin.git");
   mkdirSync(bin);
   mkdirSync(work);
-  symlinkSync(which("git"), path.join(bin, "git"));
+  writeFakeGit(bin);
   symlinkSync(process.execPath, path.join(bin, "node"));
   writeFileSync(path.join(bin, "bun"), FAKE_BUN);
   chmodSync(path.join(bin, "bun"), 0o755);
@@ -239,6 +236,7 @@ export function makeSandbox(scenario: GhScenario | false) {
   git(work, ...id, "commit", "-q", "-am", "two");
   git(work, "remote", "add", "origin", origin);
   git(work, "push", "-q", "origin", "production", "develop");
+  installPrePushHook(work);
   const productionBefore = git(origin, "rev-parse", "production");
 
   const lines = (file: string) =>

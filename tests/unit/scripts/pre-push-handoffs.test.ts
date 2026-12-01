@@ -53,6 +53,8 @@ describe("feature branch handoffs", () => {
     const env = {
       ASYM_RELEASE_PRODUCTION_PUSH: "1",
       ASYM_RELEASE_PRODUCTION_REASON: "release checkpoint",
+      ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
+      ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
     };
     expect(
       runPrePush({
@@ -60,6 +62,7 @@ describe("feature branch handoffs", () => {
         env,
         runCommand,
         checkReleaseBlockers: () => {},
+        readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -127,6 +130,8 @@ describe("feature branch handoffs", () => {
       PATH: "/fixture-bin",
       ASYM_RELEASE_PRODUCTION_PUSH: "1",
       ASYM_RELEASE_PRODUCTION_REASON: "isolated release fixture",
+      ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
+      ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
     });
     const runCommand = vi.fn(
       (_command: string, _args: string[], _options: SpawnSyncOptions) => ({
@@ -140,6 +145,7 @@ describe("feature branch handoffs", () => {
         env,
         runCommand,
         checkReleaseBlockers: () => {},
+        readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -151,6 +157,8 @@ describe("feature branch handoffs", () => {
           PATH: "/fixture-bin",
           ASYM_RELEASE_PRODUCTION_PUSH: "1",
           ASYM_RELEASE_PRODUCTION_REASON: "isolated release fixture",
+          ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
+          ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
         },
       }),
     );
@@ -224,6 +232,8 @@ describe("pre-push profile selection", () => {
   const RELEASE = {
     ASYM_RELEASE_PRODUCTION_PUSH: "1",
     ASYM_RELEASE_PRODUCTION_REASON: "release checkpoint",
+    ASYM_RELEASE_PRODUCTION_COMMIT: "a".repeat(40),
+    ASYM_RELEASE_PRODUCTION_VERDICT: "/fixture/checks.json",
   };
 
   it("names the selector the factory sets", () => {
@@ -269,6 +279,7 @@ describe("pre-push profile selection", () => {
           env,
           runCommand,
           checkReleaseBlockers: () => {},
+          readCheckout: () => ({ head: "a".repeat(40), dirty: false }),
         }),
       ).toBe(0);
       expect(runCommand).toHaveBeenCalledWith(

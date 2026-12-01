@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -13,6 +12,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  installPrePushHook,
+  which,
+  writeFakeGit,
+} from "../../helpers/release-sandbox";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -34,14 +39,6 @@ process.exit(0);
 const FAKE_BUN = `#!/usr/bin/env node
 console.log("FAKE_BUN " + process.argv.slice(2).join(" "));
 `;
-
-function which(name: string): string {
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    const candidate = path.join(dir, name);
-    if (dir && existsSync(candidate)) return candidate;
-  }
-  throw new Error(`${name} not found on PATH`);
-}
 
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
@@ -80,7 +77,7 @@ function createReleaseSandbox({
   mkdirSync(bin);
   mkdirSync(work);
 
-  symlinkSync(which("git"), path.join(bin, "git"));
+  writeFakeGit(bin);
   symlinkSync(process.execPath, path.join(bin, "node"));
   writeFileSync(path.join(bin, "bun"), FAKE_BUN);
   chmodSync(path.join(bin, "bun"), 0o755);
@@ -152,6 +149,7 @@ function createReleaseSandbox({
   git(work, ["checkout", "-q", "develop"]);
   git(work, ["remote", "add", "origin", origin]);
   git(work, ["push", "-q", "origin", "production", "develop"]);
+  installPrePushHook(work);
   const productionBefore = git(origin, ["rev-parse", "production"]);
 
   return {
@@ -220,8 +218,8 @@ describe("production release large diff handling", () => {
     expect(result.stdout).toContain(
       "- missionary: skip - changed files do not affect this Vercel app",
     );
-    expect(result.stdout).toContain(
-      "==> dry run: git push origin HEAD:production",
+    expect(result.stdout).toMatch(
+      /==> dry run: git push origin [0-9a-f]{40}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });
@@ -240,8 +238,8 @@ describe("production release large diff handling", () => {
     expect(result.stdout).toContain(
       `- donor: build - changed app file: ${nonAsciiPath} (${nonAsciiPath})`,
     );
-    expect(result.stdout).toContain(
-      "==> dry run: git push origin HEAD:production",
+    expect(result.stdout).toMatch(
+      /==> dry run: git push origin [0-9a-f]{40}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });
