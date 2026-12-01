@@ -28,6 +28,7 @@ import {
   HOSTED_SERVICE_GRANTS,
   IN_MIGRATE_JOB,
   inTx,
+  legacySagaGift,
   makeDue,
   refusal,
   removeTwoTenants,
@@ -291,17 +292,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyRow(fx: Fixture) {
       await grant(db, HOSTED_SERVICE_GRANTS);
-      const user = randomUUID();
-      await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
-      await role(db, "service_role");
-      const begun = (
-        await db.query(
-          `SELECT public.begin_donation_saga($1, $2, $2, 4000, 'usd', NULL, NULL, $3, NULL, NULL, '{}'::jsonb) AS r`,
-          [fx.A.tenant, user, `legacy-${randomUUID()}`],
-        )
-      ).rows[0].r;
-      await role(db, null);
-      return begun as { outbox_id: string; donation_id: string };
+      return legacySagaGift(db, fx.A.tenant);
     }
 
     async function openSession() {

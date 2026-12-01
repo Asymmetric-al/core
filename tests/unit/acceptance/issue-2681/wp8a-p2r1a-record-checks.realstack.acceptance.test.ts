@@ -16,6 +16,7 @@ import {
   guardIntake,
   guardUpdate,
   inTx,
+  legacySagaGift,
   paymentIntent,
   refusal,
   replica,
@@ -69,17 +70,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyRow(fx: Fixture) {
       await grant(db, HOSTED_SERVICE_GRANTS);
-      const user = randomUUID();
-      await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
-      await role(db, "service_role");
-      const begun = (
-        await db.query(
-          `SELECT public.begin_donation_saga($1, $2, $2, 4000, 'usd', NULL, NULL, $3, NULL, NULL, '{}'::jsonb) AS r`,
-          [fx.A.tenant, user, `legacy-${randomUUID()}`],
-        )
-      ).rows[0].r;
-      await role(db, null);
-      return begun as { outbox_id: string; donation_id: string };
+      return legacySagaGift(db, fx.A.tenant);
     }
 
     async function guardInsertOutbox(
@@ -311,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("C8 (guard): on a legacy_saga row the legacy-valid equivalents are accepted: a changed amount, a fresh key, attempt_count reset to 0, claim_donation_saga_event, and deleting a completed row", () =>
+    it("C8 (guard): on a legacy_saga row the legacy-valid equivalents are accepted: a changed amount, a fresh key, attempt_count reset to 0, a completed status, and deleting a completed row (D-18, AL-2681 WP8b: claim_donation_saga_event and complete_donation_saga_event are dropped, 42883)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, HOSTED_SERVICE_GRANTS);
@@ -323,20 +314,16 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donation_saga_outbox SET idempotency_key = 'fresh-' || id::text WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET attempt_count = 3 WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET attempt_count = 0 WHERE id = $1",
+          "UPDATE public.donation_saga_outbox SET status = 'completed' WHERE id = $1",
         ])
           results.push((await db.query(sql, [legacy.outbox_id])).rowCount);
-        const lock = randomUUID();
-        const claimed = (
-          await db.query(
-            "SELECT public.claim_donation_saga_event($1, $2) AS r",
-            [legacy.outbox_id, lock],
-          )
-        ).rows[0].r;
-        expect(claimed).toMatchObject({ claimed: true });
-        await db.query(
-          "SELECT public.complete_donation_saga_event($1, $2, 'pi_legacy', NULL, '{}'::jsonb)",
-          [legacy.outbox_id, lock],
-        );
+        for (const dropped of [
+          "SELECT public.claim_donation_saga_event($1, gen_random_uuid())",
+          "SELECT public.complete_donation_saga_event($1, gen_random_uuid(), 'pi_legacy', NULL, '{}'::jsonb)",
+        ])
+          expect((await attempt(db, dropped, [legacy.outbox_id])).code).toBe(
+            "42883",
+          );
         results.push(
           (
             await db.query(
@@ -346,7 +333,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rowCount,
         );
         await role(db, null);
-        expect(results).toEqual([1, 1, 1, 1, 1]);
+        expect(results).toEqual([1, 1, 1, 1, 1, 1]);
       }));
 
     it("C9: every CHECK of section 3.1 and item 1 refuses one failing row, and one NULL each where a NULL can reach it; max_attempts 0 is refused, 21 and 1000 are accepted (Q-C, no ceiling)", () =>
