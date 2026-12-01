@@ -789,7 +789,7 @@ RETURNS TABLE (
   is_superseded BOOLEAN
 )
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $fn$
 DECLARE

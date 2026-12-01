@@ -1045,7 +1045,7 @@ grantees unchanged; it also removes expired pause rows.
 | `public.search_crm_donors(uuid, text)`                                                      | INVOKER                                          | `postgres` (owner), `authenticated`           |
 | `public.crm_donor_text_page(uuid, text, boolean, integer)`                                  | INVOKER                                          | `postgres` (owner), `authenticated`           |
 | `public.missionary_workspace_follower_requests(uuid, uuid)`                                 | INVOKER                                          | `postgres` (owner), `service_role`            |
-| `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)` | INVOKER                                          | `postgres` (owner), `service_role`            |
+| `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)` | DEFINER                                          | `postgres` (owner), `service_role`            |
 
 Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting.
@@ -1054,7 +1054,9 @@ definer-rights view owned by `postgres`), and direct `SELECT` on it is revoked f
 every API role; staff sessions read through `public.posted_gift_effective_lines_for_staff`
 gated by `authz.current_tenant_id()` and `authz.staff_read()`, and server services read
 through `public.posted_gift_effective_lines_for_tenant` (`service_role` only).
-`public.admin_contributions_summary`, `public.missionary_workspace_follower_requests`,
-and `public.claim_correction_receipt_snapshot` are `SECURITY INVOKER` granted to
+`public.claim_correction_receipt_snapshot` is `SECURITY DEFINER` (`service_role` only)
+so it can lock `public.donations FOR UPDATE` identically on plain Postgres and hosted
+Supabase without widening `service_role` table grants; `public.admin_contributions_summary`
+and `public.missionary_workspace_follower_requests` are `SECURITY INVOKER` granted to
 `service_role` only; `public.crm_donors_list`, `public.search_crm_donors`, and
 `public.crm_donor_text_page` are `SECURITY INVOKER` granted to `authenticated` only.
