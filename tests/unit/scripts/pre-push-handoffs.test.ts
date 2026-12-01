@@ -59,6 +59,7 @@ describe("feature branch handoffs", () => {
         input: `refs/heads/develop ${"a".repeat(40)} refs/heads/production ${"b".repeat(40)}\n`,
         env,
         runCommand,
+        checkReleaseBlockers: () => {},
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -138,6 +139,7 @@ describe("feature branch handoffs", () => {
         input: `refs/heads/develop ${"a".repeat(40)} refs/heads/production ${"b".repeat(40)}\n`,
         env,
         runCommand,
+        checkReleaseBlockers: () => {},
       }),
     ).toBe(0);
     expect(runCommand).toHaveBeenCalledWith(
@@ -261,7 +263,14 @@ describe("pre-push profile selection", () => {
     (profile) => {
       const runCommand = vi.fn(() => ({ status: 0 }));
       const env = { ...RELEASE, ASYM_PRE_PUSH_PROFILE: profile };
-      expect(runPrePush({ input: PRODUCTION_PUSH, env, runCommand })).toBe(0);
+      expect(
+        runPrePush({
+          input: PRODUCTION_PUSH,
+          env,
+          runCommand,
+          checkReleaseBlockers: () => {},
+        }),
+      ).toBe(0);
       expect(runCommand).toHaveBeenCalledWith(
         "bun",
         ["run", "ci:preflight", "--", "--full"],
