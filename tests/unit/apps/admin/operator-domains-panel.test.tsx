@@ -188,4 +188,56 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
     expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
   });
+
+  it("B2: clears the previously loaded organization immediately when loading a different organization fails so actions cannot target the wrong org", async () => {
+    const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          onboarding_enabled: true,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [
+            {
+              id: SITE_A,
+              name: "Org A Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
+          attempts: [],
+          domains: [],
+        });
+      }
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_B}`
+      ) {
+        return jsonResponse({ error: "Organization B not found." }, 404);
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByRole("button", { name: /start first challenge/i });
+
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_B },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    expect(await view.findByText("Organization B not found.")).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /start first challenge/i }),
+    ).toBeNull();
+    expect(view.queryByText(/status: active/i)).toBeNull();
+  });
 });
