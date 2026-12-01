@@ -70,7 +70,7 @@ CREATE TABLE public.site_domain_verification_attempts (
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
   environment text NOT NULL CHECK (environment IN ('production', 'preview')),
   host text COLLATE "C" NOT NULL CHECK (
-    octet_length(host) <= 253 AND
+    octet_length(host) <= 240 AND
     host ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
   ),
   site_id uuid,

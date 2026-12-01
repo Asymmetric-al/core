@@ -64,6 +64,8 @@ interface OperatorDomainState {
   };
 }
 
+const HOME_SURFACES = ["donor_account", "staff", "missionary"] as const;
+
 export function OperatorDomainsPanel() {
   const tenantInputId = useId();
   const hostInputId = useId();
@@ -431,8 +433,10 @@ export function OperatorDomainsPanel() {
                       </div>
 
                       {state.home_primary_domain === null &&
-                      (domain.state === "ready" ||
-                        domain.state === "active") ? (
+                      (domain.state === "ready" || domain.state === "active") &&
+                      HOME_SURFACES.every((surface) =>
+                        domain.surfaces.includes(surface),
+                      ) ? (
                         <div className="flex flex-col gap-2">
                           <Field>
                             <FieldLabel

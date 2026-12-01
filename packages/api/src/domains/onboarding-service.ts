@@ -254,7 +254,6 @@ export async function verifyAndRecordLiveProofs(input: {
 }): Promise<DomainCheckOutcome> {
   const { domain, actor, ports } = input;
   const env = input.env ?? process.env;
-  const nowMs = input.now ?? Date.now();
 
   if (!domain.attached_at) {
     return {
@@ -516,7 +515,7 @@ export async function verifyAndRecordLiveProofs(input: {
     target: "front",
     generation: domain.generation,
     key: frontKey,
-    now: nowMs,
+    now: input.now ?? Date.now(),
   });
   const frontAnswer = await ports.probeTransport.fetchSignedProbe({
     url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
@@ -568,7 +567,7 @@ export async function verifyAndRecordLiveProofs(input: {
     target: "admin",
     generation: domain.generation,
     key: adminKey,
-    now: nowMs,
+    now: input.now ?? Date.now(),
   });
   const adminAnswer = await ports.probeTransport.fetchSignedProbe({
     url: `https://${domain.host}${ADMIN_DOMAIN_PROBE_PATH}`,

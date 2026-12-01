@@ -1233,6 +1233,10 @@ BEGIN
   END IF;
 
   v_host := private.validate_domain_host(p_host);
+  IF pg_catalog.octet_length(v_host) > 240 THEN
+    RAISE EXCEPTION 'start_domain_verification: host must be at most 240 characters for TXT verification'
+      USING ERRCODE = '22023';
+  END IF;
   IF private.is_reserved_domain_host(v_host) THEN
     RAISE EXCEPTION 'start_domain_verification: host is reserved and cannot be verified'
       USING ERRCODE = '22023';
@@ -2023,6 +2027,10 @@ BEGIN
     RAISE EXCEPTION 'platform: a non-blank reason is required' USING ERRCODE = '22023';
   END IF;
   v_host := private.validate_domain_host(p_host);
+  IF pg_catalog.octet_length(v_host) > 240 THEN
+    RAISE EXCEPTION 'platform: host must be at most 240 characters for TXT verification'
+      USING ERRCODE = '22023';
+  END IF;
   IF private.is_reserved_domain_host(v_host) THEN
     RAISE EXCEPTION 'platform: host is reserved and cannot be verified' USING ERRCODE = '22023';
   END IF;

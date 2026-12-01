@@ -223,12 +223,22 @@ export function isReservedDomainHost(
   return false;
 }
 
+export const MAX_ONBOARDING_HOST_LENGTH = 240;
+
 export function validateDomainHostForOnboarding(
   raw: string,
   env: Record<string, string | undefined> = process.env,
 ): DomainHostResult {
   const normalized = normalizeDomainHost(raw);
   if (!normalized.ok) return normalized;
+  if (normalized.host.length > MAX_ONBOARDING_HOST_LENGTH) {
+    return {
+      ok: false,
+      code: "INVALID_HOST",
+      message:
+        "Domain names for onboarding must be 240 characters or fewer so the verification TXT host fits DNS limits.",
+    };
+  }
   if (isReservedDomainHost(normalized.host, env)) {
     return {
       ok: false,
