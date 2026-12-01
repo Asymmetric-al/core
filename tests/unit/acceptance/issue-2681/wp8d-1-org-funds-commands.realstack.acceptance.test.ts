@@ -26,6 +26,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const R1_MESSAGE =
   "This fund has received a gift. Close this fund and open another to use a different restriction class.";
+const A4_NAME_LOCK_MESSAGE =
+  "This fund has received a gift. Close this fund and open another to change what it is for.";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: governed organization-level fund commands, shortcuts, reasons, and authority isolation (real stack)",
@@ -190,7 +192,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusedEdit.code).toBe("23514");
         expect(refusedEdit.message).toBe(R1_MESSAGE);
 
-        const sameClassEdit = outcomeOf(
+        const sameClassNoteEdit = outcomeOf(
           await asCaller(
             db,
             adminA,
@@ -198,14 +200,15 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               fundId,
-              "Renamed Again After Gift",
-              "Still same restriction class",
+              "Renamed Ministry Fund",
+              "Still same restriction class and name",
               "purpose_restricted",
             ],
           ),
         );
-        expect(sameClassEdit).toMatchObject({
-          name: "Renamed Again After Gift",
+        expect(sameClassNoteEdit).toMatchObject({
+          name: "Renamed Ministry Fund",
+          public_note: "Still same restriction class and name",
           restriction_class: "purpose_restricted",
         });
 
@@ -363,6 +366,164 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(conflictingClear.ok).toBe(false);
         expect(conflictingClear.code).toBe("22023");
+      }));
+
+    it("A4: purpose_restricted fund with money history refuses rename with plain sentence and hint while allowing public_note edits; unrestricted fund stays renamable post-gift; combined class+name change is refused on before and after class", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+
+        const purposeFund = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "School fees",
+            "purpose_restricted",
+            "listed",
+            "Tuition for village students",
+          ),
+        );
+        const unrestrictedFund = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "General Operations",
+            "unrestricted",
+            "listed",
+            "Where needed most",
+          ),
+        );
+
+        const preGiftPurposeRename = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, NULL, NULL, false) AS r",
+            [fx.A.tenant, purposeFund.id, "School fees 2026"],
+          ),
+        );
+        expect(preGiftPurposeRename.name).toBe("School fees 2026");
+
+        await role(db, null);
+        const partyId = (
+          await db.query(
+            "SELECT public.donor_party_for_insert($1, NULL, 'A4 Donor', NULL) AS p",
+            [fx.A.tenant],
+          )
+        ).rows[0].p as string;
+        const donorId = (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'A4 Donor') RETURNING id",
+            [fx.A.tenant, partyId],
+          )
+        ).rows[0].id as string;
+        for (const fId of [purposeFund.id, unrestrictedFund.id]) {
+          await db.query(
+            `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
+             VALUES ($1, $2, $3, 5000, 'usd', 'completed')`,
+            [fx.A.tenant, donorId, fId],
+          );
+        }
+
+        const updateProbe = async (params: unknown[]) => {
+          await role(db, null);
+          await db.query(
+            `SELECT set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true),
+                    set_config('app.current_tenant_id', '', true)`,
+            [
+              JSON.stringify({ sub: adminA.user, role: "authenticated" }),
+              JSON.stringify({
+                "x-asym-tenant": adminA.tenant,
+                "x-asym-assignment": adminA.assignment,
+              }),
+            ],
+          );
+          await role(db, "authenticated");
+          await db.query("SAVEPOINT a4_probe");
+          let err: { code?: string; message?: string; hint?: string } | null =
+            null;
+          try {
+            await db.query(
+              "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
+              params,
+            );
+          } catch (error) {
+            err = error as { code?: string; message?: string; hint?: string };
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT a4_probe");
+            await role(db, null);
+          }
+          return err;
+        };
+
+        const purposeRenameErr = await updateProbe([
+          fx.A.tenant,
+          purposeFund.id,
+          "Building repairs",
+          null,
+          null,
+          false,
+        ]);
+        expect(purposeRenameErr?.code).toBe("23514");
+        expect(purposeRenameErr?.message).toBe(A4_NAME_LOCK_MESSAGE);
+        expect(purposeRenameErr?.hint).toBe("fund_purpose_name_locked");
+
+        const purposeNoteOk = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, NULL, $3, NULL, false) AS r",
+            [fx.A.tenant, purposeFund.id, "Updated note for tuition program"],
+          ),
+        );
+        expect(purposeNoteOk).toMatchObject({
+          name: "School fees 2026",
+          public_note: "Updated note for tuition program",
+          restriction_class: "purpose_restricted",
+        });
+
+        const purposeClassAndNameErr = await updateProbe([
+          fx.A.tenant,
+          purposeFund.id,
+          "Building repairs",
+          null,
+          "unrestricted",
+          false,
+        ]);
+        expect(purposeClassAndNameErr?.code).toBe("23514");
+
+        const unrestrictedClassAndNameErr = await updateProbe([
+          fx.A.tenant,
+          unrestrictedFund.id,
+          "Converted Purpose Name",
+          null,
+          "purpose_restricted",
+          false,
+        ]);
+        expect(unrestrictedClassAndNameErr?.code).toBe("23514");
+
+        const unrestrictedRenameOk = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.update_organization_fund($1, $2, $3, $4, NULL, false) AS r",
+            [
+              fx.A.tenant,
+              unrestrictedFund.id,
+              "General Ministry Support",
+              "Updated unrestricted note",
+            ],
+          ),
+        );
+        expect(unrestrictedRenameOk).toMatchObject({
+          name: "General Ministry Support",
+          public_note: "Updated unrestricted note",
+          restriction_class: "unrestricted",
+        });
       }));
 
     it("saves 2 of 5 pins, reorders existing pins, refuses 2D arrays, saves 0 pins with strictly 5 active funds, then adds 2 more for 6-pin and 7th-pin cap checks, and drops pin atomically on close", () =>

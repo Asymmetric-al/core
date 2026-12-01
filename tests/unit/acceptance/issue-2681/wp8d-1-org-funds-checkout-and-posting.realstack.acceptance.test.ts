@@ -928,6 +928,223 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("A3: after moving a split gift out of closed fund A to B, a second review may restore A up to the donor's own intake amount and line count, refuses one cent or one line above it, and posts once with both funds", () =>
+      inTx(db, async () => {
+        const { fx, hostsA, adminA, financeA } = await world();
+
+        const fundA = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'A3 Closed Fund A', 'purpose_restricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+        const fundB = outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'A3 Active Fund B', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          ),
+        );
+
+        const intake = begun(
+          await begin(db, {
+            host: hostsA.site,
+            lines: [
+              { fund: fundA.id as string, amount: 5000 },
+              { fund: fundB.id as string, amount: 5000 },
+            ],
+            contact: {
+              email: uniqueEmail("a3restore"),
+              first_name: "Grace",
+              last_name: "Hopper",
+            },
+          }),
+        );
+
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.close_organization_fund($1, $2, 'Close A before first review') AS r",
+            [fx.A.tenant, fundA.id],
+          ),
+        );
+
+        const pi = paymentIntent();
+        const cl = await claim(db, intake.operation_id);
+        await report(db, intake.operation_id, cl.attempt as number, {
+          result: "succeeded",
+          provider_object_id: pi,
+        });
+        const ev = await storeEvent(db, fx.A, {
+          pi,
+          amount: 10000,
+          metadata: {
+            asym_operation: intake.operation_id,
+            asym_intake: intake.donation_id,
+          },
+        });
+        expect((await work(db, ev.id)).outcome).toBe("applied");
+
+        const staged = (await giftOf(db, intake.donation_id))!;
+        const readUpd = async () => {
+          await role(db, null);
+          return (
+            await db.query(
+              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+              [staged.id],
+            )
+          ).rows[0].u as string;
+        };
+
+        const reviewErrorDetail = async (
+          allocations: unknown[],
+          reason: string,
+        ) => {
+          const upd = await readUpd();
+          await role(db, null);
+          await db.query(
+            `SELECT set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true),
+                    set_config('app.current_tenant_id', '', true)`,
+            [
+              JSON.stringify({ sub: financeA.user, role: "authenticated" }),
+              JSON.stringify({
+                "x-asym-tenant": financeA.tenant,
+                "x-asym-assignment": financeA.assignment,
+              }),
+            ],
+          );
+          await role(db, "authenticated");
+          await db.query("SAVEPOINT a3_probe");
+          let err: { code?: string; message?: string; detail?: string } | null =
+            null;
+          try {
+            await db.query(
+              "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+              [
+                fx.A.tenant,
+                staged.id,
+                JSON.stringify(allocations),
+                upd,
+                reason,
+              ],
+            );
+          } catch (error) {
+            err = error as { code?: string; message?: string; detail?: string };
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT a3_probe");
+            await role(db, null);
+          }
+          return err;
+        };
+
+        const movedAllToB = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+            [
+              fx.A.tenant,
+              staged.id,
+              JSON.stringify([{ fund_id: fundB.id, amount: 10000 }]),
+              await readUpd(),
+              "First review moves all $100 to B",
+            ],
+          ),
+        );
+        expect(movedAllToB.allocation_status).toBe("corrected");
+
+        const oneCentOver = await reviewErrorDetail(
+          [
+            { fund_id: fundA.id, amount: 5001 },
+            { fund_id: fundB.id, amount: 4999 },
+          ],
+          "Attempt restoring one cent above donor intake",
+        );
+        expect(oneCentOver?.code).toBe("23514");
+        expect(oneCentOver?.message).toBe(
+          "staged_gift_allocation_fund_unavailable",
+        );
+        expect(oneCentOver?.detail).toContain("above what the donor gave it");
+
+        const oneLineOver = await reviewErrorDetail(
+          [
+            { fund_id: fundA.id, amount: 2500 },
+            { fund_id: fundA.id, amount: 2500 },
+            { fund_id: fundB.id, amount: 5000 },
+          ],
+          "Attempt restoring two lines for A",
+        );
+        expect(oneLineOver?.code).toBe("23514");
+        expect(oneLineOver?.message).toBe(
+          "staged_gift_allocation_fund_unavailable",
+        );
+        expect(oneLineOver?.detail).toContain("above what the donor gave it");
+
+        const restoredSplit = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+            [
+              fx.A.tenant,
+              staged.id,
+              JSON.stringify([
+                { fund_id: fundA.id, amount: 5000 },
+                { fund_id: fundB.id, amount: 5000 },
+              ]),
+              await readUpd(),
+              "Second review restores donor split to A and B",
+            ],
+          ),
+        );
+        expect(restoredSplit.allocation_status).toBe("split");
+
+        const posted = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+            [
+              fx.A.tenant,
+              staged.id,
+              await readUpd(),
+              randomUUID(),
+              "Post after restoring donor split",
+            ],
+          ),
+        );
+        expect(posted.posted_gift_id).toBeTruthy();
+
+        await role(db, null);
+        const postedCount = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
+            [staged.id],
+          )
+        ).rows[0].n as number;
+        expect(postedCount).toBe(1);
+
+        const postedLines = (
+          await db.query(
+            `SELECT fund_id, amount::int AS amount
+               FROM public.posted_gift_lines
+              WHERE posted_gift_id = $1
+              ORDER BY line_number`,
+            [posted.posted_gift_id],
+          )
+        ).rows;
+        expect(postedLines).toEqual([
+          { fund_id: fundA.id, amount: 5000 },
+          { fund_id: fundB.id, amount: 5000 },
+        ]);
+      }));
+
     it("R8d: isolated tenant with strictly one listed organization-level fund never falls back to it on empty target, ?fund=general, or unknown UUID", () =>
       inTx(db, async () => {
         const { fx, hostsA, adminA } = await world();

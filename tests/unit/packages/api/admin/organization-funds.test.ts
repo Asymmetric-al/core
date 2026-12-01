@@ -303,6 +303,27 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     );
     expect(emptyRes.status).toBe(400);
     expect(emptyClient.rpc).not.toHaveBeenCalled();
+
+    const a4Message =
+      "This fund has received a gift. Close this fund and open another to change what it is for.";
+    const a4Client = makeRpcClient({
+      data: null,
+      error: { code: "23514", message: a4Message },
+    });
+    const a4Res = await (updateFund as unknown as HandlerFn)(
+      {
+        auth: { tenantId: TENANT_ID },
+        sessionClient: a4Client.sessionClient,
+        request: jsonRequest("PATCH", { name: "Building repairs" }),
+        requestId: "req-a4",
+      },
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+    expect(a4Res.status).toBe(409);
+    expect(await a4Res.json()).toMatchObject({
+      error: a4Message,
+      requestId: "req-a4",
+    });
   });
 
   it("POST visibility and close call their RPCs and reject Rule 13 blank/NBSP/zero-width/bidi close reasons", async () => {

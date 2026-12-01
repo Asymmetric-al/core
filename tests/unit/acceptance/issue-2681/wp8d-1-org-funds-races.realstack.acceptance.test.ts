@@ -637,6 +637,157 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("A1 race: review_staged_gift_allocations locks hyphen-less destination fund_id before availability check so concurrent close refuses the allocation in close-first order and waits in review-first order", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        await feeFund(db, fx.A);
+        const adminA = await staff(db, fx.A, "admin");
+        const financeA = await staff(db, fx.A, "finance");
+
+        const fundA = (
+          await commitAsCaller(
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'A1 Intake Fund', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          )
+        ).id as string;
+        const fundB = (
+          await commitAsCaller(
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'A1 Closing Dest', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          )
+        ).id as string;
+        const fundC = (
+          await commitAsCaller(
+            adminA,
+            "SELECT public.create_organization_fund($1, $2, 'A1 Review First Dest', 'unrestricted', 'listed', NULL) AS r",
+            [fx.A.tenant, fx.A.entity],
+          )
+        ).id as string;
+
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE service_role");
+        const intake = (
+          await s1.query(
+            BEGIN_SQL,
+            beginArgs({
+              host: hosts.site,
+              lines: [{ fund: fundA, amount: 4000 }],
+              contact: {
+                email: uniqueEmail("a1rev"),
+                first_name: "Ada",
+                last_name: "Lovelace",
+              },
+            }),
+          )
+        ).rows[0].r as { donation_id: string; operation_id: string };
+        await s1.query("COMMIT");
+
+        let stagedId = "";
+        await commitWork(async () => {
+          const pi = paymentIntent();
+          const cl = await claim(db, intake.operation_id);
+          await report(db, intake.operation_id, cl.attempt as number, {
+            result: "succeeded",
+            provider_object_id: pi,
+          });
+          const ev = await storeEvent(db, fx.A, {
+            pi,
+            amount: 4000,
+            metadata: {
+              asym_operation: intake.operation_id,
+              asym_intake: intake.donation_id,
+            },
+          });
+          expect((await work(db, ev.id)).outcome).toBe("applied");
+          stagedId = (await giftOf(db, intake.donation_id))!.id;
+        });
+
+        const readUpd = async () => {
+          await role(db, null);
+          return (
+            await db.query(
+              "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+              [stagedId],
+            )
+          ).rows[0].u as string;
+        };
+
+        const pid2 = await pidOf(s2);
+        const upd1 = await readUpd();
+        await s1.query("BEGIN");
+        await setCallerSession(s1, adminA);
+        await s1.query(
+          "SELECT public.close_organization_fund($1, $2, 'Close racing hyphen-less review') AS r",
+          [fx.A.tenant, fundB],
+        );
+
+        await s2.query("BEGIN");
+        await setCallerSession(s2, financeA);
+        const pendingReview = launch(
+          s2,
+          "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+          [
+            fx.A.tenant,
+            stagedId,
+            JSON.stringify([
+              { fund_id: fundB.replaceAll("-", ""), amount: 4000 },
+            ]),
+            upd1,
+            "Review using hyphen-less fund UUID",
+          ],
+        );
+        expect(
+          await blockedBy(db, pid2),
+          "hyphen-less fund_id must block behind close before availability check",
+        ).toBe(true);
+
+        await s1.query("COMMIT");
+        const reviewAfterClose = await pendingReview;
+        await s2.query("ROLLBACK");
+
+        expect(reviewAfterClose.ok).toBe(false);
+        if (!reviewAfterClose.ok) {
+          expect(reviewAfterClose.code).toBe("23514");
+          expect(reviewAfterClose.message).toBe(
+            "staged_gift_allocation_fund_unavailable",
+          );
+        }
+
+        const upd2 = await readUpd();
+        await s1.query("BEGIN");
+        await setCallerSession(s1, financeA);
+        await s1.query(
+          "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
+          [
+            fx.A.tenant,
+            stagedId,
+            JSON.stringify([
+              { fund_id: fundC.replaceAll("-", ""), amount: 4000 },
+            ]),
+            upd2,
+            "Review holds lock on hyphen-less fund UUID",
+          ],
+        );
+
+        await s2.query("BEGIN");
+        await setCallerSession(s2, adminA);
+        const pendingClose = launch(
+          s2,
+          "SELECT public.close_organization_fund($1, $2, 'Close waits behind hyphen-less review') AS r",
+          [fx.A.tenant, fundC],
+        );
+        expect(
+          await blockedBy(db, pid2),
+          "close must wait behind review lock on hyphen-less fund_id",
+        ).toBe(true);
+
+        await s1.query("COMMIT");
+        const closeRes = await pendingClose;
+        expect(closeRes.ok).toBe(true);
+        await s2.query("COMMIT");
+      }));
+
     it("B3 race: two concurrent Legal Entity creations for the same tenant each commit atomically with their own Fee cover and hidden starter org fund", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
         await s1.query("BEGIN");

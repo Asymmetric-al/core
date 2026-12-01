@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
@@ -28,29 +28,10 @@ const M2_PATH = path.resolve(
   MIG_DIR,
   "20261203010100_wp8d_1_org_funds_commands_and_checkout.sql",
 );
-
-function extractDownSql(filePath: string): string {
-  const text = readFileSync(filePath, "utf8");
-  const start = text.indexOf("-- Down begins\n");
-  const end = text.indexOf("-- Down ends\n");
-  if (start < 0 || end < start) {
-    throw new Error(`${path.basename(filePath)} has no Down block`);
-  }
-  return text
-    .slice(start, end)
-    .split("\n")
-    .filter((line) => line.startsWith("--   "))
-    .map((line) => line.slice("--   ".length))
-    .map((line) => {
-      const include = /^\\lines (\d+)-(\d+) of (\S+)$/.exec(line);
-      if (!include) return line;
-      return readFileSync(path.join(MIG_DIR, include[3]!), "utf8")
-        .split(/\r?\n/)
-        .slice(Number(include[1]) - 1, Number(include[2]))
-        .join("\n");
-    })
-    .join("\n");
-}
+const ROLLBACK_PATH = path.resolve(
+  MIG_DIR,
+  "rollback_20261203010100_wp8d_1_org_funds.sql",
+);
 
 function baseDeriveFundType(fund: {
   missionary_id: string | null;
@@ -987,9 +968,35 @@ describe.skipIf(!ADMIN_URL)(
         }
         expect(acceptedBefore).toHaveLength(10);
 
+        runMigrations(upgUrl, [M1_PATH]);
+
+        const betweenM1AndM2 = (
+          await upgClient.query(
+            `SELECT count(*) FILTER (WHERE fund_kind = 'organization')::int AS org_funds,
+                    count(*) FILTER (WHERE public_visibility = 'hidden' AND system_purpose IS DISTINCT FROM 'fee_cover')::int AS hidden_non_fee
+               FROM public.funds`,
+          )
+        ).rows[0] as { org_funds: number; hidden_non_fee: number };
+        expect(
+          betweenM1AndM2,
+          "A2: after M1 alone, zero starter org funds and zero hidden non-fee funds exist",
+        ).toEqual({ org_funds: 0, hidden_non_fee: 0 });
+
+        const provDefAfterM1 = (
+          await upgClient.query(
+            "SELECT pg_get_functiondef('platform.provision_tenant(text,text,text,text,text,text)'::regprocedure) AS def",
+          )
+        ).rows[0].def as string;
+        expect(
+          provDefAfterM1,
+          "A2: platform.provision_tenant does not create starter org funds until M2 installs visibility checks",
+        ).not.toContain("create_legal_entity_with_starter_funds");
+
         runMigrations(
           upgUrl,
-          fromWp8d.map((f) => path.join(migDir, f)),
+          fromWp8d
+            .filter((f) => f !== "20261203010000_wp8d_1_org_funds_schema.sql")
+            .map((f) => path.join(migDir, f)),
         );
 
         const acceptedAfter: string[] = [];
@@ -1111,29 +1118,30 @@ describe.skipIf(!ADMIN_URL)(
   },
 );
 
-describe("AL-2681 WP8d PR 1 (R2): Down header lists every replaced function in both migrations", () => {
-  it("names every CREATE OR REPLACE FUNCTION from both migrations inside its Down block", () => {
+describe("AL-2681 WP8d PR 1 (A7 + A5): standalone rollback script is executable SQL in one transaction with no placeholders and names Web Studio draft residue", () => {
+  it("ships rollback_20261203010100_wp8d_1_org_funds.sql with no \\lines placeholder, single BEGIN/COMMIT, ACCESS EXCLUSIVE funds lock, and Web Studio query", () => {
+    expect(existsSync(ROLLBACK_PATH)).toBe(true);
+    const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
+    expect(rollbackSql).not.toMatch(/\\lines\b/);
+    expect(rollbackSql.match(/^\s*BEGIN;\s*$/gim) ?? []).toHaveLength(1);
+    expect(rollbackSql.match(/^\s*COMMIT;\s*$/gim) ?? []).toHaveLength(1);
+    expect(rollbackSql).toMatch(
+      /LOCK\s+TABLE\s+public\.funds\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE/i,
+    );
+    expect(rollbackSql).toContain("cms.pages");
+    expect(rollbackSql).toContain("cms._pages_v");
     for (const filePath of [M1_PATH, M2_PATH]) {
       const text = readFileSync(filePath, "utf8");
-      const replaced = [
-        ...text.matchAll(
-          /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*\(/gim,
-        ),
-      ].map((m) => m[1]!.toLowerCase());
-      expect(replaced.length, path.basename(filePath)).toBeGreaterThan(0);
-      const down = extractDownSql(filePath).toLowerCase();
-      for (const fn of replaced) {
-        expect(
-          down,
-          `${path.basename(filePath)} Down restores ${fn}`,
-        ).toContain(fn);
-      }
+      expect(text, path.basename(filePath)).not.toMatch(/\\lines\b/);
+      expect(text, path.basename(filePath)).toContain(
+        "rollback_20261203010100_wp8d_1_org_funds.sql",
+      );
     }
   });
 });
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 WP8d PR 1 (R2): Down precondition refuses once used and restores signed-in repeat giving cleanly on an unused database (real stack)",
+  "AL-2681 WP8d PR 1 (A7): standalone rollback refuses once used, restores all six replaced functions and privileges identically to pre-Up in one transaction, and lets Up re-apply cleanly (real stack)",
   () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const downDbName = `wp8d_down_${suffix}`;
@@ -1197,22 +1205,88 @@ describe.skipIf(!ADMIN_URL)(
       await admin.end();
     });
 
-    it("refuses Down on money reference, on org-fund audit row, and on hidden non-starter fund; succeeds on unused DB and keeps signed-in repeat gift working", async () => {
+    it("refuses rollback on money ref, org-fund audit, hidden non-starter, modified org fund, and later migration; restores every replaced function identically to pre-Up on unused DB and re-applies Up", async () => {
       const allMigrations = readdirSync(MIG_DIR)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort();
+      const wp8dIdx = allMigrations.findIndex((f) =>
+        f.startsWith("20261203010000_"),
+      );
+      expect(wp8dIdx).toBeGreaterThan(0);
+      const beforeWp8d = allMigrations.slice(0, wp8dIdx);
+      const wp8dPair = allMigrations.slice(wp8dIdx);
+
       await admin.query(`CREATE DATABASE ${downDbName}`);
       const downUrl = dbUrlFor(downDbName);
       runMigrations(downUrl, [
         bootstrapFile,
-        ...allMigrations.map((f) => path.join(MIG_DIR, f)),
+        ...beforeWp8d.map((f) => path.join(MIG_DIR, f)),
       ]);
 
-      const downM2 = extractDownSql(M2_PATH);
-      const downM1 = extractDownSql(M1_PATH);
+      const replacedSigs = [
+        "platform.provision_tenant(text,text,text,text,text,text)",
+        "public.checkout_giving_config(text,jsonb,text,uuid)",
+        "tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)",
+        "tenant_guard.review_staged_gift_allocations(uuid,uuid,jsonb,timestamptz,text)",
+        "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)",
+        "tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)",
+      ];
+
       const client = new pg.Client({ connectionString: downUrl });
       await client.connect();
       try {
+        const snapshotFunctions = async () => {
+          const out: Record<
+            string,
+            { definition: string; owner: string; acl: string | null }
+          > = {};
+          for (const sig of replacedSigs) {
+            const row = (
+              await client.query(
+                `SELECT pg_get_functiondef(p.oid) AS definition,
+                        pg_get_userbyid(p.proowner) AS owner,
+                        p.proacl::text AS acl
+                   FROM pg_proc AS p
+                  WHERE p.oid = to_regprocedure($1)`,
+                [sig],
+              )
+            ).rows[0] as {
+              definition: string;
+              owner: string;
+              acl: string | null;
+            };
+            expect(row, `function exists: ${sig}`).toBeTruthy();
+            out[sig] = row;
+          }
+          return out;
+        };
+
+        const snapshotFundsAcl = async () => {
+          const tableAcl = (
+            await client.query(
+              "SELECT relacl::text AS acl FROM pg_class WHERE oid = 'public.funds'::regclass",
+            )
+          ).rows[0].acl as string | null;
+          const colAcls = (
+            await client.query(
+              `SELECT attname, attacl::text AS acl
+                 FROM pg_attribute
+                WHERE attrelid = 'public.funds'::regclass
+                  AND attnum > 0 AND NOT attisdropped AND attacl IS NOT NULL
+                ORDER BY attname`,
+            )
+          ).rows as Array<{ attname: string; acl: string }>;
+          return { tableAcl, colAcls };
+        };
+
+        const beforeFns = await snapshotFunctions();
+        const beforeFundsAcl = await snapshotFundsAcl();
+
+        runMigrations(
+          downUrl,
+          wp8dPair.map((f) => path.join(MIG_DIR, f)),
+        );
+
         const fx = await seedTwoTenants(client);
         const hosts = await admitHosts(client, fx.A);
         await feeFund(client, fx.A);
@@ -1225,28 +1299,13 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        const stripTxWrapper = (sql: string) =>
-          sql
-            .replace(/^\s*BEGIN;\s*$/gim, "")
-            .replace(/^\s*COMMIT;\s*$/gim, "")
-            .replace(/^\s*SELECT\s+pg_notify\([^;]*\);\s*$/gim, "");
+        const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
+        const rollbackInTx = rollbackSql
+          .replace(/^\s*BEGIN;\s*$/gim, "")
+          .replace(/^\s*COMMIT;\s*$/gim, "")
+          .replace(/^\s*SELECT\s+pg_notify\([^;]*\);\s*$/gim, "");
 
-        const runSqlText = (targetUrl: string, label: string, sql: string) => {
-          const res = spawnSync(
-            psqlBin,
-            [targetUrl, "-X", "-q", "-v", "ON_ERROR_STOP=1"],
-            { input: sql, encoding: "utf8", timeout: 120_000 },
-          );
-          if (res.status !== 0) {
-            throw new Error(
-              `psql failed on ${label}: ${res.stderr || res.stdout}`,
-            );
-          }
-        };
-
-        const downM2InTx = stripTxWrapper(downM2);
-
-        const expectDownRefused = async (
+        const expectRollbackRefused = async (
           label: string,
           setupSql: () => Promise<void>,
           pattern: RegExp,
@@ -1256,14 +1315,14 @@ describe.skipIf(!ADMIN_URL)(
             await setupSql();
             let errMsg = "";
             let errCode = "";
-            await client.query("SAVEPOINT down_probe");
+            await client.query("SAVEPOINT rollback_probe");
             try {
-              await client.query(downM2InTx);
+              await client.query(rollbackInTx);
             } catch (error) {
               errCode = (error as { code?: string }).code ?? "";
               errMsg = (error as Error).message;
             } finally {
-              await client.query("ROLLBACK TO SAVEPOINT down_probe");
+              await client.query("ROLLBACK TO SAVEPOINT rollback_probe");
             }
             expect(errCode, label).toBe("55000");
             expect(errMsg, label).toMatch(pattern);
@@ -1272,7 +1331,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        await expectDownRefused(
+        await expectRollbackRefused(
           "money row naming organization fund",
           async () => {
             const p = (
@@ -1295,7 +1354,7 @@ describe.skipIf(!ADMIN_URL)(
           /money row\(s\) reference an organization-level fund/i,
         );
 
-        await expectDownRefused(
+        await expectRollbackRefused(
           "audit row of an org-fund command",
           async () => {
             await client.query(
@@ -1307,7 +1366,7 @@ describe.skipIf(!ADMIN_URL)(
           /organization-fund audit row\(s\) exist/i,
         );
 
-        await expectDownRefused(
+        await expectRollbackRefused(
           "non-starter fund set to hidden",
           async () => {
             await client.query(
@@ -1318,7 +1377,7 @@ describe.skipIf(!ADMIN_URL)(
           /hidden beyond migration-created fee-cover and untouched starter/i,
         );
 
-        await expectDownRefused(
+        await expectRollbackRefused(
           "non-starter organization fund exists",
           async () => {
             await client.query(
@@ -1330,8 +1389,24 @@ describe.skipIf(!ADMIN_URL)(
           /non-starter or modified organization-level fund\(s\) exist/i,
         );
 
-        runSqlText(downUrl, "M2 Down", downM2);
-        runSqlText(downUrl, "M1 Down", downM1);
+        await expectRollbackRefused(
+          "later migration applied",
+          async () => {
+            await client.query(
+              "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20261204000000')",
+            );
+          },
+          /later migration/i,
+        );
+
+        runBatch(downUrl, [ROLLBACK_PATH]);
+
+        const downTableGone = (
+          await client.query(
+            "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
+          )
+        ).rows[0].t;
+        expect(downTableGone).toBeNull();
 
         const remainingCols = (
           await client.query(
@@ -1351,6 +1426,14 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
         expect(remainingCols).toEqual([]);
+
+        const afterFns = await snapshotFunctions();
+        for (const sig of replacedSigs) {
+          expect(afterFns[sig], `restored identically: ${sig}`).toEqual(
+            beforeFns[sig],
+          );
+        }
+        expect(await snapshotFundsAcl()).toEqual(beforeFundsAcl);
 
         const actorId = randomUUID();
         const clientKey = randomUUID();
@@ -1390,6 +1473,19 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await client.query("ROLLBACK");
         }
+
+        runMigrations(
+          downUrl,
+          wp8dPair.map((f) => path.join(MIG_DIR, f)),
+        );
+        const reappliedStarter = (
+          await client.query(
+            `SELECT count(*)::int AS n FROM public.funds
+              WHERE tenant_id = $1 AND fund_kind = 'organization'`,
+            [fx.A.tenant],
+          )
+        ).rows[0].n as number;
+        expect(reappliedStarter).toBe(2);
       } finally {
         await client.end();
       }
