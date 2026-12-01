@@ -127,6 +127,14 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     const ledgerLock = b.indexOf(
       "LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE NOWAIT",
     );
+    const recordLock = b.indexOf(
+      "LOCK TABLE private.wp8b_contract_down IN ACCESS EXCLUSIVE MODE NOWAIT",
+    );
+    expect(recordLock).toBeGreaterThan(b.indexOf("DO $locks$"));
+    expect(recordLock).toBeLessThan(b.indexOf("$locks$;"));
+    expect(b.indexOf("$locks$;")).toBeLessThan(
+      b.indexOf("DROP TABLE private.wp8b_contract_down;"),
+    );
     expect(ledgerLock).toBeGreaterThan(-1);
     expect(ledgerLock).toBeLessThan(
       b.indexOf("FROM supabase_migrations.schema_migrations WHERE version >"),

@@ -31,9 +31,10 @@
 --
 -- Locks, under the Up's rule: it never waits for a lock while it holds one.
 -- It takes public.donation_saga_outbox, public.donations,
--- public.staged_gifts, public.donors and public.stripe_raw_events ACCESS
--- EXCLUSIVE and supabase_migrations.schema_migrations EXCLUSIVE (when the
--- ledger exists) in one step, each NOWAIT; when any is held elsewhere it
+-- public.staged_gifts, public.donors, public.stripe_raw_events and the
+-- record private.wp8b_contract_down (when it exists; the Down drops it)
+-- ACCESS EXCLUSIVE, and supabase_migrations.schema_migrations EXCLUSIVE
+-- (when the ledger exists), in one step, each NOWAIT; when any is held elsewhere it
 -- gives all back, sleeps 0.10 to 0.25 seconds and tries again, and after 40
 -- tries stops with 55P03 wp8b_contract_down_busy, having changed nothing.
 -- All are held to COMMIT, so no release records a version meanwhile.
@@ -53,6 +54,9 @@ BEGIN
       LOCK TABLE public.staged_gifts IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.donors IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.stripe_raw_events IN ACCESS EXCLUSIVE MODE NOWAIT;
+      IF pg_catalog.to_regclass('private.wp8b_contract_down') IS NOT NULL THEN
+        EXECUTE 'LOCK TABLE private.wp8b_contract_down IN ACCESS EXCLUSIVE MODE NOWAIT';
+      END IF;
       IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
         EXECUTE 'LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE NOWAIT';
       END IF;
