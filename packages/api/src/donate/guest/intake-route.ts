@@ -2,6 +2,7 @@ import { lookUpVerifiedNameSurfaces } from "@asym/auth/verified-name";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { serverEnv } from "@asym/env";
+import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
 import {
@@ -16,6 +17,11 @@ import {
 export const POST = createGuestIntakeHandler({
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
+  testingChallengeAllowed: () =>
+    !isProtectedDeployment({
+      VERCEL_ENV: process.env.VERCEL_ENV,
+      VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
+    }),
   rpc: () => {
     const { client, error } = getAdminClient();
     if (error || !client) return null;

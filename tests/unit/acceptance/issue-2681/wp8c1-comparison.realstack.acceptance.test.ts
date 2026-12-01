@@ -1,0 +1,685 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  blockedBy,
+  storeEvent,
+  work,
+  digest,
+  giftIntake,
+  inTx,
+  launch,
+  moneyRows,
+  paymentIntent,
+  pidOf,
+  recordReference,
+  rest2aWorld,
+  role,
+  said,
+  twoSessions,
+  type Outcome,
+} from "./wp8a-rest2a-harness";
+
+async function moneyOnly(client: pg.Client, tenant: string) {
+  const rows = await moneyRows(client, tenant);
+  return {
+    intakes: rows.intakes,
+    gifts: rows.gifts,
+    allocations: rows.allocations,
+    observations: rows.observations,
+    audit: rows.audit,
+  };
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+type Payment = {
+  id: string;
+  object: "payment_intent";
+  status: string;
+  amount: number;
+  amount_received: number;
+  currency: string;
+  livemode: boolean;
+  created: number;
+  paid_at?: number | null;
+};
+
+const now = () => Math.floor(Date.now() / 1000);
+
+const payment = (over: Partial<Payment> = {}): Payment => ({
+  id: paymentIntent(),
+  object: "payment_intent",
+  status: "succeeded",
+  amount: 10300,
+  amount_received: 10300,
+  currency: "usd",
+  livemode: false,
+  created: now() - 7200,
+  ...over,
+});
+
+const page = (
+  payments: Payment[],
+  complete = true,
+  nextCursor: string | null = null,
+  listedAt = Date.now() / 1000 + 60,
+) => ({ payments, complete, next_cursor: nextCursor, listed_at: listedAt });
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8c pull request 1, issue 2857 items 20, 21 and 25: the scheduled comparison of payments with Stripe, and access loss (real stack, every test rolled back unless it says two sessions)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function asService(sql: string, params: unknown[], label: string) {
+      await role(db, null);
+      await db.query(
+        "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+      );
+      await role(db, "service_role");
+      await db.query(`SAVEPOINT ${label}`);
+      try {
+        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        await db.query(`RELEASE SAVEPOINT ${label}`);
+        return r;
+      } catch (e) {
+        await db.query(`ROLLBACK TO SAVEPOINT ${label}`);
+        const err = e as { code?: string; message?: string };
+        return { refusal: `${err.code} ${err.message}` } as Outcome;
+      } finally {
+        await role(db, null);
+      }
+    }
+
+    const compare = (accountRow: string, body: unknown) =>
+      asService(
+        "SELECT public.compare_provider_payments($1, $2::jsonb) AS r",
+        [accountRow, JSON.stringify(body)],
+        "wp8c1_compare",
+      );
+
+    const reconcile = (accountRow: string, snapshot: unknown) =>
+      asService(
+        "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r",
+        [accountRow, JSON.stringify(snapshot)],
+        "wp8c1_reconcile",
+      );
+
+    async function accountRowOf(client: pg.Client, tenant: string) {
+      return (
+        await client.query(
+          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+          [tenant],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function comparisonCases(tenant: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT kind, provenance, event_id, payment_object_id, donation_id, provider_account_ref,
+                  livemode, provider_object
+             FROM public.payment_event_cases
+            WHERE tenant_id = $1
+            ORDER BY payment_object_id, kind`,
+          [tenant],
+        )
+      ).rows as Array<Record<string, unknown>>;
+    }
+
+    async function comparisonTasks(tenant: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT t.id, t.status,
+                  array(SELECT l.record_type FROM public.mission_control_task_links AS l
+                         WHERE l.task_id = t.id) AS links
+             FROM public.mission_control_tasks AS t
+            WHERE t.tenant_id = $1 AND t.issue_type = 'payment_comparison_case'`,
+          [tenant],
+        )
+      ).rows as Array<{ id: string; status: string; links: string[] }>;
+    }
+
+    async function cursorOf(accountRow: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT payments_cursor, payments_compared_at FROM public.payment_provider_accounts WHERE id = $1",
+          [accountRow],
+        )
+      ).rows[0] as {
+        payments_cursor: string | null;
+        payments_compared_at: string | null;
+      };
+    }
+
+    async function intakeWith(
+      side: Parameters<typeof giftIntake>[1],
+      status: string,
+      pi: string,
+    ) {
+      const intake = await giftIntake(db, side, { status });
+      await recordReference(db, intake.donationId, pi);
+      return intake;
+    }
+
+    it("item 20: a payment at Stripe with no intake, a collected amount that differs, a success Core has not recorded after an hour, and a Core-paid gift Stripe does not hold each open one case with the provider's object and one task, with no event; a second tick opens nothing; no money row changes", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const unrecorded = payment();
+        const missingInCore = payment({ paid_at: now() - 7200 });
+        const differs = payment({ amount_received: 9999 });
+        const missingAtProvider = payment({
+          status: "requires_payment_method",
+          amount_received: 0,
+        });
+        const agrees = payment();
+        const tooYoung = payment({ created: now() - 60, paid_at: now() - 60 });
+        const pending = await intakeWith(w.A, "pending", missingInCore.id);
+        const mismatched = await intakeWith(w.A, "pending", differs.id);
+        const paidInCore = await intakeWith(
+          w.A,
+          "completed",
+          missingAtProvider.id,
+        );
+        await intakeWith(w.A, "completed", agrees.id);
+        await intakeWith(w.A, "pending", tooYoung.id);
+        const before = digest(await moneyOnly(db, w.A.tenant));
+
+        const first = await compare(
+          accountRow,
+          page([
+            unrecorded,
+            missingInCore,
+            differs,
+            missingAtProvider,
+            agrees,
+            tooYoung,
+          ]),
+        );
+        expect(first).toMatchObject({
+          outcome: "compared",
+          compared: 6,
+          complete: true,
+          payments_cursor: null,
+        });
+        expect(
+          (first.opened as Array<{ kind: string; payment_object_id: string }>)
+            .map((o) => `${o.payment_object_id}:${o.kind}`)
+            .sort(),
+        ).toEqual(
+          [
+            `${unrecorded.id}:unmatched_payment`,
+            `${missingInCore.id}:effect_missing_in_core`,
+            `${differs.id}:amount_mismatch`,
+            `${missingAtProvider.id}:effect_missing_at_provider`,
+          ].sort(),
+        );
+
+        const cases = await comparisonCases(w.A.tenant);
+        expect(cases).toHaveLength(4);
+        for (const c of cases) {
+          expect(c).toMatchObject({
+            provenance: "reconciliation",
+            event_id: null,
+            provider_account_ref: w.A.account,
+            livemode: false,
+          });
+          expect((c.provider_object as Payment).id).toBe(c.payment_object_id);
+        }
+        const byPi = Object.fromEntries(
+          cases.map((c) => [c.payment_object_id, c.donation_id]),
+        );
+        expect(byPi[unrecorded.id]).toBeNull();
+        expect(byPi[missingInCore.id]).toBe(pending.donationId);
+        expect(byPi[differs.id]).toBe(mismatched.donationId);
+        expect(byPi[missingAtProvider.id]).toBe(paidInCore.donationId);
+        const tasks = await comparisonTasks(w.A.tenant);
+        expect(tasks).toHaveLength(4);
+        expect(tasks.every((t) => t.links.includes("payment_event_case"))).toBe(
+          true,
+        );
+
+        const second = await compare(
+          accountRow,
+          page([unrecorded, missingInCore, differs, missingAtProvider, agrees]),
+        );
+        expect(second).toMatchObject({ outcome: "compared", opened: [] });
+        expect(await comparisonCases(w.A.tenant)).toHaveLength(4);
+        expect(await comparisonTasks(w.A.tenant)).toHaveLength(4);
+        expect(digest(await moneyOnly(db, w.A.tenant))).toBe(before);
+      }));
+
+    it("item 20: a pass that the page does not finish keeps its cursor for the next tick, the reconciliation hands that cursor back, and the finishing page clears it and stamps when the pass ended", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const newest = payment({ status: "canceled", amount_received: 0 });
+        const older = payment({ status: "canceled", amount_received: 0 });
+
+        expect(
+          await compare(accountRow, page([newest], false, newest.id)),
+        ).toMatchObject({ complete: false, payments_cursor: newest.id });
+        expect(await cursorOf(accountRow)).toEqual({
+          payments_cursor: newest.id,
+          payments_compared_at: null,
+        });
+        expect(
+          await reconcile(accountRow, {
+            id: w.A.account,
+            livemode: false,
+            closed: false,
+            card_payments_status: "active",
+          }),
+        ).toMatchObject({ outcome: "in_line", payments_cursor: newest.id });
+
+        expect(await compare(accountRow, page([older]))).toMatchObject({
+          complete: true,
+          payments_cursor: null,
+        });
+        const after = await cursorOf(accountRow);
+        expect(after.payments_cursor).toBeNull();
+        expect(after.payments_compared_at).not.toBeNull();
+      }));
+
+    it("item 20: a live-mode payment, a malformed page and a cursor that is no PaymentIntent are refused with nothing written; only service_role may compare", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        expect(
+          await compare(accountRow, page([payment({ livemode: true })])),
+        ).toEqual({ refusal: "22023 live_mode_refused" });
+        expect(
+          await compare(accountRow, { payments: [], complete: "yes" }),
+        ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        expect(
+          await compare(accountRow, page([], false, "ch_not_a_payment")),
+        ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        expect(await comparisonCases(w.A.tenant)).toEqual([]);
+        expect(await cursorOf(accountRow)).toMatchObject({
+          payments_cursor: null,
+        });
+        expect(await compare(randomUUID(), page([]))).toMatchObject({
+          outcome: "unknown_anchor",
+        });
+        await role(db, null);
+        const can = (
+          await db.query(
+            `SELECT r, has_function_privilege(r, 'public.compare_provider_payments(uuid,jsonb)', 'EXECUTE') AS can
+               FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
+          )
+        ).rows.map((r) => r.can);
+        expect(can).toEqual([false, false, true]);
+      }));
+
+    it("item 20: another organization's intake for the same PaymentIntent never answers for this account: A sees an unrecorded payment, B's rows are untouched", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const shared = payment();
+        await intakeWith(w.B, "completed", shared.id);
+        const bBefore = digest(await moneyOnly(db, w.B.tenant));
+        const r = await compare(accountRow, page([shared]));
+        expect(
+          (r.opened as Array<{ kind: string }>).map((o) => o.kind),
+        ).toEqual(["unmatched_payment"]);
+        expect(await comparisonCases(w.B.tenant)).toEqual([]);
+        expect(digest(await moneyOnly(db, w.B.tenant))).toBe(bBefore);
+      }));
+
+    describe("items 21 and 25: an account that withdrew access is flagged; a transport failure is not", () => {
+      const readingOf = (account: string) => ({
+        id: account,
+        livemode: false,
+        closed: false,
+        card_payments_status: "active",
+      });
+
+      async function driftTasks(tenant: string) {
+        await role(db, null);
+        return (
+          await db.query(
+            `SELECT id, status FROM public.mission_control_tasks
+              WHERE tenant_id = $1 AND issue_type = 'payment_account_drift' ORDER BY created_at`,
+            [tenant],
+          )
+        ).rows as Array<{ id: string; status: string }>;
+      }
+
+      it("an access-lost reading stamps the account and opens one drift task, binding kept; the next tick answers already_flagged; a task staff moved to in progress is reused (item 25)", () =>
+        inTx(db, async () => {
+          const w = await rest2aWorld(db);
+          await role(db, null);
+          const accountRow = await accountRowOf(db, w.A.tenant);
+          const lost = { id: w.A.account, livemode: false, access_lost: true };
+          const first = await reconcile(accountRow, lost);
+          expect(first).toMatchObject({
+            outcome: "drift_flagged",
+            observed: "disconnected",
+            binding_status: "active",
+          });
+          await role(db, null);
+          const account = (
+            await db.query(
+              "SELECT reconciled_at FROM public.payment_provider_accounts WHERE id = $1",
+              [accountRow],
+            )
+          ).rows[0];
+          expect(account.reconciled_at).not.toBeNull();
+          expect(await reconcile(accountRow, lost)).toMatchObject({
+            outcome: "already_flagged",
+            task_id: first.task_id,
+          });
+          await db.query(
+            "UPDATE public.mission_control_tasks SET status = 'in_progress' WHERE id = $1",
+            [first.task_id],
+          );
+          expect(await reconcile(accountRow, lost)).toMatchObject({
+            outcome: "already_flagged",
+            task_id: first.task_id,
+          });
+          expect(await driftTasks(w.A.tenant)).toEqual([
+            { id: first.task_id, status: "in_progress" },
+          ]);
+          const binding = (
+            await db.query(
+              "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+              [w.A.binding],
+            )
+          ).rows[0].status;
+          expect(binding).toBe("active");
+          expect(
+            await reconcile(accountRow, readingOf(w.A.account)),
+          ).toMatchObject({ outcome: "in_line" });
+        }));
+
+      it("a failed read (a bad platform key, a generic 401 or 403, a timeout, a 429 or a 5xx) answers read_failed for both accounts sharing that key and opens no task", () =>
+        inTx(db, async () => {
+          const w = await rest2aWorld(db);
+          await role(db, null);
+          for (const side of [w.A, w.B]) {
+            const accountRow = await accountRowOf(db, side.tenant);
+            expect(
+              await reconcile(accountRow, {
+                id: side.account,
+                livemode: false,
+                read_failed: true,
+              }),
+            ).toMatchObject({ outcome: "read_failed" });
+            expect(await driftTasks(side.tenant)).toEqual([]);
+          }
+        }));
+
+      it("two sessions (fix round R5 c): two ticks reading the same access loss at once on a restricted binding open one drift task that observed disconnected", () =>
+        twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+          const accountRow = await accountRowOf(db, fx.A.tenant);
+          await db.query(
+            "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
+            [fx.A.binding],
+          );
+          const lost = JSON.stringify({
+            id: fx.A.account,
+            livemode: false,
+            access_lost: true,
+          });
+          const sql =
+            "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r";
+          const pid2 = await pidOf(s2);
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          const first = (await s1.query(sql, [accountRow, lost])).rows[0]
+            .r as Outcome;
+          await s2.query("BEGIN");
+          await s2.query("SET LOCAL ROLE service_role");
+          const second = launch(s2, sql, [accountRow, lost]);
+          const waited = await blockedBy(db, pid2);
+          await s1.query("COMMIT");
+          const answer = await second;
+          await s2.query("COMMIT");
+          expect({ waited, second: said(answer) }).toEqual({
+            waited: true,
+            second: "committed",
+          });
+          expect(first).toMatchObject({ outcome: "drift_flagged" });
+          expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+            outcome: "already_flagged",
+            task_id: first.task_id,
+          });
+          const observed = (
+            await db.query(
+              `SELECT l.metadata ->> 'observed' AS observed
+                 FROM public.mission_control_task_links AS l
+                WHERE l.task_id = $1 AND l.metadata ? 'observed'`,
+              [first.task_id],
+            )
+          ).rows.map((r) => r.observed);
+          expect(observed).toEqual(["disconnected"]);
+          const tasks = (
+            await db.query(
+              `SELECT count(*)::int AS n FROM public.mission_control_tasks
+                WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'`,
+              [fx.A.tenant],
+            )
+          ).rows[0].n;
+          expect(tasks).toBe(1);
+        }));
+    });
+    it("fix rounds R6 and R7: the comparison stores only the nine named fields of a payment (second addendum A11: the time it was paid among them); a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const loaded = {
+          ...payment(),
+          client_secret: "pi_x_secret_y",
+          shipping: { name: "Gail Guest", address: { line1: "1 Main St" } },
+          metadata: { asym_gift: "x" },
+        };
+        expect(
+          await compare(accountRow, page([loaded as never])),
+        ).toMatchObject({
+          outcome: "compared",
+        });
+        const stored = (await comparisonCases(w.A.tenant))[0]!
+          .provider_object as Record<string, unknown>;
+        expect(Object.keys(stored).sort()).toEqual(
+          [
+            "amount",
+            "amount_received",
+            "created",
+            "currency",
+            "id",
+            "livemode",
+            "object",
+            "paid_at",
+            "status",
+          ].sort(),
+        );
+
+        const before = await cursorOf(accountRow);
+        expect(await compare(accountRow, page([], false, null))).toEqual({
+          refusal: "22023 comparison_page_malformed",
+        });
+        expect(await cursorOf(accountRow)).toEqual(before);
+
+        for (const odd of [
+          { ...payment(), object: "charge" },
+          { ...payment(), livemode: "true" },
+          (({ livemode: _ignored, ...rest }) => rest)(payment()),
+        ])
+          expect(await compare(accountRow, page([odd as never]))).toEqual({
+            refusal: "22023 comparison_page_malformed",
+          });
+      }));
+    it("addendum A5: a reconciliation case is refused unless its account, its mode and the provider's object are all present", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        for (const [account, livemode, object] of [
+          [null, false, '{"id":"pi_x"}'],
+          ["acct_alpha1", null, '{"id":"pi_x"}'],
+          ["acct_alpha1", false, null],
+        ] as const) {
+          await db.query("SAVEPOINT a5");
+          await role(db, "tenant_guard");
+          await db.query("SELECT tenant_guard.enter($1::uuid)", [w.A.tenant]);
+          const refused = await db
+            .query(
+              `INSERT INTO public.payment_event_cases
+                 (tenant_id, kind, event_id, payment_object_id, provenance, provider_account_ref, livemode, provider_object)
+               VALUES ($1, 'unmatched_payment', NULL, $2, 'reconciliation', $3, $4, $5::jsonb)`,
+              [w.A.tenant, paymentIntent(), account, livemode, object],
+            )
+            .then(
+              () => "inserted",
+              (e: { code?: string }) => e.code,
+            );
+          await db.query("ROLLBACK TO SAVEPOINT a5");
+          await role(db, null);
+          expect(refused).toBe("23514");
+        }
+      }));
+
+    it("addendum A6: a success Core records after the provider's list was read opens no effect-missing-at-provider case; one recorded before the list does", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const txStart = Number(
+          (await db.query("SELECT extract(epoch FROM now()) AS t")).rows[0].t,
+        );
+        const listed = payment({
+          status: "requires_payment_method",
+          amount_received: 0,
+        });
+        await intakeWith(w.A, "pending", listed.id);
+        await work(
+          db,
+          (
+            await storeEvent(db, w.A, {
+              type: "payment_intent.succeeded",
+              pi: listed.id,
+              amount: listed.amount,
+            })
+          ).id,
+        );
+        expect(
+          await compare(accountRow, page([listed], true, null, txStart - 1)),
+        ).toMatchObject({ outcome: "compared" });
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) => c.kind === "effect_missing_at_provider",
+          ),
+        ).toEqual([]);
+        expect(
+          await compare(accountRow, page([listed], true, null, txStart + 60)),
+        ).toMatchObject({ outcome: "compared" });
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) => c.kind === "effect_missing_at_provider",
+          ),
+        ).toHaveLength(1);
+        expect(
+          await compare(accountRow, {
+            payments: [listed],
+            complete: true,
+            next_cursor: null,
+          }),
+        ).toEqual({ refusal: "22023 comparison_page_malformed" });
+      }));
+    it("second addendum A11 and A12: the hour of grace runs from the payment's own time, and from the intent's creation when the page gives none (third list A13), never from the listing; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const paidJustNow = payment({ paid_at: now() - 120 });
+        const paidLongAgo = payment({ paid_at: now() - 7200 });
+        const noTime = payment({ paid_at: null });
+        await intakeWith(w.A, "pending", paidJustNow.id);
+        await intakeWith(w.A, "pending", paidLongAgo.id);
+        await intakeWith(w.A, "pending", noTime.id);
+        const result = await compare(
+          accountRow,
+          page([paidJustNow, paidLongAgo, noTime], true, null, now()),
+        );
+        expect(
+          (result.opened as Array<{ kind: string; payment_object_id: string }>)
+            .map((o) => `${o.payment_object_id}:${o.kind}`)
+            .sort(),
+        ).toEqual(
+          [
+            `${paidLongAgo.id}:effect_missing_in_core`,
+            `${noTime.id}:effect_missing_in_core`,
+          ].sort(),
+        );
+
+        const before = await comparisonCases(w.A.tenant);
+        const malformed = await compare(
+          accountRow,
+          page([
+            {
+              ...payment(),
+              amount_received: null,
+            } as unknown as Payment,
+          ]),
+        );
+        expect(malformed).toMatchObject({
+          refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+        });
+        expect(await comparisonCases(w.A.tenant)).toEqual(before);
+      }));
+    it("third list A13 and A16 (b): a succeeded payment with no time of its own runs its hour from the intent's creation, never from the listing, and stays opened on the next run; an item without a whole amount or creation time is a malformed page", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const untimed = payment({ created: now() - 7200, paid_at: null });
+        await intakeWith(w.A, "pending", untimed.id);
+        const first = await compare(
+          accountRow,
+          page([untimed], true, null, now()),
+        );
+        expect(
+          (
+            first.opened as Array<{ kind: string; payment_object_id: string }>
+          ).map((o) => `${o.payment_object_id}:${o.kind}`),
+        ).toEqual([`${untimed.id}:effect_missing_in_core`]);
+        await compare(accountRow, page([untimed], true, null, now() + 1800));
+        expect(
+          (await comparisonCases(w.A.tenant)).filter(
+            (c) =>
+              (c as { payment_object_id: string }).payment_object_id ===
+              untimed.id,
+          ),
+        ).toHaveLength(1);
+
+        for (const broken of [{ amount: null }, { created: null }]) {
+          const before = await comparisonCases(w.A.tenant);
+          const refused = await compare(
+            accountRow,
+            page([{ ...payment(), ...broken } as unknown as Payment]),
+          );
+          expect(refused, JSON.stringify(broken)).toMatchObject({
+            refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+          });
+          expect(await comparisonCases(w.A.tenant)).toEqual(before);
+        }
+      }));
+  },
+);

@@ -51,8 +51,8 @@ describe("hosted Git-source preview delivery", () => {
     expect(body).toMatchObject({
       project: env.VERCEL_PROJECT_ID,
       gitSource: deployment().gitSource,
-      buildMachine: "turbo",
     });
+    expect(body).not.toHaveProperty("buildMachine");
     expect(body.build).toEqual({
       env: { CORE_QA_FORCE_BUILD_SHA: sha },
     });
