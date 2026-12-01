@@ -135,13 +135,15 @@ export const refuse = (options: BehaviourOptions = {}): FakeBehaviour =>
     { ...options, store: true },
   );
 
-export const unexpectedState = (options: BehaviourOptions = {}) =>
+export const unexpectedState = (
+  options: BehaviourOptions & { intent?: Record<string, unknown> } = {},
+) =>
   answer(
     stripeError(400, {
       type: "invalid_request_error",
       code: "payment_intent_unexpected_state",
-      message:
-        "This PaymentIntent's status is succeeded, which does not allow cancellation.",
+      message: `This PaymentIntent's status is ${String(options.intent?.status ?? "succeeded")}, which does not allow cancellation.`,
+      ...(options.intent ? { payment_intent: options.intent } : {}),
     }),
     { ...options, store: true },
   );

@@ -10,6 +10,7 @@ import {
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   isDeferredEventType,
 } from "./payment-event-types";
+import { sendCancelPayment } from "../workflows/functions/money-schedule";
 
 export { DEFERRED_EVENT_TYPES } from "./payment-event-types";
 
@@ -86,9 +87,12 @@ export interface StripePaymentEventsWebhookDeps {
   getWebhookSecret?: () => string | undefined;
   adminClientFactory?: () => AdminClientResult;
   createVerifier?: () => PaymentEventVerifier;
+  sendCancel?: (operationId: string) => Promise<unknown>;
 }
 
 const CONNECTED_ACCOUNT = /^acct_[A-Za-z0-9]+$/;
+const OPERATION_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AMOUNT_TOKEN = /"amount[a-z_]*"\s*:\s*([-+0-9.eE]+)/g;
 const PLAIN_INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
 
@@ -126,6 +130,7 @@ export function createStripePaymentEventsWebhookHandler(
     deps.getWebhookSecret ??
     (() => serverEnv.STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET);
   const resolveAdminClient = deps.adminClientFactory ?? getAdminClient;
+  const sendCancel = deps.sendCancel ?? sendCancelPayment;
   const createVerifier =
     deps.createVerifier ??
     (() =>
@@ -287,6 +292,15 @@ export function createStripePaymentEventsWebhookHandler(
         });
       return retryLater(event.id, "apply_failed");
     }
+
+    const cancelOperation = applied.data?.cancel_operation_id;
+    if (
+      typeof cancelOperation === "string" &&
+      OPERATION_ID.test(cancelOperation)
+    )
+      await Promise.resolve()
+        .then(() => sendCancel(cancelOperation))
+        .catch(() => undefined);
 
     return NextResponse.json({
       received: true,
