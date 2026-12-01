@@ -53,6 +53,16 @@ function mapCommandError(
   requestId: string,
 ): NextResponse {
   if (error.code === "42501") {
+    if (error.message?.includes("domain onboarding is not enabled")) {
+      return NextResponse.json(
+        {
+          error: "Domain onboarding is not enabled for this organization yet.",
+          code: "ONBOARDING_CLOSED",
+          requestId,
+        },
+        { status: 403 },
+      );
+    }
     return NextResponse.json(
       {
         error: "You do not have permission for this domain action.",
@@ -145,6 +155,7 @@ export function createAdminDomainRouteHandlers(options?: {
         if (!read.ok) return read.response;
         return NextResponse.json(
           {
+            onboarding_enabled: read.data.onboarding_enabled,
             home_primary_domain: read.data.home_primary_domain,
             domains: read.data.domains.map(decorateDomainView),
             attempts: read.data.attempts,
@@ -220,6 +231,17 @@ export function createAdminDomainRouteHandlers(options?: {
           requestId,
         );
         if (!read.ok) return read.response;
+        if (!read.data.onboarding_enabled) {
+          return NextResponse.json(
+            {
+              error:
+                "Domain onboarding is not enabled for this organization yet.",
+              code: "ONBOARDING_CLOSED",
+              requestId,
+            },
+            { status: 403 },
+          );
+        }
 
         const normalizedHost = body.data.host
           ? normalizeDomainHost(body.data.host)
@@ -397,6 +419,17 @@ export function createAdminDomainRouteHandlers(options?: {
           requestId,
         );
         if (!read.ok) return read.response;
+        if (!read.data.onboarding_enabled) {
+          return NextResponse.json(
+            {
+              error:
+                "Domain onboarding is not enabled for this organization yet.",
+              code: "ONBOARDING_CLOSED",
+              requestId,
+            },
+            { status: 403 },
+          );
+        }
 
         const domain = read.data.domains.find(
           (item) => item.host === hostCheck.host,

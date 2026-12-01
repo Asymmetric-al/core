@@ -68,6 +68,7 @@ const attemptViewSchema = z.object({
 });
 
 const domainOnboardingListSchema = z.object({
+  onboarding_enabled: z.boolean().optional().default(false),
   home_primary_domain: z.string().nullable(),
   domains: z.array(domainViewSchema),
   attempts: z.array(attemptViewSchema),

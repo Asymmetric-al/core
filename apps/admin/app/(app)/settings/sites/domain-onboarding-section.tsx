@@ -335,6 +335,61 @@ export function DomainOnboardingSection({
   const pendingAttempts =
     data?.attempts.filter((item) => item.attempt_status === "pending") ?? [];
 
+  if (query.isPending) {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 id={headingId} className="text-base font-semibold">
+            Domains
+          </h2>
+        </div>
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      </section>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 id={headingId} className="text-base font-semibold">
+            Domains
+          </h2>
+        </div>
+        <Alert variant="destructive">
+          <AlertTitle>Domains could not be loaded right now.</AlertTitle>
+          <AlertDescription>
+            <div className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      </section>
+    );
+  }
+
+  if (!data?.onboarding_enabled) {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-2">
+        <h2 id={headingId} className="text-base font-semibold">
+          Domains
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Domain onboarding is not enabled for this organization yet.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -452,197 +507,171 @@ export function DomainOnboardingSection({
         </CardContent>
       </Card>
 
-      {query.isPending ? (
-        <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-        </div>
-      ) : query.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Domains could not be loaded right now.</AlertTitle>
-          <AlertDescription>
-            <div className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void query.refetch()}
-              >
-                Try again
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {pendingAttempts.length > 0 ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold">
-                  Verify domain control
-                </CardTitle>
-                <CardDescription>
-                  Publish this TXT record at your DNS provider, then select
-                  Check again.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                {pendingAttempts.map((attempt) => (
-                  <div
-                    key={attempt.id}
-                    className="flex flex-col gap-3 rounded-lg border p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <code
-                        dir="ltr"
-                        className="font-mono text-sm font-semibold"
-                      >
-                        {attempt.host}
-                      </code>
-                      <Badge variant="outline">Pending TXT</Badge>
-                    </div>
+      <div className="flex flex-col gap-4">
+        {pendingAttempts.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                Verify domain control
+              </CardTitle>
+              <CardDescription>
+                Publish this TXT record at your DNS provider, then select Check
+                again.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {pendingAttempts.map((attempt) => (
+                <div
+                  key={attempt.id}
+                  className="flex flex-col gap-3 rounded-lg border p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code dir="ltr" className="font-mono text-sm font-semibold">
+                      {attempt.host}
+                    </code>
+                    <Badge variant="outline">Pending TXT</Badge>
+                  </div>
+                  <CopyableCode
+                    label="TXT record name"
+                    value={attempt.challenge_record_name}
+                  />
+                  {attempt.challenge_token ? (
                     <CopyableCode
-                      label="TXT record name"
-                      value={attempt.challenge_record_name}
+                      label="TXT record value"
+                      value={attempt.challenge_token}
                     />
-                    {attempt.challenge_token ? (
-                      <CopyableCode
-                        label="TXT record value"
-                        value={attempt.challenge_token}
-                      />
-                    ) : null}
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busyKey !== null}
-                        onClick={() => void handleCheckAttempt(attempt)}
-                      >
-                        Check again
-                      </Button>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleCheckAttempt(attempt)}
+                    >
+                      Check again
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleCancelAttempt(attempt)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {data.domains.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            {data.domains.map((domain) => (
+              <Card key={domain.host}>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="text-sm font-semibold">
+                      <code dir="ltr" className="font-mono">
+                        {domain.host}
+                      </code>
+                    </CardTitle>
+                    <div className="flex flex-wrap gap-1.5">
+                      {domain.is_home ? <Badge>Home</Badge> : null}
+                      <Badge variant="secondary">{domain.state}</Badge>
+                    </div>
+                  </div>
+                  <CardDescription>
+                    Surfaces: {domain.surfaces.map(surfaceLabel).join(", ")}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <ProofChecklist domain={domain} />
+
+                  {domain.pointing.visible &&
+                  domain.pointing.records.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        DNS pointing records
+                      </p>
+                      {domain.pointing.records.map((record) => (
+                        <div
+                          key={`${record.type}-${record.name}-${record.value}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <Badge variant="outline">{record.type}</Badge>
+                            <code dir="ltr" className="font-mono">
+                              {record.name}
+                            </code>
+                            <code dir="ltr" className="font-mono">
+                              {record.value}
+                            </code>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Awaiting attachment to the hosting project. DNS pointing
+                      records appear once attached.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {domain.state !== "active" ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         disabled={busyKey !== null}
-                        onClick={() => void handleCancelAttempt(attempt)}
+                        onClick={() => void handleCheckDomain(domain)}
                       >
-                        Cancel
+                        Check again
                       </Button>
-                    </div>
+                    ) : null}
+
+                    {domain.reviewUrl ? (
+                      <a
+                        href={domain.reviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-medium underline underline-offset-4"
+                      >
+                        Review on {domain.host}
+                      </a>
+                    ) : null}
+
+                    {data.home_primary_domain === null && canBeHome(domain) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyKey !== null}
+                        onClick={() => void handleDesignateHome(domain)}
+                      >
+                        Designate as home
+                      </Button>
+                    ) : null}
+
+                    {domain.state === "ready" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busyKey !== null}
+                        onClick={() => void handleActivate(domain)}
+                      >
+                        Activate
+                      </Button>
+                    ) : null}
                   </div>
-                ))}
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {data && data.domains.length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {data.domains.map((domain) => (
-                <Card key={domain.host}>
-                  <CardHeader>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CardTitle className="text-sm font-semibold">
-                        <code dir="ltr" className="font-mono">
-                          {domain.host}
-                        </code>
-                      </CardTitle>
-                      <div className="flex flex-wrap gap-1.5">
-                        {domain.is_home ? <Badge>Home</Badge> : null}
-                        <Badge variant="secondary">{domain.state}</Badge>
-                      </div>
-                    </div>
-                    <CardDescription>
-                      Surfaces: {domain.surfaces.map(surfaceLabel).join(", ")}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-3">
-                    <ProofChecklist domain={domain} />
-
-                    {domain.pointing.visible &&
-                    domain.pointing.records.length > 0 ? (
-                      <div className="flex flex-col gap-2">
-                        <p className="text-xs font-medium text-muted-foreground">
-                          DNS pointing records
-                        </p>
-                        {domain.pointing.records.map((record) => (
-                          <div
-                            key={`${record.type}-${record.name}-${record.value}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2"
-                          >
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <Badge variant="outline">{record.type}</Badge>
-                              <code dir="ltr" className="font-mono">
-                                {record.name}
-                              </code>
-                              <code dir="ltr" className="font-mono">
-                                {record.value}
-                              </code>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        Awaiting attachment to the hosting project. DNS pointing
-                        records appear once attached.
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {domain.state !== "active" ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleCheckDomain(domain)}
-                        >
-                          Check again
-                        </Button>
-                      ) : null}
-
-                      {domain.reviewUrl ? (
-                        <a
-                          href={domain.reviewUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm font-medium underline underline-offset-4"
-                        >
-                          Review on {domain.host}
-                        </a>
-                      ) : null}
-
-                      {data.home_primary_domain === null &&
-                      canBeHome(domain) ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleDesignateHome(domain)}
-                        >
-                          Designate as home
-                        </Button>
-                      ) : null}
-
-                      {domain.state === "ready" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleActivate(domain)}
-                        >
-                          Activate
-                        </Button>
-                      ) : null}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

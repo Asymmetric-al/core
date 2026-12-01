@@ -178,6 +178,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps TXT attempts tenant-private, supports concurrent cross-tenant attempts, resume, supersede, cancel and expiry", () =>
       fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'claims fixture A'),($2,'claims fixture B')",
+          [id.TA, id.TB],
+        );
         const sharedHost = `shared-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const cA = makeChallenge();
         const cB = makeChallenge();
@@ -323,6 +327,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses reserved, invalid and owner-listed operations hosts before any write", () =>
       fixture(async () => {
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'reserved host fixture')",
+          [id.TA],
+        );
         await db.query(
           "insert into private.reserved_domain_hosts(host,reason) values ('ops-custom.hope-missions.org','operations host fixture')",
         );
@@ -721,6 +729,11 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": freshAdminMembership,
           },
         };
+
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open')",
+          [freshTenant],
+        );
 
         const activateNoMail = await runAs(
           "authenticated",

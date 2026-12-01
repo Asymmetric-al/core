@@ -1,12 +1,14 @@
 -- AL-2676, N5 pull request 1 (with WP3a-1b-2; OpenSpec adopt-tenant-owned-domains
 -- task 7.1; ADR-0196; ADR-0193): domain onboarding verification attempts,
--- additive proof evidence, owner-managed reserved hosts, and the claim_attempt_id
--- link on public.site_domains.
+-- additive proof evidence, owner-managed reserved hosts, owner-managed
+-- per-tenant onboarding opt-in, and the claim_attempt_id link on public.site_domains.
 --   public.site_domain_verification_attempts   tenant-private 7-day TXT challenges
 --                                              (zero global lock before proof);
 --   public.site_domain_proof_evidence          append-only ordered evidence rows
 --                                              bound to (tenant_id, host, generation);
 --   private.reserved_domain_hosts              owner-written operations/reserved hosts;
+--   private.domain_onboarding_enabled_tenants  owner-written per-organization onboarding
+--                                              gate (closed for every tenant by default);
 --   public.site_domains.claim_attempt_id       nullable link to the winning attempt
 --                                              (seed .localhost fixtures stay NULL).
 -- Only postgres owns and writes site_domains and its identity sequence; existing
@@ -27,6 +29,7 @@
 --   SELECT to_regclass('public.site_domain_verification_attempts') IS NOT NULL
 --      AND to_regclass('public.site_domain_proof_evidence') IS NOT NULL
 --      AND to_regclass('private.reserved_domain_hosts') IS NOT NULL
+--      AND to_regclass('private.domain_onboarding_enabled_tenants') IS NOT NULL
 --      AND EXISTS (
 --        SELECT 1 FROM information_schema.columns
 --         WHERE table_schema = 'public' AND table_name = 'site_domains'
@@ -40,8 +43,9 @@
 --   DO $$ BEGIN
 --     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
 --        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
+--        OR (to_regclass('private.domain_onboarding_enabled_tenants') IS NOT NULL AND EXISTS (SELECT 1 FROM private.domain_onboarding_enabled_tenants))
 --        OR EXISTS (SELECT 1 FROM public.site_domains WHERE claim_attempt_id IS NOT NULL) THEN
---       RAISE EXCEPTION 'Down of 20261201040000 refused: domain onboarding rows exist; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
+--       RAISE EXCEPTION 'Down of 20261201040000 refused: domain onboarding rows exist; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, private.domain_onboarding_enabled_tenants, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
 --     END IF;
 --   END $$;
 --   DROP TABLE public.site_domain_proof_evidence;
@@ -50,6 +54,7 @@
 --   ALTER TABLE public.site_domains DROP COLUMN claim_attempt_id;
 --   ALTER TABLE public.site_domains DROP CONSTRAINT site_domains_tenant_host_generation_key;
 --   DROP TABLE public.site_domain_verification_attempts;
+--   DROP TABLE private.domain_onboarding_enabled_tenants;
 --   DROP TABLE private.reserved_domain_hosts;
 --   DELETE FROM public.field_policies
 --    WHERE record_type IN ('site_domain_verification_attempts', 'site_domain_proof_evidence')
@@ -160,6 +165,17 @@ ALTER TABLE private.reserved_domain_hosts OWNER TO postgres;
 ALTER TABLE private.reserved_domain_hosts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reserved_domain_hosts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.reserved_domain_hosts
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TABLE private.domain_onboarding_enabled_tenants (
+  tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  reason text NOT NULL CHECK (pg_catalog.btrim(reason) <> ''),
+  enabled_at timestamptz NOT NULL DEFAULT pg_catalog.now()
+);
+ALTER TABLE private.domain_onboarding_enabled_tenants OWNER TO postgres;
+ALTER TABLE private.domain_onboarding_enabled_tenants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.domain_onboarding_enabled_tenants FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.domain_onboarding_enabled_tenants
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 ALTER TABLE public.site_domain_verification_attempts ENABLE ROW LEVEL SECURITY;

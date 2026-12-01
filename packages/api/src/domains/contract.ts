@@ -59,6 +59,7 @@ export const domainAttemptRecordSchema = z.object({
 export type DomainAttemptRecord = z.infer<typeof domainAttemptRecordSchema>;
 
 export const tenantDomainOnboardingRpcSchema = z.object({
+  onboarding_enabled: z.boolean().optional().default(false),
   home_primary_domain: z.string().nullable(),
   domains: z.array(domainRecordSchema),
   attempts: z.array(domainAttemptRecordSchema),

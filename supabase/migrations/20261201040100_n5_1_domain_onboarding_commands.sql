@@ -3,27 +3,29 @@
 -- domain onboarding commands across all three lanes:
 --   Human commands (tenant_guard, authenticated, sites.manage):
 --     start_domain_verification, cancel_domain_verification,
---     touch_domain_verification_check, read_tenant_domain_onboarding, activate_domain
+--     touch_domain_verification_check, read_tenant_domain_onboarding, activate_domain,
+--     designate_home (replaced as owner to require per-tenant onboarding opt-in)
 --   Platform commands (platform, authenticated, AAL2 platform_operators):
 --     start_first_domain_verification, touch_operator_domain_verification_check,
 --     record_domain_attachment, designate_first_home, read_operator_domain_onboarding
 --   Worker entry points (tenant_guard, service_role, anchored on attempt ID / generation):
 --     claim_verified_domain, record_domain_proof
 --   Owner-only private helpers (private, postgres DEFINER/INVOKER, EXECUTE tenant_guard only):
---     validate_domain_host, is_reserved_domain_host, claim_site_domain,
---     record_site_domain_proof, activate_site_domain
+--     validate_domain_host, is_reserved_domain_host, is_domain_onboarding_enabled,
+--     claim_site_domain, record_site_domain_proof, activate_site_domain
 --
 -- Lock order across every command:
---   tenants -> memberships / platform_operators -> donor_portal_hosts ->
---   (host advisory lock) site_domains -> sites -> site_domain_verification_attempts.
+--   tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators ->
+--   donor_portal_hosts -> (host advisory lock) site_domains -> sites -> site_domain_verification_attempts.
 --
--- Locks, all held to COMMIT: ACCESS EXCLUSIVE object locks on new functions only;
+-- Locks, all held to COMMIT: ACCESS EXCLUSIVE object locks on new/replaced functions only;
 -- no existing table is altered or scanned. SET LOCAL lock_timeout = '5s'.
 --
 -- Recovery: a second run stops on the first CREATE FUNCTION (42723) and rolls back.
 -- Committed when to_regprocedure('public.activate_domain(uuid,text,timestamptz,jsonb)') IS NOT NULL
 -- AND to_regprocedure('public.claim_verified_domain(uuid,timestamptz,jsonb)') IS NOT NULL
--- AND to_regprocedure('public.designate_first_home(uuid,text,text)') IS NOT NULL.
+-- AND to_regprocedure('public.designate_first_home(uuid,text,text)') IS NOT NULL
+-- AND to_regprocedure('private.is_domain_onboarding_enabled(uuid)') IS NOT NULL.
 --
 -- Down (operator last resort; refuses with 55000 while onboarding rows exist), in one transaction:
 --   BEGIN;
@@ -36,6 +38,82 @@
 --       RAISE EXCEPTION 'Down of 20261201040100 refused: domain onboarding rows would be orphaned; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
 --     END IF;
 --   END $$;
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+--   SET LOCAL ROLE tenant_guard;
+--   CREATE OR REPLACE FUNCTION tenant_guard.designate_home(p_tenant_id uuid, p_host text)
+--   RETURNS jsonb
+--   LANGUAGE plpgsql
+--   VOLATILE
+--   SECURITY DEFINER
+--   SET search_path = ''
+--   AS $restore_designate_home$
+--   DECLARE
+--     v_ctx tenant_guard.command_context;
+--     v_request_tenant_id uuid;
+--     v_tenant_status text;
+--     v_assignment record;
+--     v_assignment_found boolean;
+--     v_home public.donor_portal_hosts;
+--     v_home_found boolean;
+--     v_domain record;
+--     v_domain_found boolean;
+--   BEGIN
+--     v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
+--     BEGIN
+--       v_request_tenant_id := authz.request_tenant_id();
+--     EXCEPTION WHEN invalid_text_representation THEN
+--       v_request_tenant_id := NULL;
+--     END;
+--     IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
+--       RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant' USING ERRCODE = '42501';
+--     END IF;
+--     v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+--     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+--       INTO v_assignment
+--       FROM authz.memberships AS m
+--      WHERE m.tenant_id = v_ctx.tenant_id AND m.id = v_ctx.assignment_id
+--        FOR SHARE;
+--     v_assignment_found := FOUND;
+--     SELECT * INTO v_home FROM public.donor_portal_hosts WHERE tenant_id = v_ctx.tenant_id FOR UPDATE;
+--     v_home_found := FOUND;
+--     SELECT * INTO v_domain FROM private.share_lock_site_domain(v_ctx.tenant_id, p_host);
+--     v_domain_found := FOUND;
+--     IF v_tenant_status IS DISTINCT FROM 'active'
+--        OR v_assignment_found IS NOT TRUE
+--        OR v_assignment.user_id IS DISTINCT FROM v_ctx.actor_id
+--        OR v_assignment.tenant_id IS DISTINCT FROM v_ctx.tenant_id
+--        OR v_assignment.is_active IS NOT TRUE
+--        OR v_assignment.revoked_at IS NOT NULL
+--        OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+--       RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment' USING ERRCODE = '42501';
+--     END IF;
+--     IF p_host IS NULL THEN
+--       RAISE EXCEPTION 'designate_home: a host is required' USING ERRCODE = '22004';
+--     END IF;
+--     IF v_home_found IS NOT TRUE THEN
+--       RAISE EXCEPTION 'designate_home: this organization has no home record' USING ERRCODE = 'P0002';
+--     END IF;
+--     IF v_domain_found IS NOT TRUE THEN
+--       RAISE EXCEPTION 'designate_home: this organization has no claimed name %', p_host USING ERRCODE = 'P0002';
+--     END IF;
+--     IF v_domain.state NOT IN ('ready', 'active')
+--        OR NOT (v_domain.surfaces @> ARRAY['donor_account', 'staff', 'missionary']::text[]) THEN
+--       RAISE EXCEPTION 'designate_home: the home name must be ready and serve the donor account, staff and missionary surfaces' USING ERRCODE = '23514';
+--     END IF;
+--     IF v_home.primary_domain IS NOT NULL THEN
+--       RAISE EXCEPTION 'designate_home: home is already designated' USING ERRCODE = '55000';
+--     END IF;
+--     UPDATE public.donor_portal_hosts SET primary_domain = v_domain.host WHERE id = v_home.id RETURNING * INTO STRICT v_home;
+--     INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+--     VALUES (v_ctx.tenant_id, v_ctx.actor_id, 'home_designated', 'donor_portal_host', v_home.id::text,
+--       pg_catalog.jsonb_build_object('assignment_id', v_ctx.assignment_id,
+--         'from', pg_catalog.jsonb_build_object('primary_domain', NULL),
+--         'to', pg_catalog.jsonb_build_object('primary_domain', v_home.primary_domain)));
+--     RETURN to_jsonb(v_home);
+--   END;
+--   $restore_designate_home$;
+--   RESET ROLE;
+--   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 --   DROP FUNCTION
 --     public.start_domain_verification(uuid, text, uuid, text[], text, text, bytea),
 --     public.cancel_domain_verification(uuid, uuid),
@@ -64,6 +142,7 @@
 --     private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb),
 --     private.record_site_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb),
 --     private.claim_site_domain(uuid, uuid, timestamptz, jsonb),
+--     private.is_domain_onboarding_enabled(uuid),
 --     private.is_reserved_domain_host(text),
 --     private.validate_domain_host(text);
 --   NOTIFY pgrst, 'reload schema';
@@ -133,6 +212,28 @@ ALTER FUNCTION private.is_reserved_domain_host(text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.is_reserved_domain_host(text) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.is_reserved_domain_host(text) TO tenant_guard;
 
+CREATE FUNCTION private.is_domain_onboarding_enabled(p_tenant_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM 1
+     FROM private.domain_onboarding_enabled_tenants AS e
+    WHERE e.tenant_id = p_tenant_id
+      FOR SHARE;
+  RETURN FOUND;
+END;
+$$;
+ALTER FUNCTION private.is_domain_onboarding_enabled(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.is_domain_onboarding_enabled(uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.is_domain_onboarding_enabled(uuid) TO tenant_guard;
+
 CREATE FUNCTION private.claim_site_domain(
   p_tenant_id uuid,
   p_attempt_id uuid,
@@ -151,6 +252,7 @@ DECLARE
   v_actor_id uuid;
   v_assignment_id uuid;
   v_tenant_status text;
+  v_onboarding_enabled boolean := false;
   v_assignment record;
   v_assignment_found boolean := false;
   v_operator_found boolean := false;
@@ -191,12 +293,16 @@ BEGIN
   v_actor_id := v_peek.actor_id;
   v_assignment_id := v_peek.assignment_id;
 
-  -- Lock order: tenants -> memberships / platform_operators -> host -> site_domains -> sites -> attempts.
+  -- Lock order: tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators -> host -> site_domains -> sites -> attempts.
   SELECT t.status
     INTO v_tenant_status
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  IF v_actor_kind = 'human' THEN
+    v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
+  END IF;
 
   IF v_actor_kind = 'human' AND v_assignment_id IS NOT NULL THEN
     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
@@ -258,6 +364,9 @@ BEGIN
   END IF;
 
   IF v_actor_kind = 'human' THEN
+    IF v_onboarding_enabled IS NOT TRUE THEN
+      RAISE EXCEPTION 'claim_site_domain: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
+    END IF;
     IF v_actor_id IS NULL
        OR v_assignment_found IS NOT TRUE
        OR v_assignment.user_id IS DISTINCT FROM v_actor_id
@@ -392,6 +501,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_tenant_status text;
+  v_onboarding_enabled boolean := false;
   v_assignment record;
   v_assignment_found boolean := false;
   v_operator_found boolean := false;
@@ -412,12 +522,16 @@ BEGIN
     RAISE EXCEPTION 'record_site_domain_proof: evidence must be a JSON object' USING ERRCODE = '22023';
   END IF;
 
-  -- Lock order: tenants -> memberships / platform_operators -> site_domains.
+  -- Lock order: tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators -> site_domains.
   SELECT t.status
     INTO v_tenant_status
     FROM public.tenants AS t
    WHERE t.id = p_tenant_id
      FOR SHARE;
+
+  IF p_observed_by_kind = 'human' THEN
+    v_onboarding_enabled := private.is_domain_onboarding_enabled(p_tenant_id);
+  END IF;
 
   IF p_observed_by_kind = 'human' AND p_observed_assignment_id IS NOT NULL THEN
     SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
@@ -447,6 +561,9 @@ BEGIN
   END IF;
 
   IF p_observed_by_kind = 'human' THEN
+    IF v_onboarding_enabled IS NOT TRUE THEN
+      RAISE EXCEPTION 'record_site_domain_proof: domain onboarding is not enabled for this organization' USING ERRCODE = '42501';
+    END IF;
     IF v_assignment_found IS NOT TRUE
        OR v_assignment.user_id IS DISTINCT FROM p_observed_by
        OR v_assignment.tenant_id IS DISTINCT FROM p_tenant_id
@@ -709,6 +826,7 @@ DECLARE
   v_request_tenant_id uuid;
   v_host text;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_assignment record;
   v_assignment_found boolean;
   v_site_found boolean;
@@ -752,6 +870,7 @@ BEGIN
   END IF;
 
   v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
   SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
     INTO v_assignment
     FROM authz.memberships AS m
@@ -788,6 +907,11 @@ BEGIN
      OR v_assignment.revoked_at IS NOT NULL
      OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
     RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'start_domain_verification: domain onboarding is not enabled for this organization'
       USING ERRCODE = '42501';
   END IF;
 
@@ -883,6 +1007,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_request_tenant_id uuid;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_assignment record;
   v_assignment_found boolean;
   v_attempt public.site_domain_verification_attempts;
@@ -902,6 +1027,7 @@ BEGIN
   END IF;
 
   v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
   SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
     INTO v_assignment
     FROM authz.memberships AS m
@@ -926,6 +1052,11 @@ BEGIN
      OR v_assignment.revoked_at IS NOT NULL
      OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
     RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'cancel_domain_verification: domain onboarding is not enabled for this organization'
       USING ERRCODE = '42501';
   END IF;
 
@@ -976,6 +1107,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_request_tenant_id uuid;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_assignment record;
   v_assignment_found boolean;
   v_attempt public.site_domain_verification_attempts;
@@ -995,6 +1127,7 @@ BEGIN
   END IF;
 
   v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
   SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
     INTO v_assignment
     FROM authz.memberships AS m
@@ -1019,6 +1152,11 @@ BEGIN
      OR v_assignment.revoked_at IS NOT NULL
      OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
     RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'touch_domain_verification_check: domain onboarding is not enabled for this organization'
       USING ERRCODE = '42501';
   END IF;
 
@@ -1057,6 +1195,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_request_tenant_id uuid;
+  v_onboarding_enabled boolean;
   v_home_primary text;
   v_domains jsonb;
   v_attempts jsonb;
@@ -1072,6 +1211,8 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
       USING ERRCODE = '42501';
   END IF;
+
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
 
   SELECT h.primary_domain
     INTO v_home_primary
@@ -1130,6 +1271,7 @@ BEGIN
      AND a.attempt_status = 'pending';
 
   RETURN pg_catalog.jsonb_build_object(
+    'onboarding_enabled', v_onboarding_enabled,
     'home_primary_domain', v_home_primary,
     'domains', v_domains,
     'attempts', v_attempts
@@ -1153,6 +1295,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_request_tenant_id uuid;
   v_tenant_status text;
+  v_onboarding_enabled boolean;
   v_assignment record;
   v_assignment_found boolean;
 BEGIN
@@ -1169,6 +1312,7 @@ BEGIN
   END IF;
 
   v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
   SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
     INTO v_assignment
     FROM authz.memberships AS m
@@ -1185,6 +1329,11 @@ BEGIN
      OR v_assignment.revoked_at IS NOT NULL
      OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
     RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'activate_domain: domain onboarding is not enabled for this organization'
       USING ERRCODE = '42501';
   END IF;
 
@@ -1298,6 +1447,113 @@ ALTER FUNCTION tenant_guard.read_tenant_domain_onboarding(uuid) OWNER TO tenant_
 ALTER FUNCTION tenant_guard.activate_domain(uuid, text, timestamptz, jsonb) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.record_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb) OWNER TO tenant_guard;
+
+SET LOCAL ROLE tenant_guard;
+CREATE OR REPLACE FUNCTION tenant_guard.designate_home(p_tenant_id uuid, p_host text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_request_tenant_id uuid;
+  v_tenant_status text;
+  v_onboarding_enabled boolean;
+  v_assignment record;
+  v_assignment_found boolean;
+  v_home public.donor_portal_hosts;
+  v_home_found boolean;
+  v_domain record;
+  v_domain_found boolean;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
+
+  BEGIN
+    v_request_tenant_id := authz.request_tenant_id();
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_request_tenant_id := NULL;
+  END;
+  IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
+    RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  v_onboarding_enabled := private.is_domain_onboarding_enabled(v_ctx.tenant_id);
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_assignment
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  v_assignment_found := FOUND;
+
+  SELECT * INTO v_home
+    FROM public.donor_portal_hosts
+   WHERE tenant_id = v_ctx.tenant_id
+     FOR UPDATE;
+  v_home_found := FOUND;
+  SELECT * INTO v_domain FROM private.share_lock_site_domain(v_ctx.tenant_id, p_host);
+  v_domain_found := FOUND;
+
+  IF v_tenant_status IS DISTINCT FROM 'active'
+     OR v_assignment_found IS NOT TRUE
+     OR v_assignment.user_id IS DISTINCT FROM v_ctx.actor_id
+     OR v_assignment.tenant_id IS DISTINCT FROM v_ctx.tenant_id
+     OR v_assignment.is_active IS NOT TRUE
+     OR v_assignment.revoked_at IS NOT NULL
+     OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_onboarding_enabled IS NOT TRUE THEN
+    RAISE EXCEPTION 'designate_home: domain onboarding is not enabled for this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_host IS NULL THEN
+    RAISE EXCEPTION 'designate_home: a host is required' USING ERRCODE = '22004';
+  END IF;
+  IF v_home_found IS NOT TRUE THEN
+    RAISE EXCEPTION 'designate_home: this organization has no home record' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_domain_found IS NOT TRUE THEN
+    RAISE EXCEPTION 'designate_home: this organization has no claimed name %', p_host USING ERRCODE = 'P0002';
+  END IF;
+  IF v_domain.state NOT IN ('ready', 'active')
+     OR NOT (v_domain.surfaces @> ARRAY['donor_account', 'staff', 'missionary']::text[]) THEN
+    RAISE EXCEPTION 'designate_home: the home name must be ready and serve the donor account, staff and missionary surfaces'
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_home.primary_domain IS NOT NULL THEN
+    RAISE EXCEPTION 'designate_home: home is already designated' USING ERRCODE = '55000';
+  END IF;
+
+  UPDATE public.donor_portal_hosts
+     SET primary_domain = v_domain.host
+   WHERE id = v_home.id
+  RETURNING * INTO STRICT v_home;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'home_designated',
+    'donor_portal_host',
+    v_home.id::text,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'from', pg_catalog.jsonb_build_object('primary_domain', NULL),
+      'to', pg_catalog.jsonb_build_object('primary_domain', v_home.primary_domain)
+    )
+  );
+  RETURN pg_catalog.to_jsonb(v_home);
+END;
+$$;
+RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- =============================================================================

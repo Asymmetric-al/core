@@ -198,6 +198,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   it("hides A/CNAME pointing before attachment and reveals pointing only after attachment, with staff review on the ready name", async () => {
     const rpc = vi.fn(async () => ({
       data: {
+        onboarding_enabled: true,
         home_primary_domain: null,
         domains: [
           {
@@ -268,6 +269,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   it("Org A naming Org B's host or generation on Check starts zero external checks and writes nothing", async () => {
     const rpc = vi.fn(async () => ({
       data: {
+        onboarding_enabled: true,
         home_primary_domain: null,
         domains: [],
         attempts: [],
@@ -324,6 +326,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   it("writes nothing and names the missing proof on partial or failed check, and labels hosting-provider 2nd TXT correctly", async () => {
     const rpc = vi.fn(async () => ({
       data: {
+        onboarding_enabled: true,
         home_primary_domain: null,
         domains: [
           {
@@ -407,6 +410,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   it("checks apex and www separately and records proofs 3-5 in order only when all pass", async () => {
     const rpc = vi.fn(async () => ({
       data: {
+        onboarding_enabled: true,
         home_primary_domain: null,
         domains: [
           {
@@ -489,6 +493,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       if (fn === "read_tenant_domain_onboarding") {
         return {
           data: {
+            onboarding_enabled: true,
             home_primary_domain: "hope-missions.org",
             domains: [
               {

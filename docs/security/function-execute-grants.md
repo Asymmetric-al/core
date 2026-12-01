@@ -1037,6 +1037,7 @@ owner, security and grantees unchanged.
 | `platform.read_operator_domain_onboarding(uuid)`                                              | DEFINER  | `postgres` (owner), `authenticated`     |
 | `private.validate_domain_host(text)`                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.is_reserved_domain_host(text)`                                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_domain_onboarding_enabled(uuid)`                                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.claim_site_domain(uuid, uuid, timestamptz, jsonb)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.record_site_domain_proof(uuid, bigint, text, timestamptz, text, uuid, uuid, jsonb)`  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.activate_site_domain(uuid, text, uuid, uuid, timestamptz, jsonb)`                    | DEFINER  | `postgres` (owner), `tenant_guard`      |

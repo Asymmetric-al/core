@@ -77,6 +77,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
         return jsonResponse({
+          onboarding_enabled: true,
           home_primary_domain: null,
           attempts: [
             {
