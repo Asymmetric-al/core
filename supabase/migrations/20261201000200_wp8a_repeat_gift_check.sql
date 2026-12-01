@@ -853,7 +853,7 @@ BEGIN
         USING ERRCODE = '22023',
               DETAIL = 'No check of this key is waiting for a decision; check again.';
     END IF;
-    IF v_check.expires_at < v_now THEN
+    IF (pg_catalog.clock_timestamp() < v_check.expires_at) IS NOT TRUE THEN
       RAISE EXCEPTION 'repeat_check_expired'
         USING ERRCODE = '22023',
               DETAIL = 'The check of this key has expired; check again.';
