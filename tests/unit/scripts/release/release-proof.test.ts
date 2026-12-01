@@ -15,10 +15,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  addressDigest,
   consumeReleaseProof,
   createReleaseProofDirectory,
   readReleaseProof,
-  RELEASE_FIRST_READING_FILE,
   RELEASE_PROOF_ENV,
   RELEASE_PROOF_MAX_AGE_MS,
   writeReleaseProof,
@@ -26,6 +26,8 @@ import {
 
 const COMMIT = "a".repeat(40);
 const OTHER = "c".repeat(40);
+const REMOTE = "origin";
+const ADDRESS = "https://someone:credential@github.com/Asymmetric-al/core.git";
 const posix = process.platform !== "win32";
 
 const directories: string[] = [];
@@ -43,13 +45,24 @@ function fresh(more: { passedAt?: number; writer?: number } = {}) {
     directory,
     commit: COMMIT,
     passedAt,
+    remote: REMOTE,
+    address: ADDRESS,
     ...(more.writer === undefined ? {} : { writer: more.writer }),
   });
   return { directory, file, passedAt };
 }
 
-describe("the release command's proof that the full profile passed (AL-2671, fix round 2, R2)", () => {
-  it("is a fresh file that only the releaser can read, in a fresh directory only they can enter, and says what passed, on which commit, when, and who wrote it", () => {
+const read = (file: string, more: Record<string, unknown> = {}) =>
+  readReleaseProof({
+    file,
+    commit: COMMIT,
+    remote: REMOTE,
+    address: ADDRESS,
+    ...more,
+  });
+
+describe("the release command's proof that the full profile passed (AL-2671)", () => {
+  it("is a fresh file that only the releaser can read, in a fresh directory only they can enter, and says what passed, on which commit, when, for which remote, and who wrote it", () => {
     const { directory, file, passedAt } = fresh();
     expect(RELEASE_PROOF_ENV).toBe("ASYM_RELEASE_PRODUCTION_PROOF");
     expect(path.basename(directory)).toMatch(/^core-release-proof-/);
@@ -58,80 +71,90 @@ describe("the release command's proof that the full profile passed (AL-2671, fix
       commit: COMMIT,
       profile: "ci:preflight -- --full",
       passedAt: new Date(passedAt).toISOString(),
+      remote: REMOTE,
+      address: addressDigest(ADDRESS),
       writer: process.pid,
     });
+    expect(readFileSync(file, "utf8")).not.toContain("credential");
     if (posix) {
       expect(statSync(file).mode & 0o777).toBe(0o600);
       expect(statSync(directory).mode & 0o777).toBe(0o700);
     }
     expect(() =>
-      writeReleaseProof({ directory, commit: COMMIT, passedAt }),
+      writeReleaseProof({
+        directory,
+        commit: COMMIT,
+        passedAt,
+        remote: REMOTE,
+        address: ADDRESS,
+      }),
     ).toThrow(/EEXIST/);
   });
 
-  it("is accepted for the commit it names, and tells where the command's first reading of the checks is", () => {
-    const { directory, file, passedAt } = fresh();
-    expect(readReleaseProof({ file, commit: COMMIT })).toEqual({
+  it("is accepted for the commit and the remote it names", () => {
+    const { file, passedAt } = fresh();
+    expect(read(file)).toEqual({
       ok: true,
       commit: COMMIT,
       passedAt: new Date(passedAt).toISOString(),
-      firstReading: path.join(directory, RELEASE_FIRST_READING_FILE),
     });
   });
 
   it("is refused for another commit", () => {
     const { file } = fresh();
-    expect(readReleaseProof({ file, commit: OTHER })).toEqual({
+    expect(read(file, { commit: OTHER })).toEqual({
       ok: false,
       reason: expect.stringMatching(/another commit/),
     });
-    expect(readReleaseProof({ file, commit: "HEAD" }).ok).toBe(false);
+    expect(read(file, { commit: "HEAD" }).ok).toBe(false);
+  });
+
+  it.each([
+    ["another remote's name", { remote: "mirror" }],
+    ["another address", { address: "/srv/git/core-mirror.git" }],
+    ["no remote", { remote: undefined }],
+    ["no address", { address: "" }],
+  ])("R3: is refused for a push to %s", (_label, more) => {
+    const { file } = fresh();
+    expect(read(file, more)).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/another remote/),
+    });
+    expect(read(file).ok).toBe(true);
   });
 
   it("is refused when stale: older than fifteen minutes, or from a time that has not come", () => {
     const old = fresh({
       passedAt: Date.now() - RELEASE_PROOF_MAX_AGE_MS - 1_000,
     });
-    expect(readReleaseProof({ file: old.file, commit: COMMIT })).toEqual({
+    expect(read(old.file)).toEqual({
       ok: false,
       reason: expect.stringMatching(/fifteen minutes/),
     });
     const early = fresh({ passedAt: Date.now() + 60_000 });
-    expect(readReleaseProof({ file: early.file, commit: COMMIT }).ok).toBe(
-      false,
-    );
+    expect(read(early.file).ok).toBe(false);
     const { file } = fresh();
     expect(
-      readReleaseProof({
-        file,
-        commit: COMMIT,
-        now: Date.now() + RELEASE_PROOF_MAX_AGE_MS + 5_000,
-      }).ok,
+      read(file, { now: Date.now() + RELEASE_PROOF_MAX_AGE_MS + 5_000 }).ok,
     ).toBe(false);
   });
 
   it("is refused when the command that wrote it is no longer running", () => {
     const ended = spawnSync(process.execPath, ["-e", ""]).pid;
     const { file } = fresh({ writer: ended });
-    expect(readReleaseProof({ file, commit: COMMIT })).toEqual({
+    expect(read(file)).toEqual({
       ok: false,
       reason: expect.stringMatching(/no longer running/),
     });
     const live = fresh();
-    expect(
-      readReleaseProof({
-        file: live.file,
-        commit: COMMIT,
-        isAlive: () => false,
-      }).ok,
-    ).toBe(false);
+    expect(read(live.file, { isAlive: () => false }).ok).toBe(false);
   });
 
   it("is used once: after the hook has consumed it, it cannot be read again", () => {
     const { file } = fresh();
     consumeReleaseProof(file);
     expect(existsSync(file)).toBe(false);
-    expect(readReleaseProof({ file, commit: COMMIT })).toEqual({
+    expect(read(file)).toEqual({
       ok: false,
       reason: expect.stringMatching(/cannot be read/),
     });
@@ -155,16 +178,13 @@ describe("the release command's proof that the full profile passed (AL-2671, fix
       },
     ],
     [
-      "a proof of another version or profile",
+      "a proof of another profile",
       (file) => {
         writeFileSync(
           file,
           JSON.stringify({
-            version: 1,
-            commit: COMMIT,
+            ...JSON.parse(readFileSync(file, "utf8")),
             profile: "ci:preflight -- --fast",
-            passedAt: new Date().toISOString(),
-            writer: process.pid,
           }),
         );
         return file;
@@ -176,9 +196,7 @@ describe("the release command's proof that the full profile passed (AL-2671, fix
     ],
   ])("is refused as %s", (_label, arrange) => {
     const { file, directory } = fresh();
-    expect(
-      readReleaseProof({ file: arrange(file, directory), commit: COMMIT }).ok,
-    ).toBe(false);
+    expect(read(arrange(file, directory)).ok).toBe(false);
   });
 
   it
@@ -215,16 +233,12 @@ describe("the release command's proof that the full profile passed (AL-2671, fix
       ],
     ])("is refused as %s", (_label, arrange) => {
     const { file, directory } = fresh();
-    const result = readReleaseProof({
-      file: arrange(file, directory),
-      commit: COMMIT,
-    });
-    expect(result.ok).toBe(false);
+    expect(read(arrange(file, directory)).ok).toBe(false);
   });
 
   it("is refused when it belongs to another user", () => {
     const { file } = fresh();
-    expect(readReleaseProof({ file, commit: COMMIT, owner: 424242 })).toEqual({
+    expect(read(file, { owner: 424242 })).toEqual({
       ok: false,
       reason: expect.stringMatching(/open to another user/),
     });

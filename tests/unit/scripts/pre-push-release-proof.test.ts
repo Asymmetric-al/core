@@ -17,7 +17,6 @@ import {
 } from "../../../scripts/git/pre-push.mjs";
 import {
   createReleaseProofDirectory,
-  RELEASE_FIRST_READING_FILE,
   writeReleaseProof,
 } from "../../../scripts/release/release-proof.mjs";
 
@@ -27,6 +26,8 @@ const BEFORE = "b".repeat(40);
 const ZERO = "0".repeat(40);
 const PRODUCTION_PUSH = `refs/heads/develop ${COMMIT} refs/heads/production ${BEFORE}\n`;
 const FEATURE_PUSH = `refs/heads/feature/x ${COMMIT} refs/heads/feature/x ${BEFORE}\n`;
+const ORIGIN = ["origin", "https://github.com/Asymmetric-al/core.git"];
+const MIRROR = ["mirror", "/srv/git/core-mirror.git"];
 const MARKER = { ASYM_RELEASE_PRODUCTION_PUSH: "1" };
 const REASON = {
   ASYM_RELEASE_PRODUCTION_REASON: "release aaaaaaaaaaaa to production",
@@ -48,7 +49,14 @@ afterEach(() => {
 function proof(commit = COMMIT, passedAt = Date.now(), writer = process.pid) {
   const directory = createReleaseProofDirectory();
   directories.push(directory);
-  return writeReleaseProof({ directory, commit, passedAt, writer });
+  return writeReleaseProof({
+    directory,
+    commit,
+    passedAt,
+    remote: ORIGIN[0],
+    address: ORIGIN[1],
+    writer,
+  });
 }
 
 const release = (file: string) => ({
@@ -57,21 +65,24 @@ const release = (file: string) => ({
   ASYM_RELEASE_PRODUCTION_PROOF: file,
 });
 
-type Options = { profile?: number; lastRead?: number; blocked?: boolean };
+type Options = {
+  profile?: number;
+  blocked?: boolean;
+  pushTo?: string[];
+};
 
 function push(
   input: string,
   env: Record<string, string>,
-  { profile = 0, lastRead = 0, blocked = false }: Options = {},
+  { profile = 0, blocked = false, pushTo = ORIGIN }: Options = {},
   hook: typeof runPrePush = runPrePush,
 ) {
   const order: string[] = [];
   const commands: string[][] = [];
   const runCommand = vi.fn((_command: string, args: string[]) => {
     commands.push(args);
-    const isProfile = args[1] === "ci:preflight";
-    order.push(isProfile ? "profile" : "checks");
-    return { status: isProfile ? profile : lastRead };
+    order.push("profile");
+    return { status: profile };
   });
   const checkReleaseBlockers = vi.fn((_options: { stage: string }) => {
     order.push("blockers");
@@ -80,7 +91,13 @@ function push(
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   const logs = vi.spyOn(console, "log").mockImplementation(() => {});
   try {
-    const status = hook({ input, env, runCommand, checkReleaseBlockers });
+    const status = hook({
+      input,
+      env,
+      runCommand,
+      checkReleaseBlockers,
+      pushTo,
+    });
     return {
       status,
       order,
@@ -137,23 +154,13 @@ function developHook({
   return result.status ?? 1;
 }
 
-describe("the push hook skips its profile only for the release command's proven push (AL-2671, fix round 2, R2 and R4)", () => {
-  it("skips the profile, uses the proof up, then reads the required checks against the command's first reading and the blockers last", () => {
+describe("the push hook skips its profile only for the release command's proven push (AL-2671)", () => {
+  it("skips the profile, uses the proof up, and reads the release blockers once more", () => {
     const file = proof();
     const result = push(PRODUCTION_PUSH, release(file));
     expect(result.status).toBe(0);
-    expect(result.order).toEqual(["checks", "blockers"]);
-    expect(result.commands).toEqual([
-      [
-        "run",
-        "verify:release-required-checks",
-        "--",
-        "--commit",
-        COMMIT,
-        "--same-as",
-        path.join(path.dirname(file), RELEASE_FIRST_READING_FILE),
-      ],
-    ]);
+    expect(result.order).toEqual(["blockers"]);
+    expect(result.commands).toEqual([]);
     expect(result.checkReleaseBlockers).toHaveBeenCalledWith({
       stage: "at the push",
     });
@@ -161,13 +168,6 @@ describe("the push hook skips its profile only for the release command's proven 
       /the release command ran the full profile on a{40} at .*: this push does not run it again/,
     );
     expect(existsSync(file)).toBe(false);
-  });
-
-  it("refuses when the required checks or the pull request changed since the command read them", () => {
-    const result = push(PRODUCTION_PUSH, release(proof()), { lastRead: 1 });
-    expect(result.status).toBe(1);
-    expect(result.order).toEqual(["checks"]);
-    expect(result.printed).toMatch(/\[pre-push\] blocked: .*required checks/);
   });
 
   it("refuses when a release blocker is open at the push, and prints which", () => {
@@ -178,11 +178,23 @@ describe("the push hook skips its profile only for the release command's proven 
 
   it("uses a proof once: the same environment a second time runs the profile, as on develop", () => {
     const env = release(proof());
-    expect(push(PRODUCTION_PUSH, env).order).toEqual(["checks", "blockers"]);
+    expect(push(PRODUCTION_PUSH, env).order).toEqual(["blockers"]);
     const again = push(PRODUCTION_PUSH, env);
     expect(again.status).toBe(0);
     expect(again.order).toEqual(["profile"]);
     expect(again.commands).toEqual([PROFILE]);
+  });
+
+  it("R3: takes the proof only for the remote the command pushed to: a push to another remote with the same environment and commit runs the profile and leaves the proof for the command's own push", () => {
+    const file = proof();
+    const env = release(file);
+    const mirrored = push(PRODUCTION_PUSH, env, { pushTo: MIRROR });
+    expect(mirrored.status).toBe(0);
+    expect(mirrored.order).toEqual(["profile"]);
+    expect(existsSync(file)).toBe(true);
+    const own = push(PRODUCTION_PUSH, env);
+    expect(own.order).toEqual(["blockers"]);
+    expect(existsSync(file)).toBe(false);
   });
 
   it("fails closed with the blocker reader it uses by default, when gh cannot be run", () => {
@@ -195,6 +207,7 @@ describe("the push hook skips its profile only for the release command's proven 
       const status = runPrePush({
         input: PRODUCTION_PUSH,
         env: release(proof()),
+        pushTo: ORIGIN,
         runCommand: () => ({ status: 0 }),
       });
       expect(status).toBe(1);
@@ -209,9 +222,11 @@ describe("the push hook skips its profile only for the release command's proven 
   });
 });
 
-describe("every other push is the hook of develop, to the byte (AL-2671, fix round 2, R3)", () => {
+describe("every other push is the hook of develop, to the byte (AL-2671)", () => {
   const valid = () => release(proof());
-  const cases: Array<[string, string, () => Record<string, string>]> = [
+  const cases: Array<
+    [string, string, () => Record<string, string>, string[]?]
+  > = [
     ["an ordinary push with no variable", FEATURE_PUSH, () => ({})],
     [
       "an ordinary push with every release variable set, a valid proof among them",
@@ -288,18 +303,42 @@ describe("every other push is the hook of develop, to the byte (AL-2671, fix rou
       `(delete) ${ZERO} refs/heads/production ${BEFORE}\n`,
       () => release(proof(ZERO)),
     ],
+    [
+      "the command's own environment and commit, pushed to another remote",
+      PRODUCTION_PUSH,
+      valid,
+      MIRROR,
+    ],
+    [
+      "the command's own environment and commit, pushed to the same address under another remote's name",
+      PRODUCTION_PUSH,
+      valid,
+      ["upstream", ORIGIN[1]!],
+    ],
+    [
+      "the command's own environment and commit, pushed to another address under the same name",
+      PRODUCTION_PUSH,
+      valid,
+      [ORIGIN[0]!, MIRROR[1]!],
+    ],
+    [
+      "the command's own environment and commit, when the hook is not told the remote",
+      PRODUCTION_PUSH,
+      valid,
+      [],
+    ],
   ];
 
-  it.each(cases)("%s", (_label, input, environment) => {
+  it.each(cases)("%s", (_label, input, environment, pushTo) => {
     const env = environment();
     const file = env.ASYM_RELEASE_PRODUCTION_PROOF;
     const kept = file ? existsSync(file) : false;
-    for (const outcome of [{ profile: 0 }, { profile: 3 }]) {
-      const now = push(input, env, outcome);
+    for (const profile of [0, 3]) {
+      const now = push(input, env, { profile, pushTo });
       const develop = push(
         input,
         env,
-        outcome,
+        { profile, pushTo },
         developHook as typeof runPrePush,
       );
       expect(now.status).toBe(develop.status);
@@ -311,20 +350,25 @@ describe("every other push is the hook of develop, to the byte (AL-2671, fix rou
     if (file) expect(existsSync(file)).toBe(kept);
   });
 
-  it("holds the proof to all of its conditions: the marker, the reason, production alone, and a proof that reads", () => {
+  it("holds the proof to all of its conditions: the marker, the reason, production alone, and a proof that reads for the pushed commit and remote", () => {
     const file = proof();
     const updates = parsePrePushUpdates(PRODUCTION_PUSH);
-    const accepted = {
-      ok: true,
-      commit: COMMIT,
-      passedAt: "t",
-      firstReading: "f",
-    };
+    const accepted = { ok: true, commit: COMMIT, passedAt: "t" };
     const readProof = vi.fn(() => accepted);
     expect(
-      provenReleasePush({ updates, env: release(file), readProof }),
+      provenReleasePush({
+        updates,
+        env: release(file),
+        pushTo: ORIGIN,
+        readProof,
+      }),
     ).toEqual({ file, ...accepted });
-    expect(readProof).toHaveBeenCalledWith({ file, commit: COMMIT });
+    expect(readProof).toHaveBeenCalledWith({
+      file,
+      commit: COMMIT,
+      remote: ORIGIN[0],
+      address: ORIGIN[1],
+    });
     for (const env of [
       { ...REASON, ASYM_RELEASE_PRODUCTION_PROOF: file },
       { ...MARKER, ASYM_RELEASE_PRODUCTION_PROOF: file },
@@ -332,12 +376,15 @@ describe("every other push is the hook of develop, to the byte (AL-2671, fix rou
       { ...release(file), ASYM_RELEASE_PRODUCTION_PUSH: "true" },
       { ...release(file), ASYM_RELEASE_PRODUCTION_REASON: "  " },
     ]) {
-      expect(provenReleasePush({ updates, env, readProof })).toBeNull();
+      expect(
+        provenReleasePush({ updates, env, pushTo: ORIGIN, readProof }),
+      ).toBeNull();
     }
     expect(
       provenReleasePush({
         updates,
         env: release(file),
+        pushTo: ORIGIN,
         readProof: () => ({ ok: false, reason: "no" }),
       }),
     ).toBeNull();

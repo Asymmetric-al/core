@@ -29,15 +29,6 @@ const BLOCKER_LINE =
   "  #2273 Hold https://github.com/Asymmetric-al/core/issues/2273";
 const GATES = [
   ["run", "verify:deployment-discipline"],
-  [
-    "run",
-    "verify:release-required-checks",
-    "--",
-    "--commit",
-    expect.stringMatching(/^[0-9a-f]{40}$/u),
-    "--write-verdict",
-    expect.any(String),
-  ],
   ["run", "ci:preflight", "--", "--full"],
 ];
 
@@ -174,12 +165,6 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
     expect(at(passLine("pre-flight"))).toBeGreaterThan(-1);
     expect(at(passLine("pre-flight"))).toBeLessThan(
       at("FAKE_BUN run verify:deployment-discipline"),
-    );
-    expect(at("FAKE_BUN run verify:release-required-checks")).toBeGreaterThan(
-      at("FAKE_BUN run verify:deployment-discipline"),
-    );
-    expect(at("FAKE_BUN run verify:release-required-checks")).toBeLessThan(
-      at("FAKE_BUN run ci:preflight"),
     );
     expect(at("FAKE_BUN run ci:preflight")).toBeLessThan(
       at(passLine("pre-push")),

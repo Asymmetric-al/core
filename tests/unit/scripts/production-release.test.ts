@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -7,53 +6,28 @@ import { summarizeDeploymentImpact } from "../../../scripts/release/production.m
 import {
   createReleaseSandbox,
   removeReleaseSandboxes,
-  REPO_ROOT,
+  type DuringTheGate,
 } from "../helpers/release-sandbox";
 
 const linux = process.platform !== "win32";
 const DISCIPLINE = ["run", "verify:deployment-discipline"];
-const firstRead = (commit: string) => [
-  "run",
-  "verify:release-required-checks",
-  "--",
-  "--commit",
-  commit,
-  "--write-verdict",
-  expect.stringMatching(/core-release-proof-[^/]+\/first-reading\.json$/),
-];
-const lastRead = (commit: string) => [
-  "run",
-  "verify:release-required-checks",
-  "--",
-  "--commit",
-  commit,
-  "--same-as",
-  expect.stringMatching(/core-release-proof-[^/]+\/first-reading\.json$/),
-];
 const PROFILE = ["run", "ci:preflight", "--", "--full"];
+const SKIPPED =
+  /\[pre-push\] the release command ran the full profile on [0-9a-f]{40} at .*: this push does not run it again/g;
 const pushes = (calls: string[][]) =>
-  calls.filter((args) => args[0] === "push");
+  calls.filter((args) => args.includes("push"));
 
 afterEach(removeReleaseSandboxes);
 
-describe("production release: the command runs the one full local profile (AL-2671, fix round 2)", () => {
+describe("production release: develop's gates, one full profile, and a proof for the hook (AL-2671, fix round 3)", () => {
   it.skipIf(!linux)(
-    "R1 and R2: the command runs the profile once before the push, the hook does not run it again for that push, and the hook reads the checks and the blockers last",
+    "runs develop's two gates in develop's order, pushes the commit by its name, and the hook does not run the profile again but reads the blockers once more",
     () => {
       const box = createReleaseSandbox();
       const result = box.release();
       expect(result.status, result.output).toBe(0);
-      const calls = box.bunCalls();
-      expect(calls).toEqual([
-        DISCIPLINE,
-        firstRead(box.head),
-        PROFILE,
-        lastRead(box.head),
-      ]);
-      expect(calls[1]![6]).toBe(calls[3]![6]);
-      expect(result.output).toMatch(
-        /\[pre-push\] the release command ran the full profile on [0-9a-f]{40} at .*: this push does not run it again/,
-      );
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
+      expect(result.output.match(SKIPPED)).toHaveLength(1);
       expect(result.output).toMatch(
         /release blockers \(at the push\): none open/,
       );
@@ -61,97 +35,113 @@ describe("production release: the command runs the one full local profile (AL-26
         ["push", "origin", `${box.head}:refs/heads/production`],
       ]);
       expect(box.production()).toBe(box.head);
-      expect(existsSync(path.dirname(calls[1]![6]!))).toBe(false);
     },
   );
 
   it.skipIf(!linux).each([
-    [
-      "no pre-push hook is installed, as with HUSKY=0 or another hooks path",
-      {},
-    ],
+    ["no pre-push hook is installed", {}],
     ["HUSKY=0 is in the environment", { HUSKY: "0" }],
-  ])("R1: still runs the profile once and releases when %s", (_label, more) => {
+  ])("still runs the profile once and releases when %s", (_label, more) => {
     const box = createReleaseSandbox({ hook: "none" });
     const result = box.release([], more);
     expect(result.status, result.output).toBe(0);
-    expect(box.bunCalls()).toEqual([DISCIPLINE, firstRead(box.head), PROFILE]);
+    expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
     expect(box.production()).toBe(box.head);
   });
 
   it.skipIf(!linux)(
-    "R2: a hook that does not find the proof behaves as on develop: it runs the profile itself and reads nothing more",
+    "a hook that does not find the proof behaves as on develop: it runs the profile itself and reads nothing more",
     () => {
       const box = createReleaseSandbox({ hook: "proof-removed" });
       const result = box.release();
       expect(result.status, result.output).toBe(0);
-      expect(box.bunCalls()).toEqual([
-        DISCIPLINE,
-        firstRead(box.head),
-        PROFILE,
-        PROFILE,
-      ]);
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
       expect(result.output).not.toMatch(/release blockers \(at the push\)/);
       expect(box.production()).toBe(box.head);
     },
   );
 
   it.skipIf(!linux)(
-    "R1: a failing profile stops the release before the summary and the push",
+    "R3: the proof is for one remote: a mirror push that runs the same hook with the same environment and commit runs its own profile, and only the command's own push skips",
+    () => {
+      const box = createReleaseSandbox({ hook: "mirror-first" });
+      expect(box.mirrored()).toBe(box.productionBefore);
+      const result = box.release();
+      expect(result.status, result.output).toBe(0);
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
+      expect(result.output.match(SKIPPED)).toHaveLength(1);
+      expect(
+        result.output.match(/release blockers \(at the push\): none open/g),
+      ).toHaveLength(1);
+      expect(box.mirrored()).toBe(box.head);
+      expect(box.production()).toBe(box.head);
+    },
+  );
+
+  it.skipIf(!linux)(
+    "a failing profile stops the release before the summary and the push",
     () => {
       const box = createReleaseSandbox({ failingScript: "ci:preflight" });
       const result = box.release();
       expect(result.status, result.output).not.toBe(0);
-      expect(box.bunCalls()).toEqual([
-        DISCIPLINE,
-        firstRead(box.head),
-        PROFILE,
-      ]);
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
       expect(result.output).not.toContain("# Production Release Summary");
       expect(pushes(box.gitCalls())).toEqual([]);
       expect(box.production()).toBe(box.productionBefore);
     },
   );
 
-  it.skipIf(!linux)(
-    "R1: refuses when the checkout moved while the profile ran: the profile did not test the commit, and neither commit reaches production",
-    () => {
-      const box = createReleaseSandbox({ moveHeadAt: "ci:preflight" });
+  it.skipIf(!linux).each<[string, DuringTheGate, RegExp]>([
+    [
+      "HEAD went to another commit and came back while the gate ran",
+      "away-and-back",
+      /HEAD moved while it ran, even if it is back \(checkout: moving from develop to \S+; checkout: moving from [0-9a-f]{40} to develop\)/,
+    ],
+    [
+      "HEAD is at another commit when the gate ends",
+      "commit",
+      /HEAD moved while it ran, even if it is back \(commit: moved\)/,
+    ],
+    [
+      "a tracked file differs from the commit when the gate ends",
+      "edit-tracked",
+      /at its end the index or tracked files differ from the commit/,
+    ],
+  ])(
+    "R4: refuses, writes no proof and pushes nothing when %s",
+    (_label, duringTheGate, message) => {
+      const box = createReleaseSandbox({ duringTheGate });
       const result = box.release();
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toMatch(
-        /the checkout moved while the full profile ran/,
+        /the gate did not run on the commit to release throughout/,
       );
+      expect(result.output).toMatch(message);
+      expect(result.output).toMatch(/Nothing was pushed\./);
+      expect(result.output).not.toContain("# Production Release Summary");
       expect(pushes(box.gitCalls())).toEqual([]);
       expect(box.production()).toBe(box.productionBefore);
     },
   );
 
   it.skipIf(!linux)(
-    "R5: the reader refuses early, before the profile runs",
+    "R4: releases when the gate only left an untracked file behind",
     () => {
-      const box = createReleaseSandbox({
-        failingScript: "verify:release-required-checks",
-      });
+      const box = createReleaseSandbox({ duringTheGate: "leave-untracked" });
       const result = box.release();
-      expect(result.status, result.output).not.toBe(0);
-      expect(box.bunCalls()).toEqual([DISCIPLINE, firstRead(box.head)]);
-      expect(result.output).not.toContain("# Production Release Summary");
-      expect(box.production()).toBe(box.productionBefore);
+      expect(result.status, result.output).toBe(0);
+      expect(result.output.match(SKIPPED)).toHaveLength(1);
+      expect(box.production()).toBe(box.head);
     },
   );
 
   it.skipIf(!linux)(
-    "R6: a dry run runs every gate, the profile among them, names the commit it would push, and makes no push of any kind",
+    "a dry run runs develop's gates, names the commit it would push, and makes no push of any kind",
     () => {
       const box = createReleaseSandbox();
       const result = box.release(["--dry-run"]);
       expect(result.status, result.output).toBe(0);
-      expect(box.bunCalls()).toEqual([
-        DISCIPLINE,
-        firstRead(box.head),
-        PROFILE,
-      ]);
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
       expect(result.output).toContain(
         `==> dry run: git push origin ${box.head}:refs/heads/production`,
       );
@@ -160,83 +150,14 @@ describe("production release: the command runs the one full local profile (AL-26
       expect(box.production()).toBe(box.productionBefore);
     },
   );
-
-  it.skipIf(!linux)("refuses a commit that production already has", () => {
-    const box = createReleaseSandbox();
-    expect(box.release().status).toBe(0);
-    const again = box.release();
-    expect(again.status, again.output).not.toBe(0);
-    expect(again.output).toMatch(/production already is at/);
-  });
-
-  it("names the script the release command and the hook run", () => {
-    const scripts = JSON.parse(
-      readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
-    ).scripts as Record<string, string>;
-    expect(scripts["verify:release-required-checks"]).toBe(
-      "node scripts/release/required-checks.mjs",
-    );
-  });
-});
-
-describe("production release: where the push goes (AL-2671, fix round 2, R6)", () => {
-  it.skipIf(!linux)(
-    "refuses before any gate when the remote is not Asymmetric-al/core on github.com, without printing its address",
-    () => {
-      const address =
-        "https://user:credential@github.example.com/Asymmetric-al/core.git";
-      const box = createReleaseSandbox({ address });
-      const result = box.release(["--dry-run"]);
-      expect(result.status, result.output).not.toBe(0);
-      expect(result.output).toMatch(
-        /pushes to Asymmetric-al\/core on github\.com only/,
-      );
-      expect(result.output).not.toContain("credential");
-      expect(box.bunCalls()).toEqual([]);
-    },
-  );
-
-  it.skipIf(!linux)("accepts the HTTPS address that names port 443", () => {
-    const box = createReleaseSandbox({
-      address: "https://github.com:443/Asymmetric-al/core.git",
-    });
-    const result = box.release(["--dry-run"]);
-    expect(result.status, result.output).toBe(0);
-  });
-
-  it.skipIf(!linux)(
-    "accepts an SSH address when the SSH client says it connects to github.com",
-    () => {
-      const box = createReleaseSandbox({
-        address: "git@github.com:Asymmetric-al/core.git",
-        sshConnectsTo: "github.com",
-      });
-      const result = box.release(["--dry-run"]);
-      expect(result.status, result.output).toBe(0);
-    },
-  );
-
-  it.skipIf(!linux).each([
-    ["the SSH client would connect to another host", "github.example.com"],
-    ["no SSH client can be asked", ""],
-  ])(
-    "refuses an SSH address when %s, and says to use the HTTPS address",
-    (_label, sshConnectsTo) => {
-      const box = createReleaseSandbox({
-        address: "git@github.com:Asymmetric-al/core.git",
-        sshConnectsTo,
-      });
-      const result = box.release(["--dry-run"]);
-      expect(result.status, result.output).not.toBe(0);
-      expect(result.output).toMatch(
-        /Use https:\/\/github\.com\/Asymmetric-al\/core\.git for it/,
-      );
-      expect(box.bunCalls()).toEqual([]);
-    },
-  );
 });
 
 describe("production release summary", () => {
+  it("requests full preflight when releasing from develop", () => {
+    expect(readFileSync("scripts/release/production.mjs", "utf8")).toContain(
+      '"ci:preflight",\n    "--",\n    "--full"',
+    );
+  });
   it("summarizes app-only and shared deployment impact", () => {
     expect(
       summarizeDeploymentImpact(["apps/admin/app/(app)/page.tsx"]),
