@@ -99,6 +99,18 @@ export interface ProbeTransportOptions {
 
 export const PROBE_TIMEOUT_MS = 8_000;
 export const MAX_PROBE_BODY_BYTES = 4_096;
+export const MAX_STAFF_LOGIN_BODY_BYTES = 65_536;
+
+const STAFF_LOGIN_SURFACE_META_PATTERN =
+  /<meta\b[^>]*(?:name=["']asym-surface["'][^>]*content=["']admin-login["']|content=["']admin-login["'][^>]*name=["']asym-surface["'])[^>]*>/i;
+const STAFF_LOGIN_DESCRIPTION_MARKER = "Sign in to the admin portal.";
+
+function hasCoreAdminLoginMarker(html: string): boolean {
+  return (
+    STAFF_LOGIN_SURFACE_META_PATTERN.test(html) &&
+    html.includes(STAFF_LOGIN_DESCRIPTION_MARKER)
+  );
+}
 
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
@@ -565,13 +577,63 @@ export function createDefaultProbeTransportPort(
             rejectUnauthorized: true,
             checkServerIdentity: (_hostname, cert) =>
               tls.checkServerIdentity(host, cert),
-            headers: { host },
+            headers: { host, accept: "text/html" },
           },
           (res) => {
+            const socket = res.socket as TLSSocket | undefined;
+            const tlsValid = Boolean(socket?.authorized);
+            const cert = socket?.getPeerCertificate?.();
+            const tlsHostMatched =
+              tlsValid &&
+              cert !== undefined &&
+              Object.keys(cert).length > 0 &&
+              tls.checkServerIdentity(host, cert) === undefined;
+
             const status = res.statusCode ?? 0;
-            res.resume();
-            res.destroy();
-            finish({ ok: status === 200, status });
+            const contentType =
+              readHeaderString(res.headers, "content-type")?.toLowerCase() ??
+              "";
+            if (
+              !tlsValid ||
+              !tlsHostMatched ||
+              status !== 200 ||
+              !contentType.startsWith("text/html")
+            ) {
+              res.resume();
+              res.destroy();
+              req.destroy();
+              finish({ ok: false, status });
+              return;
+            }
+
+            const chunks: Buffer[] = [];
+            let totalBytes = 0;
+
+            res.on("data", (chunk: Buffer | string) => {
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              const remaining = MAX_STAFF_LOGIN_BODY_BYTES - totalBytes;
+              if (remaining > 0) {
+                chunks.push(
+                  buf.byteLength > remaining ? buf.subarray(0, remaining) : buf,
+                );
+                totalBytes += Math.min(buf.byteLength, remaining);
+              }
+              if (totalBytes >= MAX_STAFF_LOGIN_BODY_BYTES) {
+                const body = Buffer.concat(chunks).toString("utf8");
+                res.destroy();
+                req.destroy();
+                finish({ ok: hasCoreAdminLoginMarker(body), status });
+              }
+            });
+
+            res.on("end", () => {
+              const body = Buffer.concat(chunks).toString("utf8");
+              finish({ ok: hasCoreAdminLoginMarker(body), status });
+            });
+
+            res.on("error", () => {
+              finish({ ok: false, status });
+            });
           },
         );
 
