@@ -21,7 +21,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { STACK_STARTED } from "../helpers/local-supabase-steps";
+import {
+  SETUP_AND_BROWSER_READY,
+  SETUP_READY,
+} from "../helpers/local-supabase-steps";
 import {
   allSteps,
   loadWorkflowDocument,
@@ -38,7 +41,7 @@ const expectRunsAfterAnEarlierFailure = (run: string | undefined) => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.startsWith("if:")),
-  ).toEqual([`if: ${STACK_STARTED}`]);
+  ).toEqual([`if: ${SETUP_READY}`]);
 };
 const at = (marker: string) => {
   const offset = workflow.indexOf(marker);
@@ -157,12 +160,13 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
 
   it("runs both proofs independently once their own prerequisites pass", () => {
     expect(step("name: Start the local Supabase stack")).toContain("id: stack");
+    expect(step("name: Install PostgreSQL client")).toContain("id: psql");
     expect(step("name: Install Playwright Chromium")).toContain("id: chromium");
     expect(step("name: Run the auth email round trips")).toContain(
-      "!cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success'",
+      `if: ${SETUP_AND_BROWSER_READY}`,
     );
     expect(step("name: Prove the platform operators")).toContain(
-      "!cancelled() && steps.stack.outcome == 'success'",
+      `if: ${SETUP_READY}`,
     );
     for (const path of [
       "packages/api/src/shared/request-session-client.ts",

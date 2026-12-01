@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  installsTheBrowser,
+  BROWSER_INSTALL,
+  BROWSER_JOURNEYS,
   localSupabaseJob,
   localSupabaseSteps,
-  runsABrowserJourney,
-  runsATest,
-  STACK_AND_BROWSER_READY,
-  STACK_STARTED,
+  RUNS_ONLY_AFTER_A_FAILURE,
+  RUNS_ONLY_WHEN_NOTHING_FAILED,
+  SETUP_AND_BROWSER_READY,
+  SETUP_READY,
+  stepsAfterTheStack,
+  stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
@@ -15,29 +18,39 @@ import type { WorkflowStep } from "../helpers/workflow-yaml";
 const steps = localSupabaseSteps();
 const names = (list: readonly WorkflowStep[]) =>
   list.map((step) => step.name ?? step.uses ?? step.run);
+const named = (name: string) => steps.find((step) => step.name === name)!;
 const stack = steps.find((step) => step.id === "stack")!;
+const client = steps.find((step) => step.id === "psql")!;
 const browser = steps.find((step) => step.id === "chromium")!;
-const tests = steps.filter(runsATest);
-const journeys = tests.filter(runsABrowserJourney);
-const proofs = tests.filter((step) => !runsABrowserJourney(step));
-const comparison = steps.find((step) =>
-  String(step.run ?? "").includes("schema-fingerprint.mjs compare"),
-)!;
-const failureOnly = steps.filter((step) => step.if === "failure()");
+const after = stepsAfterTheStack(steps);
+const listed = [
+  ...RUNS_ONLY_WHEN_NOTHING_FAILED,
+  ...RUNS_ONLY_AFTER_A_FAILURE,
+  BROWSER_INSTALL,
+];
+const tests = after.filter((step) => !listed.includes(String(step.name)));
+const journeys = tests.filter((step) =>
+  BROWSER_JOURNEYS.includes(String(step.name)),
+);
+const proofs = tests.filter((step) => !journeys.includes(step));
+const comparison = named("The replay fingerprints exactly as the stack does");
+const failureOnly = RUNS_ONLY_AFTER_A_FAILURE.map(named);
+const skippedIn = (
+  run: ReturnType<typeof runJobSteps>,
+  list: readonly WorkflowStep[],
+) => names(list.filter((step) => run.outcomes.get(step) !== "skipped"));
 
 describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)", () => {
-  it("names the stack start, the browser install, the comparison, the proofs and the journeys", () => {
+  it("names the stack start, the two setup steps after it, the comparison, the proofs and the journeys", () => {
     expect(stack.name).toBe("Start the local Supabase stack");
-    expect(installsTheBrowser(browser)).toBe(true);
-    expect(comparison).toBeDefined();
-    expect(proofs.length).toBeGreaterThan(0);
-    expect(journeys.length).toBeGreaterThan(0);
-    expect(failureOnly.length).toBeGreaterThan(0);
-    for (const step of [browser, ...tests]) {
-      expect(steps.indexOf(step), String(step.name)).toBeGreaterThan(
-        steps.indexOf(stack),
-      );
+    expect(client.name).toBe("Install PostgreSQL client");
+    expect(browser.name).toBe(BROWSER_INSTALL);
+    for (const name of [...listed, ...BROWSER_JOURNEYS]) {
+      expect(names(after), name).toContain(name);
     }
+    expect(proofs.length).toBeGreaterThan(0);
+    expect(journeys).toHaveLength(BROWSER_JOURNEYS.length);
+    expect(steps.indexOf(client)).toBeLessThan(steps.indexOf(tests[0]!));
     for (const step of journeys) {
       expect(steps.indexOf(step), String(step.name)).toBeGreaterThan(
         steps.indexOf(browser),
@@ -45,20 +58,42 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     }
   });
 
-  it("gives every test step and the browser install the one condition that runs it after an earlier failure", () => {
-    expect(browser.if).toBe(STACK_STARTED);
+  it("gives every step after the stack start the one condition, unless it is one of the five listed setup and failure-only steps", () => {
+    expect(stepsWithTheWrongCondition(steps)).toEqual([]);
+    expect(browser.if).toBe(SETUP_READY);
     expect(
-      tests
-        .filter(
-          (step) =>
-            step.if !==
-            (runsABrowserJourney(step)
-              ? STACK_AND_BROWSER_READY
-              : STACK_STARTED),
-        )
-        .map((step) => `${step.name}: ${JSON.stringify(step.if ?? null)}`),
-    ).toEqual([]);
+      names(tests.filter((step) => step.if === SETUP_AND_BROWSER_READY)),
+    ).toEqual(BROWSER_JOURNEYS);
   });
+
+  it.each([
+    "bunx vitest run tests/unit/x.test.ts",
+    "bun x vitest run tests/unit/x.test.ts",
+    "bun run test:unit tests/unit/x.test.ts",
+    "bun run test:a11y",
+    "node scripts/e2e/run-something.mts",
+    "bash scripts/anything.sh",
+  ])(
+    "fails on a new step without the condition, however it is spelled: %s",
+    (run) => {
+      const added = { name: "A new step", run };
+      const position = steps.indexOf(browser);
+      expect(
+        stepsWithTheWrongCondition([
+          ...steps.slice(0, position),
+          added,
+          ...steps.slice(position),
+        ]),
+      ).toEqual(["A new step: null"]);
+      expect(
+        stepsWithTheWrongCondition([
+          ...steps.slice(0, position),
+          { ...added, if: SETUP_READY },
+          ...steps.slice(position),
+        ]),
+      ).toEqual([]);
+    },
+  );
 
   it("lets no step and not the job turn a failure green", () => {
     expect(localSupabaseJob()["continue-on-error"]).toBeUndefined();
@@ -78,13 +113,7 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     const run = runJobSteps(steps);
     expect(run.result).toBe("success");
     expect(names(stepsWithOutcome(run, "skipped")).sort()).toEqual(
-      names(
-        steps.filter(
-          (step) =>
-            step.if === "failure()" ||
-            step.name === "Reject fork pull requests",
-        ),
-      ).sort(),
+      ["Reject fork pull requests", ...RUNS_ONLY_AFTER_A_FAILURE].sort(),
     );
   });
 
@@ -113,39 +142,23 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     ).toEqual([]);
   });
 
-  it("skips every test step and the browser install when the stack did not start, and the job fails", () => {
-    const run = runJobSteps(steps, { failing: [stack] });
-    expect(run.result).toBe("failure");
-    expect(
-      names(
-        [browser, ...tests].filter(
-          (step) => run.outcomes.get(step) !== "skipped",
-        ),
-      ),
-    ).toEqual([]);
-  });
-
-  it("skips every test step when a step before the stack fails", () => {
-    const install = steps.find((step) => step.name === "Install dependencies")!;
-    expect(steps.indexOf(install)).toBeLessThan(steps.indexOf(stack));
-    const run = runJobSteps(steps, { failing: [install] });
-    expect(run.result).toBe("failure");
-    expect(run.outcomes.get(stack)).toBe("skipped");
-    expect(
-      names(
-        [browser, ...tests].filter(
-          (step) => run.outcomes.get(step) !== "skipped",
-        ),
-      ),
-    ).toEqual([]);
-  });
+  it.each<[string, () => WorkflowStep]>([
+    ["the stack did not start", () => stack],
+    ["the PostgreSQL client did not install", () => client],
+    ["a step before the stack failed", () => named("Install dependencies")],
+  ])(
+    "skips every test step and the browser install when %s, and the job fails",
+    (_label, failed) => {
+      const run = runJobSteps(steps, { failing: [failed()] });
+      expect(run.result).toBe("failure");
+      expect(skippedIn(run, [browser, ...tests])).toEqual([]);
+    },
+  );
 
   it("skips only the browser journeys when the browser install fails, and the job fails", () => {
     const run = runJobSteps(steps, { failing: [browser] });
     expect(run.result).toBe("failure");
-    expect(
-      names(journeys.filter((step) => run.outcomes.get(step) !== "skipped")),
-    ).toEqual([]);
+    expect(skippedIn(run, journeys)).toEqual([]);
     expect(
       names(proofs.filter((step) => run.outcomes.get(step) !== "success")),
     ).toEqual([]);
@@ -154,12 +167,6 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   it("runs no test step in a cancelled job", () => {
     const run = runJobSteps(steps, { cancelled: true });
     expect(run.result).toBe("cancelled");
-    expect(
-      names(
-        [browser, ...tests].filter(
-          (step) => run.outcomes.get(step) !== "skipped",
-        ),
-      ),
-    ).toEqual([]);
+    expect(skippedIn(run, [browser, ...tests])).toEqual([]);
   });
 });

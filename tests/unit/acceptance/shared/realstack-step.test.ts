@@ -17,7 +17,7 @@ import {
   realstackStepProblems,
   stepTestPaths,
 } from "./realstack-step";
-import { STACK_STARTED } from "../../helpers/local-supabase-steps";
+import { SETUP_READY } from "../../helpers/local-supabase-steps";
 import {
   loadWorkflowJobs,
   type WorkflowStep,
@@ -643,7 +643,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
           ),
       );
       expect(runs).toHaveLength(1);
-      expect(runs![0]!.if).toBe(STACK_STARTED);
+      expect(runs![0]!.if).toBe(SETUP_READY);
       expect(runs![0]).not.toHaveProperty("continue-on-error");
     },
   );
