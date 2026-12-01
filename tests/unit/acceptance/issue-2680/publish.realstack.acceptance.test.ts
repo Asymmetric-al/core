@@ -1612,7 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
           const page = serializePageForPublish(
             {
               title: `Page ${shape.name}`,
-              slug: `r1-${shape.name}`,
+              slug: `r1-${shape.name.toLowerCase()}`,
               family: "standard",
               layout: [
                 {
@@ -1845,8 +1845,8 @@ describe.skipIf(!ADMIN_URL)(
       const projWorker = await makeWorker("R3 Project Worker");
       const projFundId = randomUUID();
       await db.query(
-        `insert into public.funds (id, tenant_id, name, description, missionary_id, is_active)
-         values ($1, $2, 'R3 Project Fund', 'Project fund desc', $3, true)`,
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, missionary_id, is_active)
+         values ($1, $2, $2, 'R3 Project Fund', 'Project fund desc', $3, true)`,
         [projFundId, id.TA, projWorker.workerId],
       );
       const projDoc = await publishPage({
@@ -2092,9 +2092,14 @@ describe.skipIf(!ADMIN_URL)(
         `select asset_id from public.ministry_media_uploads where asset_id = ${lit(r6MinistryContained)}::uuid`,
       );
       expect(missionaryUploads.ok, missionaryUploads.message).toBe(true);
-      expect(missionaryUploads.rows).toEqual([
-        { asset_id: r6MinistryContained },
-      ]);
+      expect(missionaryUploads.rows).toHaveLength(0);
+
+      const staffUploads = await runAs(
+        dev,
+        `select asset_id from public.ministry_media_uploads where asset_id = ${lit(r6MinistryContained)}::uuid`,
+      );
+      expect(staffUploads.ok, staffUploads.message).toBe(true);
+      expect(staffUploads.rows).toEqual([{ asset_id: r6MinistryContained }]);
 
       for (const target of [r6Contained, r6MinistryContained]) {
         const hash = sha256(`retry-${target}`);
