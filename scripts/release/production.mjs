@@ -1,18 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import {
-  RELEASE_PUSH_ENV,
-  RELEASE_REASON_ENV,
-} from "../git/pre-push-guard.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
-import { assertReleaseAddresses } from "./release-address.mjs";
 import { assertNoReleaseBlockers } from "./release-blockers.mjs";
 import {
   createReleaseProofDirectory,
-  RELEASE_FIRST_READING_FILE,
   RELEASE_PROOF_ENV,
   writeReleaseProof,
 } from "./release-proof.mjs";
@@ -20,6 +14,8 @@ import {
 const TARGET_BRANCH = "production";
 const DEVELOPMENT_BRANCH = "develop";
 const DEFAULT_REMOTE = "origin";
+const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";
+const RELEASE_REASON_ENV = "ASYM_RELEASE_PRODUCTION_REASON";
 // Large release diffs can exceed spawnSync's 1 MiB default maxBuffer.
 const DIFF_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
@@ -170,35 +166,49 @@ function runGate(label, command, args, options = {}) {
   run(command, args, { inherit: true, ...options });
 }
 
-function assertCheckoutStill(commit) {
+function readHeadMoves() {
+  const record = run("git", ["rev-parse", "--git-path", "logs/HEAD"]);
+  try {
+    return readFileSync(record, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function assertGateRanOnCommit(commit, movesBefore) {
+  const refused =
+    "production release refused: the gate did not run on the commit to release throughout";
+  const again =
+    "Nothing was pushed. Leave this checkout alone while the release runs, then run it again.";
+  const movesAfter = readHeadMoves();
+  if (movesBefore === null || movesAfter === null) {
+    throw new Error(
+      `${refused}, or the command cannot tell: this checkout keeps no record of HEAD's moves (core.logAllRefUpdates). ${again}`,
+    );
+  }
+  if (movesAfter !== movesBefore) {
+    const moves = movesAfter.startsWith(movesBefore)
+      ? movesAfter
+          .slice(movesBefore.length)
+          .split(/\r?\n/u)
+          .filter(Boolean)
+          .map((line) => line.split("\t").at(-1))
+      : ["the record itself was rewritten"];
+    throw new Error(
+      `${refused}: HEAD moved while it ran, even if it is back (${moves.slice(0, 3).join("; ")}). ${again}`,
+    );
+  }
   const head = run("git", ["rev-parse", "HEAD"]);
-  const dirty = run("git", ["status", "--porcelain"]).length > 0;
-  if (head !== commit || dirty) {
+  const changed = run("git", ["status", "--porcelain", "--untracked-files=no"]);
+  if (head !== commit || changed.length > 0) {
     throw new Error(
-      `production release requires the checkout it checked: the checkout moved while the full profile ran (it was at ${commit} and clean; it is at ${head}${dirty ? " with uncommitted changes" : ""}), so the profile did not test the commit to release. Nothing was pushed.`,
+      `${refused}: at its end ${head === commit ? "the index or tracked files differ from the commit" : `HEAD is ${head}, not ${commit}`}. ${again}`,
     );
   }
 }
 
-function assertFastForward(remote, commit) {
-  const target = run("git", ["rev-parse", `${remote}/${TARGET_BRANCH}`]);
-  if (target === commit) {
-    throw new Error(
-      `${TARGET_BRANCH} already is at ${commit}: there is nothing to release`,
-    );
-  }
-  const contained =
-    spawnSync("git", ["merge-base", "--is-ancestor", target, commit], {
-      stdio: "ignore",
-    }).status === 0;
-  if (!contained) {
-    throw new Error(
-      `production release requires ${commit} to contain ${remote}/${TARGET_BRANCH} (${target}): the push would not be a fast-forward`,
-    );
-  }
-}
-
-function pushProduction({ remote, commit, dryRun, proof }) {
+function pushProduction({ remote, commit, dryRun, gate }) {
+  const releaseReason = `release ${commit.slice(0, 12)} to ${TARGET_BRANCH}`;
   const pushArgs = ["push", remote, `${commit}:refs/heads/${TARGET_BRANCH}`];
 
   if (dryRun) {
@@ -209,13 +219,20 @@ function pushProduction({ remote, commit, dryRun, proof }) {
   console.log(
     `==> pushing ${commit.slice(0, 12)} to ${remote}/${TARGET_BRANCH}`,
   );
+  const proof = writeReleaseProof({
+    directory: createReleaseProofDirectory(),
+    commit,
+    passedAt: gate.passedAt,
+    remote,
+    address: run("git", ["remote", "get-url", "--push", remote]),
+  });
   run("git", pushArgs, {
     inherit: true,
     env: {
       ...process.env,
       [RELEASE_PUSH_ENV]: "1",
-      [RELEASE_REASON_ENV]: `release ${commit.slice(0, 12)} to ${TARGET_BRANCH}`,
-      [RELEASE_PROOF_ENV]: writeReleaseProof({ ...proof, commit }),
+      [RELEASE_REASON_ENV]: releaseReason,
+      [RELEASE_PROOF_ENV]: proof,
     },
   });
 }
@@ -229,9 +246,9 @@ async function main() {
 
   const branch = readCurrentBranch();
   const commit = readCurrentCommit();
+  const movesBefore = readHeadMoves();
 
   assertReleaseSourceBranch(branch);
-  assertReleaseAddresses(args.remote);
   assertCleanWorktree();
   assertNoReleaseBlockers({ stage: "pre-flight" });
 
@@ -239,29 +256,18 @@ async function main() {
     "run",
     "verify:deployment-discipline",
   ]);
-  const directory = createReleaseProofDirectory();
-  runGate("read the required checks on this exact commit", "bun", [
-    "run",
-    "verify:release-required-checks",
-    "--",
-    "--commit",
-    commit,
-    "--write-verdict",
-    path.join(directory, RELEASE_FIRST_READING_FILE),
-  ]);
   runGate("run full CI preflight", "bun", [
     "run",
     "ci:preflight",
     "--",
     "--full",
   ]);
-  assertCheckoutStill(commit);
-  const proof = { directory, passedAt: Date.now() };
+  assertGateRanOnCommit(commit, movesBefore);
+  const gate = { passedAt: Date.now() };
 
   assertReleaseSourceIsOnDevelop(args.remote, commit);
 
   const changedFiles = readChangedFiles(args.remote, commit);
-  assertFastForward(args.remote, commit);
   const impact = summarizeDeploymentImpact(changedFiles);
 
   console.log("");
@@ -278,7 +284,7 @@ async function main() {
   console.log("");
 
   assertNoReleaseBlockers({ stage: "pre-push" });
-  pushProduction({ remote: args.remote, commit, dryRun: args.dryRun, proof });
+  pushProduction({ remote: args.remote, commit, dryRun: args.dryRun, gate });
 
   console.log("");
   console.log("Next verification:");

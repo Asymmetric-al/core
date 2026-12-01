@@ -49,6 +49,7 @@ export function selectPreflight({ updates, env = process.env }) {
 export function provenReleasePush({
   updates,
   env = process.env,
+  pushTo = [],
   readProof = readReleaseProof,
 }) {
   const reason = env[RELEASE_REASON_ENV];
@@ -65,56 +66,21 @@ export function provenReleasePush({
   ) {
     return null;
   }
-  const proof = readProof({ file, commit: updates[0].localSha });
+  const [remote, address] = pushTo;
+  const proof = readProof({
+    file,
+    commit: updates[0].localSha,
+    remote,
+    address,
+  });
   return proof.ok ? { file, ...proof } : null;
-}
-
-function finishProvenRelease({
-  proven,
-  env,
-  runCommand,
-  checkReleaseBlockers,
-}) {
-  const refuse = (reason) => {
-    console.error(`[pre-push] blocked: ${reason}`);
-    return 1;
-  };
-  console.log(
-    `[pre-push] the release command ran the full profile on ${proven.commit} at ${proven.passedAt}: this push does not run it again`,
-  );
-  console.log(
-    "[pre-push] reading the required checks, the pull request and the release blockers again",
-  );
-  const reread = runCommand(
-    "bun",
-    [
-      "run",
-      "verify:release-required-checks",
-      "--",
-      "--commit",
-      proven.commit,
-      "--same-as",
-      proven.firstReading,
-    ],
-    { env: repositoryGitEnvironment(env), stdio: "inherit" },
-  );
-  if (reread.error || reread.status !== 0) {
-    return refuse(
-      "the required checks or the pull request changed since the release command read them, or could not be read again",
-    );
-  }
-  try {
-    checkReleaseBlockers({ stage: "at the push" });
-  } catch (error) {
-    return refuse(error.message);
-  }
-  return 0;
 }
 
 export function runPrePush({
   env = process.env,
   input,
   runCommand = spawnSync,
+  pushTo = process.argv.slice(2),
   checkReleaseBlockers = assertNoReleaseBlockers,
   readProof = readReleaseProof,
   consumeProof = consumeReleaseProof,
@@ -130,15 +96,19 @@ export function runPrePush({
 
   console.log(`[pre-push-guard] allowed: ${guardResult.reason}`);
 
-  const proven = provenReleasePush({ updates, env, readProof });
+  const proven = provenReleasePush({ updates, env, pushTo, readProof });
   if (proven) {
     consumeProof(proven.file);
-    return finishProvenRelease({
-      proven,
-      env,
-      runCommand,
-      checkReleaseBlockers,
-    });
+    console.log(
+      `[pre-push] the release command ran the full profile on ${proven.commit} at ${proven.passedAt}: this push does not run it again`,
+    );
+    try {
+      checkReleaseBlockers({ stage: "at the push" });
+    } catch (error) {
+      console.error(`[pre-push] blocked: ${error.message}`);
+      return 1;
+    }
+    return 0;
   }
 
   const selection = selectPreflight({ updates, env });

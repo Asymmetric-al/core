@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   lstatSync,
   mkdtempSync,
@@ -10,12 +11,15 @@ import path from "node:path";
 
 export const RELEASE_PROOF_ENV = "ASYM_RELEASE_PRODUCTION_PROOF";
 export const RELEASE_PROOF_FILE = "proof.json";
-export const RELEASE_FIRST_READING_FILE = "first-reading.json";
 export const RELEASE_PROOF_MAX_AGE_MS = 15 * 60_000;
 export const RELEASE_PROFILE = "ci:preflight -- --full";
 
 const FULL_COMMIT = /^[0-9a-f]{40}$/u;
 const OTHERS_MAY_TOUCH = 0o077;
+
+export function addressDigest(address) {
+  return createHash("sha256").update(String(address)).digest("hex");
+}
 
 export function createReleaseProofDirectory() {
   const directory = mkdtempSync(path.join(tmpdir(), "core-release-proof-"));
@@ -27,6 +31,8 @@ export function writeReleaseProof({
   directory,
   commit,
   passedAt,
+  remote,
+  address,
   writer = process.pid,
 }) {
   const file = path.join(directory, RELEASE_PROOF_FILE);
@@ -37,6 +43,8 @@ export function writeReleaseProof({
       commit,
       profile: RELEASE_PROFILE,
       passedAt: new Date(passedAt).toISOString(),
+      remote,
+      address: addressDigest(address),
       writer,
     }),
     { mode: 0o600, flag: "wx" },
@@ -60,9 +68,13 @@ function notPrivate(entry, owner) {
   );
 }
 
+const isText = (value) => typeof value === "string" && value.length > 0;
+
 export function readReleaseProof({
   file,
   commit,
+  remote,
+  address,
   now = Date.now(),
   isAlive = processIsAlive,
   owner = process.getuid?.(),
@@ -95,6 +107,14 @@ export function readReleaseProof({
   if (!FULL_COMMIT.test(String(commit ?? "")) || proof.commit !== commit) {
     return refuse("the proof names another commit than the one pushed");
   }
+  if (
+    !isText(remote) ||
+    !isText(address) ||
+    proof.remote !== remote ||
+    proof.address !== addressDigest(address)
+  ) {
+    return refuse("the proof was written for a push to another remote");
+  }
   const passedAt = Date.parse(proof.passedAt);
   if (
     Number.isNaN(passedAt) ||
@@ -110,12 +130,7 @@ export function readReleaseProof({
   ) {
     return refuse("the command that wrote the proof is no longer running");
   }
-  return {
-    ok: true,
-    commit,
-    passedAt: proof.passedAt,
-    firstReading: path.join(path.dirname(file), RELEASE_FIRST_READING_FILE),
-  };
+  return { ok: true, commit, passedAt: proof.passedAt };
 }
 
 export function consumeReleaseProof(file) {
