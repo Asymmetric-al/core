@@ -36,16 +36,17 @@
 --           AND column_name = 'claim_attempt_id'
 --      );
 --
--- Down (operator last resort after Down of 20261201040100; refuses with 55000 while onboarding rows exist), in one transaction:
+-- Down (operator last resort after Down of 20261201040100; refuses with 55000 while onboarding or owner-added reserved-host rows exist), in one transaction:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
---   LOCK TABLE public.site_domains IN ACCESS EXCLUSIVE MODE;
+--   LOCK TABLE public.site_domains, public.site_domain_verification_attempts, public.site_domain_proof_evidence, private.domain_onboarding_enabled_tenants, private.reserved_domain_hosts IN ACCESS EXCLUSIVE MODE;
 --   DO $$ BEGIN
 --     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
 --        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
 --        OR (to_regclass('private.domain_onboarding_enabled_tenants') IS NOT NULL AND EXISTS (SELECT 1 FROM private.domain_onboarding_enabled_tenants))
+--        OR (to_regclass('private.reserved_domain_hosts') IS NOT NULL AND EXISTS (SELECT 1 FROM private.reserved_domain_hosts WHERE seeded IS FALSE))
 --        OR EXISTS (SELECT 1 FROM public.site_domains WHERE claim_attempt_id IS NOT NULL) THEN
---       RAISE EXCEPTION 'Down of 20261201040000 refused: domain onboarding rows exist; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, private.domain_onboarding_enabled_tenants, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
+--       RAISE EXCEPTION 'Down of 20261201040000 refused: domain onboarding or owner-added reserved-host rows exist; inspect public.site_domain_proof_evidence, public.site_domain_verification_attempts, private.domain_onboarding_enabled_tenants, private.reserved_domain_hosts, and public.site_domains where claim_attempt_id is not null' USING ERRCODE = '55000';
 --     END IF;
 --   END $$;
 --   DROP TABLE public.site_domain_proof_evidence;

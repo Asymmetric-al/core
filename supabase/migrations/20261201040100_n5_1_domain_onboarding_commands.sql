@@ -30,7 +30,7 @@
 -- Down (operator last resort; refuses with 55000 while onboarding rows exist), in one transaction:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
---   LOCK TABLE public.site_domains IN SHARE ROW EXCLUSIVE MODE;
+--   LOCK TABLE public.site_domains, public.site_domain_verification_attempts, public.site_domain_proof_evidence IN SHARE ROW EXCLUSIVE MODE;
 --   DO $$ BEGIN
 --     IF (to_regclass('public.site_domain_proof_evidence') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_proof_evidence))
 --        OR (to_regclass('public.site_domain_verification_attempts') IS NOT NULL AND EXISTS (SELECT 1 FROM public.site_domain_verification_attempts))
