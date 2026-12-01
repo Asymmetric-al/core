@@ -676,5 +676,124 @@ describe.skipIf(!ADMIN_URL)(
         expect(liveCount).toBe(0);
       });
     }, 60_000);
+
+    it("A3(3): caption-only mention racing worker restriction leaves zero live heads in both orders", async () => {
+      await withFixture(async (f, [s1, s2, admin]) => {
+        const docA = randomUUID();
+        const verA = randomUUID();
+        const intentA = await requestIntent(admin, f, {
+          pageDoc: docA,
+          pageVersion: verA,
+          pageSlug: "a3-caption-race-a",
+          subjectKind: "standard",
+          reach: "listed",
+        });
+
+        const s1Pid = await backendPid(s1);
+        const s2Pid = await backendPid(s2);
+
+        await beginAsUser(s1, f.admin, f.tenant, f.adminAssignment);
+        await s1.query(
+          "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar Race', null, 'A3 order A')",
+          [f.tenant, f.party],
+        );
+
+        await beginAsService(s2);
+        const pendingA = settle(
+          fulfilQuery(s2, {
+            intentId: intentA,
+            pageDoc: docA,
+            pageVersion: verA,
+            pageSlug: "a3-caption-race-a",
+            pageBody: {
+              title: "Community Story",
+              blocks: [
+                {
+                  blockType: "media-feature",
+                  mediaCaption: "Photo taken with Race Worker in the garden",
+                },
+              ],
+            },
+            digest: sha256("a3-caption-race-a"),
+          }),
+        );
+        await waitsOn(admin, s2Pid, s1Pid);
+        await s1.query("commit");
+
+        const outA = await pendingA;
+        await s2.query("rollback").catch(() => undefined);
+        expect(outA.ok).toBe(false);
+        expect(outA.code).toBe("42501");
+
+        await admin.query(
+          "update public.parties set security_level = 'standard', security_level_source = 'manual' where id = $1",
+          [f.party],
+        );
+
+        const docB = randomUUID();
+        const verB = randomUUID();
+        const intentB = await requestIntent(admin, f, {
+          pageDoc: docB,
+          pageVersion: verB,
+          pageSlug: "a3-caption-race-b",
+          subjectKind: "standard",
+          reach: "listed",
+        });
+
+        await beginAsService(s1);
+        await fulfilQuery(s1, {
+          intentId: intentB,
+          pageDoc: docB,
+          pageVersion: verB,
+          pageSlug: "a3-caption-race-b",
+          pageBody: {
+            title: "Community Story B",
+            blocks: [
+              {
+                blockType: "media-feature",
+                mediaCaption: "Visited with Race Worker last spring",
+              },
+            ],
+          },
+          digest: sha256("a3-caption-race-b"),
+        });
+
+        await beginAsUser(s2, f.admin, f.tenant, f.adminAssignment);
+        const pendingRestrict = settle(
+          s2.query(
+            "select public.restrict_worker_publication($1, $2, 'restricted', 'Birch Race', null, 'A3 order B')",
+            [f.tenant, f.party],
+          ),
+        );
+        await waitsOn(admin, s2Pid, s1Pid);
+        await s1.query("commit");
+
+        const outRestrict = await pendingRestrict;
+        await s2.query("commit").catch(() => undefined);
+        expect(outRestrict.ok, outRestrict.message).toBe(true);
+
+        const heads = (
+          await admin.query(
+            "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [f.tenant, docB],
+          )
+        ).rows;
+        expect(heads).toHaveLength(1);
+        expect(heads[0]).toEqual({
+          status: "withdrawn",
+          withdrawal_cause: "worker_restriction",
+        });
+
+        const liveCount = Number(
+          (
+            await admin.query(
+              "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
+              [f.tenant],
+            )
+          ).rows[0].c,
+        );
+        expect(liveCount).toBe(0);
+      });
+    }, 60_000);
   },
 );

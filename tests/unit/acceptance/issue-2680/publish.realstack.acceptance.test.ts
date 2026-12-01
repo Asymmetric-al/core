@@ -358,6 +358,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.publish_intents where tenant_id = any($1::uuid[])",
           "delete from public.publication_reach_defaults where tenant_id = any($1::uuid[])",
           "delete from public.ministry_media_uploads where tenant_id = any($1::uuid[])",
+          "delete from public.ministry_profile_revisions where tenant_id = any($1::uuid[])",
           "delete from public.media_assets where tenant_id = any($1::uuid[])",
           "delete from public.funds where tenant_id = any($1::uuid[])",
           "delete from public.site_domains where tenant_id = any($1::uuid[])",
@@ -2619,6 +2620,410 @@ describe.skipIf(!ADMIN_URL)(
         expect(h.status, h.doc_id).toBe("withdrawn");
         expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
       }
+    });
+
+    it("A2 and A3: screens every published field against withheld worker names at publish and withdraws caption/menu-only mentions on restriction", async () => {
+      const siteScreen = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'A2/A3 Site', false, 'active')",
+        [siteScreen, id.TA],
+      );
+
+      const mariaParty = randomUUID();
+      const mariaWorker = randomUUID();
+      const mariaUser = randomUUID();
+      const mariaFund = randomUUID();
+      await db.query("insert into auth.users (id, email) values ($1, $2)", [
+        mariaUser,
+        `maria-${mariaUser.slice(0, 8)}@example.test`,
+      ]);
+      await db.query(
+        `insert into public.profiles (id, email, first_name, last_name, full_name, role, tenant_id)
+         values ($1, $2, 'María', 'Muñoz', 'María Muñoz', 'missionary', $3)
+         on conflict (id) do update
+           set first_name = excluded.first_name,
+               last_name = excluded.last_name,
+               full_name = excluded.full_name,
+               tenant_id = excluded.tenant_id`,
+        [mariaUser, `maria-${mariaUser.slice(0, 8)}@example.test`, id.TA],
+      );
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'María Muñoz', 'Cypress Light', 'restricted', 'manual', false)`,
+        [mariaParty, id.TA],
+      );
+      await db.query(
+        `insert into private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location)
+         values ($1, $2, 'Elena Vance', 'Sensitive Country', 'Northern Valley')`,
+        [mariaParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, $4, $2)`,
+        [mariaWorker, id.TA, mariaParty, mariaUser],
+      );
+      await db.query(
+        `insert into public.ministry_profile_revisions (tenant_id, missionary_id, submitted_by, submitted_by_assignment_id, story, display_name, review_state)
+         values ($1, $2, $3, $4, 'Earlier story', 'Clara Prior', 'withdrawn')`,
+        [id.TA, mariaWorker, id.UST, id.mST],
+      );
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose)
+         values ($1, $2, $2, 'Muñoz Family Outreach', 'Support', true, $3, null)`,
+        [mariaFund, id.TA, mariaWorker],
+      );
+
+      const starterDoc = randomUUID();
+      const starterVer = randomUUID();
+      const starterSlug = `maria-munoz-${mariaWorker.slice(0, 8)}`;
+      const starterReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteScreen,
+          pageDoc: starterDoc,
+          pageVersion: starterVer,
+          pageSlug: starterSlug,
+          subjectKind: "missionary",
+          missionary: mariaWorker,
+          reach: "link_only",
+        }),
+      );
+      if (starterReq.ok) {
+        const starterFul = await runService(
+          fulfilPublishSql({
+            intentId: (starterReq.row?.res as { intent_id: string }).intent_id,
+            pageDoc: starterDoc,
+            pageVersion: starterVer,
+            pageSlug: starterSlug,
+            pageBody: {
+              schemaVersion: 1,
+              family: "missionary",
+              title: "María Muñoz — Give",
+              slug: starterSlug,
+              path: `/${starterSlug}`,
+              blocks: [],
+            },
+            digest: sha256(`a2-starter-${starterDoc}`),
+          }),
+        );
+        expect(starterFul.ok).toBe(false);
+        expect(starterFul.code).toBe("42501");
+        expect(starterFul.message).not.toMatch(
+          /mar[ií]a|mu[nñ]oz|elena|vance|cypress/i,
+        );
+        expect(starterFul.message).toMatch(/page title/i);
+        expect(starterFul.message).toMatch(/page address/i);
+      } else {
+        expect(starterReq.code).toBe("42501");
+        expect(starterReq.message).not.toMatch(
+          /mar[ií]a|mu[nñ]oz|elena|vance|cypress/i,
+        );
+        expect(starterReq.message).toMatch(/page address/i);
+      }
+
+      const aliasDoc = randomUUID();
+      const aliasVer = randomUUID();
+      const aliasSlug = `cypress-light-${mariaWorker.slice(0, 8)}`;
+      const aliasReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteScreen,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          subjectKind: "missionary",
+          missionary: mariaWorker,
+          reach: "link_only",
+        }),
+      );
+      expect(aliasReq.ok, aliasReq.message).toBe(true);
+      const aliasFul = await runService(
+        fulfilPublishSql({
+          intentId: (aliasReq.row?.res as { intent_id: string }).intent_id,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Cypress Light — Give",
+            slug: aliasSlug,
+            path: `/${aliasSlug}`,
+            summary: "Pray for María and her teammates.",
+            blocks: [],
+          },
+          digest: sha256(`a2-alias-${aliasDoc}`),
+        }),
+      );
+      expect(aliasFul.ok, aliasFul.message).toBe(true);
+
+      const refusedBodies: Array<{
+        label: string;
+        body: Record<string, unknown>;
+      }> = [
+        {
+          label: "folded display name in caption",
+          body: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Field Photos",
+            slug: "a3-caption",
+            path: "/a3-caption",
+            blocks: [
+              {
+                blockType: "media-feature",
+                mediaCaption: "Standing with Maria-Munoz! by the river",
+              },
+            ],
+          },
+        },
+        {
+          label: "legal name in testimonial attribution",
+          body: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Voices",
+            slug: "a3-legal",
+            path: "/a3-legal",
+            blocks: [
+              {
+                blockType: "testimonial",
+                quote: "Thankful for every partner.",
+                attribution: "Elena Vance",
+              },
+            ],
+          },
+        },
+        {
+          label: "family, given order in seoDescription",
+          body: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Notes",
+            slug: "a3-famgiven",
+            path: "/a3-famgiven",
+            seoDescription: "Report from Muñoz, María on coastal clinics",
+            blocks: [],
+          },
+        },
+        {
+          label: "earlier profile revision display name in alt text",
+          body: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Gallery",
+            slug: "a3-prior",
+            path: "/a3-prior",
+            blocks: [
+              {
+                blockType: "hero",
+                headline: "Autumn",
+                backgroundImageAlt: "Portrait of Clara Prior teaching",
+              },
+            ],
+          },
+        },
+        {
+          label: "worker fund name in body",
+          body: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Projects",
+            slug: "a3-fundname",
+            path: "/a3-fundname",
+            summary: "Support Munoz Family Outreach this quarter.",
+            blocks: [],
+          },
+        },
+      ];
+
+      for (const sample of refusedBodies) {
+        const d = randomUUID();
+        const v = randomUUID();
+        const slug = String(sample.body.slug);
+        const r = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteScreen,
+            pageDoc: d,
+            pageVersion: v,
+            pageSlug: slug,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(r.ok, sample.label).toBe(true);
+        const f = await runService(
+          fulfilPublishSql({
+            intentId: (r.row?.res as { intent_id: string }).intent_id,
+            pageDoc: d,
+            pageVersion: v,
+            pageSlug: slug,
+            pageBody: sample.body,
+            digest: sha256(`a3-${d}`),
+          }),
+        );
+        expect(f.ok, sample.label).toBe(false);
+        expect(f.code, sample.label).toBe("42501");
+        expect(f.message, sample.label).not.toMatch(
+          /mar[ií]a|mu[nñ]oz|elena|vance|clara|prior|cypress/i,
+        );
+      }
+
+      const navBadDoc = randomUUID();
+      const navBadTs = "2026-12-01T15:00:00Z";
+      const navBadReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteScreen,
+          navDoc: navBadDoc,
+          navUpdatedAt: navBadTs,
+          reach: "listed",
+        }),
+      );
+      expect(navBadReq.ok, navBadReq.message).toBe(true);
+      const navBadFul = await runService(
+        fulfilPublishSql({
+          intentId: (navBadReq.row?.res as { intent_id: string }).intent_id,
+          navDoc: navBadDoc,
+          navUpdatedAt: navBadTs,
+          navBody: {
+            label: "Main",
+            items: [{ label: "Meet Elena Vance", href: "/team" }],
+          },
+          digest: sha256(`a3-nav-bad-${navBadDoc}`),
+        }),
+      );
+      expect(navBadFul.ok).toBe(false);
+      expect(navBadFul.code).toBe("42501");
+      expect(navBadFul.message).not.toMatch(/elena|vance/i);
+
+      const givenOnlyDoc = randomUUID();
+      const givenOnlyVer = randomUUID();
+      const givenReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteScreen,
+          pageDoc: givenOnlyDoc,
+          pageVersion: givenOnlyVer,
+          pageSlug: "a3-given-only",
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(givenReq.ok, givenReq.message).toBe(true);
+      const givenFul = await runService(
+        fulfilPublishSql({
+          intentId: (givenReq.row?.res as { intent_id: string }).intent_id,
+          pageDoc: givenOnlyDoc,
+          pageVersion: givenOnlyVer,
+          pageSlug: "a3-given-only",
+          pageBody: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Community",
+            slug: "a3-given-only",
+            path: "/a3-given-only",
+            summary:
+              "Thank you Elena and Maria for helping out, plus Elena Vanceton.",
+            blocks: [],
+          },
+          digest: sha256(`a3-given-only-${givenOnlyDoc}`),
+        }),
+      );
+      expect(givenFul.ok, givenFul.message).toBe(true);
+
+      const laterParty = randomUUID();
+      const laterWorker = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Nora Brooks', 'Alder Creek', 'standard', 'manual', false)`,
+        [laterParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [laterWorker, id.TA, laterParty],
+      );
+
+      const captionOnlyDoc = randomUUID();
+      const captionOnlyVer = randomUUID();
+      const navMentionDoc = randomUUID();
+      const navMentionTs = "2026-12-01T15:10:00Z";
+      const reqMention = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteScreen,
+          pageDoc: captionOnlyDoc,
+          pageVersion: captionOnlyVer,
+          pageSlug: "a3-nora-caption",
+          subjectKind: "standard",
+          navDoc: navMentionDoc,
+          navUpdatedAt: navMentionTs,
+          reach: "listed",
+        }),
+      );
+      expect(reqMention.ok, reqMention.message).toBe(true);
+      const fulMention = await runService(
+        fulfilPublishSql({
+          intentId: (reqMention.row?.res as { intent_id: string }).intent_id,
+          pageDoc: captionOnlyDoc,
+          pageVersion: captionOnlyVer,
+          pageSlug: "a3-nora-caption",
+          pageBody: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Spring Update",
+            slug: "a3-nora-caption",
+            path: "/a3-nora-caption",
+            blocks: [
+              {
+                blockType: "testimonial",
+                quote: "Great fellowship.",
+                attribution: "Nora Brooks",
+              },
+            ],
+          },
+          navDoc: navMentionDoc,
+          navUpdatedAt: navMentionTs,
+          navBody: {
+            label: "Main",
+            items: [{ label: "Nora Brooks Blog", href: "/blog" }],
+          },
+          digest: sha256(`a3-mention-${captionOnlyDoc}`),
+        }),
+      );
+      expect(fulMention.ok, fulMention.message).toBe(true);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
+        [laterParty],
+      );
+      const withdrawnMentions = await rows<{
+        doc_id: string;
+        status: string;
+        withdrawal_cause: string | null;
+      }>(
+        "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3)",
+        [id.TA, captionOnlyDoc, navMentionDoc],
+      );
+      expect(withdrawnMentions).toHaveLength(2);
+      for (const h of withdrawnMentions) {
+        expect(h.status, h.doc_id).toBe("withdrawn");
+        expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
+      }
+
+      const unrelatedStillLive = await scalar<string>(
+        "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, givenOnlyDoc],
+      );
+      expect(unrelatedStillLive?.status).toBe("live");
     });
   },
 );
