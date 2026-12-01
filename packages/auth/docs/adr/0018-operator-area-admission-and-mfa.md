@@ -157,15 +157,22 @@ path of the tenant flow, and no application code called
    challenge and the
    verification are one provider call (`challengeAndVerify`), so both come
    from one address. The provider now sees the server, so its per-address
-   MFA limit no longer tells visitors apart: `/verify` first takes an attempt
-   in Core's own windows (`takeSignInAttempt`) under keys of its own,
-   `operator-totp:` with the operator's id and with the visitor's address,
-   so failed password attempts on the sign-in form never spend them: ten
-   codes per fifteen minutes per operator (forty an hour) and thirty per
-   address. It keeps the attempt spent after any refusal the provider
-   judged and gives it back after a success or when the provider was
-   unreachable or answered `5xx`, and the visitor's address is forwarded to
-   the provider (`visitorForwardingFetch`). A code of other than six digits
+   MFA limit no longer tells visitors apart. Inside the section, `/verify`
+   first counts the operator's refused codes (addendum 1, A6, ruled): every
+   refusal the provider judged writes one `public.audit_logs` row with no
+   organization (`operator_mfa_code_refused`: the operator's id, the time,
+   the visitor's address block; never the code), and ten such rows in the
+   past hour or thirty in the past day answer `429` before any code is
+   judged, a correct one too; with room in the hour a correct code is
+   judged. A count that cannot be read answers `503`. It then takes an
+   attempt in Core's own windows (`takeSignInAttempt`) under keys of its
+   own, `operator-totp:` with the operator's id and with the visitor's
+   address, which no sign-in can name (the sign-in route takes only an
+   email address): thirty per fifteen minutes per address. It keeps the
+   attempt spent after any refusal the provider judged and gives it back
+   after a success or when the provider was unreachable or answered `5xx`,
+   and the visitor's address is forwarded to the provider
+   (`visitorForwardingFetch`). A code of other than six digits
    is refused before any of this. The TOTP secret and QR cross Core's server
    once, in `/enrol`'s answer, marked
    `private, no-cache, no-store, must-revalidate, max-age=0`; no handler

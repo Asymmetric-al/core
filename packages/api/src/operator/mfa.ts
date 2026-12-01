@@ -22,6 +22,10 @@ import {
   visitorAddress,
 } from "../auth/sign-in-answers";
 import {
+  operatorCodesLeft,
+  recordRefusedCode,
+} from "../identity/operator-code-ledger";
+import {
   releaseLinkIssuanceLease,
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
@@ -305,6 +309,15 @@ export async function verifyPOST(request: Request) {
       (factor) => factor.id === body.factorId && factor.verified,
     );
 
+    let room: boolean;
+    try {
+      room = await operatorCodesLeft(operator.user.id);
+    } catch {
+      console.error("[operator] mfa_ledger_unavailable");
+      return noStoreJson(operatorMfaFailure(null), 503);
+    }
+    if (!room) return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
+
     let reservation: SignInReservation | null;
     try {
       reservation = await takeSignInAttempt({
@@ -328,7 +341,13 @@ export async function verifyPOST(request: Request) {
       if (wasPending) await dropPendingBesides(operator.client, body.factorId);
       return noStoreJson(outcome);
     }
-    if (!judged) await giveBack(reservation, { cleared: false });
+    if (judged) {
+      await recordRefusedCode(operator.user.id, address).catch(() => {
+        console.error("[operator] mfa_ledger_write_failed");
+      });
+    } else {
+      await giveBack(reservation, { cleared: false });
+    }
     return noStoreJson(outcome);
   });
 }

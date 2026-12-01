@@ -131,6 +131,10 @@ vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: async (key: object) => ({ ...key, window: "w-1" }),
   releaseSignInAttempt: async () => undefined,
 }));
+vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
+  operatorCodesLeft: async () => true,
+  recordRefusedCode: async () => undefined,
+}));
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
