@@ -533,7 +533,7 @@ BEGIN
           v_match_amount := v_gift.amount;
           v_match_currency := v_gift.currency;
         END IF;
-      ELSIF (v_reading ->> 'status') NOT IN ('requires_payment_method', 'canceled') THEN
+      ELSIF ((v_reading ->> 'status') IN ('requires_payment_method', 'canceled')) IS NOT TRUE THEN
         v_uncertain := COALESCE(v_uncertain, 'provider_unresolved');
       END IF;
     END LOOP;
@@ -676,6 +676,17 @@ BEGIN
   END IF;
 
   IF p_repeat_check = 'clear' THEN
+    IF EXISTS (
+         SELECT 1
+           FROM public.signed_in_repeat_checks AS s
+          WHERE s.tenant_id = p_tenant_id
+            AND s.key_digest = v_key_digest
+       ) THEN
+      RAISE EXCEPTION 'repeat_check_stale'
+        USING ERRCODE = '22023',
+              DETAIL = 'The last check of this key paused; check again.';
+    END IF;
+
     PERFORM 1
        FROM public.payment_account_bindings AS b
       WHERE b.tenant_id = p_tenant_id
