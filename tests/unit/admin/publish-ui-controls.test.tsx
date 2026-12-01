@@ -1,0 +1,334 @@
+// @vitest-environment jsdom
+
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import SitesPage from "../../../apps/admin/app/(app)/settings/sites/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { DocumentPublishControls } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { MediaContainButton } from "../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
+
+const mocks = vi.hoisted(() => ({
+  capabilities: ["sites.manage", "safety.restrict_publication"] as string[],
+  ownApiFetch: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
+
+vi.mock("@asym/lib/mission-control/context", () => ({
+  useMC: () => ({ role: "admin", capabilities: mocks.capabilities }),
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: mocks.ownApiFetch,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn() },
+}));
+
+const DOC_ID = "11111111-1111-4111-8111-111111111111";
+const SITE_ID = "22222222-2222-4222-8222-222222222222";
+const NAV_ID = "33333333-3333-4333-8333-333333333333";
+const VER_ID = "44444444-4444-4444-8444-444444444444";
+const ASSET_ID = "55555555-5555-4555-8555-555555555555";
+
+const fetchMock = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.capabilities = ["sites.manage", "safety.restrict_publication"];
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("AL-2680 publish, withdraw, contain and default reach UI controls", () => {
+  it("DocumentPublishControls hides actions without canPublish, publishes with reach, and withdraws with required reason", async () => {
+    const onChanged = vi.fn();
+    const { rerender } = render(
+      <DocumentPublishControls
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        modified={false}
+        headState={{
+          canPublish: false,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: null,
+          siteNavigations: [],
+        }}
+        onChanged={onChanged}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+
+    rerender(
+      <DocumentPublishControls
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        modified={false}
+        headState={{
+          canPublish: true,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: {
+            id: "66666666-6666-4666-8666-666666666666",
+            status: "live",
+            path: "/about",
+            releaseId: "77777777-7777-4777-8777-777777777777",
+            headRevision: 1,
+            reach: "listed",
+            sourceVersionId: VER_ID,
+            publishedAt: "2026-12-01T07:00:00.000Z",
+            updatedAt: "2026-12-01T07:00:00.000Z",
+          },
+          siteNavigations: [
+            {
+              id: NAV_ID,
+              label: "Main Menu",
+              updatedAt: "2026-12-01T06:00:00.000Z",
+            },
+          ],
+        }}
+        onChanged={onChanged}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const publishDialog = await screen.findByRole("dialog", {
+      name: /Publish page/i,
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          intentId: "88888888-8888-4888-8888-888888888888",
+          pageReleaseId: "99999999-9999-4999-8999-999999999999",
+          reach: "listed",
+          path: "/about",
+        }),
+        { status: 200 },
+      ),
+    );
+    fireEvent.click(
+      within(publishDialog).getByRole("button", { name: "Publish now" }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/web-studio/api/web-studio/publish",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const withdrawDialog = await screen.findByRole("dialog", {
+      name: /Withdraw from site/i,
+    });
+    fireEvent.click(
+      within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
+      target: { value: "Campaign ended" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
+    );
+    fireEvent.click(
+      within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/web-studio/api/web-studio/withdraw",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          siteId: SITE_ID,
+          docKind: "page",
+          docId: DOC_ID,
+          locale: "en",
+          reason: "Campaign ended",
+        }),
+      }),
+    );
+  });
+
+  it("MediaContainButton validates reason and posts to /api/cms/media/contain", async () => {
+    const onContained = vi.fn();
+    render(
+      <MediaContainButton
+        id={ASSET_ID}
+        label="Field photo"
+        onContained={onContained}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Contain image" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Contain this image/i,
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Contain now" }),
+    );
+    expect(mocks.ownApiFetch).not.toHaveBeenCalled();
+
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Safety containment" },
+    });
+    mocks.ownApiFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          assetId: ASSET_ID,
+          status: "contained",
+          containedAt: "2026-12-01T08:00:00.000Z",
+        }),
+        { status: 200 },
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Contain now" }),
+    );
+    await waitFor(() => expect(onContained).toHaveBeenCalledTimes(1));
+    expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+      "/api/cms/media/contain",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          assetId: ASSET_ID,
+          reason: "Safety containment",
+        }),
+      }),
+    );
+  });
+
+  it("SitesPage renders Default publication reach below Sites with Set default reach button and preserves unique Save/Sites selectors", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mocks.ownApiFetch.mockImplementation(
+      async (url: string, init?: RequestInit) => {
+        if (url === "/api/admin/sites") {
+          return new Response(
+            JSON.stringify({
+              sites: [
+                {
+                  id: SITE_ID,
+                  name: "GiveHope",
+                  is_default: true,
+                  status: "active",
+                  primary_domain: "givehope.localhost",
+                },
+              ],
+              brand: { display_name: "GiveHope" },
+            }),
+            { status: 200 },
+          );
+        }
+        if (
+          url === "/api/admin/publication-reach-default" &&
+          (!init?.method || init.method === "GET")
+        ) {
+          return new Response(
+            JSON.stringify({
+              defaultReach: "link_only",
+              reason: "Initial default",
+              setAt: "2026-12-01T07:00:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        if (
+          url === "/api/admin/publication-reach-default" &&
+          init?.method === "PUT"
+        ) {
+          return new Response(
+            JSON.stringify({
+              defaultReach: "listed",
+              setAt: "2026-12-01T08:30:00.000Z",
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("{}", { status: 404 });
+      },
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SitesPage />
+      </QueryClientProvider>,
+    );
+
+    const reachSection = await screen.findByRole("region", {
+      name: "Default publication reach",
+    });
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Sites" })).toHaveLength(1);
+
+    const sitesRegion = screen.getByRole("region", { name: "Sites" });
+    expect(
+      sitesRegion.compareDocumentPosition(reachSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(reachSection).getByRole("radio", { name: /Listed/i }),
+    );
+    fireEvent.change(within(reachSection).getByLabelText("Reason"), {
+      target: { value: "Public catalog approved" },
+    });
+    fireEvent.click(
+      within(reachSection).getByRole("button", { name: "Set default reach" }),
+    );
+    await waitFor(() =>
+      expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+        "/api/admin/publication-reach-default",
+        expect.objectContaining({
+          method: "PUT",
+          body: JSON.stringify({
+            defaultReach: "listed",
+            reason: "Public catalog approved",
+          }),
+        }),
+      ),
+    );
+  });
+});

@@ -73,13 +73,23 @@ describe("Web Studio editor state adapter", () => {
         ...baseInput,
         status: "published",
       }).label,
+    ).toBe("Draft saved");
+
+    expect(
+      resolveNativeDocumentPrimaryState({
+        ...baseInput,
+        status: "draft",
+        coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+      }).label,
     ).toBe("Published");
   });
 
-  it("marks previews as authenticated and publish state as private until publish", () => {
+  it("marks previews as authenticated and publish state as private until Core head is live", () => {
     const items = buildNativeDocumentStateItems({
       ...baseInput,
-      hasPublishedDoc: false,
+      status: "published",
+      hasPublishedDoc: true,
+      coreHead: null,
       previewSupported: true,
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 1,
@@ -99,11 +109,17 @@ describe("Web Studio editor state adapter", () => {
     );
   });
 
-  it("says who can see the document instead of repeating its status", () => {
+  it("says who can see the document from Core head instead of Payload status", () => {
     const state = (
       input: Partial<typeof baseInput> & {
         hasPublishedDoc: boolean;
         unpublishedVersionCount: number;
+        coreHead?: {
+          status: "live" | "withdrawn";
+          reach?: "listed" | "link_only" | null;
+          sourceVersionId?: string | null;
+        } | null;
+        currentVersionId?: string | null;
       },
     ) => {
       const items = buildNativeDocumentStateItems({
@@ -121,9 +137,11 @@ describe("Web Studio editor state adapter", () => {
 
     expect(
       state({
-        status: "published",
-        hasPublishedDoc: true,
+        status: "draft",
+        hasPublishedDoc: false,
         unpublishedVersionCount: 0,
+        coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+        currentVersionId: "v1",
       }),
     ).toMatchObject({
       label: "Public",
@@ -133,8 +151,22 @@ describe("Web Studio editor state adapter", () => {
     expect(
       state({
         status: "draft",
-        hasPublishedDoc: true,
+        hasPublishedDoc: false,
+        unpublishedVersionCount: 0,
+        coreHead: { status: "live", reach: "link_only", sourceVersionId: "v1" },
+        currentVersionId: "v1",
+      }),
+    ).toMatchObject({
+      label: "Shared by link",
+      tone: "success",
+    });
+    expect(
+      state({
+        status: "draft",
+        hasPublishedDoc: false,
         unpublishedVersionCount: 2,
+        coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+        currentVersionId: "v2",
       }),
     ).toMatchObject({
       label: "Older version public",
@@ -144,9 +176,20 @@ describe("Web Studio editor state adapter", () => {
     });
     expect(
       state({
-        status: "draft",
-        hasPublishedDoc: false,
+        status: "published",
+        hasPublishedDoc: true,
+        unpublishedVersionCount: 0,
+        coreHead: { status: "withdrawn", reach: null, sourceVersionId: null },
+      }),
+    ).toMatchObject({
+      label: "Withdrawn",
+    });
+    expect(
+      state({
+        status: "published",
+        hasPublishedDoc: true,
         unpublishedVersionCount: 1,
+        coreHead: null,
       }),
     ).toMatchObject({
       label: "Editors only",
@@ -157,14 +200,14 @@ describe("Web Studio editor state adapter", () => {
   it("keeps the phone glance line to visibility and states that need attention", () => {
     const published = buildNativeDocumentStateItems({
       ...baseInput,
-      status: "published",
-      hasPublishedDoc: true,
+      status: "draft",
+      hasPublishedDoc: false,
+      coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+      currentVersionId: "v1",
       previewSupported: true,
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
-    // The header badge already gives the status; healthy autosave and
-    // preview stay behind Details.
     expect(
       glanceNativeDocumentStateItems(published).map((item) => item.label),
     ).toEqual(["Public"]);
@@ -173,6 +216,7 @@ describe("Web Studio editor state adapter", () => {
       ...baseInput,
       documentId: null,
       hasPublishedDoc: false,
+      coreHead: null,
       previewSupported: true,
       previewURL: null,
       unpublishedVersionCount: 0,
@@ -181,7 +225,6 @@ describe("Web Studio editor state adapter", () => {
       glanceNativeDocumentStateItems(unsaved).map((item) => item.label),
     ).toEqual(["Editors only", "Save first"]);
 
-    // Collections without drafts or preview: nothing worth a glance.
     const direct = buildNativeDocumentStateItems({
       ...baseInput,
       hasDrafts: false,
