@@ -70,13 +70,18 @@ jobs:
             exit 1
           fi
 
-          pr_re='^[0-9]+$'
+          pr_re='^[1-9][0-9]*$'
           if [[ ! "${pr_number}" =~ $pr_re ]]; then
-            echo "::error::pr_number must be a numeric pull request number."
+            echo "::error::pr_number must be a positive pull request number without leading zeros."
             exit 1
           fi
 
           pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}")"
+          resolved_pr_number="$(jq -r '.number // empty' <<<"${pr_json}")"
+          if [[ ! "${resolved_pr_number}" =~ $pr_re ]]; then
+            echo "::error::GitHub API returned an invalid pull request number."
+            exit 1
+          fi
           base_ref="$(jq -r '.base.ref' <<<"${pr_json}")"
           draft="$(jq -r '.draft' <<<"${pr_json}")"
           head_repo="$(jq -r '.head.repo.full_name' <<<"${pr_json}")"
@@ -98,7 +103,7 @@ jobs:
           fi
 
           {
-            echo "pr_number=${pr_number}"
+            echo "pr_number=${resolved_pr_number}"
             echo "base_ref=${base_ref}"
             echo "head_repo=${head_repo}"
             echo "head_sha=${head_sha}"
@@ -751,7 +756,8 @@ jobs:
               echo "pr_number="
             } >>"${GITHUB_OUTPUT}"
           else
-            if [[ ! "${DEPLOY_HEAD_SHA}" =~ $sha_re || -z "${DEPLOY_HEAD_REF}" || -z "${DEPLOY_PR_NUMBER}" ]]; then
+            pr_re='^[1-9][0-9]*$'
+            if [[ ! "${DEPLOY_HEAD_SHA}" =~ $sha_re || -z "${DEPLOY_HEAD_REF}" || ! "${DEPLOY_PR_NUMBER}" =~ $pr_re ]]; then
               echo "::error::Missing PR rehearsal target from deploy job."
               exit 1
             fi
@@ -763,13 +769,15 @@ jobs:
             } >>"${GITHUB_OUTPUT}"
           fi
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.target.outputs.head_sha }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Verify checked-out commit and bind PR branch
+        id: verify_commit
         env:
           REHEARSAL_MODE: ${{ steps.target.outputs.mode }}
           PR_HEAD_REF: ${{ steps.target.outputs.head_ref }}
@@ -783,7 +791,8 @@ jobs:
             git switch --create "${PR_HEAD_REF}" "${TARGET_HEAD_SHA}"
           fi
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - id: setup_node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       # One pin for the repository: the version scripts/supabase-cli.mjs pins.
@@ -796,6 +805,7 @@ jobs:
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+        id: setup_supabase_cli
         with:
           version: ${{ steps.supabase-pin.outputs.version }}
       # supabase/setup-cli sets up its own Bun in ~/.bun/bin over the one set
@@ -803,16 +813,21 @@ jobs:
       # 1.3.10 and stopped (AL-2671). So the repository's Bun comes after it,
       # and the guard checks Bun and Node.js before any repository code
       # runs or anything is migrated.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - id: setup_bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Require the repository's Bun and Node.js
+        id: require_runtime
         run: node scripts/verify/bun-version.mjs --runtime
       - name: Install system dependencies (canvas)
+        id: install_canvas_deps
         run: bash scripts/github/install-canvas-deps.sh
       - name: Install dependencies
+        id: install_dependencies
         run: bun ci --no-cache --backend=copyfile
       - name: Install PostgreSQL client
+        id: install_postgresql_client
         run: bash scripts/github/install-postgresql-client.sh
 
       # Hosted Supabase gives `postgres` default privileges in `public` before
@@ -886,12 +901,25 @@ jobs:
         run: |
           set -euo pipefail
           for app in ${PREVIEW_APPS}; do
-            project_var="VERCEL_${app^^}_PROJECT_ID"
+            case "${app}" in
+              admin) project_id="${VERCEL_ADMIN_PROJECT_ID}" ;;
+              donor) project_id="${VERCEL_DONOR_PROJECT_ID}" ;;
+              missionary) project_id="${VERCEL_MISSIONARY_PROJECT_ID}" ;;
+              *)
+                echo "::error::Unexpected preview app: ${app}"
+                exit 1
+                ;;
+            esac
             out="${RUNNER_TEMP}/preview-${app}.out"
             : >"${out}"
-            GITHUB_OUTPUT="${out}" VERCEL_PROJECT_ID="${!project_var}" \
+            GITHUB_OUTPUT="${out}" VERCEL_PROJECT_ID="${project_id}" \
               node scripts/qa/deploy-hosted-preview.mjs "${app}"
             url="$(sed -n 's/^url=//p' "${out}")"
+            if [[ -z "${url}" ]]; then
+              echo "::error::Preview deployment for ${app} returned no URL."
+              exit 1
+            fi
+            echo "${app}_deployed=${url}" >>"${GITHUB_OUTPUT}"
             # The smoke runs only against a deployment that reads the preview
             # project at the migrated heads.
             node scripts/release/vercel-release.mjs check --app "${app}" --url "${url}"
@@ -951,6 +979,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL_MODE: ${{ steps.target.outputs.mode || ((github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && 'commit' || 'pr') }}
           TARGET_OUTCOME: ${{ steps.target.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          VERIFY_COMMIT_OUTCOME: ${{ steps.verify_commit.outcome }}
+          SETUP_NODE_OUTCOME: ${{ steps.setup_node.outcome }}
+          SUPABASE_PIN_OUTCOME: ${{ steps.supabase-pin.outcome }}
+          SETUP_SUPABASE_CLI_OUTCOME: ${{ steps.setup_supabase_cli.outcome }}
+          SETUP_BUN_OUTCOME: ${{ steps.setup_bun.outcome }}
+          REQUIRE_RUNTIME_OUTCOME: ${{ steps.require_runtime.outcome }}
+          INSTALL_CANVAS_DEPS_OUTCOME: ${{ steps.install_canvas_deps.outcome }}
+          INSTALL_DEPENDENCIES_OUTCOME: ${{ steps.install_dependencies.outcome }}
+          INSTALL_POSTGRESQL_CLIENT_OUTCOME: ${{ steps.install_postgresql_client.outcome }}
           HEAD_SHA: ${{ steps.target.outputs.head_sha || inputs.commit_sha || needs.deploy.outputs.head_sha || '' }}
           PR_NUMBER: ${{ steps.target.outputs.pr_number || needs.deploy.outputs.pr_number || '' }}
           PROJECT_REF: ${{ vars.RELEASE_SUPABASE_PROJECT_REF }}
@@ -966,8 +1004,11 @@ jobs:
           SMOKE_OUTCOME: ${{ steps.smoke_database.outcome }}
           SMOKE_RESULT: ${{ steps.smoke_database.outputs.result }}
           ADMIN_URL: ${{ steps.deploy_database.outputs.admin }}
+          ADMIN_DEPLOYED_URL: ${{ steps.deploy_database.outputs.admin_deployed }}
           DONOR_URL: ${{ steps.deploy_database.outputs.donor }}
+          DONOR_DEPLOYED_URL: ${{ steps.deploy_database.outputs.donor_deployed }}
           MISSIONARY_URL: ${{ steps.deploy_database.outputs.missionary }}
+          MISSIONARY_DEPLOYED_URL: ${{ steps.deploy_database.outputs.missionary_deployed }}
         shell: bash
         run: |
           set -euo pipefail
@@ -986,6 +1027,17 @@ jobs:
               fi
             done
             printf '%s' "${out}"
+          }
+          format_surface_url() {
+            local verified_url="$1"
+            local deployed_url="$2"
+            if [[ -n "${verified_url}" ]]; then
+              printf '%s' "${verified_url}"
+            elif [[ -n "${deployed_url}" ]]; then
+              printf '%s (deployed, unverified)' "${deployed_url}"
+            else
+              printf 'not deployed'
+            fi
           }
           rehearsal_mode="${REHEARSAL_MODE:-pr}"
           db_ok="true"
@@ -1007,6 +1059,49 @@ jobs:
               not_run_steps+=("target")
               ;;
           esac
+          setup_labels=(
+            "checkout"
+            "verify-commit"
+            "setup-node"
+            "supabase-pin"
+            "setup-supabase-cli"
+            "setup-bun"
+            "runtime-guard"
+            "canvas-deps"
+            "install-dependencies"
+            "postgresql-client"
+          )
+          setup_outcomes=(
+            "${CHECKOUT_OUTCOME:-success}"
+            "${VERIFY_COMMIT_OUTCOME:-success}"
+            "${SETUP_NODE_OUTCOME:-success}"
+            "${SUPABASE_PIN_OUTCOME:-success}"
+            "${SETUP_SUPABASE_CLI_OUTCOME:-success}"
+            "${SETUP_BUN_OUTCOME:-success}"
+            "${REQUIRE_RUNTIME_OUTCOME:-success}"
+            "${INSTALL_CANVAS_DEPS_OUTCOME:-success}"
+            "${INSTALL_DEPENDENCIES_OUTCOME:-success}"
+            "${INSTALL_POSTGRESQL_CLIENT_OUTCOME:-success}"
+          )
+          for idx in "${!setup_labels[@]}"; do
+            label="${setup_labels[$idx]}"
+            outcome="${setup_outcomes[$idx]}"
+            case "${outcome}" in
+              success|skipped) ;;
+              failure)
+                db_ok="false"
+                failed_steps+=("${label}")
+                ;;
+              cancelled)
+                db_ok="false"
+                cancelled_steps+=("${label}")
+                ;;
+              *)
+                db_ok="false"
+                not_run_steps+=("${label}")
+                ;;
+            esac
+          done
           db_labels=(
             "replay/migrations"
             "replay/payload"
@@ -1114,6 +1209,9 @@ jobs:
               fi
             fi
           fi
+          admin_surface="$(format_surface_url "${ADMIN_URL:-}" "${ADMIN_DEPLOYED_URL:-}")"
+          donor_surface="$(format_surface_url "${DONOR_URL:-}" "${DONOR_DEPLOYED_URL:-}")"
+          missionary_surface="$(format_surface_url "${MISSIONARY_URL:-}" "${MISSIONARY_DEPLOYED_URL:-}")"
           body_file="${RUNNER_TEMP}/preview-database-smoke.md"
           cat >"${body_file}" <<BODY
           ${heading}
@@ -1126,9 +1224,9 @@ jobs:
           Commit: ${HEAD_SHA}
           Preview project: ${PROJECT_REF}
 
-          - Admin: ${ADMIN_URL:-not deployed}
-          - Donor: ${DONOR_URL:-not deployed}
-          - Missionary: ${MISSIONARY_URL:-not deployed}
+          - Admin: ${admin_surface}
+          - Donor: ${donor_surface}
+          - Missionary: ${missionary_surface}
 
           No secrets were printed. Development was not touched.
 
