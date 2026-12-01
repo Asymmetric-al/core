@@ -128,6 +128,9 @@ function ProofChecklist({ domain }: { domain: DomainView }) {
       {items.map((item) => (
         <Badge key={item.label} variant={item.done ? "secondary" : "outline"}>
           {item.label}
+          <span className="sr-only">
+            : {item.done ? "recorded" : "not recorded"}
+          </span>
         </Badge>
       ))}
     </div>
