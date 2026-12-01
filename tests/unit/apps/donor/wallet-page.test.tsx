@@ -507,7 +507,6 @@ describe("WalletPage", () => {
     const retry = screen.getByRole("button", { name: "Try again" });
     act(() => retry.focus());
     fireEvent.click(retry);
-    state.wallet.error = null;
     view.rerender(<WalletPage />);
 
     expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
@@ -517,6 +516,7 @@ describe("WalletPage", () => {
       ),
     ).toBeNull();
 
+    state.wallet.error = null;
     await act(async () =>
       pending.resolve({
         isError: false,
@@ -531,6 +531,7 @@ describe("WalletPage", () => {
         "Saved payment methods and billing settings aren't available here yet.",
       ),
     ).toBeTruthy();
+    expect(document.activeElement).toBe(heading());
   });
 
   it("AL-2681 #2857 item 75: when cached linked methods fail to refetch, hides Manage payment methods while the failure view is shown", () => {

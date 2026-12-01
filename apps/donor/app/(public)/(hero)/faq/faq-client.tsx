@@ -113,7 +113,7 @@ const FAQ_DATA: FAQItem[] = [
     category: "Account",
     question: "How do I update my credit card information?",
     answer:
-      "Log in to the Donor Portal and navigate to the 'Wallet' section. From there, you can add a new payment method and update your active pledges to use the new card.",
+      "Saved payment methods and billing settings are not yet available in the Donor Portal for most organizations. Until self-service card management is available, please contact your organization directly to update the card on an active recurring gift.",
   },
   {
     category: "Account",
@@ -125,7 +125,7 @@ const FAQ_DATA: FAQItem[] = [
     category: "Account",
     question: "How do I cancel my monthly pledge?",
     answer:
-      "We make it easy. You can pause or cancel your recurring gift at any time directly from the 'Pledges' tab in your Donor Portal. No need to call us, though we'd love to know if there's anything we can do to help.",
+      "You can view your recurring gifts in the Donor Portal. Self-service pause and cancellation are not available here yet, so please contact your organization directly for any changes to a recurring gift.",
   },
 ];
 
@@ -374,8 +374,7 @@ export function FAQPageClient() {
               Still have questions?
             </h2>
             <p className="text-invert-foreground/75 text-lg max-w-md font-light leading-relaxed">
-              Your gifts, receipts and saved payment methods are all in the
-              donor portal.
+              Your gifts and receipts are in the donor portal.
             </p>
           </div>
 
