@@ -7,11 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  backendPid,
   fixtureIds,
   fixtureSql,
   migration,
-  waitsOn,
 } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -109,9 +107,45 @@ describe.skipIf(!ADMIN_URL)(
       );
     const gift = (tenant: string, profile: string) =>
       db.query(
-        "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) r",
-        [tenant, profile, randomUUID()],
+        `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
+         select $1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0
+          where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
+        [tenant, profile],
       );
+    const legacyWriters = [
+      "begin_donation_saga",
+      "atomic_create_donation_with_audit",
+    ] as const;
+    const legacyCall = (
+      writer: (typeof legacyWriters)[number],
+      tenant: string,
+      profile: string | null,
+    ) =>
+      writer === "begin_donation_saga"
+        ? failure(
+            db,
+            "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3)",
+            [tenant, profile, randomUUID()],
+          )
+        : failure(
+            db,
+            "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 500)",
+            [tenant, profile],
+          );
+    const written = async (tenant: string) => ({
+      donors: await count("donors", tenant),
+      parties: await count("parties", tenant),
+      links: await count("account_links", tenant),
+      donations: await count("donations", tenant),
+    });
+    const droppedFor = async (tenant: string, profile: string | null) => {
+      const before = await written(tenant);
+      const codes: string[] = [];
+      for (const writer of legacyWriters)
+        codes.push(`${writer} ${await legacyCall(writer, tenant, profile)}`);
+      expect(codes).toEqual(legacyWriters.map((w) => `${w} 42883`));
+      expect(await written(tenant)).toEqual(before);
+    };
     const donorParty = async (tenant: string, profile: string) =>
       (
         await db.query(
@@ -137,18 +171,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(w.prosrc).not.toMatch(/\bauth\s*\./i);
     });
 
-    it("no function inserts into donors without naming party_id (catalog sweep; red: begin_donation_saga and atomic_create_donation_with_audit omit it)", async () => {
+    it("no function inserts into donors without naming party_id (catalog sweep; red: begin_donation_saga and atomic_create_donation_with_audit omit it) (D-18, AL-2681 WP8b: both are dropped, so neither is among the writers)", async () => {
       const r = await db.query(
         `select p.oid::regprocedure::text fn, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname not in ('pg_catalog', 'information_schema') and p.prosrc ~* 'insert\\s+into\\s+(public\\s*\\.\\s*)?donors'`,
       );
       const writers = r.rows.map((row) => row.fn as string).sort();
-      expect(writers).toEqual(
-        expect.arrayContaining([
-          expect.stringMatching(/^atomic_create_donation_with_audit\(/),
-          expect.stringMatching(/^begin_donation_saga\(/),
-        ]),
-      );
+      expect(
+        writers.filter((w) =>
+          /^(atomic_create_donation_with_audit|begin_donation_saga)\(/.test(w),
+        ),
+      ).toEqual([]);
+      expect(writers.length).toBeGreaterThan(0);
       const omitting = r.rows
         .filter((row) =>
           donorInsertColumns(row.prosrc as string).some(
@@ -159,20 +193,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(omitting).toEqual([]);
     });
 
-    it("without the dropped fill trigger (D-18, AL-2678 r5b), a signed-in person's first gift through begin_donation_saga names the Party at insert: the linked Party, else the worker row's, else one new Party named from the profile; answers, owner and grants unchanged", () =>
+    it("a signed-in person's donor names the Party the Party writer gives it: the linked Party, else the worker row's, else one new Party named from the profile, and a second donor insert for the person makes no second Party (D-18, AL-2681 WP8b: begin_donation_saga, which reached the writer for a first gift at the base, is dropped; its call is 42883 and writes nothing)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const parties = await count("parties", id.TA);
         const links = await count("account_links", id.TA);
 
-        const linked = (await gift(id.TA, id.UM2)).rows[0].r;
-        expect(Object.keys(linked).sort()).toEqual([
-          "donation_id",
-          "donor_id",
-          "outbox_id",
-          "replayed",
-        ]);
-        expect(linked.replayed).toBe(false);
+        await gift(id.TA, id.UM2);
         expect(await donorParty(id.TA, id.UM2)).toEqual([
           { party_id: id.pM2, display_name: "Second missionary" },
         ]);
@@ -201,59 +228,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(await count("parties", id.TA)).toBe(parties + 2);
         expect(await count("account_links", id.TA)).toBe(links);
 
-        const key = randomUUID();
-        const once = await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 700, p_idempotency_key => $3) r",
-          [id.TA, fresh, key],
-        );
-        const again = await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 700, p_idempotency_key => $3) r",
-          [id.TA, fresh, key],
-        );
-        expect(again.rows[0].r).toEqual({
-          replayed: true,
-          outbox_id: once.rows[0].r.outbox_id,
-          donation_id: once.rows[0].r.donation_id,
-        });
-
-        const grants = await db.query(
-          `select p.oid::regprocedure::text fn, pg_get_userbyid(p.proowner) owner, p.prosecdef, p.proacl::text acl
-             from pg_proc p where p.proname in ('begin_donation_saga', 'atomic_create_donation_with_audit') order by 1`,
-        );
-        expect(grants.rows).toEqual([
-          {
-            fn: "atomic_create_donation_with_audit(uuid,uuid,uuid,uuid,bigint,text,uuid,text,text,jsonb,text,text)",
-            owner: "postgres",
-            prosecdef: false,
-            acl: "{postgres=X/postgres,service_role=X/postgres}",
-          },
-          {
-            fn: "begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)",
-            owner: "postgres",
-            prosecdef: false,
-            acl: "{postgres=X/postgres,service_role=X/postgres}",
-          },
-        ]);
+        await droppedFor(id.TA, fresh);
       }));
 
-    it("without the dropped fill trigger (D-18, AL-2678 r5b), atomic_create_donation_with_audit names the Party at insert the same way", () =>
+    it("both legacy gift writers are gone (D-18, AL-2681 WP8b; at the base each named the Party at insert without the dropped fill trigger)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
-        const person = await newPerson("Atomic Giver", null);
-        await db.query(
-          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300)",
-          [id.TA, person],
+        const grants = await db.query(
+          "select p.oid::regprocedure::text fn from pg_proc p where p.proname in ('begin_donation_saga', 'atomic_create_donation_with_audit')",
         );
-        expect(await donorParty(id.TA, person)).toEqual([
-          { party_id: expect.any(String), display_name: "Atomic Giver" },
-        ]);
-        await db.query(
-          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300)",
-          [id.TA, id.UM2],
-        );
-        expect(await donorParty(id.TA, id.UM2)).toEqual([
-          { party_id: id.pM2, display_name: "Second missionary" },
-        ]);
+        expect(grants.rows).toEqual([]);
+        await droppedFor(id.TA, await newPerson("Atomic Giver", null));
+        await droppedFor(id.TA, id.UM2);
       }));
 
     it("a guest call (no profile) gets its own new Party each time, joined to no login, worker or other donor; a name blank after the safety normalizer falls through, no-break spaces included (red: 42883)", () =>
@@ -411,86 +397,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(await count("account_links", id.TA)).toBe(linksBefore + 1);
       }));
 
-    const giftAs = (
-      tenant: string,
-      profile: string | null,
-      key: string = randomUUID(),
-      writer = "begin_donation_saga",
-    ) =>
-      db.query(
-        writer === "begin_donation_saga"
-          ? "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $3, p_amount => 500, p_idempotency_key => $4) r"
-          : "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $3, p_missionary_id => null, p_amount => 500) r",
-        writer === "begin_donation_saga"
-          ? [tenant, profile, profile ?? id.UM, key]
-          : [tenant, profile, profile ?? id.UM],
-      );
-    const donorsOnParty = async (tenant: string, party: string) =>
-      (
-        await db.query(
-          "select d.id, (select count(*)::int from public.donations g where g.donor_id = d.id) gifts from public.donors d where d.tenant_id = $1 and d.party_id = $2 order by d.created_at, d.id",
-          [tenant, party],
-        )
-      ).rows as { id: string; gifts: number }[];
-
-    it("F2: a guest gives, claims the gift, signs in and gives again through either legacy writer: one donor on that Party with every gift, found by the account link and its Party, and a true replay of the signed-in gift's key answers the stored gift (red: the signed-in gift writes a second donor on the Party)", () =>
+    it("F2: a guest, then the same person signed in after claiming the guest's gift, gives through either legacy writer: each call is 42883 and nothing is written (D-18, AL-2681 WP8b: both writers are dropped; at the base the signed-in gift found the claimed donor through the account link and wrote no twin)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
-        for (const writer of [
-          "begin_donation_saga",
-          "atomic_create_donation_with_audit",
-        ]) {
-          const guest = (await giftAs(id.TA, null)).rows[0].r;
-          const party = (
-            await db.query(
-              "select party_id from public.donors where id = (select donor_id from public.donations where id = $1)",
-              [guest.donation_id],
-            )
-          ).rows[0].party_id as string;
-          const person = await newPerson(`Claimer ${writer}`, null);
-          await db.query(
-            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
-            [id.TA, person, party],
-          );
-          const key = randomUUID();
-          const signedIn = (await giftAs(id.TA, person, key, writer)).rows[0].r;
-          expect([writer, await donorsOnParty(id.TA, party)]).toEqual([
-            writer,
-            [{ id: signedIn.donor_id, gifts: 2 }],
-          ]);
-          if (writer === "begin_donation_saga") {
-            const again = (await giftAs(id.TA, person, key, writer)).rows[0].r;
-            expect(again).toEqual({
-              replayed: true,
-              outbox_id: signedIn.outbox_id,
-              donation_id: signedIn.donation_id,
-            });
-          }
-        }
+        await droppedFor(id.TA, null);
+        const person = await newPerson("Claimer", null);
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+          [id.TA, person, id.pD2],
+        );
+        await droppedFor(id.TA, person);
       }));
 
-    it("F2: the seed's claimed donor (no profile_id, an account_claim link) gives and gets no twin (red: a second donor on the Party)", () =>
-      tx(db, async () => {
-        const claimed = (
-          await db.query(
-            `select al.tenant_id, al.party_id, p.id profile
-               from public.account_links al
-               join public.donors d on d.tenant_id = al.tenant_id and d.party_id = al.party_id
-               join public.profiles p on p.user_id = al.user_id
-              where al.linked_via = 'account_claim' and d.profile_id is null
-              limit 1`,
-          )
-        ).rows[0] as { tenant_id: string; party_id: string; profile: string };
-        expect(claimed).toBeDefined();
-        const before = await donorsOnParty(claimed.tenant_id, claimed.party_id);
-        expect(before).toHaveLength(1);
-        await giftAs(claimed.tenant_id, claimed.profile);
-        expect(
-          await donorsOnParty(claimed.tenant_id, claimed.party_id),
-        ).toEqual([{ id: before[0]!.id, gifts: before[0]!.gifts + 1 }]);
-      }));
-
-    it("F2: a signed-in person whose Party already has two donors in the organization is refused (21000) by either legacy writer, and nothing is written (red: a gift is written)", () =>
+    it("F2: a signed-in person whose Party already has two donors in the organization gets 42883 from either legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const party = randomUUID();
@@ -507,21 +426,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
           [id.TA, person, party],
         );
-        const before = await count("donations", id.TA);
-        for (const writer of [
-          "begin_donation_saga",
-          "atomic_create_donation_with_audit",
-        ]) {
-          await db.query("savepoint twin");
-          const code = await giftAs(id.TA, person, randomUUID(), writer).then(
-            () => null,
-            (e: { code?: string }) => e.code ?? "?",
-          );
-          await db.query("rollback to savepoint twin");
-          expect([writer, code]).toEqual([writer, "21000"]);
-        }
-        expect(await count("donations", id.TA)).toBe(before);
-        expect(await donorsOnParty(id.TA, party)).toHaveLength(2);
+        await droppedFor(id.TA, person);
       }));
 
     it("F5: the catch-up links no soft-deleted login; deleted_at is added inside this rolled-back case where the plain image's auth.users lacks it (red: it links one)", () =>
@@ -563,75 +468,12 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ party_id: id.pDC }]);
       }));
 
-    it("two first gifts of one signed-in person at once, without the dropped fill trigger (D-18, AL-2678 r5b), leave one donor and one Party: the second waits on the Party writer's lock", async () => {
-      const tenant = randomUUID();
-      const person = randomUUID();
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
-      await db.query(
-        "insert into public.tenants (id, name, slug) values ($1::uuid, 'wp5rest race', 'wp5rest-race-' || $1::text)",
-        [tenant],
-      );
-      await db.query(
-        "insert into auth.users (id, email) values ($1::uuid, 'wp5rest-race-' || $1::text || '@example.test')",
-        [person],
-      );
-      try {
-        await first.connect();
-        await second.connect();
-        const race = (c: pg.Client) =>
-          c.query(
-            "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 100, p_idempotency_key => $3)",
-            [tenant, person, randomUUID()],
-          );
-        const firstPid = await backendPid(first);
-        const secondPid = await backendPid(second);
-        await first.query("begin");
-        await second.query("begin");
-        await race(first);
-        const racing = race(second);
-        await waitsOn(db, secondPid, firstPid);
-        const waiting = await db.query(
-          "select locktype from pg_catalog.pg_locks where pid = $1 and not granted",
-          [secondPid],
-        );
-        expect(waiting.rows).toEqual([{ locktype: "advisory" }]);
-        await first.query("commit");
-        await racing;
-        await second.query("commit");
-        const donors = await db.query(
-          "select d.party_id, (select count(*) from public.parties p where p.tenant_id = $1) parties, (select id from public.parties p where p.tenant_id = $1 limit 1) party from public.donors d where d.tenant_id = $1",
-          [tenant],
-        );
-        expect(donors.rows).toHaveLength(1);
-        expect(donors.rows[0].parties).toBe("1");
-        expect(donors.rows[0].party_id).toBe(donors.rows[0].party);
-        expect(
-          (
-            await db.query(
-              "select count(*) n from public.donations where tenant_id = $1",
-              [tenant],
-            )
-          ).rows,
-        ).toEqual([{ n: "2" }]);
-      } finally {
-        await first.query("rollback").catch(() => undefined);
-        await second.query("rollback").catch(() => undefined);
-        await first.end().catch(() => undefined);
-        await second.end().catch(() => undefined);
-        for (const table of [
-          "audit_logs",
-          "donation_saga_outbox",
-          "donations",
-          "donors",
-          "parties",
-        ])
-          await db.query(`delete from public.${table} where tenant_id = $1`, [
-            tenant,
-          ]);
-        await db.query("delete from auth.users where id = $1", [person]);
-        await db.query("delete from public.tenants where id = $1", [tenant]);
-      }
-    });
+    it("two first gifts of one signed-in person at once through the dropped begin_donation_saga are each 42883 and write nothing (D-18, AL-2681 WP8b; at the base the second waited on the Party writer's lock and the person kept one donor and one Party)", () =>
+      tx(db, async () => {
+        await db.query(fixtureSql(id));
+        const person = await newPerson("Racing giver", null);
+        await droppedFor(id.TA, person);
+        await droppedFor(id.TA, person);
+      }));
   },
 );
