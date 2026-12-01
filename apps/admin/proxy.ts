@@ -24,6 +24,7 @@ import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import { refusesAddressOnName } from "@asym/auth/tenant-address";
 import {
   lookUpVerifiedName,
+  refuseInactiveCustomHost,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import {
@@ -75,6 +76,20 @@ export async function proxy(request: NextRequest) {
   const operatorArea = await admitOperatorArea(request, process.env);
   if (operatorArea) return operatorArea;
   if (!isServeUnderPathsEnabled()) {
+    if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+      return answerDomainProbe({
+        method: request.method,
+        host: request.headers.get("host"),
+        target: "admin",
+        header: request.headers.get(DOMAIN_PROBE_HEADER),
+        keys: {
+          key: process.env.FRONT_STAMP_KEY,
+          previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+        },
+      });
+    }
+    const inactive = await refuseInactiveCustomHost(request, process.env);
+    if (inactive) return inactive;
     return authProxy(withoutFrontHeaders(request));
   }
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
