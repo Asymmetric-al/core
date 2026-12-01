@@ -13,15 +13,16 @@
 -- Locks. Rule: this file never waits for a lock while it holds one, so no live
 -- transaction is ever the victim of a deadlock with it. It acquires every lock
 -- it needs in one step, each NOWAIT:
---   EXCLUSIVE on public.tenants, public.legal_entities;
---   ACCESS EXCLUSIVE on public.funds;
---   SHARE ROW EXCLUSIVE on public.field_policies.
+--   EXCLUSIVE on public.tenants, public.legal_entities, public.field_policies;
+--   ACCESS EXCLUSIVE on public.funds.
 -- When any lock is held elsewhere, the inner block releases all acquired locks,
 -- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
 -- After 40 tries it stops with 55P03 wp8d_1_schema_busy, holding no lock and
 -- having changed nothing; the release job shows that error under its Supabase
 -- migrations step, deploys nothing, and a fresh run can apply the file again.
--- While it runs, donors and staff meet only a short wait until COMMIT.
+-- While it runs, donors and staff meet only a short wait until COMMIT (plain
+-- SELECT reads on tenants, legal_entities, and field_policies stay unblocked
+-- by EXCLUSIVE).
 -- lock_timeout = '5s' bounds any remaining catalog lock.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
@@ -71,7 +72,7 @@ BEGIN
       LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.legal_entities IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
-      LOCK TABLE public.field_policies IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.field_policies IN EXCLUSIVE MODE NOWAIT;
       EXIT;
     EXCEPTION WHEN lock_not_available THEN
       v_try := v_try + 1;
@@ -81,6 +82,7 @@ BEGIN
                 DETAIL = 'A live transaction held a table 20261203010000 needs on each of 40 tries; it holds no lock and changed nothing.',
                 HINT = 'Run the migration again.';
       END IF;
+      RAISE NOTICE 'wp8d_1_lock_retry try=%', v_try;
       PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
     END;
   END LOOP;

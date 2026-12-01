@@ -18,16 +18,24 @@
 -- UPDATE) is ever the victim of a deadlock with it. It acquires every lock it
 -- needs in one step, each NOWAIT, using EXCLUSIVE on every table whose rows
 -- the starter backfill's foreign keys or writes lock (EXCLUSIVE excludes ROW
--- SHARE as well as writers, leaving no row lock to wait on):
+-- SHARE as well as writers, leaving no row lock to wait on), ROW SHARE on
+-- public.missionaries (SQL body validation + nullable FK check), and ACCESS
+-- SHARE on the four remaining tables validated by SQL function bodies:
 --   EXCLUSIVE on public.tenants, public.legal_entities, public.funds,
---   private.wp8d_1_org_funds_down.
+--   public.currency_metadata, private.wp8d_1_org_funds_down;
+--   ROW SHARE on public.missionaries;
+--   ACCESS SHARE on public.site_domains, public.sites,
+--   public.donor_portal_hosts, public.payment_account_bindings.
 -- When any lock is held elsewhere, the inner block releases all acquired locks,
 -- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
 -- After 40 tries it stops with 55P03 wp8d_1_commands_busy, holding no lock and
 -- having changed nothing; the release job shows that error under its Supabase
 -- migrations step, deploys nothing, and a fresh run can apply the file again.
--- While it runs, donors and staff meet only a short wait until COMMIT (plain
--- reads of public.funds stay unblocked by EXCLUSIVE).
+-- While it runs, plain SELECT reads of all tables and all live reads/writes of
+-- missionaries, sites, site_domains, donor_portal_hosts, and
+-- payment_account_bindings proceed unblocked; locking/write requests on
+-- tenants, legal_entities, funds, and currency_metadata meet only a short wait
+-- until COMMIT.
 -- lock_timeout = '5s' bounds any remaining catalog lock.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
@@ -61,7 +69,13 @@ BEGIN
       LOCK TABLE public.tenants IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.legal_entities IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.funds IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.currency_metadata IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE private.wp8d_1_org_funds_down IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.missionaries IN ROW SHARE MODE NOWAIT;
+      LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.donor_portal_hosts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.payment_account_bindings IN ACCESS SHARE MODE NOWAIT;
       EXIT;
     EXCEPTION WHEN lock_not_available THEN
       v_try := v_try + 1;
@@ -71,6 +85,7 @@ BEGIN
                 DETAIL = 'A live transaction held a table 20261203010100 needs on each of 40 tries; it holds no lock and changed nothing.',
                 HINT = 'Run the migration again.';
       END IF;
+      RAISE NOTICE 'wp8d_1_lock_retry try=%', v_try;
       PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
     END;
   END LOOP;

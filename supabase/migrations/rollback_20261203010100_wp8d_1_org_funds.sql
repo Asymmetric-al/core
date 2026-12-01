@@ -58,7 +58,11 @@
 --   public.donor_pledges, public.giving_target_entity_locks,
 --   public.external_identifiers, public.audit_logs, public.field_policies,
 --   and supabase_migrations.schema_migrations (when present);
---   ACCESS EXCLUSIVE on public.funds, and private.wp8d_1_org_funds_down (when present).
+--   ACCESS EXCLUSIVE on public.funds, and private.wp8d_1_org_funds_down (when present);
+--   ACCESS SHARE on public.site_domains, public.sites,
+--   public.donor_portal_hosts, public.missionaries,
+--   public.payment_account_bindings (validated when restoring SQL function
+--   public.checkout_giving_config; blocks no live read or write).
 -- When any lock is held elsewhere, the inner block releases all acquired locks,
 -- sleeps 0.10 to 0.25 seconds, and retries up to 40 times (~4 to 10 seconds).
 -- After 40 tries it stops with 55P03 wp8d_1_down_busy, holding no lock and
@@ -91,6 +95,11 @@ BEGIN
       LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.audit_logs IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.field_policies IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.donor_portal_hosts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.missionaries IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.payment_account_bindings IN ACCESS SHARE MODE NOWAIT;
       IF pg_catalog.to_regclass('private.wp8d_1_org_funds_down') IS NOT NULL THEN
         EXECUTE 'LOCK TABLE private.wp8d_1_org_funds_down IN ACCESS EXCLUSIVE MODE NOWAIT';
       END IF;
@@ -106,6 +115,7 @@ BEGIN
                 DETAIL = 'A live transaction held a table this Down needs on each of 40 tries; it holds no lock and changed nothing.',
                 HINT = 'Run the file again.';
       END IF;
+      RAISE NOTICE 'wp8d_1_lock_retry try=%', v_try;
       PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
     END;
   END LOOP;
