@@ -110,4 +110,54 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
       );
     });
   });
+
+  it("A5: shows only the plain closed notice with zero onboarding action controls when onboarding_enabled is false", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          onboarding_enabled: false,
+          tenant_status: "active",
+          home_primary_domain: null,
+          sites: [
+            {
+              id: SITE_A,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
+          attempts: [],
+          domains: [],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    expect(
+      await view.findByText(
+        "Domain onboarding is not enabled for this organization yet.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /start first challenge/i }),
+    ).toBeNull();
+    expect(view.queryByRole("button", { name: /check txt/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /record manual attachment/i }),
+    ).toBeNull();
+    expect(view.queryByRole("button", { name: /check proofs/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /designate first home/i }),
+    ).toBeNull();
+  });
 });

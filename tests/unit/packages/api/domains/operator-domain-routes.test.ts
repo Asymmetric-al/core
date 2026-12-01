@@ -533,4 +533,89 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(body.message).not.toMatch(/no longer pending/i);
     expect(dnsResolveTxt).not.toHaveBeenCalled();
   });
+
+  it("A5: operator checkPOST refuses 403 ONBOARDING_CLOSED pre-probe and operator writes map closed gate to 403 ONBOARDING_CLOSED", async () => {
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: false,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [],
+            domains: [],
+            attempts: [
+              {
+                id: ATTEMPT_A,
+                environment: "production",
+                host: "closed.hope-missions.org",
+                site_id: SITE_A,
+                surfaces: ["website", "donor_account", "staff", "missionary"],
+                expected_project: "donor",
+                challenge_record_name: "_asym-verify.closed.hope-missions.org",
+                challenge_token: `asym-verify=${"a".repeat(64)}`,
+                attempt_status: "pending",
+                last_checked_at: null,
+                expires_at: "2026-12-08T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      return {
+        data: null,
+        error: {
+          code: "42501",
+          message:
+            "platform: domain onboarding is not enabled for this organization",
+        },
+      };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+      },
+      rpc,
+    });
+
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+
+    const readRes = await handlers.readGET(
+      opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
+    );
+    expect(readRes.status).toBe(200);
+    expect((await readRes.json()).onboarding_enabled).toBe(false);
+
+    const checkRes = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
+      }),
+    );
+    expect(checkRes.status).toBe(403);
+    expect(checkRes.headers.get("cache-control")).toContain("no-store");
+    expect((await checkRes.json()).code).toBe("ONBOARDING_CLOSED");
+    expect(dnsResolveTxt).not.toHaveBeenCalled();
+    expect(fetchSignedProbe).not.toHaveBeenCalled();
+
+    const startRes = await handlers.startFirstPOST(
+      opRequest("/api/operator/domains", {
+        method: "POST",
+        body: {
+          tenantId: TENANT_A,
+          host: "closed.hope-missions.org",
+          siteId: SITE_A,
+          surfaces: ["website", "donor_account", "staff", "missionary"],
+          reason: "Closed org attempt",
+        },
+      }),
+    );
+    expect(startRes.status).toBe(403);
+    expect((await startRes.json()).code).toBe("ONBOARDING_CLOSED");
+  });
 });

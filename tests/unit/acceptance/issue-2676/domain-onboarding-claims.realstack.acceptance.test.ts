@@ -1871,5 +1871,129 @@ describe.skipIf(!ADMIN_URL)(
             .challenge_token,
         ).toBeNull();
       }));
+
+    it("A5: onboarding gate covers every actor including platform operators and operator-lane worker writes", () =>
+      fixture(async () => {
+        const opHost = `a5-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+
+        const opReadClosed = await runAs(
+          "authenticated",
+          OP2,
+          `select public.read_operator_domain_onboarding('${id.TB}') as result`,
+        );
+        expect(opReadClosed.code, opReadClosed.message).toBeNull();
+        expect(
+          (opReadClosed.rows[0]!.result as { onboarding_enabled?: boolean })
+            .onboarding_enabled,
+        ).toBe(false);
+
+        const opStartClosed = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','A5 closed start')`,
+        );
+        expect(opStartClosed.code).toBe("42501");
+
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A5 open B temporarily')",
+          [id.TB],
+        );
+
+        const opStartOpen = await runAs(
+          "authenticated",
+          OP2,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','A5 open start') as result`,
+          true,
+        );
+        expect(opStartOpen.code, opStartOpen.message).toBeNull();
+        const opAttemptId = (
+          opStartOpen.rows[0]!.result as { attempt: { id: string } }
+        ).attempt.id;
+
+        await db.query(
+          "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
+          [id.TB],
+        );
+
+        const opTouchClosed = await runAs(
+          "authenticated",
+          OP2,
+          `select public.touch_operator_domain_verification_check('${id.TB}','${opAttemptId}')`,
+        );
+        expect(opTouchClosed.code).toBe("42501");
+
+        const opClaimClosed = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${opAttemptId}', null, '{}'::jsonb)`,
+        );
+        expect(opClaimClosed.code).toBe("42501");
+
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A5 reopen B to claim')",
+          [id.TB],
+        );
+        const opClaimOpen = await runAs(
+          "service_role",
+          {},
+          `select public.claim_verified_domain('${opAttemptId}', null, '{}'::jsonb) as result`,
+          true,
+        );
+        expect(opClaimOpen.code, opClaimOpen.message).toBeNull();
+        const opGen = (
+          opClaimOpen.rows[0]!.result as { domain: { generation: number } }
+        ).domain.generation;
+
+        await db.query(
+          "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
+          [id.TB],
+        );
+
+        const opAttachClosed = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TB}','${opHost}','A5 attach while closed')`,
+        );
+        expect(opAttachClosed.code).toBe("42501");
+
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A5 reopen B to attach')",
+          [id.TB],
+        );
+        const opAttachOpen = await runAs(
+          "authenticated",
+          OP2,
+          `select public.record_domain_attachment('${id.TB}','${opHost}','A5 attach open') as result`,
+          true,
+        );
+        expect(opAttachOpen.code, opAttachOpen.message).toBeNull();
+
+        await db.query(
+          "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
+          [id.TB],
+        );
+
+        const opProofClosed = await runAs(
+          "service_role",
+          {},
+          `select public.record_domain_check(${opGen}, null, 'operator', '${id.UOP}', null,
+             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}}]'::jsonb)`,
+        );
+        expect(opProofClosed.code).toBe("42501");
+
+        await db.query(
+          `update public.site_domains
+              set routing_proved_at = now(), https_proved_at = now(), sign_in_ready_at = now()
+            where tenant_id = $1 and host = $2`,
+          [id.TB, opHost],
+        );
+
+        const opFirstHomeClosed = await runAs(
+          "authenticated",
+          OP2,
+          `select public.designate_first_home('${id.TB}','${opHost}','A5 first home closed')`,
+        );
+        expect(opFirstHomeClosed.code).toBe("42501");
+      }));
   },
 );
