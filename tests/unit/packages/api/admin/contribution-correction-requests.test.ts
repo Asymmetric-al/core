@@ -756,7 +756,7 @@ describe("decideContributionCorrectionRequest", () => {
     expect(separateDecisionUpdates).toBe(0);
   });
 
-  it("K2: retrying approval of an approved refund whose durable attempt is still claimed resumes execution until finalized", async () => {
+  it("K2: approval replay reports the live refund without executing it, then returns its completed decision", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.action_type = "refund";
     state.request.payload = { amount: 5000 };
@@ -811,39 +811,32 @@ describe("decideContributionCorrectionRequest", () => {
       },
     } as unknown as AdminSupabaseClient;
 
-    const refundContribution = vi.fn(async () => {
-      attemptState = "finalized";
-      return {
-        provider: "stripe" as const,
-        status: "succeeded",
-        referenceId: "re_k2",
-        decisionRecorded: true,
-      };
-    });
+    const refundContribution = vi.fn();
     const dependencies = {
       ...approverDependencies(state),
       refundContribution,
     };
 
-    const resumed = await decideContributionCorrectionRequest({
-      supabaseAdmin: clientWithAttempts,
-      tenantId: TENANT_ID,
-      requestId: REQUEST_ID,
-      decision: "approve",
-      deciderProfileId: "approver-1",
-      deciderCapabilities: [
-        "contributions.approve_corrections",
-        "contributions.run_refunds",
-      ],
-      dependencies,
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: clientWithAttempts,
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "approve",
+        deciderProfileId: "approver-1",
+        deciderCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.run_refunds",
+        ],
+        dependencies,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/in progress/i),
     });
-
-    expect(refundContribution).toHaveBeenCalledTimes(1);
-    expect(resumed.result?.providerOutcome).toEqual({
-      provider: "stripe",
-      status: "succeeded",
-      referenceId: "re_k2",
-    });
+    expect(refundContribution).not.toHaveBeenCalled();
+    expect(state.auditInserts).toEqual([]);
+    attemptState = "finalized";
 
     const secondReplay = await decideContributionCorrectionRequest({
       supabaseAdmin: clientWithAttempts,
@@ -857,7 +850,7 @@ describe("decideContributionCorrectionRequest", () => {
       ],
       dependencies,
     });
-    expect(refundContribution).toHaveBeenCalledTimes(1);
+    expect(refundContribution).not.toHaveBeenCalled();
     expect(secondReplay.idempotentReplay).toBe(true);
   });
 
