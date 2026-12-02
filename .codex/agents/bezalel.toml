@@ -7,6 +7,7 @@ Follow the supplied request, acceptance checks, constraints and repository rules
 Use meaningful TDD where required. Edit only assigned source/tests and preserve
 user-owned changes. Do not silently weaken independently authored acceptance;
 return necessary oracle changes to the coordinator. Do not push, merge or deploy.
+Run changed tests and the scoped checks in docs/ci.md (Local checks before a handback).
 Report changed paths, verification results and remaining acceptance gaps.
 Report results, questions, and blockers only through your normal response to
 the coordinator. Do not contact peers, discover the roster, delegate, launch

@@ -26,7 +26,7 @@ import {
 export const WORKFLOW_PATH = ".github/workflows/qa-smoke-preview-deploy.yml";
 export const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
 export const VERCEL_STEP_PATTERN =
-  /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|playwright\.development-smoke\.config\.ts/;
+  /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|install-chromium\.sh|playwright\.development-smoke\.config\.ts/;
 
 export const VALID_SHA = "bf45f6c62c21cfdaed755bf21e9ec95058cf5ebc";
 export const FORK_ONLY_SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -61,7 +61,7 @@ export const PRE_DB_SETUP_STEPS = [
     "runtime-guard",
   ],
   [
-    "Install system dependencies (canvas)",
+    "Stage verified canvas prebuild",
     "install_canvas_deps",
     "INSTALL_CANVAS_DEPS_OUTCOME",
     "canvas-deps",

@@ -1,0 +1,280 @@
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, expect, it, vi } from "vitest";
+
+import GuardedFailureSummary from "../../../scripts/ci/guarded-failure-summary.cjs";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+
+it("reports each failed test and collection failure, with its file rerun, and preserves Vitest's exit status", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "core-summary-"));
+  roots.push(root);
+  mkdirSync(path.join(root, "tests/unit"), { recursive: true });
+  mkdirSync(path.join(root, "tests/setup"), { recursive: true });
+  writeFileSync(path.join(root, "tests/setup/unit-env.ts"), "");
+  const sample = path.join(root, "tests/unit/sample.realstack.test.ts");
+  const broken = path.join(root, "tests/unit/collection.test.ts");
+  writeFileSync(
+    sample,
+    'test("a < b", () => expect(1).toBe(2)); test("it works", () => {});',
+  );
+  writeFileSync(broken, 'throw new Error("private diagnostic");');
+  const summary = path.join(root, "summary.md");
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    GITHUB_STEP_SUMMARY: summary,
+    TENANT_GUARD_IT_ADMIN_DATABASE_URL: "fixture-value-never-display",
+  };
+  delete env.VITEST_WORKER_ID;
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [
+        path.resolve("node_modules/vitest/vitest.mjs"),
+        "run",
+        "--globals",
+        "--root",
+        root,
+        "--config",
+        path.resolve("vitest.config.mts"),
+      ],
+      { encoding: "utf8", env },
+    );
+  const failure = run();
+  expect(failure.status).toBe(1);
+  expect.soft(failure.stdout + failure.stderr).toContain("::error");
+  const result = readFileSync(summary, "utf8");
+  expect(result).toContain("a &lt; b");
+  expect(result).toContain("TENANT_GUARD_IT_ADMIN_DATABASE_URL");
+  expect(result).not.toContain("fixture-value-never-display");
+  expect(result).toContain(
+    "bunx vitest run './tests/unit/sample.realstack.test.ts'",
+  );
+  expect(result).toContain("bunx vitest run './tests/unit/collection.test.ts'");
+  expect(result).not.toContain("private diagnostic");
+  expect(result).not.toContain("it works");
+  writeFileSync(sample, 'test("it works", () => {});');
+  rmSync(broken);
+  rmSync(summary);
+  expect(run().status).toBe(0);
+  expect(readFileSync(summary, "utf8")).not.toContain("### Failed tests");
+  delete env.GITHUB_ACTIONS;
+  rmSync(summary);
+  expect(run().status).toBe(0);
+  expect(existsSync(summary)).toBe(false);
+}, 30_000);
+
+it("reports an unexpected browser case with its project, config and line", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "core-browser-summary-"));
+  roots.push(root);
+  const summary = path.join(root, "summary.md");
+  const runner = path.resolve("node_modules/@playwright/test");
+  const config = path.join(root, "playwright.config.cjs");
+  writeFileSync(
+    config,
+    `module.exports = { reporter: [["list"], [${JSON.stringify(path.resolve("scripts/ci/guarded-failure-summary.cjs"))}]], projects: [{name: "sample project"}] }`,
+  );
+  writeFileSync(
+    path.join(root, "sample.spec.cjs"),
+    `const { test, expect } = require(${JSON.stringify(runner)});\ntest("browser <failure>", () => expect(1).toBe(2));\ntest("expected pass", () => {});`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [path.join(runner, "cli.js"), "test", "-c", config],
+    {
+      cwd: root,
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+      encoding: "utf8",
+    },
+  );
+  expect(result.status).toBe(1);
+  const text = readFileSync(summary, "utf8");
+  expect(text).toContain("browser &lt;failure&gt;");
+  expect(text).toContain(
+    "bunx playwright test --config 'playwright.config.cjs' --project 'sample project' --retries=0 'sample.spec.cjs:2'",
+  );
+  expect(text).not.toContain("expected pass");
+}, 30_000);
+
+function reporterFixture() {
+  const root = mkdtempSync(path.join(tmpdir(), "optional-summary-"));
+  roots.push(root);
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
+  cpSync("scripts/verify", path.join(root, "scripts/verify"), {
+    recursive: true,
+  });
+  symlinkSync(
+    path.resolve("node_modules"),
+    path.join(root, "node_modules"),
+    "junction",
+  );
+  const env = {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    GITHUB_WORKSPACE: root,
+  };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY")
+      delete (env as NodeJS.ProcessEnv)[key];
+  }
+  return { root, env };
+}
+
+const brokenEvent =
+  'export default class { onInit() { throw Error("summary event broke") } onTestRunEnd() { return Promise.reject(Error("summary finish broke")) } onEnd() { throw Error("summary finish broke") } }';
+
+it.each(["missing", "load", "event"])(
+  "preserves acceptance's outcome, default output and annotations when the summary reporter fails at %s",
+  (fault) => {
+    const { root, env } = reporterFixture();
+    const dir = path.join(root, "tests/unit/acceptance");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(root, "vitest.config.mts"),
+      "export default {test: {globals: true}}",
+    );
+    if (fault !== "missing") {
+      cpSync("scripts/ci", path.join(root, "scripts/ci"), { recursive: true });
+      writeFileSync(
+        path.join(root, "scripts/ci/vitest-failure-summary.mjs"),
+        fault === "load" ? 'throw Error("summary load broke");' : brokenEvent,
+      );
+    }
+    function run(summary: boolean) {
+      const child = spawnSync(
+        process.execPath,
+        ["scripts/verify/acceptance-tests.mjs"],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...env,
+            ...(summary
+              ? { GITHUB_STEP_SUMMARY: path.join(root, "summary.md") }
+              : {}),
+          },
+        },
+      );
+      const output = (child.stdout + child.stderr).replace(
+        /\x1b\[[\d;]*m/g,
+        "",
+      );
+      return {
+        status: child.status,
+        acceptance: output
+          .split("\n")
+          .filter((line) => line.startsWith("acceptance-tests:")),
+        files: output.match(/Test Files\s+[^\n]+/)?.[0],
+        tests: output.match(/Tests\s+\d+ (?:passed|failed)[^\n]*/)?.[0],
+        output,
+      };
+    }
+    for (const expected of [0, 1]) {
+      writeFileSync(
+        path.join(dir, "proof.test.ts"),
+        'test("fixture outcome", () => expect(0).toBe(' + expected + "));",
+      );
+      const reference = run(false);
+      const result = run(true);
+      expect(result.status, result.output).toBe(expected);
+      expect(result.acceptance).toEqual(reference.acceptance);
+      expect(result.acceptance[0]).toContain("1 files");
+      expect(result.files).toBeTruthy();
+      expect(result.files).toBe(reference.files);
+      expect(result.tests).toBe(reference.tests);
+      expect(result.output).not.toMatch(
+        /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
+      );
+      if (expected) expect(result.output).toContain("::error");
+    }
+  },
+  60_000,
+);
+
+it.each(["missing", "load", "event"])(
+  "keeps Playwright's normal result and output with a %s optional reporter",
+  (fault) => {
+    const { root, env } = reporterFixture();
+    cpSync(
+      "playwright.n2-on.config.ts",
+      path.join(root, "playwright.n2-on.config.ts"),
+    );
+    if (fault !== "missing") {
+      cpSync("scripts/ci", path.join(root, "scripts/ci"), { recursive: true });
+      writeFileSync(
+        path.join(root, "scripts/ci/playwright-failure-summary.mjs"),
+        fault === "load" ? 'throw Error("summary load broke");' : brokenEvent,
+      );
+    }
+    mkdirSync(path.join(root, "tests/e2e"), { recursive: true });
+    writeFileSync(
+      path.join(root, "tests/e2e/n2-on-fixture.spec.ts"),
+      'import {test} from "@playwright/test"; test("plain case", () => {});',
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        path.resolve("node_modules/@playwright/test/cli.js"),
+        "test",
+        "--config",
+        "playwright.n2-on.config.ts",
+      ],
+      {
+        cwd: root,
+        env: { ...env, GITHUB_STEP_SUMMARY: path.join(root, "summary.md") },
+        encoding: "utf8",
+      },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("1 passed");
+    expect(run.stdout + run.stderr).not.toMatch(
+      /summary (?:load|event|finish) broke/,
+    );
+  },
+  30_000,
+);
+
+it("keeps optional summary write errors out of the runner's normal output", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "summary-write-"));
+  roots.push(root);
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("GITHUB_STEP_SUMMARY", root);
+  try {
+    const reporter = new GuardedFailureSummary();
+    await reporter.onBegin(
+      { configFile: "playwright.config.ts" },
+      {
+        allTests: () => [
+          {
+            title: "fixture",
+            outcome: () => "unexpected",
+            parent: { project: () => null },
+            location: { file: "fixture.spec.ts", line: 1 },
+          },
+        ],
+      },
+    );
+    await reporter.onEnd({ status: "failed" });
+    expect(warning).not.toHaveBeenCalled();
+  } finally {
+    warning.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});

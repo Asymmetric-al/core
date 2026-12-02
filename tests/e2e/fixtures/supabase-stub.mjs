@@ -291,6 +291,9 @@ const server = http.createServer((req, res) => {
           })),
       );
     }
+    if (url.pathname === "/rest/v1/rpc/web_studio_publish_hold" && person) {
+      return send(res, 200, "clear");
+    }
     if (wantsObject) {
       return send(res, 406, { code: "PGRST116", message: "no rows (stub)" });
     }

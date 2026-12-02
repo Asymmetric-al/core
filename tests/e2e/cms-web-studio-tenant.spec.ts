@@ -175,11 +175,44 @@ function recordBrowserDialogs(page: Page) {
  * Deletes test documents from a fresh tab in the demo organization. A
  * failure here is reported, never thrown over the case's own error.
  */
+async function deleteDocumentsInDb(
+  collection: "pages" | "navigation",
+  ids: string[],
+) {
+  if (ids.length === 0) return;
+  const table = collection === "pages" ? "cms.pages" : "cms.navigation";
+  const client = new pg.Client({
+    connectionString: process.env.DATABASE_URL,
+  });
+  await client.connect();
+  try {
+    if (collection === "pages") {
+      await client.query(
+        "delete from cms._pages_v where parent_id = any($1::uuid[])",
+        [ids],
+      );
+    }
+    await client.query(`delete from ${table} where id = any($1::uuid[])`, [
+      ids,
+    ]);
+  } finally {
+    await client.end();
+  }
+}
+
 async function cleanUp(
   page: Page,
   collection: "pages" | "navigation",
   ...ids: string[]
 ) {
+  if (!signsInThroughStub) {
+    try {
+      await deleteDocumentsInDb(collection, ids);
+    } catch (error) {
+      console.warn(`cleanup of ${collection} ${ids.join(", ")} failed:`, error);
+    }
+    return;
+  }
   const tab = await page.context().newPage();
   try {
     await switchOrganization(tab, base, DEMO);
@@ -792,6 +825,17 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     }
   }
 
+  if (!signsInThroughStub) {
+    try {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, , id]) => id),
+      );
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
   for (const tenant of [DEMO, SECOND]) {
     try {
       await switchOrganization(page, base, tenant);
@@ -799,11 +843,13 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       failures.push(error);
       continue;
     }
-    for (const [owner, collection, id] of created) {
-      if (owner === tenant) {
-        await finishCleanup(
-          deleteDocument(page, base, collection, id, { maxRetries: 1 }),
-        );
+    if (signsInThroughStub) {
+      for (const [owner, collection, id] of created) {
+        if (owner === tenant) {
+          await finishCleanup(
+            deleteDocument(page, base, collection, id, { maxRetries: 1 }),
+          );
+        }
       }
     }
     for (const [owner, id, alt] of relabelled) {
@@ -1570,17 +1616,23 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       await expect(card.getByRole("alert")).toHaveCount(0);
     }
   } finally {
-    const tab = await page.context().newPage();
-    // Each page is deleted in its own organization.
-    for (const [tenant, id] of created) {
-      try {
-        await switchOrganization(tab, base, tenant);
-        await deleteDocument(tab, base, "pages", id);
-      } catch (error) {
-        console.warn(`cleanup of pages ${id} failed:`, error);
+    if (!signsInThroughStub) {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
+    } else {
+      const tab = await page.context().newPage();
+      for (const [tenant, id] of created) {
+        try {
+          await switchOrganization(tab, base, tenant);
+          await deleteDocument(tab, base, "pages", id);
+        } catch (error) {
+          console.warn(`cleanup of pages ${id} failed:`, error);
+        }
       }
+      await tab.close();
     }
-    await tab.close();
   }
 });
 
@@ -1789,16 +1841,23 @@ test("@cms a server function from a page opened for one organization, after anot
     ).toHaveCount(0);
     await other.close();
   } finally {
-    const tab = await page.context().newPage();
-    for (const [tenant, id] of created) {
-      try {
-        await switchOrganization(tab, base, tenant);
-        await deleteDocument(tab, base, "pages", id);
-      } catch (error) {
-        console.warn(`cleanup of pages ${id} failed:`, error);
+    if (!signsInThroughStub) {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
+    } else {
+      const tab = await page.context().newPage();
+      for (const [tenant, id] of created) {
+        try {
+          await switchOrganization(tab, base, tenant);
+          await deleteDocument(tab, base, "pages", id);
+        } catch (error) {
+          console.warn(`cleanup of pages ${id} failed:`, error);
+        }
       }
+      await tab.close();
     }
-    await tab.close();
   }
 });
 
@@ -1974,11 +2033,18 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       ).toBe(true);
     }
   } finally {
-    for (const [tenant, id] of planted) {
-      await switchOrganization(page, base, tenant);
-      await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
-        headers: await writeHeaders(page, base),
-      });
+    if (!signsInThroughStub) {
+      await deleteDocumentsInDb(
+        "pages",
+        planted.map(([, id]) => id),
+      );
+    } else {
+      for (const [tenant, id] of planted) {
+        await switchOrganization(page, base, tenant);
+        await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
+          headers: await writeHeaders(page, base),
+        });
+      }
     }
   }
 });
@@ -2116,21 +2182,66 @@ async function restoreFrom(page: Page, version: string) {
   }, version);
 }
 
-test("@cms no control offers publishing until WP7: the edit view and the bulk bar show no Publish, Unpublish or Schedule, a draft still saves, and a REST publish is refused (WP6 rest, pull request 2)", async ({
+test("@cms publishing capability and Core session gate who is offered publishing: Payload draft save works, Payload _status publish and bulk publish stay refused, and non-publishers are refused while publishers need a Core session (WP7 pull request 3)", async ({
   page,
+  browser,
 }) => {
   await signIn(page);
   await enter(page, DEMO);
-  const stamp = `nopublish-${Date.now()}`;
-  const id = await createDraftPage(page, base, `No publish ${stamp}`);
+  const stamp = `publishgate-${Date.now()}`;
+  const id = await createDraftPage(page, base, `Publish gate ${stamp}`);
+  const siteId = await siteOf(page, base);
+  const nonPublisherContext = await browser.newContext();
   try {
     await page.goto(`${base}/web-studio/collections/pages/${id}`);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
-    await expect(title).toHaveValue(`No publish ${stamp}`);
-    await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(0);
+    await expect(title).toHaveValue(`Publish gate ${stamp}`);
     await expect(page.getByRole("button", { name: /schedule/i })).toHaveCount(
       0,
     );
+
+    const publisherMe = await page.request.get(
+      `${base}/web-studio/api/principal-links/me`,
+    );
+    expect(publisherMe.status()).toBe(200);
+    expect((await publisherMe.json()).user?.canPublish).toBe(true);
+
+    if (signsInThroughStub) {
+      await expect(
+        page.getByRole("button", { name: /^Publish$/ }),
+      ).toBeVisible();
+    } else {
+      const documentState = page.getByRole("region", {
+        name: "Document state",
+      });
+      await expect(
+        documentState.getByText("Publication state unavailable", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        documentState.getByRole("button", { name: "Retry" }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(
+        0,
+      );
+      const bypassPublish = await page.request.post(
+        `${base}/web-studio/api/web-studio/publish`,
+        {
+          headers: await writeHeaders(page, base),
+          data: {
+            siteId,
+            page: { docId: id, versionId: id },
+            reach: "listed",
+          },
+        },
+      );
+      expect(bypassPublish.status()).toBe(401);
+      expect(bypassPublish.headers()["x-asym-web-studio-refusal"]).toBe(
+        "no_session",
+      );
+    }
+
     await title.fill(`Saved draft ${stamp}`);
     const saved = page.waitForResponse(
       (response) =>
@@ -2174,7 +2285,36 @@ test("@cms no control offers publishing until WP7: the edit view and the bulk ba
     await expect(bar.getByRole("button", { name: /^Delete/ })).toBeVisible();
     await expect(bar.getByRole("button", { name: /^Edit/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(0);
+
+    const nonPublisher = await nonPublisherContext.newPage();
+    await signInAs(nonPublisher, "admin", "twoTenantsCare", base);
+    await enter(nonPublisher, DEMO);
+    await nonPublisher.goto(`${base}/web-studio/collections/pages/${id}`);
+    await expect(
+      nonPublisher.getByRole("textbox", { name: /^Title/ }).first(),
+    ).toHaveValue(`Saved draft ${stamp}`);
+    const nonPublisherMe = await nonPublisher.request.get(
+      `${base}/web-studio/api/principal-links/me`,
+    );
+    expect(nonPublisherMe.status()).toBe(200);
+    expect((await nonPublisherMe.json()).user?.canPublish).toBe(false);
+    await expect(
+      nonPublisher.getByRole("button", { name: /publish/i }),
+    ).toHaveCount(0);
+    const nonPublisherAttempt = await nonPublisher.request.post(
+      `${base}/web-studio/api/web-studio/publish`,
+      {
+        headers: await writeHeaders(nonPublisher, base),
+        data: {
+          siteId,
+          page: { docId: id, versionId: id },
+          reach: "listed",
+        },
+      },
+    );
+    expect(nonPublisherAttempt.status()).toBe(403);
   } finally {
+    await nonPublisherContext.close();
     await cleanUp(page, "pages", id);
   }
 });
@@ -2300,9 +2440,13 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
   } finally {
     await signIn(page);
     await switchOrganization(page, base, SECOND);
-    expect(
-      (await deleteDocument(page, base, "pages", pasteTarget)).status(),
-    ).toBe(200);
+    const deleted = await deleteDocument(page, base, "pages", pasteTarget);
+    if (signsInThroughStub) {
+      expect(deleted.status()).toBe(200);
+    } else {
+      expect(deleted.status()).toBe(403);
+      await deleteDocumentsInDb("pages", [pasteTarget]);
+    }
   }
   expect(
     (

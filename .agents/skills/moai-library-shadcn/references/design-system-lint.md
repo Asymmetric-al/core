@@ -246,9 +246,7 @@ fixtures, not broad wildcard widening.
    change, expand checking to affected consumers and verify analysis health.
 6. Review policy, token, contract, exception, and debt changes separately from
    ordinary usage fixes. Never relax the policy merely to obtain a green check.
-7. Run required broader gates, including `bun run ci:preflight` for PR-ready
-   work, and proportionate browser/a11y checks for rendered changes. Check
-   keyboard/focus, responsive overflow, light/dark states, touch targets, and
+7. Run scoped local checks from `docs/ci.md` and proportionate browser and accessibility checks. Check keyboard/focus, responsive overflow, light/dark states, touch targets, and
    reduced motion when relevant.
 
 Use scoped checks during iteration. Do not run a full UI suite after every
@@ -281,9 +279,8 @@ bun run lint:ui apps/donor/app/layout.tsx --prune-suppressions
 # Discovery/configuration check and required broader entry points.
 bun run verify:eslint
 bunx --no-install vitest run tests/unit/scripts/design-system --maxWorkers=2
-bun run lint
-bun run check
-bun run ci:preflight
+node scripts/verify/tests-naming-changes.mjs --run
+bun run ci:preflight -- --fast
 ```
 
 Workspace `lint` without paths checks its full workspace. Root `lint:ui`
@@ -467,7 +464,7 @@ Pin the vetted release and review minimal lockfile changes. Reassess the Bun
 compatibility patch: remove its `patchedDependencies` entry and patch file
 only when the upstream release passes the same relative/mixed-barrel and
 unrelated-component regressions unpatched. Otherwise rebase the narrow fix,
-review its source diff, and repeat a frozen install plus the full suite.
+review its source diff, repeat a frozen install, and run the affected regressions.
 
 Rollback removes the integration's dependency, its `patchedDependencies`
 entry/patch, exported policy, lint/task wiring, debt acceptance, and matching

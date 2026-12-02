@@ -339,7 +339,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
       jobIf: "always()",
     });
     expect(W.MODELLED_KEYS_BY_JOB["ci-gate"]).toStrictEqual({
-      job: ["if", "needs", "runs-on", "steps"],
+      job: ["if", "needs", "runs-on", "steps", "timeout-minutes"],
       steps: {
         "uses:actions/checkout": ["uses", "with"],
         "uses:actions/setup-node": ["uses", "with"],

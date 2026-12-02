@@ -136,4 +136,4 @@ This pack is **not** updated by `bun run skills:refresh-upstream`.
 5. Update the commit, dates, and hashes in every p3-stack `references/upstream.md`,
    then run `node scripts/update-skill-audit-hashes.mjs --skill <name>` for each
    changed skill and update its `docs/ai/skill-source-audit.json` record.
-6. Run `bunx vitest run tests/unit/docs` and `bun run ci:preflight`.
+6. Run `bunx vitest run tests/unit/docs` and the local checks in `docs/ci.md`.
