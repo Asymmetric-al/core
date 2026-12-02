@@ -779,6 +779,406 @@ $$;
 ALTER FUNCTION private.withheld_folded_names_for_parties(UUID, UUID[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.withheld_folded_names_for_parties(UUID, UUID[]) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+CREATE FUNCTION private.lexical_inline_text(p_node JSONB)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_type TEXT;
+  v_child JSONB;
+  v_out TEXT := '';
+BEGIN
+  IF p_node IS NULL OR pg_catalog.jsonb_typeof(p_node) <> 'object' THEN
+    RETURN '';
+  END IF;
+  v_type := COALESCE(p_node->>'type', '');
+  IF v_type = 'text' THEN
+    RETURN COALESCE(p_node->>'text', '');
+  END IF;
+  IF v_type IN ('linebreak', 'tab') THEN
+    RETURN ' ';
+  END IF;
+  IF v_type IN (
+    'root', 'paragraph', 'heading', 'list', 'listitem', 'quote',
+    'horizontalrule', 'upload', 'relationship', 'table', 'tablerow',
+    'tablecell', 'tableheader'
+  ) THEN
+    RETURN '';
+  END IF;
+  IF pg_catalog.jsonb_typeof(p_node->'children') = 'array' THEN
+    FOR v_child IN
+      SELECT t.elem
+        FROM pg_catalog.jsonb_array_elements(p_node->'children') WITH ORDINALITY AS t(elem, idx)
+       ORDER BY t.idx
+    LOOP
+      v_out := v_out || private.lexical_inline_text(v_child);
+    END LOOP;
+  END IF;
+  RETURN v_out;
+END;
+$$;
+ALTER FUNCTION private.lexical_inline_text(JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.lexical_inline_text(JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.walk_lexical_screened(p_node JSONB)
+RETURNS TABLE (
+  label_name TEXT,
+  ord INTEGER,
+  line TEXT
+)
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_type TEXT;
+  v_inline TEXT := '';
+  v_folded TEXT;
+  v_url TEXT;
+  v_child JSONB;
+BEGIN
+  IF p_node IS NULL OR pg_catalog.jsonb_typeof(p_node) <> 'object' THEN
+    RETURN;
+  END IF;
+  v_type := COALESCE(p_node->>'type', '');
+  IF v_type = 'upload' THEN
+    v_folded := private.fold_name_for_screening(p_node->>'alt');
+    IF v_folded <> '' THEN
+      label_name := 'image alt text';
+      ord := 6;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+    RETURN;
+  END IF;
+  IF v_type IN ('link', 'autolink') THEN
+    v_url := COALESCE(p_node->'fields'->>'url', p_node->>'url');
+    IF NULLIF(v_url, '') IS NOT NULL THEN
+      v_folded := private.fold_name_for_screening(v_url);
+      IF v_folded <> '' THEN
+        label_name := 'link address';
+        ord := 9;
+        line := ' ' || v_folded || ' ';
+        RETURN NEXT;
+      END IF;
+    END IF;
+  END IF;
+  IF pg_catalog.jsonb_typeof(p_node->'children') = 'array' THEN
+    IF v_type IN ('root', 'paragraph', 'heading', 'listitem', 'quote', 'tablecell', 'tableheader') THEN
+      FOR v_child IN
+        SELECT t.elem
+          FROM pg_catalog.jsonb_array_elements(p_node->'children') WITH ORDINALITY AS t(elem, idx)
+         ORDER BY t.idx
+      LOOP
+        v_inline := v_inline || private.lexical_inline_text(v_child);
+      END LOOP;
+      v_folded := private.fold_name_for_screening(v_inline);
+      IF v_folded <> '' THEN
+        label_name := 'page content';
+        ord := 12;
+        line := ' ' || v_folded || ' ';
+        RETURN NEXT;
+      END IF;
+    END IF;
+    FOR v_child IN
+      SELECT t.elem
+        FROM pg_catalog.jsonb_array_elements(p_node->'children') WITH ORDINALITY AS t(elem, idx)
+       ORDER BY t.idx
+    LOOP
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_lexical_screened(v_child) AS w;
+    END LOOP;
+  END IF;
+END;
+$$;
+ALTER FUNCTION private.walk_lexical_screened(JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.walk_lexical_screened(JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.walk_screened_json(
+  p_label TEXT,
+  p_ord INTEGER,
+  p_key TEXT,
+  p_val JSONB
+)
+RETURNS TABLE (
+  label_name TEXT,
+  ord INTEGER,
+  line TEXT
+)
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_type TEXT;
+  v_folded TEXT;
+  v_k TEXT;
+  v_v JSONB;
+  v_elem JSONB;
+BEGIN
+  IF p_val IS NULL THEN
+    RETURN;
+  END IF;
+  v_type := pg_catalog.jsonb_typeof(p_val);
+  IF v_type = 'string' THEN
+    IF COALESCE(p_key, '') NOT IN (
+      'schemaVersion', 'family', 'blockType', 'type', 'format',
+      'linkType', 'relationTo', 'missionaryId', 'fundId',
+      'mediaId', 'backgroundImageId', 'version',
+      'openInNewTab', 'newTab', 'tag', 'listType', 'direction'
+    ) THEN
+      v_folded := private.fold_name_for_screening(p_val #>> '{}');
+      IF v_folded <> '' THEN
+        label_name := p_label;
+        ord := p_ord;
+        line := ' ' || v_folded || ' ';
+        RETURN NEXT;
+      END IF;
+    END IF;
+    RETURN;
+  END IF;
+  IF v_type = 'object' THEN
+    FOR v_k, v_v IN SELECT e.key, e.value FROM pg_catalog.jsonb_each(p_val) AS e(key, value) LOOP
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_screened_json(p_label, p_ord, v_k, v_v) AS w;
+    END LOOP;
+  ELSIF v_type = 'array' THEN
+    FOR v_elem IN SELECT a.elem FROM pg_catalog.jsonb_array_elements(p_val) AS a(elem) LOOP
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_screened_json(p_label, p_ord, p_key, v_elem) AS w;
+    END LOOP;
+  END IF;
+END;
+$$;
+ALTER FUNCTION private.walk_screened_json(TEXT, INTEGER, TEXT, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.walk_screened_json(TEXT, INTEGER, TEXT, JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.extract_screened_entries(
+  p_doc_kind TEXT,
+  p_path TEXT,
+  p_body JSONB
+)
+RETURNS TABLE (
+  label_name TEXT,
+  ord INTEGER,
+  line TEXT
+)
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_folded TEXT;
+  v_blk JSONB;
+  v_k TEXT;
+  v_v JSONB;
+  v_lbl TEXT;
+  v_ord INTEGER;
+  v_nav JSONB;
+BEGIN
+  IF p_doc_kind = 'navigation' THEN
+    IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
+      RETURN;
+    END IF;
+    IF p_body ? 'label' THEN
+      v_folded := private.fold_name_for_screening(p_body->>'label');
+      IF v_folded <> '' THEN
+        label_name := 'navigation title';
+        ord := 13;
+        line := ' ' || v_folded || ' ';
+        RETURN NEXT;
+      END IF;
+    END IF;
+    IF pg_catalog.jsonb_typeof(p_body->'items') = 'array' THEN
+      FOR v_nav IN SELECT a.elem FROM pg_catalog.jsonb_array_elements(p_body->'items') AS a(elem) LOOP
+        IF pg_catalog.jsonb_typeof(v_nav) = 'object' THEN
+          IF v_nav ? 'label' THEN
+            v_folded := private.fold_name_for_screening(v_nav->>'label');
+            IF v_folded <> '' THEN
+              label_name := 'navigation items';
+              ord := 13;
+              line := ' ' || v_folded || ' ';
+              RETURN NEXT;
+            END IF;
+          END IF;
+          IF v_nav ? 'href' THEN
+            v_folded := private.fold_name_for_screening(v_nav->>'href');
+            IF v_folded <> '' THEN
+              label_name := 'navigation links';
+              ord := 14;
+              line := ' ' || v_folded || ' ';
+              RETURN NEXT;
+            END IF;
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
+    RETURN;
+  END IF;
+
+  IF p_path IS NOT NULL THEN
+    v_folded := private.fold_name_for_screening(p_path);
+    IF v_folded <> '' THEN
+      label_name := 'page address';
+      ord := 2;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+
+  IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
+    RETURN;
+  END IF;
+
+  IF p_body ? 'title' THEN
+    v_folded := private.fold_name_for_screening(p_body->>'title');
+    IF v_folded <> '' THEN
+      label_name := 'page title';
+      ord := 1;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+  IF p_body ? 'slug' THEN
+    v_folded := private.fold_name_for_screening(p_body->>'slug');
+    IF v_folded <> '' THEN
+      label_name := 'page address';
+      ord := 2;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+  IF p_body ? 'path' THEN
+    v_folded := private.fold_name_for_screening(p_body->>'path');
+    IF v_folded <> '' THEN
+      label_name := 'page address';
+      ord := 2;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+  IF p_body ? 'summary' THEN
+    v_folded := private.fold_name_for_screening(p_body->>'summary');
+    IF v_folded <> '' THEN
+      label_name := 'page summary';
+      ord := 3;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+  IF p_body ? 'seoDescription' THEN
+    v_folded := private.fold_name_for_screening(p_body->>'seoDescription');
+    IF v_folded <> '' THEN
+      label_name := 'search description';
+      ord := 4;
+      line := ' ' || v_folded || ' ';
+      RETURN NEXT;
+    END IF;
+  END IF;
+
+  IF pg_catalog.jsonb_typeof(p_body->'blocks') = 'array' THEN
+    FOR v_blk IN SELECT a.elem FROM pg_catalog.jsonb_array_elements(p_body->'blocks') AS a(elem) LOOP
+      IF pg_catalog.jsonb_typeof(v_blk) <> 'object' THEN
+        CONTINUE;
+      END IF;
+      FOR v_k, v_v IN SELECT e.key, e.value FROM pg_catalog.jsonb_each(v_blk) AS e(key, value) LOOP
+        IF pg_catalog.jsonb_typeof(v_v) = 'object' AND (v_v ? 'root' OR v_v->>'type' = 'root') THEN
+          RETURN QUERY
+            SELECT w.label_name, w.ord, w.line
+              FROM private.walk_lexical_screened(CASE WHEN v_v ? 'root' THEN v_v->'root' ELSE v_v END) AS w;
+        ELSE
+          v_lbl := CASE v_k
+            WHEN 'eyebrow' THEN 'block heading'
+            WHEN 'headline' THEN 'block heading'
+            WHEN 'subheading' THEN 'block heading'
+            WHEN 'heading' THEN 'block heading'
+            WHEN 'title' THEN 'block heading'
+            WHEN 'backgroundImageAlt' THEN 'image alt text'
+            WHEN 'mediaAlt' THEN 'image alt text'
+            WHEN 'mediaCaption' THEN 'image caption'
+            WHEN 'primaryCtaLabel' THEN 'button label'
+            WHEN 'buttonLabel' THEN 'button label'
+            WHEN 'primaryCtaHref' THEN 'link address'
+            WHEN 'buttonHref' THEN 'link address'
+            WHEN 'href' THEN 'link address'
+            WHEN 'url' THEN 'link address'
+            WHEN 'quote' THEN 'testimonial'
+            WHEN 'attribution' THEN 'testimonial'
+            WHEN 'role' THEN 'testimonial'
+            WHEN 'items' THEN CASE WHEN v_blk->>'blockType' = 'faq' THEN 'FAQ' ELSE 'page content' END
+            ELSE 'page content'
+          END;
+          v_ord := CASE v_k
+            WHEN 'eyebrow' THEN 5
+            WHEN 'headline' THEN 5
+            WHEN 'subheading' THEN 5
+            WHEN 'heading' THEN 5
+            WHEN 'title' THEN 5
+            WHEN 'backgroundImageAlt' THEN 6
+            WHEN 'mediaAlt' THEN 6
+            WHEN 'mediaCaption' THEN 7
+            WHEN 'primaryCtaLabel' THEN 8
+            WHEN 'buttonLabel' THEN 8
+            WHEN 'primaryCtaHref' THEN 9
+            WHEN 'buttonHref' THEN 9
+            WHEN 'href' THEN 9
+            WHEN 'url' THEN 9
+            WHEN 'quote' THEN 10
+            WHEN 'attribution' THEN 10
+            WHEN 'role' THEN 10
+            WHEN 'items' THEN CASE WHEN v_blk->>'blockType' = 'faq' THEN 11 ELSE 12 END
+            ELSE 12
+          END;
+          RETURN QUERY
+            SELECT w.label_name, w.ord, w.line
+              FROM private.walk_screened_json(v_lbl, v_ord, v_k, v_v) AS w;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END IF;
+
+  IF p_body ? 'content' THEN
+    IF pg_catalog.jsonb_typeof(p_body->'content') = 'object'
+       AND ((p_body->'content') ? 'root' OR p_body->'content'->>'type' = 'root') THEN
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_lexical_screened(
+            CASE WHEN (p_body->'content') ? 'root' THEN p_body->'content'->'root' ELSE p_body->'content' END
+          ) AS w;
+    ELSE
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_screened_json('page content', 12, 'content', p_body->'content') AS w;
+    END IF;
+  END IF;
+
+  FOR v_k, v_v IN SELECT e.key, e.value FROM pg_catalog.jsonb_each(p_body) AS e(key, value) LOOP
+    IF v_k NOT IN (
+      'title', 'slug', 'path', 'summary', 'seoDescription', 'blocks', 'content',
+      'schemaVersion', 'family', 'missionaryId', 'fundId', 'legacyContentFallback'
+    ) THEN
+      RETURN QUERY
+        SELECT w.label_name, w.ord, w.line
+          FROM private.walk_screened_json('page content', 12, v_k, v_v) AS w;
+    END IF;
+  END LOOP;
+END;
+$$;
+ALTER FUNCTION private.extract_screened_entries(TEXT, TEXT, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.extract_screened_entries(TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE FUNCTION private.extract_release_screened_text(
   p_path TEXT,
   p_body JSONB
@@ -786,53 +1186,30 @@ CREATE FUNCTION private.extract_release_screened_text(
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
-  WITH RECURSIVE nodes(key_name, val) AS (
-    SELECT NULL::TEXT, p_body
-     WHERE p_body IS NOT NULL
-    UNION ALL
-    SELECT
-      CASE
-        WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN e.key
-        ELSE n.key_name
-      END,
-      CASE
-        WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN e.value
-        WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN a.elem
-      END
-      FROM nodes AS n
-      LEFT JOIN LATERAL pg_catalog.jsonb_each(
-        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN n.val ELSE '{}'::JSONB END
-      ) AS e(key, value) ON pg_catalog.jsonb_typeof(n.val) = 'object'
-      LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(
-        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN n.val ELSE '[]'::JSONB END
-      ) AS a(elem) ON pg_catalog.jsonb_typeof(n.val) = 'array'
-     WHERE pg_catalog.jsonb_typeof(n.val) IN ('object', 'array')
-  ),
-  raw_parts AS (
-    SELECT p_path AS txt WHERE p_path IS NOT NULL
-    UNION ALL
-    SELECT n.val #>> '{}' AS txt
-      FROM nodes AS n
-     WHERE pg_catalog.jsonb_typeof(n.val) = 'string'
-       AND COALESCE(n.key_name, '') NOT IN (
-         'schemaVersion', 'family', 'blockType', 'type', 'format',
-         'linkType', 'relationTo', 'missionaryId', 'fundId',
-         'mediaId', 'backgroundImageId', 'version'
-       )
-  ),
-  folded_parts AS (
-    SELECT DISTINCT private.fold_name_for_screening(rp.txt) AS folded
-      FROM raw_parts AS rp
-  )
   SELECT COALESCE(
-    pg_catalog.string_agg(' ' || fp.folded || ' ', E'\n' ORDER BY fp.folded),
+    pg_catalog.string_agg(e.line, E'\n' ORDER BY e.line),
     ''
   )
-    FROM folded_parts AS fp
-   WHERE fp.folded <> '';
+    FROM (
+      SELECT DISTINCT ent.line
+        FROM private.extract_screened_entries(
+               CASE
+                 WHEN p_path IS NULL
+                  AND p_body IS NOT NULL
+                  AND p_body ? 'items'
+                  AND NOT (p_body ? 'blocks')
+                  AND NOT (p_body ? 'title')
+                   THEN 'navigation'
+                 ELSE 'page'
+               END,
+               p_path,
+               p_body
+             ) AS ent
+       WHERE ent.line <> ''
+    ) AS e;
 $$;
 ALTER FUNCTION private.extract_release_screened_text(TEXT, JSONB) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.extract_release_screened_text(TEXT, JSONB) FROM PUBLIC, anon, authenticated, service_role;
@@ -863,142 +1240,22 @@ BEGIN
     RETURN '{}'::TEXT[];
   END IF;
 
-  WITH RECURSIVE
-  labeled_roots(label_name, ord, val) AS (
-    SELECT 'page title', 1, pg_catalog.to_jsonb(p_page_body->>'title')
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'title'
+  WITH entries AS (
+    SELECT ent.label_name, ent.ord, ent.line
+      FROM private.extract_screened_entries('page', p_page_slug, p_page_body) AS ent
+     WHERE p_page_slug IS NOT NULL OR p_page_body IS NOT NULL
     UNION ALL
-    SELECT 'page address', 2, pg_catalog.to_jsonb(p_page_slug)
-     WHERE p_page_slug IS NOT NULL
-    UNION ALL
-    SELECT 'page address', 2, pg_catalog.to_jsonb(p_page_body->>'slug')
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'slug'
-    UNION ALL
-    SELECT 'page address', 2, pg_catalog.to_jsonb(p_page_body->>'path')
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'path'
-    UNION ALL
-    SELECT 'page summary', 3, pg_catalog.to_jsonb(p_page_body->>'summary')
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'summary'
-    UNION ALL
-    SELECT 'search description', 4, pg_catalog.to_jsonb(p_page_body->>'seoDescription')
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'seoDescription'
-    UNION ALL
-    SELECT
-      CASE blk.key
-        WHEN 'eyebrow' THEN 'block heading'
-        WHEN 'headline' THEN 'block heading'
-        WHEN 'subheading' THEN 'block heading'
-        WHEN 'heading' THEN 'block heading'
-        WHEN 'title' THEN 'block heading'
-        WHEN 'backgroundImageAlt' THEN 'image alt text'
-        WHEN 'mediaAlt' THEN 'image alt text'
-        WHEN 'mediaCaption' THEN 'image caption'
-        WHEN 'primaryCtaLabel' THEN 'button label'
-        WHEN 'buttonLabel' THEN 'button label'
-        WHEN 'primaryCtaHref' THEN 'link address'
-        WHEN 'buttonHref' THEN 'link address'
-        WHEN 'quote' THEN 'testimonial'
-        WHEN 'attribution' THEN 'testimonial'
-        WHEN 'role' THEN 'testimonial'
-        ELSE 'page content'
-      END,
-      CASE blk.key
-        WHEN 'eyebrow' THEN 5
-        WHEN 'headline' THEN 5
-        WHEN 'subheading' THEN 5
-        WHEN 'heading' THEN 5
-        WHEN 'title' THEN 5
-        WHEN 'backgroundImageAlt' THEN 6
-        WHEN 'mediaAlt' THEN 6
-        WHEN 'mediaCaption' THEN 7
-        WHEN 'primaryCtaLabel' THEN 8
-        WHEN 'buttonLabel' THEN 8
-        WHEN 'primaryCtaHref' THEN 9
-        WHEN 'buttonHref' THEN 9
-        WHEN 'quote' THEN 10
-        WHEN 'attribution' THEN 10
-        WHEN 'role' THEN 10
-        ELSE 11
-      END,
-      blk.value
-      FROM pg_catalog.jsonb_array_elements(
-        CASE WHEN pg_catalog.jsonb_typeof(p_page_body->'blocks') = 'array' THEN p_page_body->'blocks' ELSE '[]'::JSONB END
-      ) AS b(elem)
-      CROSS JOIN LATERAL pg_catalog.jsonb_each(
-        CASE WHEN pg_catalog.jsonb_typeof(b.elem) = 'object' THEN b.elem ELSE '{}'::JSONB END
-      ) AS blk(key, value)
-     WHERE p_page_body IS NOT NULL
-       AND blk.key NOT IN ('blockType', 'mediaId', 'backgroundImageId', 'openInNewTab')
-    UNION ALL
-    SELECT 'page content', 11, p_page_body->'content'
-     WHERE p_page_body IS NOT NULL AND p_page_body ? 'content'
-    UNION ALL
-    SELECT 'navigation label', 12, pg_catalog.to_jsonb(p_navigation_body->>'label')
-     WHERE p_navigation_body IS NOT NULL AND p_navigation_body ? 'label'
-    UNION ALL
-    SELECT
-      CASE nav_k.key
-        WHEN 'href' THEN 'navigation links'
-        ELSE 'navigation items'
-      END,
-      CASE nav_k.key
-        WHEN 'href' THEN 14
-        ELSE 13
-      END,
-      nav_k.value
-      FROM pg_catalog.jsonb_array_elements(
-        CASE WHEN pg_catalog.jsonb_typeof(p_navigation_body->'items') = 'array' THEN p_navigation_body->'items' ELSE '[]'::JSONB END
-      ) AS ni(elem)
-      CROSS JOIN LATERAL pg_catalog.jsonb_each(
-        CASE WHEN pg_catalog.jsonb_typeof(ni.elem) = 'object' THEN ni.elem ELSE '{}'::JSONB END
-      ) AS nav_k(key, value)
+    SELECT ent.label_name, ent.ord, ent.line
+      FROM private.extract_screened_entries('navigation', NULL, p_navigation_body) AS ent
      WHERE p_navigation_body IS NOT NULL
-       AND nav_k.key IN ('label', 'href')
-  ),
-  walk(label_name, ord, key_name, val) AS (
-    SELECT lr.label_name, lr.ord, NULL::TEXT, lr.val
-      FROM labeled_roots AS lr
-     WHERE lr.val IS NOT NULL
-    UNION ALL
-    SELECT
-      w.label_name,
-      w.ord,
-      CASE
-        WHEN pg_catalog.jsonb_typeof(w.val) = 'object' THEN e.key
-        ELSE w.key_name
-      END,
-      CASE
-        WHEN pg_catalog.jsonb_typeof(w.val) = 'object' THEN e.value
-        WHEN pg_catalog.jsonb_typeof(w.val) = 'array' THEN a.elem
-      END
-      FROM walk AS w
-      LEFT JOIN LATERAL pg_catalog.jsonb_each(
-        CASE WHEN pg_catalog.jsonb_typeof(w.val) = 'object' THEN w.val ELSE '{}'::JSONB END
-      ) AS e(key, value) ON pg_catalog.jsonb_typeof(w.val) = 'object'
-      LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(
-        CASE WHEN pg_catalog.jsonb_typeof(w.val) = 'array' THEN w.val ELSE '[]'::JSONB END
-      ) AS a(elem) ON pg_catalog.jsonb_typeof(w.val) = 'array'
-     WHERE pg_catalog.jsonb_typeof(w.val) IN ('object', 'array')
-  ),
-  candidate_strings AS (
-    SELECT w.label_name,
-           w.ord,
-           ' ' || private.fold_name_for_screening(w.val #>> '{}') || ' ' AS wrapped
-      FROM walk AS w
-     WHERE pg_catalog.jsonb_typeof(w.val) = 'string'
-       AND COALESCE(w.key_name, '') NOT IN (
-         'schemaVersion', 'family', 'blockType', 'type', 'format',
-         'linkType', 'relationTo', 'missionaryId', 'fundId',
-         'mediaId', 'backgroundImageId', 'version'
-       )
   ),
   matched AS (
-    SELECT DISTINCT cs.label_name, cs.ord
-      FROM candidate_strings AS cs
+    SELECT DISTINCT e.label_name, e.ord
+      FROM entries AS e
      WHERE EXISTS (
        SELECT 1
          FROM pg_catalog.unnest(v_names) AS u(wn)
-        WHERE pg_catalog.strpos(cs.wrapped, ' ' || u.wn || ' ') > 0
+        WHERE pg_catalog.strpos(e.line, ' ' || u.wn || ' ') > 0
      )
   )
   SELECT COALESCE(pg_catalog.array_agg(m.label_name ORDER BY m.ord, m.label_name), '{}'::TEXT[])
