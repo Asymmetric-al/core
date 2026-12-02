@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   FEE_COVER,
+  LEGACY_CLOSED,
+  LEGACY_FEE,
+  LEGACY_MOVED,
+  LEGACY_SPLIT,
   MISSIONARY_FUND,
   ORG_BUILDING,
   ORG_CLOSED,
@@ -10,6 +14,12 @@ import {
   ORG_MERCY,
   OTHER_ORG_FUND,
   OTHER_TENANT,
+  OTHER_TENANT_GIFT,
+  POSTED_DONATION_IDS,
+  POSTED_GIFTS,
+  POSTED_ORG_GIFT,
+  POSTED_USD_MERCY,
+  POSTED_ZEROED,
   PROJECT_FUND,
   TENANT,
   createCallerClient,
@@ -69,6 +79,12 @@ import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/r
 async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/summary");
+  return GET(request);
+}
+
+async function getGifts(request: NextRequest): Promise<Response> {
+  const { GET } =
+    await import("../../../../../packages/api/src/admin/funds/gifts");
   return GET(request);
 }
 
@@ -363,4 +379,227 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       netGivingCents: 2500,
     });
   });
+});
+
+type FundGifts = {
+  fund: {
+    id: string;
+    name: string;
+    restrictionClass: string;
+    isActive: boolean;
+  } | null;
+  donationIds: string[];
+  giftCount: number;
+  netGivingCents: number | null;
+  currencies: string[];
+  completeness: { complete: boolean };
+};
+
+function giftsRequest(query = "") {
+  return new NextRequest(
+    `https://admin.example.test/api/admin/organization-funds/gifts${query}`,
+    {
+      method: "GET",
+      headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+    },
+  );
+}
+
+const donationOf = (postedGiftId: string) =>
+  POSTED_DONATION_IDS[postedGiftId] as string;
+
+describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the Organization funds chip", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.withheld.clear();
+  });
+
+  function asStaff(
+    client = createCallerClient(givingTables()),
+    tenantId: string = TENANT,
+  ) {
+    mocks.getAuthContext.mockResolvedValue(
+      makeAuthContext({ staffRole: "finance" }, tenantId),
+    );
+    mocks.createRequestSessionClient.mockResolvedValue(client);
+    return client;
+  }
+
+  it("lists one fund's gifts as the hub's donation rows, matching its Reports row, through the caller's session", async () => {
+    const client = asStaff();
+
+    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as FundGifts;
+
+    expect(body.fund).toEqual({
+      id: ORG_GENERAL,
+      name: "General Fund",
+      restrictionClass: "unrestricted",
+      isActive: true,
+    });
+    // The legacy 60/40 gift, and the posted gift as its donation row.
+    expect(body.donationIds).toEqual(
+      [LEGACY_SPLIT.id as string, donationOf(POSTED_ORG_GIFT)].sort(),
+    );
+    expect(body).toMatchObject({
+      giftCount: 2,
+      netGivingCents: 8500,
+      currencies: ["usd"],
+      completeness: { complete: true },
+    });
+
+    const row = rowFor(
+      (await orgReport(createCallerClient(givingTables()))).rows,
+      ORG_GENERAL,
+    );
+    expect(body.giftCount).toBe(row?.giftCount);
+    expect(body.netGivingCents).toBe(row?.amountCents);
+
+    expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
+    expect(client.fromCalls).toContain("posted_gifts");
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(JSON.stringify(body)).not.toContain("donor-");
+    expect(JSON.stringify(body)).not.toContain("Internal care notes");
+  });
+
+  it.each([
+    [
+      "the Building Fund: a moved legacy gift, not the zeroed posted line",
+      ORG_BUILDING,
+      () => [LEGACY_MOVED.id as string],
+      { giftCount: 1, netGivingCents: 10000, currencies: ["usd"] },
+      true,
+    ],
+    [
+      "the Mercy Fund: euros and dollars are never added together",
+      ORG_MERCY,
+      () => [donationOf(POSTED_ZEROED), donationOf(POSTED_USD_MERCY)],
+      { giftCount: 2, netGivingCents: null, currencies: ["eur", "usd"] },
+      true,
+    ],
+    [
+      "a closed fund: its history stays",
+      ORG_CLOSED,
+      () => [LEGACY_CLOSED.id as string],
+      { giftCount: 1, netGivingCents: 2000, currencies: ["usd"] },
+      false,
+    ],
+  ])(
+    "matches Reports for %s",
+    async (_label, fundId, donationIds, figures, isActive) => {
+      asStaff();
+      const response = await getGifts(giftsRequest(`?fundId=${fundId}`));
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as FundGifts;
+      expect(body.donationIds).toEqual(donationIds().sort());
+      expect(body).toMatchObject(figures);
+      expect(body.fund?.isActive).toBe(isActive);
+
+      const row = rowFor(
+        (await orgReport(createCallerClient(givingTables()))).rows,
+        fundId,
+      );
+      expect(body.giftCount).toBe(row?.giftCount);
+    },
+  );
+
+  it("gives the Organization funds chip every organization fund's gifts, and no fee-cover gift", async () => {
+    asStaff();
+    const response = await getGifts(giftsRequest());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as FundGifts;
+
+    expect(body.fund).toBeNull();
+    expect(body.donationIds).toEqual(
+      [
+        LEGACY_SPLIT.id as string,
+        LEGACY_MOVED.id as string,
+        LEGACY_CLOSED.id as string,
+        donationOf(POSTED_ORG_GIFT),
+        donationOf(POSTED_ZEROED),
+        donationOf(POSTED_USD_MERCY),
+      ].sort(),
+    );
+    expect(body.donationIds).not.toContain(LEGACY_FEE.id);
+    const report = await orgReport(createCallerClient(givingTables()));
+    expect(body.giftCount).toBe(report.totals.giftCount);
+    expect(body.giftCount).toBe(6);
+    expect(body.netGivingCents).toBeNull();
+    expect(body.currencies).toEqual(["eur", "usd"]);
+  });
+
+  it.each([
+    ["the fee-cover fund", FEE_COVER],
+    ["a missionary fund", MISSIONARY_FUND],
+    ["a project fund", PROJECT_FUND],
+    ["another organization's fund", OTHER_ORG_FUND],
+  ])("answers 404 for %s, listing no gifts", async (_label, fundId) => {
+    asStaff();
+    const response = await getGifts(giftsRequest(`?fundId=${fundId}`));
+    expect(response.status).toBe(404);
+    const body = (await response.json()) as Partial<FundGifts>;
+    expect(body.donationIds).toBeUndefined();
+  });
+
+  it("gives another organization's staff only their own fund's gifts", async () => {
+    asStaff(createCallerClient(givingTables(), OTHER_TENANT), OTHER_TENANT);
+    const response = await getGifts(giftsRequest(`?fundId=${OTHER_ORG_FUND}`));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as FundGifts;
+    expect(body.donationIds).toEqual(
+      [
+        OTHER_TENANT_GIFT.id as string,
+        "dddddddd-0000-4000-8000-0000000000b9",
+      ].sort(),
+    );
+    expect(body.netGivingCents).toBe(99900 + 77700);
+  });
+
+  it("refuses a malformed fund id with 400", async () => {
+    asStaff();
+    const response = await getGifts(giftsRequest("?fundId=not-a-fund"));
+    expect(response.status).toBe(400);
+  });
+
+  it("says the set is incomplete when a posted gift's donation row can't be read", async () => {
+    const tables = givingTables();
+    tables.posted_gifts = POSTED_GIFTS.filter(
+      (gift) => gift.id !== POSTED_ORG_GIFT,
+    );
+    asStaff(createCallerClient(tables));
+
+    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    const body = (await response.json()) as FundGifts;
+    expect(body.donationIds).toEqual([LEGACY_SPLIT.id]);
+    expect(body.giftCount).toBe(2);
+    expect(body.completeness.complete).toBe(false);
+  });
+
+  it.each([
+    ["a missionary", { role: "missionary" as const, staffRole: undefined }],
+    ["a donor", { role: "donor" as const, staffRole: undefined }],
+  ])("refuses %s with 403 before any session read", async (_label, member) => {
+    mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
+    mocks.createRequestSessionClient.mockResolvedValue(
+      createCallerClient(givingTables()),
+    );
+
+    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    expect(response.status).toBe(403);
+    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+  });
+
+  it.each(["admin.reports.view", "admin.gifts.manage"])(
+    "refuses staff without %s with 403",
+    async (capability) => {
+      mocks.withheld.add(capability);
+      const client = asStaff();
+      const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+      expect(response.status).toBe(403);
+      expect(client.rpcCalls).toEqual([]);
+      expect(client.fromCalls).toEqual([]);
+    },
+  );
 });

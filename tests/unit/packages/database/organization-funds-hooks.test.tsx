@@ -148,3 +148,98 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundsSummary", () => {
     expect(result.current.summary).toBeNull();
   });
 });
+
+describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
+  let useOrganizationFundGifts: typeof import("../../../../packages/database/hooks/organization-funds").useOrganizationFundGifts;
+
+  beforeEach(async () => {
+    ({ useOrganizationFundGifts } =
+      await import("../../../../packages/database/hooks/organization-funds"));
+  });
+
+  const giftsBody = (fundId: string | null) => ({
+    fund: fundId
+      ? {
+          id: fundId,
+          name: "General Fund",
+          restrictionClass: "unrestricted",
+          isActive: true,
+        }
+      : null,
+    donationIds: ["d-1"],
+    giftCount: 1,
+    netGivingCents: 100,
+    currencies: ["usd"],
+    completeness: {
+      complete: true,
+      donationLimit: 50000,
+      includedGiftCount: 1,
+    },
+  });
+
+  it("asks for one fund's gifts by id", async () => {
+    const fetchMock = echoFetch((url) =>
+      giftsBody(url.searchParams.get("fundId")),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(
+      () => useOrganizationFundGifts({ fundId: "fund-1" }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.gifts).not.toBeNull());
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");
+    expect(url.pathname).toBe("/api/admin/organization-funds/gifts");
+    expect(url.searchParams.get("fundId")).toBe("fund-1");
+    expect(result.current.gifts?.fund?.id).toBe("fund-1");
+  });
+
+  it("asks for every organization fund's gifts with no fund id", async () => {
+    const fetchMock = echoFetch(() => giftsBody(null));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(
+      () => useOrganizationFundGifts({ fundId: null }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.gifts).not.toBeNull());
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");
+    expect(url.search).toBe("");
+  });
+
+  it("asks nothing without a fund filter", async () => {
+    const fetchMock = echoFetch(() => giftsBody(null));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useOrganizationFundGifts(null), {
+      wrapper: Wrapper,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.current.gifts).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("keeps the refusal's status, so a 404 is never read as an empty fund", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: "Organization fund not found." }),
+      })),
+    );
+
+    const { result } = renderHook(
+      () => useOrganizationFundGifts({ fundId: "fund-x" }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.gifts).toBeNull();
+    expect(result.current.errorStatus).toBe(404);
+  });
+});

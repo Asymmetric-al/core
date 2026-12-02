@@ -438,6 +438,26 @@ export const STAGED_ALLOCATIONS: Row[] = [
   },
 ];
 
+/** Each posted gift's donation row, as posted_gifts links them. */
+export const POSTED_DONATION_IDS: Record<string, string> = {
+  [POSTED_ORG_GIFT]: "dddddddd-0000-4000-8000-0000000000a1",
+  [POSTED_ZEROED]: "dddddddd-0000-4000-8000-0000000000a2",
+  [POSTED_USD_MERCY]: "dddddddd-0000-4000-8000-0000000000a3",
+};
+
+export const POSTED_GIFTS: Row[] = [
+  ...Object.entries(POSTED_DONATION_IDS).map(([id, donationId]) => ({
+    id,
+    tenant_id: TENANT,
+    donation_id: donationId,
+  })),
+  {
+    id: "eeeeeeee-0000-4000-8000-000000000099",
+    tenant_id: OTHER_TENANT,
+    donation_id: "dddddddd-0000-4000-8000-0000000000b9",
+  },
+];
+
 export function givingTables(): Record<string, Row[]> {
   return {
     funds: FUNDS,
@@ -450,6 +470,7 @@ export function givingTables(): Record<string, Row[]> {
     ],
     contribution_adjustments: ADJUSTMENTS,
     posted_gift_effective_lines: POSTED_LINES,
+    posted_gifts: POSTED_GIFTS,
     staged_gifts: STAGED_GIFTS,
     staged_gift_allocations: STAGED_ALLOCATIONS,
     donors: [],
