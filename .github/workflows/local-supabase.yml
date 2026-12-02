@@ -323,28 +323,33 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Reject fork pull requests
+      - &reject-forks
+        name: Reject fork pull requests
         if: >-
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       # One pin for the repository: the version scripts/supabase-cli.mjs pins.
       # With it installed, the wrapper runs it rather than its npx fallback.
-      - name: Read the pinned Supabase CLI version
+      - &cli-pin
+        name: Read the pinned Supabase CLI version
         id: supabase-pin
         run: |
           version="$(sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+      - &supabase-cli
+        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
         with:
           version: ${{ steps.supabase-pin.outputs.version }}
       # supabase/setup-cli sets up its own Bun in ~/.bun/bin over the one set
@@ -352,23 +357,29 @@ jobs:
       # 1.3.10 and stopped (AL-2671). So the repository's Bun comes after it,
       # and the guard checks Bun and Node.js before any repository code
       # runs.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Require the repository's Bun and Node.js
+      - &runtime
+        name: Require the repository's Bun and Node.js
         run: node scripts/verify/bun-version.mjs --runtime
-      - name: Stage verified canvas prebuild
+      - &stage-canvas
+        name: Stage verified canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh stage
-      - name: Install dependencies
+      - &dependencies
+        name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
-      - name: Verify installed canvas prebuild
+      - &verify-canvas
+        name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       # Applies every migration and the seed to a real Supabase stack (roles,
       # Auth, PostgREST, Mailpit), which CI's plain Postgres does not have.
       # Transient image-pull limits from public.ecr.aws can fail a single start
       # (#2851); clean up and retry a bounded number of times, exiting non-zero
       # if every attempt fails.
-      - name: Start the local Supabase stack
+      - &start-stack
+        name: Start the local Supabase stack
         id: stack
         shell: bash
         run: |
@@ -397,7 +408,8 @@ jobs:
           done
       # The release job's replay, made as it makes it, must fingerprint exactly
       # as the stack does, before the round trips write to the stack.
-      - name: Install PostgreSQL client
+      - &psql
+        name: Install PostgreSQL client
         id: psql
         run: bash scripts/github/install-postgresql-client.sh
       - name: Replay every migration on plain Postgres, as the release job does
@@ -699,17 +711,11 @@ jobs:
           WP2C_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
           export WP2C_REST_IT_SERVICE_KEY WP2C_REST_IT_ANON_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
-      - name: Install Playwright Chromium
+      - &chromium
+        name: Install Playwright Chromium
         id: chromium
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         run: bash scripts/github/install-chromium.sh
-      - name: Run the auth email round trips
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
-        timeout-minutes: 40
-        env:
-          CI: "1"
-          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
-        run: bun run test:e2e:auth-mail
       # Fails, never skips, when the stack's values are missing.
       - name: Prove the platform operators' second factor (WP2c)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
@@ -767,7 +773,8 @@ jobs:
           N4_SIGN_IN_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
           export N4_SIGN_IN_IT_ANON_KEY N4_SIGN_IN_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2671/n4-sign-in-through-core.localstack.test.ts tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts
-      - name: Show Auth logs on failure
+      - &auth-logs
+        name: Show Auth logs on failure
         if: failure()
         run: docker logs --tail 200 "$(docker ps --filter name=supabase_auth_ --format '{{.Names}}' | head -n 1)" || true
       - name: Upload artifact on failure
@@ -775,7 +782,87 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: local-supabase-results
-          path: |
-            test-results/auth-mail/
-            test-results/guest-giving/
+          path: test-results/guest-giving/
+          retention-days: 7
+
+  local-supabase-auth-mail-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-add-partner.spec.ts
+          tests/e2e/auth-operator-area.spec.ts
+          tests/e2e/auth-request-scope-reads.spec.ts
+          tests/e2e/auth-sign-in-through-core.spec.ts
+          tests/e2e/auth-signup-confirmation.spec.ts
+          tests/e2e/auth-worker-not-set-up.spec.ts
+          tests/e2e/auth-worker-record.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-a-results
+          path: test-results/auth-mail/
+          retention-days: 7
+
+  local-supabase-auth-mail-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-crm-reads.spec.ts
+          tests/e2e/auth-member-care.spec.ts
+          tests/e2e/auth-members-invitations.spec.ts
+          tests/e2e/auth-password-recovery.spec.ts
+          tests/e2e/auth-session-cookie.spec.ts
+          tests/e2e/auth-sites-settings.spec.ts
+          tests/e2e/auth-two-organizations.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-b-results
+          path: test-results/auth-mail/
           retention-days: 7
