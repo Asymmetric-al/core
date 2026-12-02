@@ -360,6 +360,12 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(String(withheldNamesSrc)).not.toMatch(
         /\b(?:prof|profiles)\.tenant_id\b/,
       );
+      const withdrawReleasesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
+      );
+      expect(String(withdrawReleasesSrc)).not.toMatch(
+        /\b(?:prof|profiles)\.tenant_id\b/,
+      );
     },
   );
 
