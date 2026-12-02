@@ -490,6 +490,14 @@ function main(argv) {
   const basePackage = mergeBase
     ? tryGit(["show", `${mergeBase}:package.json`])
     : null;
+  if (changed.includes("package.json") && !mergeBase) {
+    throw new Error(
+      `cannot compare package.json: no common ancestor of ${options.base} and HEAD; fetch the missing history or supply --base <ref>`,
+    );
+  }
+  if (changed.includes("package.json") && basePackage?.status !== 0) {
+    throw new Error(`cannot read package.json at common ancestor ${mergeBase}`);
+  }
   const found = findTests({
     changed,
     tracked,

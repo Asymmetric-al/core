@@ -111,11 +111,11 @@ Size the review of a pull request by what its diff touches: the changed
 paths, never the branch name or the title (owner's decision, 2 December
 2026).
 
-| Class    | The diff touches                                                                                                  | Review                                                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| High     | A high-risk area: the list below                                                                                  | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
-| Standard | Anything else that changes behaviour                                                                              | One independent review, one fix round, one confirmation                                                                                                                                                |
-| Light    | Documents only (never `docs/security/**`, never this section); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
+| Class    | The diff touches                                                                                                                                  | Review                                                                                                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| High     | A high-risk area: the list below                                                                                                                  | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
+| Standard | Anything else that changes behaviour                                                                                                              | One independent review, one fix round, one confirmation                                                                                                                                                |
+| Light    | Documents only (never `docs/security/**`, never the rulebook that defines the review classes); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
 
 A path is high-risk by what it can do, so a new file of the same kind is High
 without being listed here. The paths named are today's examples:
@@ -139,8 +139,7 @@ without being listed here. The paths named are today's examples:
   the definition of a required check, `scripts/verify/ci-preflight.mjs`,
   `scripts/verify/deployment-discipline.mjs`, `apps/*/vercel.json`.
 - **It decides who must review, or how deep a review goes:**
-  `.github/CODEOWNERS`, and this section itself: a change to the table or to
-  this list is High, not a document.
+  `.github/CODEOWNERS` and this rulebook (`docs/ai/rules/general.md`). A PR changing only this document is High.
 - **It is a test or a test helper that guards any of these:** a unit test or
   a browser spec of a high-risk area, and the helpers it stands on, such as
   those that sign a person in (`tests/e2e/helpers/demo-auth.ts`,

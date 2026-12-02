@@ -182,7 +182,7 @@ git grep -n 'cms-web-studio-tenant.spec' -- package.json 'playwright*.config.ts'
 git grep -n 'test:e2e:web-studio-tenant' -- .github/workflows
 ```
 
-Run the spec with that script on servers started the way that CI step starts
+For example, run `bun run test:e2e tests/e2e/support-hub.smoke.spec.ts --project=chromium` for the Support Hub route. Run the spec on servers started the way its CI step starts
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
 browser suite, and say in the handback which you ran. The full browser job
@@ -615,7 +615,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   after the browser install is listed by name with its condition in
   `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
   however it is spelled, fails that pin until it is listed.
-- _Debug locally:_ Run `bun run test:e2e:auth-preflight` first, then `bun run test:e2e:production-gate` for the required production gate, `bun run test:e2e` for the broader local suite, `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
+- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
 

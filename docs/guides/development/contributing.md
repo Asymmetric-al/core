@@ -112,12 +112,13 @@ bun run verify:fonts:offline
 # React/Next.js cleanup audit, when relevant
 bun run react-doctor:first-party -- --full --offline --fail-on none
 
-# For a change to a screen or a route: the browser spec that drives it, by the
-# script its CI step runs (docs/ci.md, "Local checks before a handback"), for
-# example the production gate. The whole browser suite (bun run test:e2e) is
-# CI's.
-bun run test:e2e:production-gate
+# Find the spec for the route or visible words that changed.
+git grep -l -e '/support' -e 'Support Hub' -- tests/e2e
+# With the local servers and test environment from its CI step:
+bun run test:e2e tests/e2e/support-hub.smoke.spec.ts --project=chromium
 ```
+
+A release pull request runs the complete `test:e2e:production-gate` list in CI.
 
 ### PR Checks (Required)
 

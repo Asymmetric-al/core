@@ -101,8 +101,7 @@ without repairing it. Setup does not start an issue trial.
   the [scanner runbook](.oss-scanner/README.md); keep demo, mocked-provider and
   local database evidence separate and triage findings privately.
 - **Production E2E:** `bun run test:e2e:production-gate` is the bounded
-  release gate required for `production`; broader `bun run test:e2e` remains useful
-  for local feature validation.
+  release gate required for `production`. For a screen change, run the spec that drives it by path as described in `docs/ci.md`.
 
 ## Code review and ownership
 
