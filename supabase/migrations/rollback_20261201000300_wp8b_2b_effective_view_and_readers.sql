@@ -27,7 +27,8 @@
 -- Locks: never waits for a lock while holding one. Takes
 -- public.posted_gift_effective_lines ACCESS EXCLUSIVE (when present) and
 -- supabase_migrations.schema_migrations EXCLUSIVE (when the ledger exists), in
--- one step, each NOWAIT; when either is held elsewhere it gives both back,
+-- one step with ACCESS SHARE on the restored SQL functions' table dependencies.
+-- Every lock is NOWAIT. On contention the subtransaction gives all locks back,
 -- sleeps 0.10 to 0.25 seconds and tries again, and after 40 tries stops with
 -- 55P03 wp8b_2b_readers_down_busy, having changed nothing.
 
@@ -41,6 +42,8 @@ DECLARE
 BEGIN
   LOOP
     BEGIN
+      LOCK TABLE public.donors, public.donations, public.donation_intake_contacts,
+                 public.donation_intake_lines, public.funds IN ACCESS SHARE MODE NOWAIT;
       IF pg_catalog.to_regclass('public.posted_gift_effective_lines') IS NOT NULL THEN
         EXECUTE 'LOCK TABLE public.posted_gift_effective_lines IN ACCESS EXCLUSIVE MODE NOWAIT';
       END IF;

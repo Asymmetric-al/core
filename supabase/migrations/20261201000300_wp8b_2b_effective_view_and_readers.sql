@@ -181,15 +181,23 @@ AS $fn$
          v.fund_id,
          v.missionary_id,
          v.legal_entity_id,
-         v.donor_id,
+         visible.donor_id,
          v.gift_date,
          v.currency,
          v.effective_amount_cents,
          v.recorded_outside_asym
     FROM public.posted_gift_effective_lines AS v
+    LEFT JOIN public.posted_gifts AS g
+      ON g.tenant_id = v.tenant_id AND g.id = v.posted_gift_id
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN g.is_anonymous IS FALSE
+                    OR (SELECT authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]))
+                    OR (SELECT authz.assignment_is_tenant_admin())
+                  THEN v.donor_id END AS donor_id
+    ) AS visible
    WHERE v.tenant_id = (SELECT authz.current_tenant_id())
      AND (SELECT authz.staff_read())
-     AND (p_donor_id IS NULL OR v.donor_id = p_donor_id)
+     AND (p_donor_id IS NULL OR visible.donor_id = p_donor_id)
      AND (p_fund_id IS NULL OR v.fund_id = p_fund_id)
      AND (p_missionary_id IS NULL OR v.missionary_id = p_missionary_id)
      AND (p_date_from IS NULL OR v.gift_date >= p_date_from)
@@ -585,6 +593,9 @@ AS $fn$
      WHERE g.tenant_id = p_tenant_id
        AND g.tenant_id = (SELECT authz.current_tenant_id())
        AND (SELECT authz.assignment_is('staff'))
+       AND (g.is_anonymous IS FALSE
+            OR (SELECT authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]))
+            OR (SELECT authz.assignment_is_tenant_admin()))
        AND g.donor_id = ANY(COALESCE(p_donor_ids, ARRAY[]::UUID[]))
   ),
   line_entries AS (
