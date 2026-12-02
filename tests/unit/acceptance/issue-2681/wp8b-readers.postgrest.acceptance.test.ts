@@ -424,6 +424,16 @@ describe.skipIf(!ready)(
     it("C1: a final provider refund on an in-review line-based gift leaves the live remainder refundable", async () => {
       const { donationId, pi } = await commit(async () => {
         const gift = await giftIntake(db, fx.A, {
+          actor: {
+            user: logins.donorA!.id,
+            email: logins.donorA!.email,
+            confirmed: true,
+          },
+          contact: {
+            email: logins.donorA!.email,
+            first: "Named",
+            last: "Donor",
+          },
           lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
         const payment = await pay(db, gift);
