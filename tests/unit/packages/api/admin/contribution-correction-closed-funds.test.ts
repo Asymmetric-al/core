@@ -173,6 +173,58 @@ describe("AL-2681 WP8d PR 2: a legacy correction never chooses a closed or hidde
     },
   );
 
+  async function splitOutOfFund(fundUnavailable: Record<string, unknown>) {
+    const state = closedFundsState(FUND_CLOSED);
+    state.funds = [
+      ...state.funds.map((fund) =>
+        fund.id === FUND_CLOSED
+          ? { ...fund, is_active: true, public_visibility: "listed" }
+          : fund,
+      ),
+      organizationFund(FUND_OTHER),
+    ];
+    await correctTo(state, "allocation_correction", {
+      designationLines: [
+        { amountCents: 15_000, fundId: FUND_W },
+        { amountCents: 10_000, fundId: FUND_OTHER },
+      ],
+    });
+    expect(state.adjustments).toHaveLength(1);
+    state.funds = state.funds.map((fund) =>
+      fund.id === FUND_CLOSED ? { ...fund, ...fundUnavailable } : fund,
+    );
+    return state;
+  }
+
+  it.each([
+    ["closed", { is_active: false }],
+    ["hidden", { public_visibility: "hidden" }],
+  ] as const)(
+    "names the gift's effective fund as the destination when a correction leaves it no lines: split out of a fund then %s, clearing the lines is refused",
+    async (_label, fundUnavailable) => {
+      const state = await splitOutOfFund(fundUnavailable);
+      await expect(
+        correctTo(state, "allocation_correction", { designationLines: [] }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/closed or hidden/),
+      });
+      expect(state.adjustments).toHaveLength(1);
+    },
+  );
+
+  it("lets a gift split out of a fund that is still open have its lines cleared", async () => {
+    const state = await splitOutOfFund({});
+    await correctTo(state, "allocation_correction", { designationLines: [] });
+    expect(state.adjustments).toHaveLength(2);
+  });
+
+  it("lets a gift with no lines, sitting in a closed fund, have its lines cleared: nothing changes for it", async () => {
+    const state = closedFundsState(FUND_CLOSED);
+    await correctTo(state, "allocation_correction", { designationLines: [] });
+    expect(state.adjustments).toHaveLength(1);
+  });
+
   it("lets a split keep the gift's own closed fund", async () => {
     const state = closedFundsState(FUND_CLOSED);
     await correctTo(state, "allocation_correction", {
