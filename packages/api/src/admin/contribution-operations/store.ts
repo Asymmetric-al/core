@@ -315,7 +315,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   donationId: string;
-  recentAuditEvents: Array<{
+  recentAuditEvents?: Array<{
     operation?: unknown;
     reason?: unknown;
     downstream_effects?: unknown;
@@ -361,7 +361,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
     }
   }
 
-  for (const event of input.recentAuditEvents) {
+  for (const event of input.recentAuditEvents ?? []) {
     if (
       event.operation !== "refund" ||
       typeof event.reason !== "string" ||

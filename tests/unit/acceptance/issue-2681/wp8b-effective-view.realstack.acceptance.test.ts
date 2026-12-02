@@ -2387,6 +2387,7 @@ describe.skipIf(!ADMIN_URL)(
           stagedUpdatedAt: updatedAt,
         });
       } finally {
+        await db.query("ROLLBACK");
         await Promise.allSettled([
           s1.query("ROLLBACK").catch(() => undefined),
           s2.query("ROLLBACK").catch(() => undefined),
