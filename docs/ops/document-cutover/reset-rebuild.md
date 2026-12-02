@@ -48,7 +48,7 @@ the document; it never executes it.
 2. Re-seed demo data with `bun run seed:demo:local`. The hosted seed is
    retired and always refuses; a hosted database is seeded only by the release
    job's one-off first rebuild (`docs/ops/release-job.md`).
-3. Run `bun run check` and the supabase migration verify gate
+3. The cutover operator runs `bun run check` on the dedicated rebuild machine and the supabase migration verify gate
    (`scripts/verify/supabase-migrations.mjs`) before reopening deployments.
 
 ## Verification

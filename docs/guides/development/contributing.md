@@ -115,7 +115,7 @@ bun run react-doctor:first-party -- --full --offline --fail-on none
 # Find the spec for the route or visible words that changed.
 git grep -l -e '/support' -e 'Support Hub' -- tests/e2e
 # With the local servers and test environment from its CI step:
-bun run test:e2e tests/e2e/support-hub.smoke.spec.ts --project=chromium
+node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1
 ```
 
 A release pull request runs the complete `test:e2e:production-gate` list in CI.

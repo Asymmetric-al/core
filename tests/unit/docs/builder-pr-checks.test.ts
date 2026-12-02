@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -86,7 +86,7 @@ describe("local checks before a pull request", () => {
       const lines = readFileSync(file, "utf8").split("\n");
       return lines.flatMap((line, index) => {
         const directive =
-          /^(?:\s*(?:bun run (?:test:e2e|test:unit|test:acceptance|check)|bunx vitest run)\s*$)|(?:\brun (?:full typecheck|.bun run check.|.bun run ci:preflight -- --full.)|\buse .bun run (?:test:unit. for the full gate|ci:preflight -- --full. for full QA))/i.test(
+          /^(?:\s*`?(?:bun run (?:test:e2e|test:unit|test:acceptance|check)|bunx vitest run)`?\s*$)|(?:\brun (?:full typecheck|.bun run check.|.bun run ci:preflight -- --full.)|\buse .bun run (?:test:unit. for the full gate|ci:preflight -- --full. for full QA))/i.test(
             line,
           );
         const context = lines
@@ -126,8 +126,12 @@ describe("local checks before a pull request", () => {
         "tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1",
       );
     }
+    const active =
+      "openspec/changes/size-local-checks-and-reviews-by-risk/specs/change-verification-workflow/spec.md";
     const spec = readFileSync(
-      "openspec/changes/size-local-checks-and-reviews-by-risk/specs/change-verification-workflow/spec.md",
+      existsSync(active)
+        ? active
+        : "openspec/specs/change-verification-workflow/spec.md",
       "utf8",
     );
     expect(spec).not.toContain("the only file changed is");

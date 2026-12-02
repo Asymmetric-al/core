@@ -27,8 +27,8 @@ TypeScript 7 is already in use.
    remove other required globals from Next workspaces.
 6. Preserve explicit emit roots and verify output layout when changing
    `rootDir`/`outDir`. Keep package exports as public runtime boundaries.
-7. After shared configuration or compiler changes, run full typecheck, lint and
-   unit tests, plus workspace/AST verification and the affected real builds.
+7. After shared configuration or compiler changes, run the affected workspace and AST checks,
+   tests and builds under the CI gate section of `docs/ai/rules/general.md`.
 8. Root configuration, `scripts/` and `tooling/` TypeScript compiles in
    `typecheck:programs`; central tests have lint-context programs, not a
    compile gate. Add a program or a tsconfig only with its entry in

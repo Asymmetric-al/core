@@ -126,7 +126,7 @@ independent review.
 
 #### Scenario: A pull request changes the rule that sizes reviews
 
-- **WHEN** the only file changed is `docs/ai/rules/general.md`, which defines
+- **WHEN** a pull request changes `docs/ai/rules/general.md`, which defines
   the review classes and their high-risk areas
 - **THEN** it gets the review of the high class, although it changes only a
   document

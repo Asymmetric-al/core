@@ -182,7 +182,7 @@ git grep -n 'cms-web-studio-tenant.spec' -- package.json 'playwright*.config.ts'
 git grep -n 'test:e2e:web-studio-tenant' -- .github/workflows
 ```
 
-For example, run `bun run test:e2e tests/e2e/support-hub.smoke.spec.ts --project=chromium` for the Support Hub route. Run the spec on servers started the way its CI step starts
+Use the owning CI script’s runner, project, workers and filters. The Support Hub spec is one file of `test:e2e:smoke`; run `node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1` for the Support Hub route. Run the spec on servers started the way its CI step starts
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
 browser suite, and say in the handback which you ran. The full browser job

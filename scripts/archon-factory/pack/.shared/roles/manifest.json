@@ -4,7 +4,7 @@
   "sources": {
     ".codex/agents/samson.toml": "57ed06ff9187194d06d9c29eadfa509adccbc21614f09c3782587787bd7773a0",
     ".codex/agents/ezra.toml": "b70b1e8fd6f03bc8d44f86497af15985fccf99acbdf0dbdfc1b2428aff7a6324",
-    ".codex/agents/bezalel.toml": "c6101091c87fd63d3fc8899a3e9364458690fe3a4fdd5133f7ae0f418330c8a2",
+    ".codex/agents/bezalel.toml": "ea256eeabc6072b3f7858f25c9c2c927c70e07a9b8f1b0e67758087bd305b89e",
     ".codex/agents/micaiah.toml": "8207dfa26757b086d0f4028110e4d368bed1d194b75b07283d6d9ed6ee22b568",
     ".codex/agents/luke.toml": "7fc68c3740a8c0e23de248ae5ebc55844073a7d5350932d54b014d87a12246c6",
     ".codex/agents/agabus.toml": "08c36066d38dfa510d18c4574cae7048ba3b8db6932ef195a0b6b51cbff4a9d0",

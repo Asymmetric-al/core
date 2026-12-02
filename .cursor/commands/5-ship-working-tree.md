@@ -1,7 +1,7 @@
 # 5-ship-working-tree
 
 **Name:** `5-ship-working-tree`  
-**Purpose:** Turn **local, uncommitted changes** into a clean feature branch + (draft) PR, request the correct **CODEOWNERS reviewer(s)** (only) immediately, push to GitHub, and **watch CI checks** until pass/fail—then notify the user and offer troubleshooting on failures. Do not request additional human reviewers: `develop` requires zero approving reviews and merges through GitHub once required checks pass (`docs/ci.md`, Branch protection).
+**Purpose:** Turn **local, uncommitted changes** into a clean feature branch + PR, request the correct **CODEOWNERS reviewer(s)** (only) immediately, push to GitHub, and **watch CI checks** until pass/fail—then notify the user and offer troubleshooting on failures. Do not request additional human reviewers: `develop` requires zero approving reviews and merges through GitHub once required checks pass (`docs/ci.md`, Branch protection).
 
 **Applies when:** You have meaningful local changes (staged/unstaged/untracked) that you want shipped via PR.  
 **Do not use when:** You are mid-rebase/merge, you suspect secrets are present, or you need a multi-commit / multi-PR breakdown.
@@ -30,7 +30,7 @@
 - **CODEOWNERS must drive reviewer selection.**
   - Parse CODEOWNERS patterns and choose owners relevant to the files changed.
   - Then **explicitly request reviews** in GitHub (CODEOWNERS alone does not always auto-request).
-- **PR should be created as Draft by default.**
+- **Open the PR for review after local checks pass. Follow an explicit request for a draft.**
   - When all checks pass, flip to “Ready for review.”
 - **After PR creation, the command must watch checks and report pass/fail.**
   - On failure: summarize failing checks and ask permission to troubleshoot.
@@ -302,18 +302,7 @@ git diff --stat
 
 #### Gate stop decision (required)
 
-If any gate fails (including `format:check`), the command must print a concise summary and offer **three** options:
-
-1. **Abort now**  
-   Keep branch + changes intact. No PR is created.
-
-2. **Proceed anyway**  
-   Create a **Draft PR** with the current changes and watch CI. Expect red checks.
-
-3. **Troubleshoot & fix now (recommended)**  
-   The command enters **Troubleshooting Mode** for the failing category, attempts minimal fixes, reruns the selected preflight from the start, and only continues if it passes. Rerunning only the failed gate is not enough, because the stages after it have not run.
-
-Default should be: **stop and wait for the user to choose 1/2/3**.
+If a local gate fails, fix the cause, run the failing check, and rerun `bun run ci:preflight -- --fast` before publishing. If the fix is outside the assigned scope, hand back the failure with the branch intact.
 
 ---
 
@@ -336,7 +325,7 @@ git add -A
 git commit -m "chore: format baseline" -m "ref autoship"
 ```
 
-4. Rerun the selected preflight from the start. If it passes, continue to PR creation.
+4. Rerun the fast preflight from the start. If it passes, continue to PR creation.
 
 #### Strategy 2 — Split formatting into a dedicated PR (best practice)
 
@@ -375,25 +364,25 @@ git commit -m "chore: format baseline" -m "ref autoship"
 git push -u origin chore-format-baseline-YYYYMMDD
 ```
 
-5. Create a **Draft PR** for the baseline:
+5. Create a PR for the baseline:
 
 ```bash
-gh pr create --base <base> --head chore-format-baseline-YYYYMMDD --title "chore: format baseline" --body "Repo-wide formatting drift fix." --draft
+gh pr create --base <base> --head chore-format-baseline-YYYYMMDD --title "chore: format baseline" --body "Repo-wide formatting drift fix."
 ```
 
 6. Request CODEOWNERS reviewers (same process as Step 11) and watch checks.
 
 7. After the baseline PR is merged:
 
-- Return to your feature branch and rebase onto updated base:
+- Return to your feature branch and merge the updated base at the merge slot:
 
 ```bash
 git switch <new-branch>
 git fetch origin --prune
-git rebase origin/<base>
+git merge origin/<base>
 ```
 
-- Then rerun the selected preflight from the start and continue with normal PR creation.
+- Then rerun the fast preflight from the start and continue with normal PR creation.
 
 > If you have permission and prefer automation, optionally enable auto-merge on the baseline PR once checks pass. Otherwise, prompt the user to merge it manually.
 
@@ -431,7 +420,7 @@ git push -u origin <new-branch>
 
 ---
 
-### 10) Create PR (Draft by default) + structured body
+### 10) Create PR after local checks + structured body
 
 Create PR via `gh` (always run with `GITHUB_TOKEN` unset if it exists):
 
@@ -442,8 +431,7 @@ gh pr create \
   --base <base> \
   --head <new-branch> \
   --title "<pr-title>" \
-  --body-file <generated-body-file> \
-  --draft
+  --body-file <generated-body-file>
 ```
 
 PR body must include:
@@ -529,13 +517,7 @@ gh pr view --comments | rg -n "greptile|codex|automation:" || true
 
 On **success**:
 
-- Convert draft → ready:
-
-```bash
-gh pr ready
-```
-
-Then report to the user:
+Report to the user:
 
 - PR URL
 - base + head branches
