@@ -860,4 +860,159 @@ describe("decideContributionCorrectionRequest", () => {
     expect(refundContribution).toHaveBeenCalledTimes(1);
     expect(secondReplay.idempotentReplay).toBe(true);
   });
+
+  it("K4: refuses approving a donor_relink correction request with 501 without mutating status or calling relinkDonor, while rejection still works", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.action_type = "donor_relink";
+    state.request.payload = { donorId: "donor-2" };
+    const relinkDonor = vi.fn().mockResolvedValue({
+      before: { donorId: "donor-1" },
+      after: { donorId: "donor-2" },
+    });
+    const dependencies = {
+      ...approverDependencies(state),
+      relinkDonor,
+    };
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: createStub(state),
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "approve",
+        deciderProfileId: "approver-1",
+        deciderCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.apply_corrections",
+        ],
+        dependencies,
+      }),
+    ).rejects.toMatchObject({ status: 501 });
+
+    expect(relinkDonor).not.toHaveBeenCalled();
+    expect(state.request.status).toBe("pending");
+
+    const rejected = await decideContributionCorrectionRequest({
+      supabaseAdmin: createStub(state),
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "reject",
+      reason: "Relink directly instead",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: ["contributions.approve_corrections"],
+      dependencies,
+    });
+    expect(rejected.request.status).toBe("rejected");
+  });
+
+  it("K7: replaying approval of an approved adjustment whose receipt was not sent completes receipt delivery exactly once", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.status = "approved";
+    state.request.applied_adjustment_id = "adj-k7";
+    state.request.decided_by_profile_id = "approver-1";
+    state.request.receipt_delivery_proposal = { choice: "email" };
+    let receiptSent = false;
+
+    const base = createStub(state);
+    const clientWithReceipts = {
+      from(table: string) {
+        if (table === "contribution_receipt_snapshots") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            order() {
+              return this;
+            },
+            limit() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: receiptSent ? { id: "snap-k7", kind: "email" } : null,
+              error: null,
+            }),
+          };
+        }
+        if (table === "email_send_logs") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            order() {
+              return this;
+            },
+            limit() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: receiptSent ? { status: "sent" } : null,
+              error: null,
+            }),
+          };
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    const dependencies = approverDependencies(state);
+    dependencies.applyCorrection.mockImplementation(async () => {
+      receiptSent = true;
+      return {
+        before: { amount: 25_000 },
+        after: { amount: 20_000 },
+        status: "applied" as const,
+        adjustmentId: "adj-k7",
+        idempotentReplay: true,
+        receiptOutcome: {
+          status: "emailed" as const,
+          reason: null,
+          snapshotId: "snap-k7",
+          affectedFields: ["amount"],
+          requested: { choice: "email" as const },
+          confirmed: { choice: "email" as const },
+        },
+      };
+    });
+
+    const firstReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithReceipts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
+    expect(firstReplay.result?.receiptOutcome).toMatchObject({
+      status: "emailed",
+      snapshotId: "snap-k7",
+    });
+
+    const secondReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithReceipts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
+    expect(secondReplay.idempotentReplay).toBe(true);
+  });
 });

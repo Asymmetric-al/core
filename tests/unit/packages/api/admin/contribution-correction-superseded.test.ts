@@ -601,4 +601,82 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(sendEmailMock.mock.calls[0])).not.toContain("200.00");
   });
+
+  it("K7: when send-time receipt recheck throws before mail dispatch, the unstarted claim is released so an immediate replay sends once", async () => {
+    const state = freshState(true);
+    const baseClient = makeSessionClient(state);
+    let checkCalls = 0;
+    const releasedSnapshotIds: string[] = [];
+    const client = {
+      from: (table: string) => baseClient.from(table),
+      rpc: async (name: string, args: Record<string, unknown> = {}) => {
+        if (name === "check_correction_receipt_claim_current") {
+          checkCalls += 1;
+          if (checkCalls === 1) {
+            return { data: null, error: { message: "transient db error" } };
+          }
+        }
+        if (name === "release_unstarted_receipt_snapshot_claim") {
+          const snapId = String(args.p_snapshot_id ?? "");
+          releasedSnapshotIds.push(snapId);
+          const idx = state.snapshots.findIndex((s) => s.id === snapId);
+          if (idx >= 0) {
+            state.snapshots.splice(idx, 1);
+            return { data: true, error: null };
+          }
+          return { data: false, error: null };
+        }
+        return (
+          baseClient as unknown as {
+            rpc: (
+              fn: string,
+              rpcArgs: Record<string, unknown>,
+            ) => Promise<{ data: unknown; error: { message: string } | null }>;
+          }
+        ).rpc(name, args);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    await expect(
+      applyContributionCorrection({
+        supabaseAdmin: client,
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        actionType: "amount_correction",
+        payload: {
+          amount: 20_000,
+          receiptDelivery: { choice: "email" },
+        },
+        reason: "k7 correction",
+        actorProfileId: "profile-1",
+        sourceSurface: "contribution_hub",
+        actorCapabilities: ["contributions.manage_receipts"],
+        idempotencyKey: "key-k7-1",
+      }),
+    ).rejects.toThrow("transient db error");
+
+    expect(sendEmailMock).toHaveBeenCalledTimes(0);
+    expect(releasedSnapshotIds).toHaveLength(1);
+    expect(state.snapshots).toHaveLength(0);
+
+    const replay = await applyContributionCorrection({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "k7 correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      idempotencyKey: "key-k7-1",
+    });
+
+    expect(replay.idempotentReplay).toBe(true);
+    expect(replay.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
 });

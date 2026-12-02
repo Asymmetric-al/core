@@ -3383,6 +3383,129 @@ describe.skipIf(!ADMIN_URL)(
           },
         ));
     }
+
+    for (const order of ["s1_first", "s2_first"] as const) {
+      it(`K7 (${order}): releasing an unstarted receipt claim lets concurrent replays send exactly once and never deletes a sent snapshot`, () =>
+        withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
+          await role(db, null);
+          const legacyDonationId = randomUUID();
+          const requestId = randomUUID();
+          await db.query(
+            `INSERT INTO public.donations
+               (id, tenant_id, fund_id, amount, currency, status, gift_date, intake_format)
+             VALUES ($1, $2, $3, 25000, 'usd', 'completed', DATE '2026-11-10', 'legacy_header')`,
+            [legacyDonationId, fx.A.tenant, fx.A.fund],
+          );
+          await db.query(
+            `INSERT INTO public.contribution_correction_requests
+               (id, tenant_id, donation_id, action_type, payload, reason, source_surface, status)
+             VALUES ($1, $2, $3, 'amount_correction', '{"amount":20000}'::jsonb, 'K7 race', 'contribution_hub', 'pending')`,
+            [requestId, fx.A.tenant, legacyDonationId],
+          );
+
+          await beginServiceTx(s1);
+          const adjRes = await runQueryCatching(
+            s1,
+            `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+               $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
+               'K7 race', NULL, 'contribution_hub', 'rev-k7', 'key-k7-adj',
+               $3::uuid, NULL, 'Approved K7'
+             )`,
+            [fx.A.tenant, legacyDonationId, requestId],
+          );
+          expect(adjRes.ok).toBe(true);
+          const adjId = adjRes.ok ? String(adjRes.rows[0]!.adjustment_id) : "";
+          const initialClaim = await runQueryCatching(
+            s1,
+            `SELECT outcome, snapshot_id FROM public.claim_correction_receipt_snapshot(
+               $1::uuid, $2::uuid, $3::uuid, 'email', '{"amountCents":20000}'::jsonb, true, 300000
+             )`,
+            [fx.A.tenant, legacyDonationId, adjId],
+          );
+          await s1.query("COMMIT");
+          expect(initialClaim.ok && initialClaim.rows[0]!.outcome).toBe(
+            "proceed",
+          );
+          const failedSnapId = initialClaim.ok
+            ? String(initialClaim.rows[0]!.snapshot_id)
+            : "";
+
+          await beginServiceTx(s1);
+          const released = await runQueryCatching(
+            s1,
+            "SELECT public.release_unstarted_receipt_snapshot_claim($1::uuid, $2::uuid, $3::uuid) AS released",
+            [fx.A.tenant, legacyDonationId, failedSnapId],
+          );
+          await s1.query("COMMIT");
+          expect(released.ok && released.rows[0]!.released).toBe(true);
+
+          const [first, second] = order === "s1_first" ? [s1, s2] : [s2, s1];
+          const secondPid = await pidOf(second);
+
+          await beginServiceTx(first);
+          const firstReplay = await runQueryCatching(
+            first,
+            `SELECT outcome, snapshot_id FROM public.claim_correction_receipt_snapshot(
+               $1::uuid, $2::uuid, $3::uuid, 'email', '{"amountCents":20000}'::jsonb, true, 300000
+             )`,
+            [fx.A.tenant, legacyDonationId, adjId],
+          );
+          expect(firstReplay.ok && firstReplay.rows[0]!.outcome).toBe(
+            "proceed",
+          );
+          const sentSnapId = firstReplay.ok
+            ? String(firstReplay.rows[0]!.snapshot_id)
+            : "";
+
+          await beginServiceTx(second);
+          const secondReplayPromise = runQueryCatching(
+            second,
+            `SELECT outcome, snapshot_id FROM public.claim_correction_receipt_snapshot(
+               $1::uuid, $2::uuid, $3::uuid, 'email', '{"amountCents":20000}'::jsonb, true, 300000
+             )`,
+            [fx.A.tenant, legacyDonationId, adjId],
+          );
+
+          const waited = await blockedBy(db, secondPid);
+          await first.query("COMMIT");
+          const secondReplay = await secondReplayPromise;
+          await second.query("COMMIT");
+
+          expect(waited).toBe(true);
+          expect(secondReplay.ok && secondReplay.rows[0]!.outcome).toBe(
+            "existing_in_flight",
+          );
+
+          await role(db, null);
+          await db.query(
+            `INSERT INTO public.email_send_logs
+               (tenant_id, idempotency_key, correlation_id, status, recipient_count, message_type, requested_at, sent_at, retry_count, metadata)
+             VALUES ($1, $2, $3, 'sent', 1, 'transactional', now(), now(), 0, jsonb_build_object('receiptSnapshotId', $4::text))`,
+            [fx.A.tenant, `k7-sent-${randomUUID()}`, randomUUID(), sentSnapId],
+          );
+
+          await beginServiceTx(s1);
+          const releaseAfterSent = await runQueryCatching(
+            s1,
+            "SELECT public.release_unstarted_receipt_snapshot_claim($1::uuid, $2::uuid, $3::uuid) AS released",
+            [fx.A.tenant, legacyDonationId, sentSnapId],
+          );
+          await s1.query("COMMIT");
+          expect(
+            releaseAfterSent.ok && releaseAfterSent.rows[0]!.released,
+          ).toBe(false);
+
+          await role(db, null);
+          await db.query(
+            "DELETE FROM public.email_send_logs WHERE tenant_id = $1",
+            [fx.A.tenant],
+          );
+          await db.query(
+            "DELETE FROM public.contribution_receipt_snapshots WHERE tenant_id = $1",
+            [fx.A.tenant],
+          );
+        }));
+    }
   },
 );
 
