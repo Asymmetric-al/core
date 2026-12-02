@@ -55,9 +55,30 @@ export function inRootVitest(file) {
   return ROOT_VITEST_PATTERNS.some((pattern) => pattern.test(file));
 }
 
-export function vitestCommand(files) {
+export function vitestCommand(files, root) {
   const run = files.filter(inRootVitest);
-  return run.length > 0 ? ["bunx", ["vitest", "run", ...run]] : null;
+  return run.length > 0
+    ? {
+        command: process.execPath,
+        args: [
+          path.join(root, "node_modules", "vitest", "vitest.mjs"),
+          "run",
+          ...run,
+        ],
+        shell: false,
+      }
+    : null;
+}
+
+function withLocalBin(env, root) {
+  const key =
+    Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  return {
+    ...env,
+    [key]: [path.join(root, "node_modules", ".bin"), env[key]]
+      .filter(Boolean)
+      .join(path.delimiter),
+  };
 }
 
 function parseJson(text) {
@@ -320,11 +341,18 @@ export function changedScriptNames(baseText, headText) {
     .sort();
 }
 
+const QUOTE = "[\"'`]";
+
 function scriptPattern(name) {
   const escaped = escapeForRegExp(name);
-  return /[:-]/.test(name)
-    ? new RegExp(`(?<![${NAME}:.])${escaped}(?![${NAME}:])`)
-    : new RegExp(`bun run ${escaped}(?![${NAME}:])`);
+  if (/[:-]/.test(name)) {
+    return new RegExp(`(?<![${NAME}:.])${escaped}(?![${NAME}:])`);
+  }
+  const byDot = `\\??\\.${escaped}(?![${NAME}:$])`;
+  const byBrackets = `(?:\\?\\.)?\\[\\s*${QUOTE}${escaped}${QUOTE}\\s*\\]`;
+  return new RegExp(
+    `bun run ${escaped}(?![${NAME}:])|(?<![${NAME}$])scripts(?:${byDot}|${byBrackets})`,
+  );
 }
 
 export function findTests({
@@ -373,16 +401,16 @@ export function findTests({
   return { files: [...files].sort(), counts, notes };
 }
 
-const linesOf = (text) => text.split("\n").filter(Boolean);
+const recordsOf = (text) => text.split("\0").filter(Boolean);
 
 export function collectChangedFiles({ base, git }) {
   return [
     ...new Set([
-      ...linesOf(
-        git(["diff", "--name-only", "--no-renames", `${base}...HEAD`]),
+      ...recordsOf(
+        git(["diff", "--name-only", "--no-renames", "-z", `${base}...HEAD`]),
       ),
-      ...linesOf(git(["diff", "--name-only", "--no-renames", "HEAD"])),
-      ...linesOf(git(["ls-files", "--others", "--exclude-standard"])),
+      ...recordsOf(git(["diff", "--name-only", "--no-renames", "-z", "HEAD"])),
+      ...recordsOf(git(["ls-files", "--others", "--exclude-standard", "-z"])),
     ]),
   ].sort();
 }
@@ -433,9 +461,10 @@ function main(argv) {
   const baseIsReadable =
     tryGit(["rev-parse", "--verify", "--quiet", `${options.base}^{commit}`])
       .status === 0;
-  if (!baseIsReadable && options.files.length === 0) {
+  const baseTellsTheScripts = options.files.includes("package.json");
+  if (!baseIsReadable && (options.files.length === 0 || baseTellsTheScripts)) {
     throw new Error(
-      `cannot read ${options.base}: fetch it (git fetch origin develop) or pass --base <ref>`,
+      `cannot read ${options.base}${baseTellsTheScripts ? ", which tells the scripts of package.json you changed" : ""}: fetch it (git fetch origin develop) or pass --base <ref>`,
     );
   }
   const changed =
@@ -444,8 +473,8 @@ function main(argv) {
       : collectChangedFiles({ base: options.base, git });
   const tracked = [
     ...new Set([
-      ...linesOf(git(["ls-files"])),
-      ...linesOf(git(["ls-files", "--others", "--exclude-standard"])),
+      ...recordsOf(git(["ls-files", "-z"])),
+      ...recordsOf(git(["ls-files", "--others", "--exclude-standard", "-z"])),
     ]),
   ];
   const read = (file) => {
@@ -495,17 +524,18 @@ function main(argv) {
       `not run here, each has a runner of its own (a browser spec runs by the script its CI step runs):\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
     );
   }
-  const command = vitestCommand(found.files);
+  const command = vitestCommand(found.files, root);
   if (command === null) {
     process.stderr.write(
       "nothing to run: no test file of the root Vitest configuration names a change\n",
     );
     return 0;
   }
-  const result = spawnSync(command[0], command[1], {
+  const result = spawnSync(command.command, command.args, {
     cwd: root,
+    env: withLocalBin(process.env, root),
     stdio: "inherit",
-    shell: process.platform === "win32",
+    shell: command.shell,
   });
   return result.status ?? 1;
 }
