@@ -1,0 +1,86 @@
+import { expect, it, describe } from "vitest";
+import pg from "pg";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  isLoopbackDatabaseUrl,
+  spawnPsql,
+} from "../../../../scripts/lib/psql.mjs";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migrate job's database",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
+  it.each([
+    [
+      "tenant_guard.begin_human_command(uuid,text)",
+      "private.staff_session_is_current",
+    ],
+    ["authz.request_assignment()", "private.staff_session_is_current"],
+  ])(
+    "%s checks the provider session before returning staff authority",
+    async (signature, predicate) => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      try {
+        const res = await db.query(
+          "select pg_get_functiondef($1::regprocedure) as body",
+          [signature],
+        );
+        expect(res.rows[0].body).toContain(predicate);
+      } finally {
+        await db.end();
+      }
+    },
+  );
+
+  it("requires fresh proof immediately after admission in exactly the guarded commands", async () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    try {
+      const res =
+        await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
+        and prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]'
+        order by proname`);
+      expect(res.rows.map((row) => row.proname)).toEqual([
+        "activate_domain",
+        "begin_payment_account_onboarding",
+        "change_membership_role",
+        "create_site",
+        "designate_home",
+        "invite_member",
+        "invite_worker",
+        "revoke_membership",
+        "revoke_membership_invitation",
+        "set_account_brand",
+        "set_legal_entity_tax_id",
+        "set_site_status",
+        "start_domain_verification",
+        "touch_domain_verification_check",
+      ]);
+    } finally {
+      await db.end();
+    }
+  });
+
+  it("enforces lifetime, idle time, provider sign-out and organization/session-bound proof", () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const result = spawnPsql({
+      databaseUrl: ADMIN_URL,
+      args: [
+        "-Xq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-f",
+        "tests/integration/supabase/staff-database-gate.sql",
+      ],
+    });
+    expect(result.status, result.stderr?.toString()).toBe(0);
+  });
+});
