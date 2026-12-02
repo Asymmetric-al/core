@@ -93,7 +93,7 @@ async function resolveRequestAuthContext(request: Request) {
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
     if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) return auth;
-    const state = await readBearerStaffSession(token, auth.tenantId);
+    const state = await readBearerStaffSession(token, null);
     if (state.state !== "active" || state.userId !== auth.userId)
       return createUnauthenticatedContext();
     return auth;

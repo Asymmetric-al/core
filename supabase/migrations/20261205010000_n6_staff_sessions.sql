@@ -72,7 +72,7 @@ BEGIN
     WHERE session_id = p_session AND tenant_id = p_tenant AND proved_at > v_now - interval '10 minutes';
   END IF;
 
-  IF date_trunc('second', v_now) > date_trunc('second', v_seen) THEN
+  IF p_tenant IS NULL AND v_seen < statement_timestamp() THEN
     UPDATE private.staff_sessions SET last_seen_at = v_now WHERE session_id = p_session;
   END IF;
   RETURN jsonb_build_object('state', 'active', 'user_id', p_user, 'session_id', p_session, 'proof', v_proof);
