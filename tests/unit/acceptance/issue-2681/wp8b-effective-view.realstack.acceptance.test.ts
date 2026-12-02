@@ -1086,6 +1086,29 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(anonApprove.ok).toBe(true);
 
+        const development = await staff(db, fx.A, "development");
+        const projected = await asCaller(
+          db,
+          development,
+          "SELECT donor_id FROM public.posted_gift_effective_lines_for_staff()",
+          [],
+        );
+        expect(projected.rows).toEqual([{ donor_id: null }]);
+        const filtered = await asCaller(
+          db,
+          development,
+          "SELECT count(*)::int AS count FROM public.posted_gift_effective_lines_for_staff($1)",
+          [anonDonor],
+        );
+        expect(filtered.rows).toEqual([{ count: 0 }]);
+        const finance = await asCaller(
+          db,
+          financeA,
+          "SELECT donor_id FROM public.posted_gift_effective_lines_for_staff($1)",
+          [anonDonor],
+        );
+        expect(finance.rows).toEqual([{ donor_id: anonDonor }]);
+
         const namedIntake = await giftIntake(db, fx.A, {
           contact: { email: namedEmail, first: "Named", last: "Donor" },
           lines: [{ missionary: workerId, amount: 10000 }],
@@ -3592,36 +3615,41 @@ describe.skipIf(!ADMIN_URL)(
       expect(downSql).not.toMatch(/\bFOREACH\b/i);
     });
 
-    it("K6: plain psql exits non-zero when a lock is held and changes nothing after the refusal", async () => {
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      await holder.connect();
-      try {
-        await holder.query("BEGIN");
-        await holder.query(
-          "LOCK TABLE public.posted_gift_effective_lines IN ACCESS SHARE MODE",
-        );
-        const run = spawnSync(
-          process.env.PSQL_BIN?.trim() || "psql",
-          [ADMIN_URL, "-X", "-f", downPath()],
-          { encoding: "utf8", timeout: 120_000 },
-        );
-        expect(run.error).toBeUndefined();
-        expect(run.status).not.toBe(0);
-        expect(run.stderr).toMatch(/wp8b_2b_readers_down_busy/);
-        expect(run.stdout).not.toMatch(/pg_notify|COMMIT|ROLLBACK/);
-      } finally {
-        await holder.query("ROLLBACK").catch(() => undefined);
-        await holder.end();
-      }
-      await role(db, null);
-      expect(
-        (
-          await db.query(
-            "SELECT to_regclass('public.posted_gift_effective_lines') IS NOT NULL AS present",
-          )
-        ).rows[0]!.present,
-      ).toBe(true);
-    }, 180_000);
+    it.each([
+      "public.posted_gift_effective_lines IN ACCESS SHARE MODE",
+      "public.donors IN ACCESS EXCLUSIVE MODE",
+    ])(
+      "K6: rollback refuses upfront contention on %s",
+      async (lock) => {
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+        try {
+          await holder.query("BEGIN");
+          await holder.query(`LOCK TABLE ${lock}`);
+          const run = spawnSync(
+            process.env.PSQL_BIN?.trim() || "psql",
+            [ADMIN_URL, "-X", "-f", downPath()],
+            { encoding: "utf8", timeout: 120_000 },
+          );
+          expect(run.error).toBeUndefined();
+          expect(run.status).not.toBe(0);
+          expect(run.stderr).toMatch(/wp8b_2b_readers_down_busy/);
+          expect(run.stdout).not.toMatch(/pg_notify|COMMIT|ROLLBACK/);
+        } finally {
+          await holder.query("ROLLBACK").catch(() => undefined);
+          await holder.end();
+        }
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT to_regclass('public.posted_gift_effective_lines') IS NOT NULL AS present",
+            )
+          ).rows[0]!.present,
+        ).toBe(true);
+      },
+      180_000,
+    );
 
     it("K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly", () =>
       inTx(db, async () => {
