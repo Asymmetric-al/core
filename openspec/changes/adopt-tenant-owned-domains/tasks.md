@@ -71,32 +71,51 @@ package and returns to the owner.
 
 ## 7. N5: onboarding and activation
 
-- [ ] 7.1 Core's DNS challenge, the six recorded proofs, activation by the
-      administrator, scheduled re-checks; an operator may start the first
-      challenge (ruling 5) and designate the organization's first home domain
-      once proofs 1–5 pass (`ruling-n2` err 7); the first administrator's
-      operator-issued link.
+- [ ] 7.1 Core's DNS challenge, the recorded proofs for organization-owned
+      public website names (control, attachment, routing, HTTPS and activation
+      by the administrator; no `sign-in ready` proof or tenant-domain home
+      designation for signed-in surfaces per the 2 December 2026 item 61
+      decision), scheduled re-checks; an operator may start the first challenge
+      (ruling 5); the first administrator's operator-issued link on Core's own
+      name.
 - [ ] 7.2 The no-holding-page move proved before any live website is onboarded
       (ruling 12).
+- [ ] 7.3 Sign-in hand-off and host refusal (N5 part 2, item 61 / Gate 17): a
+      sign-in link on an organization-owned public website leads to Core's own
+      name and returns afterwards to an allowed page of the same organization,
+      with the return address checked against the organization's own active
+      names so it cannot be used as an open redirect; a tested refusal of every
+      sign-in, callback, session-setting and signed-in route when the request's
+      host is an organization-owned name.
 
 ## 8. N6: hardening
 
-- [ ] 8.1 Controls 1 to 7: the session cookie, the content security policy and
-      headers, third-party scripts only on giving pages, the four content gaps,
-      exact-address write checks, framing, the first-party data path, the
-      browser-exception list with map tiles on map pages (ruling 7).
-- [ ] 8.2 The staff session gate: 12 hours, 60 minutes idle, fresh proof for 10
+- [ ] 8.1 Controls 1 to 7 on Core's own names: the host-only session cookie, the
+      content security policy and headers, third-party scripts only on giving
+      pages, the four content gaps, exact-address write checks, framing, the
+      first-party data path, the browser-exception list with map tiles on map
+      pages (ruling 7), and verification that no session cookie of any kind is
+      ever set on an organization-owned host (item 61).
+- [ ] 8.2 The staff session gate on Core's own names (no staff session on an
+      organization-owned name): 12 hours, 60 minutes idle, fresh proof for 10
       minutes (ruling 9). Live before WP11.
 
 ## 9. N7: replacement and loss
 
-- [ ] 9.1 No detach while DNS points; fencing; sign-in records host and
-      generation; ending that name's sessions; reset and notify (ruling 10).
-- [ ] 9.2 Recovery after losing home: operator-started successor, donors through
-      the processor's billing page or a cancellation route, a spare name offered
-      (ruling 11).
+- [ ] 9.1 Public website domain replacement and loss: no detach while DNS
+      points; fencing that generation; releasing a claim only after the hosting
+      provider confirms removal. (Under item 61, organization-owned names carry
+      no sign-in or session cookie, so per-host session tracking, session
+      revocation and password reset under ruling 10 no longer apply.)
+- [ ] 9.2 Public website recovery after domain loss: operator-started successor
+      website name and an optional spare website name. (Under item 61, donor,
+      staff and missionary accounts stay on Core's own names and are not locked
+      out by losing a tenant-owned domain, superseding ruling 11's home-loss
+      account recovery.)
 
 ## 10. N8: release
 
-- [ ] 10.1 A release check through a test tenant domain beside the three project
-      health checks; under A, the direct checks are on the stamp's explicit list.
+- [ ] 10.1 A release check through a test organization-owned domain confirming
+      public website serving and refusal of sign-in, callback and
+      session-setting routes (item 61), beside the three project health checks
+      on Core's own names.
