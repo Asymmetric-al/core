@@ -134,6 +134,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
+  // Each journey visits four or five routes, each compiled on first visit by
+  // a dev server; on a loaded machine one compile can take minutes.
   timeout: 240_000,
   expect: { timeout: 120_000 },
   reporter: [
