@@ -61,6 +61,12 @@ it.each([
     'import { check } from "@asym/auth";',
     "HIGH",
   ],
+  [
+    "tests/unit/feature.test.ts",
+    'import { check } from "@asym/auth";\nexpect(check(row)).toBe(1);',
+    'import { check } from "@asym/auth";\nexpect(check(row)).toBe(2);',
+    "HIGH",
+  ],
   ["scripts/ci/review-class.mjs", "old", "new", "HIGH"],
   [
     ".github/workflows/ci.yml",
