@@ -325,8 +325,30 @@ DROP TABLE IF EXISTS private.domain_onboarding_enabled_tenants;
 DROP TABLE IF EXISTS private.reserved_domain_hosts;
 
 DELETE FROM public.field_policies
- WHERE record_type IN ('site_domain_verification_attempts', 'site_domain_proof_evidence')
-    OR (record_type = 'site_domains' AND field_key = 'claim_attempt_id');
+ WHERE tenant_id IS NULL
+   AND surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
+   AND (
+     (record_type = 'site_domains' AND field_key = 'claim_attempt_id')
+     OR (
+       record_type = 'site_domain_verification_attempts'
+       AND field_key IN (
+         'id', 'tenant_id', 'environment', 'host', 'expected_project', 'attempt_status',
+         'started_by_kind', 'started_by', 'started_assignment_id',
+         'last_checked_by_kind', 'last_checked_by', 'last_checked_assignment_id', 'last_checked_at',
+         'expires_at', 'created_at', 'updated_at',
+         'site_id', 'surfaces',
+         'challenge_record_name', 'challenge_token', 'challenge_sha256', 'consumed_at', 'cancelled_at'
+       )
+     )
+     OR (
+       record_type = 'site_domain_proof_evidence'
+       AND field_key IN (
+         'id', 'tenant_id', 'host', 'proof_step', 'passed', 'created_at',
+         'generation',
+         'observed_at', 'observed_by', 'evidence'
+       )
+     )
+   );
 
 DO $ledger$
 BEGIN
