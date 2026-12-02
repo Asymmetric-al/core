@@ -158,14 +158,14 @@ async function json(response: APIResponse) {
 }
 
 export async function siteOf(
-  page: Page,
+  page: Pick<Page, "request">,
   baseURL: string,
   headers?: Record<string, string>,
 ) {
   const body = (await json(
     await page.request.get(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
-      { headers },
+      { headers, maxRetries: 1 },
     ),
   )) as { docs: Array<{ id: string }> };
   const site = body.docs[0]?.id;
