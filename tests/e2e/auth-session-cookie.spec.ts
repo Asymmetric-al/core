@@ -131,7 +131,7 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
   }
 });
 
-test("a sign-out in a second tab clears the tab signal, and the first tab gives way when the person returns to it (AL-2671 N6 PR 1; D-18, addendum 2: the tab may already be giving way when the focus is dispatched)", async ({
+test("a sign-out in a second tab clears the tab signal, and both sign-in pages respond and close after the first tab regains focus (AL-2671 N6 PR 1; D-18, addendum 2: the tab may already be giving way when the focus is dispatched)", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -151,11 +151,20 @@ test("a sign-out in a second tab clears the tab signal, and the first tab gives 
     const second = await page.context().newPage();
     await second.goto(surface.homePath);
     await waitForHydratedForm(second);
-    const ended = await second.evaluate(async () => {
-      const response = await fetch("/api/auth/signout", { method: "POST" });
-      return response.status;
-    });
-    expect(ended).toBe(200);
+    await second
+      .getByRole("button", {
+        name: /^(account menu for .+|open profile menu)$/i,
+      })
+      .click();
+    const [ended] = await Promise.all([
+      second.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/auth/signout" &&
+          response.request().method() === "POST",
+      ),
+      second.getByRole("menuitem", { name: "Sign out", exact: true }).click(),
+    ]);
+    expect(ended.status()).toBe(200);
     expect(
       (await page.context().cookies()).some(
         (cookie) => SESSION.test(cookie.name) || cookie.name === "asym-session",
@@ -168,8 +177,28 @@ test("a sign-out in a second tab clears the tab signal, and the first tab gives 
       .catch((error: Error) => {
         if (!/Execution context was destroyed/.test(error.message)) throw error;
       });
-    await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
-    await second.close();
+    const tabTimeout = { timeout: 10_000 };
+    for (const [name, tab] of [
+      ["first", page],
+      ["second", second],
+    ] as const) {
+      await expect(tab, `The ${name} tab reaches sign-in`).toHaveURL(
+        /\/login(?:\?|$)/,
+        { timeout: 20_000 },
+      );
+      await test.step(
+        `The ${name} sign-in page finishes loading and answers`,
+        async () => {
+          await tab.waitForLoadState("load");
+          expect(await tab.evaluate(() => document.readyState)).toBe(
+            "complete",
+          );
+        },
+        tabTimeout,
+      );
+    }
+    await test.step("Close the second tab", () => second.close(), tabTimeout);
+    await test.step("Close the first tab", () => page.close(), tabTimeout);
   } finally {
     await deleteUser(env, userId);
   }
