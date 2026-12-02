@@ -12081,8 +12081,8 @@
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
-      "entrypointHash": "6ed5571e5bc0309fc6beb9b0d531642374f6e0f79e7059b005d675e18a55e9db",
-      "treeHash": "854f3f47c93499a7d6d1d21796e5ac3b7118832bed7b1f167beebd883863a7a5",
+      "entrypointHash": "31f00f10db6f9be98c4a82ef44556ece810a98949d5b95da79852511acec9d52",
+      "treeHash": "b10effbe747e00ec00a862321e1897100c443de183dafb9dd7b244a0376a979e",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

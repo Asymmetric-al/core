@@ -66,13 +66,15 @@ without repairing it. Setup does not start an issue trial.
   see `docs/guides/development/contributing.md`.
 - **Local checks before a pull request:** sized by the change, never a whole
   suite. All six: the tests you added or changed; every test file that names a
-  file you changed (`node scripts/verify/tests-naming-changes.mjs --run`); the
+  file you changed (`node scripts/verify/tests-naming-changes.mjs --run`, then
+  each file it prints as "not run here" with that file's own runner); the
   browser spec that drives a screen you changed; the tests that pin a name
   you changed; for a migration the replay and your own real-stack suites; then
   the fast profile. Required CI runs the whole unit and acceptance suites on
-  every push, and a pull request is ready when the required checks are green
-  on its exact head (`docs/ai/rules/general.md`, CI gate, has the rule;
-  `docs/ci.md` has the searches).
+  every push to a same-repository pull request, and a pull request is ready
+  when the required checks are green on its exact head
+  (`docs/ai/rules/general.md`, CI gate, has the rule; `docs/ci.md` has the
+  searches).
 - **Full profile:** `bun run ci:preflight` mirrors CI's blocking stages
   (conditional development compilation; exact stages and focused debugging
   commands are documented in `docs/ci.md`). A push to `production` and the

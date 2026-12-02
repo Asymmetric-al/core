@@ -33,22 +33,24 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 ### CI gate
 
-- **Required CI is the whole-suite gate.** Every push to a pull request runs
-  the whole unit suite, the whole acceptance suite, the `migrate` job and the
-  browser smoke on clean machines, and the build of the apps the change calls
-  for (every app on a pull request into `production`), and `develop` merges
-  only when the required checks are green on the exact head. PR readiness is that
-  state, read from GitHub, not a local run. Routine develop merges do not
-  trigger Vercel deployments.
+- **Required CI is the whole-suite gate.** Every push to a same-repository
+  pull request runs the whole unit suite, the whole acceptance suite, the
+  `migrate` job and the browser smoke on clean machines, and the build of the
+  apps the change calls for (every app on a pull request into `production`),
+  and `develop` merges only when the required checks are green on the exact
+  head. PR readiness is that state, read from GitHub, not a local run. Routine
+  develop merges do not trigger Vercel deployments.
 - **Local checks before a handback or a push are sized by the change**
   (owner's decision, 2 December 2026). Run all of these, and no whole suite:
   1. the tests you added or changed. Red before green stays the rule
      (`docs/ai/skills/tdd/SKILL.md`): this list sizes what you re-run, never
      whether your change has a test;
   2. every test file that names a file you changed:
-     `node scripts/verify/tests-naming-changes.mjs --run` finds and runs them,
-     uncommitted changes included (`docs/ci.md`, "Local checks before a
-     handback", says how a file is named);
+     `node scripts/verify/tests-naming-changes.mjs --run` finds them,
+     uncommitted changes included, and runs the ones the root Vitest
+     configuration includes. It prints each other one as "not run here": run
+     each of those with its own runner (a browser spec as item 3 says).
+     `docs/ci.md`, "Local checks before a handback", says how a file is named;
   3. when you changed a screen or a route a person sees, the browser spec
      that drives it, by the command its CI step runs (the lookup is in the
      same section). A search for file names does not find it;

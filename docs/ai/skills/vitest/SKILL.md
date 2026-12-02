@@ -63,9 +63,12 @@ bun run test:unit:feedback
 6. **Run focused; the whole suite is CI's.** Iterate on the smallest file/name
    filter. Before a handoff run the tests you added or changed and every test
    file that names a file you changed
-   (`node scripts/verify/tests-naming-changes.mjs --run`). Required CI runs
-   `bun run test:unit` whole on every push: run it locally only on a machine
-   you do not share (`docs/ai/rules/general.md`, CI gate).
+   (`node scripts/verify/tests-naming-changes.mjs --run`). `--run` runs the
+   files the root Vitest configuration includes and prints the others as "not
+   run here": run each of those with its own runner. Required CI runs
+   `bun run test:unit` whole on every push to a same-repository pull request:
+   run it locally only on a machine you do not share
+   (`docs/ai/rules/general.md`, CI gate).
 
 ## Core-specific guardrails
 

@@ -98,8 +98,11 @@ bun run format
 
 # Local checks sized by the change (docs/ai/rules/general.md, CI gate): the
 # tests that name a file you changed, then the fast profile, which git push
-# runs too. Required CI runs the whole suites on every push; the full profile
-# (bun run ci:preflight) is for a machine you do not share.
+# runs too. --run runs the test files of the root Vitest configuration and
+# prints the others as "not run here": run each of those with its own runner.
+# Required CI runs the whole suites on every push to a same-repository pull
+# request; the full profile (bun run ci:preflight) is for a machine you do not
+# share.
 node scripts/verify/tests-naming-changes.mjs --run
 bun run ci:preflight -- --fast
 

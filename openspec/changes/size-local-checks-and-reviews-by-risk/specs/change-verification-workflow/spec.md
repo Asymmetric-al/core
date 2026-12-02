@@ -58,9 +58,9 @@ touched test, or to bypass a hook.
 ### Requirement: Required CI Is The Whole-Suite Gate And Reports Every Failure
 
 Required CI SHALL run the whole unit and acceptance suites, the migration job
-and the browser smoke on every push to a pull request, and the build of the
-apps the change calls for, and a pull request SHALL be ready only when the
-required checks are green on its exact head. A step that runs after an
+and the browser smoke on every push to a same-repository pull request, and the
+build of the apps the change calls for, and a pull request SHALL be ready only
+when the required checks are green on its exact head. A step that runs after an
 earlier failure MUST NOT turn its job green and MUST NOT run after the setup
 it needs failed.
 
@@ -134,9 +134,9 @@ independent review.
 ### Requirement: A Release Is Cut From A Commit That Does Not Move
 
 A production release SHALL be cut from a chosen commit of `develop` through a
-pull request whose head branch stays at that commit. The release command SHALL
-refuse unless the checks `production` requires are green on that exact commit,
-and the full local preflight profile SHALL run once per release, in the
+pull request whose head branch stays at that commit. GitHub's protection of
+`production` SHALL be what requires its checks on that exact commit at the
+push, and the full local preflight profile SHALL run once per release, in the
 release command, before the push.
 
 #### Scenario: Merges continue during a release
@@ -147,16 +147,10 @@ release command, before the push.
 
 #### Scenario: A required check is not green on the commit
 
-- **WHEN** a required check is missing, queued, running, cancelled, skipped
-  or neutral on the pull request's own runs, or a check of a required name is
-  unfinished, failed or cancelled anywhere on the commit
-- **THEN** the release command refuses before the push
-
-#### Scenario: The commit has no single pull request
-
-- **WHEN** no open pull request into `production` has the commit as its
-  head, or the release branch has another open pull request
-- **THEN** the release command refuses before the push and names them
+- **WHEN** a check that `production` requires is not green on the commit at
+  the push
+- **THEN** GitHub's protection of `production` refuses the push
+- **AND** the release command itself reads none of those checks
 
 #### Scenario: No pre-push hook runs for the release's push
 
@@ -167,17 +161,20 @@ release command, before the push.
 #### Scenario: The hook meets the command's own push
 
 - **WHEN** the release command pushes the commit its full profile passed on
-- **THEN** the pre-push hook does not run the profile a second time
-- **AND** every other push to any branch runs what it ran before
+- **THEN** the pre-push hook does not run the profile a second time for that
+  push to that remote
+- **AND** every other push, a push of the same commit to another remote
+  among them, runs what it ran before
 
-#### Scenario: The commit, the pull request or its runs change during the release
+#### Scenario: The release checkout moves while the gate runs
 
-- **WHEN** the checkout leaves the checked commit, or the pull request or its
-  runs change between the command's read and the hook's last read
-- **THEN** the push is refused
+- **WHEN** `HEAD` of the release checkout moves at any moment while the
+  command's gate runs, even if it comes back, or a tracked file differs from
+  the commit when the gate ends
+- **THEN** the release command refuses and pushes nothing
 
 #### Scenario: A release blocker is labelled while the profile runs
 
-- **WHEN** an issue is labelled `release-blocker` while the push's full
+- **WHEN** an issue is labelled `release-blocker` while the command's full
   profile runs
-- **THEN** the push is refused when the profile has passed
+- **THEN** the release is refused before the push

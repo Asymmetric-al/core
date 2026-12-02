@@ -60,7 +60,9 @@ rules.
 5. **Run the local checks.** Before marking the pull request ready, run all
    six, each sized by the change and none a whole suite:
    - the tests you added or changed;
-   - every test file that names a file you changed;
+   - every test file that names a file you changed: the first command below
+     runs the ones the root Vitest configuration includes and prints the
+     others as "not run here"; run each of those with its own runner;
    - the browser spec that drives a screen or a route you changed
      (`docs/ci.md`, "Local checks before a handback", shows how to find it);
    - every test that pins a symbol, option, script name, workflow step or
@@ -74,9 +76,9 @@ rules.
    bun run ci:preflight -- --fast
    ```
 
-   Required CI runs the whole suites on every push; the pull request is ready
-   when the required checks are green on its exact head
-   (`docs/ai/rules/general.md`, CI gate).
+   Required CI runs the whole suites on every push to a same-repository pull
+   request; the pull request is ready when the required checks are green on
+   its exact head (`docs/ai/rules/general.md`, CI gate).
 
 6. **Request review.** Include `Fixes #123` on its own line in the pull-request
    body, using the GitHub issue number. Keep `AL-123` in the branch and PR title;

@@ -5,9 +5,10 @@
 Core is built by one owner with a coordinator and six to eight coding agents
 working at once on one workstation. Until 2 December 2026 every agent ran the
 whole unit suite, the whole acceptance suite and the full local preflight
-before a handback, although required CI runs the same suites on every push on
-clean machines. A measured week (25 November to 1 December 2026, 84 merged
-pull requests, 1,572 workflow runs) showed:
+before a handback, although required CI runs the same suites on clean
+machines on every push to a same-repository pull request. A measured week
+(25 November to 1 December 2026, 84 merged pull requests, 1,572 workflow
+runs) showed:
 
 - the whole unit suite takes 14 to 16 minutes on that workstation when it is
   quiet and fails falsely when it is busy: 36 of 222 handoffs mention a test
@@ -57,8 +58,8 @@ review of it:
 - In pull requests of their own: the full browser job starts after the
   browser smoke; the Local Supabase Stack job, the full browser job and the
   guest-giving journeys report every failure in one run; the release command
-  reads GitHub's required checks early and runs the full profile once, and
-  its push no longer runs that profile a second time.
+  runs the full profile once, and its push no longer runs that profile a
+  second time.
 
 ## Capabilities
 

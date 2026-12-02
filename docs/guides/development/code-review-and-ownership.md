@@ -58,7 +58,7 @@ has no `main` branch; do not create or target one.
   feature branch; external contributors push a fork branch.
 - Run the local checks sized by the change before opening or updating a PR
   (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
-  required CI runs the whole suites on every push.
+  required CI runs the whole suites on every push to a same-repository PR.
 - If your change affects a screen or a route a person sees, also run the
   browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
   "Local checks before a handback"), for example

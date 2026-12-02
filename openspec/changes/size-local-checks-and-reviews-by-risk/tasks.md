@@ -58,12 +58,11 @@
 
 ## 4. Release
 
-- [ ] 4.1 The release command reads GitHub's required checks early, on the
-      exact commit and for exactly one pull request, runs the full profile
-      once itself and pushes the commit it checked; for that push the hook
-      skips its second run on the command's proof and reads the checks, the
-      pull request and the release blockers again. Every other push is
-      unchanged.
+- [ ] 4.1 The release command runs the full profile once itself and pushes
+      the commit its gate ran on; for that push to that remote the hook skips
+      its second run on the command's proof and reads the release blockers
+      again. Every other push is unchanged, and GitHub's protection of
+      `production` is what requires the six checks.
 
 ## 5. Verification
 

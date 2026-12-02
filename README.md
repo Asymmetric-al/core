@@ -186,19 +186,20 @@ directories only for tools that require app-local env files.
 
 ## Verify changes
 
-| Command                          | Use                                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------------------ |
-| `bun run check`                  | Whole-suite code gate: lint, typecheck, unit tests (CI runs it on every push)        |
-| `bun run format:check`           | Prettier check over the repository                                                   |
-| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it) |
-| `bun run ci:preflight -- --fast` | Fast profile that `git push` runs: changed-file format, affected lint/typecheck      |
-| `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                     |
-| `bun run test:e2e`               | Playwright suite with CI env defaults                                                |
-| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`, `factory-console`)      |
+| Command                          | Use                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `bun run check`                  | Whole-suite code gate: lint, typecheck, unit tests (CI runs it on a same-repository pull request) |
+| `bun run format:check`           | Prettier check over the repository                                                                |
+| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)              |
+| `bun run ci:preflight -- --fast` | Fast profile that `git push` runs: changed-file format, affected lint/typecheck                   |
+| `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                  |
+| `bun run test:e2e`               | Playwright suite with CI env defaults                                                             |
+| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`, `factory-console`)                   |
 
 A pull request is ready when the required checks are green on its exact head:
-required CI runs the whole suites on every push, so local checks are sized by
-the change (`docs/ai/rules/general.md`, CI gate).
+required CI runs the whole suites on every push to a same-repository pull
+request, so local checks are sized by the change
+(`docs/ai/rules/general.md`, CI gate).
 
 Husky runs `lint-staged` on commit, and the fast profile
 (`bun run ci:preflight -- --fast`) on push; a push that targets `production`

@@ -96,19 +96,20 @@ The local preflight has two profiles in one script
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
-`migrate` job and the browser smoke on every push, and the build of the apps a
-change calls for (every app on a pull request into `production`), so a
-handback or a push needs only the checks the change itself calls for. The rule
-and its six items are in `docs/ai/rules/general.md` (CI gate). Two of the
-items are searches.
+`migrate` job and the browser smoke on every push to a same-repository pull
+request, and the build of the apps a change calls for (every app on a pull
+request into `production`), so a handback or a push needs only the checks the
+change itself calls for. The rule and its six items are in
+`docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
 without the unit test that names it was the miss this rule comes from. One
-command finds those test files, and with `--run` runs them:
+command finds those test files, and with `--run` runs the ones the root
+Vitest configuration includes:
 
 ```bash
 node scripts/verify/tests-naming-changes.mjs        # prints the test files
-node scripts/verify/tests-naming-changes.mjs --run  # prints them, then runs them
+node scripts/verify/tests-naming-changes.mjs --run  # prints them, runs the root Vitest ones
 ```
 
 It takes the changed files from the commits since `origin/develop`, the
@@ -144,17 +145,24 @@ on standard error the count for each changed file. A file is named:
   its guards: `bun-lock-drift.test.ts`, `ci-build-policy.test.ts` and
   `vercel-ignore-build.test.ts`. A root manifest is not searched by its name,
   which more than a thousand test files hold. For the root `package.json`
-  each script you changed is searched by its name; for a dependency or a
+  each script you changed is searched by its name: a name with a colon or a
+  hyphen (`verify:comments`) wherever it stands, a plain one (`check`) where
+  a test runs it (`bun run check`) or reads it as a property
+  (`scripts.check`, `scripts["check"]`). The base tells which scripts
+  changed, so the search refuses a base it cannot read. For a dependency or a
   setting, search yourself
   (`git grep -l -F -e '"globalEnv"' -- 'tests/**/*.test.ts'`).
 
-`--run` passes the files of the root Vitest configuration to
-`bunx vitest run` and starts nothing when there are none: a bare
+`--run` passes the files of the root Vitest configuration to Vitest, started
+as `node` with Vitest's own entry file and no shell, so a path with a space
+arrives whole. It starts nothing when there are none: a bare
 `bunx vitest run` is the whole suite, so never build that command from an
-empty list. It names the other files (a browser spec, a test with a runner of
-its own) and leaves them to that runner. The search cannot see a path that a
-test builds piece by piece (`join("scripts", "release", name)`) or a folder a
-test reads whole; the pins, item 4 of the rule, cover those.
+empty list. It prints every other file it found (a browser spec, a test with
+a runner of its own) under "not run here" and does not run it: run each of
+those with its own runner, a browser spec as the next search shows. The
+search cannot see a path that a test builds piece by piece
+(`join("scripts", "release", name)`) or a folder a test reads whole; the
+pins, item 4 of the rule, cover those.
 
 **The browser spec that drives a screen you changed.** A browser spec names
 routes and words on the screen, not source files, so the search above does not
