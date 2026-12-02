@@ -773,7 +773,7 @@ AS $$
   )
   SELECT COALESCE(pg_catalog.array_agg(DISTINCT fn.folded ORDER BY fn.folded), '{}'::TEXT[])
     FROM folded_names AS fn
-   WHERE pg_catalog.char_length(fn.folded) >= 2
+   WHERE pg_catalog.strpos(fn.folded, ' ') > 0
      AND (fn.allowed_alias IS NULL OR fn.folded <> fn.allowed_alias);
 $$;
 ALTER FUNCTION private.withheld_folded_names_for_parties(UUID, UUID[]) OWNER TO postgres;
