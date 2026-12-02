@@ -1774,10 +1774,11 @@ export async function applyContributionCorrection(input: {
     tenantId: input.tenantId,
     effectiveValues,
     keptFundIds: new Set(
-      uniqueReferenceIds([
-        before.effective.fundId,
-        ...before.designations.lines.map((line) => line.fundId),
-      ]),
+      uniqueReferenceIds(
+        before.designations.lines.length > 0
+          ? before.designations.lines.map((line) => line.fundId)
+          : [before.effective.fundId],
+      ),
     ),
   });
 
