@@ -1,0 +1,19 @@
+{
+  "pullRequest": 2929,
+  "reasons": [
+    "PR #2929: fix(AL-2680): enforce A6 host filtering and A1 same-site page references.",
+    "PR #2929: feat(AL-2680): add publish tables, commands, safety withdrawal and containment.",
+    "PR #2929: fix(AL-2680): enforce A2 and A3 withheld worker name screening at publish and restriction."
+  ],
+  "entries": [
+    "private.check_publish_worker_safety(uuid,uuid[],uuid[],text) EXECUTE",
+    "private.extract_core_links_from_body(uuid,jsonb) EXECUTE",
+    "private.extract_release_screened_text(text,jsonb) EXECUTE",
+    "private.fold_name_for_screening(text) EXECUTE",
+    "private.is_core_publish_host(uuid,text) EXECUTE",
+    "private.media_asset_has_live_use(uuid,uuid) EXECUTE",
+    "private.normalize_site_page_path(text) EXECUTE",
+    "private.resolve_referenced_page_targets(uuid,uuid,text,text[]) EXECUTE",
+    "private.screen_publish_withheld_names(uuid,text,jsonb,jsonb) EXECUTE"
+  ]
+}

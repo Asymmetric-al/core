@@ -16,14 +16,14 @@ Current workflow semantics:
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `develop` pushes retain correctness feedback but do not repeat full compilation or trigger Vercel deployments. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
-- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. Real-database acceptance files also run in `migrate`.
+- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files.
 - `test-unit` runs every non-acceptance unit test on each eligible event (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
-- `e2e-smoke-gate` needs `migrate`, `smoke`, and `test-e2e-smoke` and passes
-  only when all three succeeded; `integration-gate` summarizes `migrate`,
+- `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
+  only when all seven succeeded; `integration-gate` summarizes `migrate`,
   `smoke`, and that gate. A skipped need never passes either gate (fail closed).
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
@@ -46,7 +46,7 @@ Current workflow semantics:
   false there, independently of `test-e2e`: with `always()`, a skipped
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
-  merge-group commits; `e2e-smoke-gate` still needs `migrate`, `smoke`, and
+  merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
   `test-e2e-smoke` to succeed (fails closed).
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
@@ -544,7 +544,14 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 - The SQL verifier runs the field-policy classification gate (`scripts/verify/field-policy-census.mjs`) after all forward migrations and before reporting success. Its record is the manifest `docs/security/field-policies/manifest.json` (AL-2674), which lists every column of each classified record type with its type, nullability, category and flags on the five surfaces. It replaced the AL-491 census, a checksummed capture of the hosted schema that let no classified column be added or dropped; the census files stay in that folder as history that no gate reads. The gate fails, naming every problem, when the manifest is malformed, a column of a classified table has no entry, an entry names a column that no longer exists, a column's type, nullability, generation or pinned default differs from its entry, a classified record type has no relation, `public.receipts` exists, or `public.field_policies` does not equal the manifest's rows. A change that adds or drops a column of a classified table updates its manifest entry and its `public.field_policies` rows in the same change (`docs/security/field-policies/README.md`). Unsupported nonlocal targets are refused before any SQL runs; the old nonlocal override no longer applies. The gate reads no Git history.
 - _Why it matters:_ Catches migration ordering conflicts across both SQL + Payload migration systems, plus FK/seed incompatibilities, before they reach a hosted Supabase project.
 - _Debug locally:_ Run `bun run db:migrate:local` (applies migrations without seed) or `bun run seed:demo:local` (migrate + seed via helper script).
-- _Real-stack steps:_ after the seed, the job runs real-stack suites against the migrated database, each step pinned in `tests/unit/helpers/workflow-yaml.ts`. The last three are AL-2674's. `Verify AL-2671 program suites, issues 2670-2689 (real stack)` runs every `tests/unit/acceptance/issue-26[78][0-9]/*.realstack.acceptance.test.ts` suite (`TENANT_GUARD_IT_ADMIN_DATABASE_URL`): one glob over the AL-2671 program's issue numbers, so a package adds a real-stack suite under its own issue without a workflow change, and the step fails, never passes empty, when the glob matches nothing. It runs them one file at a time (`bun x vitest run --no-file-parallelism`): some suites commit their own tenants, users and rows for other connections to see, and other suites assert over whole tables, so files run side by side on the one database fail at random. `tests/unit/acceptance/shared/realstack-step.test.ts` fails if the flag is dropped. `Verify release job database steps, schema fingerprint and CMS roles (real stack)` runs the release job's database steps against a stub of the platform contract, checks that two fresh replays fingerprint identically (`RELEASE_IT_ADMIN_DATABASE_URL`) and runs Payload's database-role suite (`TENANT_GUARD_IT_ADMIN_DATABASE_URL`). `Qualify the pinned Payload release (cms:qualify)` runs the Payload qualification of plan 6.7, fourteen checks on a database of its own on the same server (`PAYLOAD_QUALIFICATION_ADMIN_URL`), and drops that database.
+- `migrate` checks seed counts, replays donation fees and runs the core real-database suites, including tenant isolation and the RLS catalog gate.
+
+### Parallel database jobs
+
+All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
+
+- `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
+- `migrate-program-2670-2674`, `migrate-program-2675-2679` and `migrate-program-2680-2689` each discover every `*.realstack.acceptance.test.ts` in their issue range. A new file in the range joins automatically. Files sharing one database run serially. The disk inventory test checks that every real-database file belongs to exactly one blocking step.
 
 ### `smoke` (needs: `migrate`)
 
@@ -560,11 +567,10 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   them makes the required path its own length (about five minutes) instead of
   all three in series (about ten). When `migrate` fails it still runs, and the
   gate still blames `migrate` first.
-- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs `migrate` and
+- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all five database jobs and
   `smoke`; `integration-gate` summarizes that gate. Both gates fail when any
   need is skipped, failed, or cancelled, and log one `Root cause:` line for
-  the first non-success (`migrate`, then `smoke`, then `test-e2e-smoke` or
-  `e2e-smoke-gate`). See § Branch protection for which contexts GitHub
+  the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
   currently requires.
 - _Debug locally:_ Run `bun run test:e2e:smoke` after `bun run test:e2e:auth-preflight` with donor on port 3005.
 - _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. Run `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e` when a change affects those contracts.
@@ -636,7 +642,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 
 ### Service container images
 
-- Eight jobs run one `postgres` service: `migrate`, `smoke`, `test-e2e-smoke`
+- Twelve jobs run one `postgres` service each: the five database jobs, `smoke`, `test-e2e-smoke`
   and `test-e2e` here, `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
@@ -662,8 +668,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   runs the image with `--pull never` and stops if it is missing.
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
-- _Fork pull requests:_ a job's services start before its first step. Four of
-  the eight jobs can start for a fork's pull request: `migrate`, `smoke`,
+- _Fork pull requests:_ a job's services start before its first step. Eight of
+  the twelve jobs can start for a fork's pull request: the five database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `test-e2e-smoke` and
   `test-e2e` skip forks in their job condition; `preview-database` needs the

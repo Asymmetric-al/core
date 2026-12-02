@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2859,
+  "reasons": [
+    "D-18, AL-2678 WP5 rest 2 item zero (b): the claim resolves the caller's Party through private.login_party and offers a refused pair to staff through private.record_claim_merge_candidate, two postgres-owned definers only the guard may execute"
+  ],
+  "entries": [
+    "private.login_party(uuid,uuid) EXECUTE",
+    "private.record_claim_merge_candidate(uuid,uuid,uuid) EXECUTE"
+  ]
+}
