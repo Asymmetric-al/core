@@ -461,6 +461,7 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8d-1-org-funds-commands.realstack",
     "issue-2681/wp8d-1-org-funds-checkout-and-posting.realstack",
     "issue-2681/wp8d-1-org-funds-races.realstack",
+    "issue-2681/wp8d-1-allocation-writers.realstack",
     "issue-2681/wp8b-posting-schema.realstack",
     "issue-2681/wp8c1-comparison.realstack",
     "issue-2681/wp8c1-fourth-decline.realstack",
