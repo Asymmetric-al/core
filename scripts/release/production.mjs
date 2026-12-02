@@ -176,7 +176,11 @@ function assertCheckoutIsStill(commit) {
 
 function pushProduction({ remote, commit, dryRun }) {
   const releaseReason = `release ${commit.slice(0, 12)} to ${TARGET_BRANCH}`;
-  const pushArgs = ["push", remote, `${commit}:refs/heads/${TARGET_BRANCH}`];
+  const pushArgs = [
+    "push",
+    remote,
+    `${commit}^{commit}:refs/heads/${TARGET_BRANCH}`,
+  ];
 
   if (dryRun) {
     console.log(`==> dry run: git ${pushArgs.join(" ")}`);
