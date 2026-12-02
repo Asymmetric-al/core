@@ -37,7 +37,7 @@ export interface ActionAvailabilityStagedGiftInput {
 }
 
 export type LineBasedRefundApprovalBlock =
-  "reserved_or_pending" | "refunded" | null;
+  "reserved_or_pending" | "refunded" | { recoveryReason: string } | null;
 
 export interface BuildContributionActionAvailabilityInput {
   stagedGift: ActionAvailabilityStagedGiftInput | null;
@@ -129,10 +129,16 @@ function approveAvailability(
     stagedGift.status === "received" ||
     stagedGift.status === "needs_review"
   ) {
-    if (lineBasedRefundApprovalBlock === "reserved_or_pending") {
+    if (
+      lineBasedRefundApprovalBlock &&
+      lineBasedRefundApprovalBlock !== "refunded"
+    ) {
       return entry("approve_staged_gift", {
         available: false,
-        blockedReason: LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
+        blockedReason:
+          typeof lineBasedRefundApprovalBlock === "object"
+            ? lineBasedRefundApprovalBlock.recoveryReason
+            : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }

@@ -478,7 +478,9 @@ async function loadContributionOperationDetail(input: {
       .maybeSingle(),
     input.supabaseAdmin
       .from("contribution_operation_audit_events")
-      .select("id, operation, source_surface, reason, created_at")
+      .select(
+        "id, operation, source_surface, reason, downstream_effects, created_at",
+      )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
@@ -637,6 +639,7 @@ async function loadContributionOperationDetail(input: {
   const lineBasedRefundApprovalBlock =
     isLineBasedGift && !isPostedLineBasedGift
       ? await loadLineBasedRefundApprovalBlock({
+          recentAuditEvents: auditResult.data ?? [],
           supabaseAdmin: input.supabaseAdmin,
           tenantId: input.tenantId,
           donationId: input.contributionId,

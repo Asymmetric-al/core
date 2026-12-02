@@ -315,10 +315,15 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   donationId: string;
+  recentAuditEvents: Array<{
+    operation?: unknown;
+    reason?: unknown;
+    downstream_effects?: unknown;
+  }>;
 }): Promise<LineBasedRefundApprovalBlock> {
   const { data, error } = await input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .select("state, provider_outcome")
+    .select("id, state, provider_outcome")
     .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.donationId);
 
@@ -329,7 +334,9 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   }
 
   let hasReservedOrPending = false;
+  const claimedIds = new Set<string>();
   const rows = (Array.isArray(data) ? data : []) as Array<{
+    id?: string;
     state?: unknown;
     provider_outcome?: unknown;
   }>;
@@ -344,6 +351,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
         (outcomeStatus === "pending" || outcomeStatus === "requires_action"))
     ) {
       hasReservedOrPending = true;
+      if (state === "claimed" && row.id) claimedIds.add(row.id);
     } else if (
       state === "finalized" &&
       outcomeStatus !== "failed" &&
@@ -353,6 +361,17 @@ export async function loadLineBasedRefundApprovalBlock(input: {
     }
   }
 
+  for (const event of input.recentAuditEvents) {
+    if (
+      event.operation !== "refund" ||
+      typeof event.reason !== "string" ||
+      !isRecord(event.downstream_effects)
+    )
+      continue;
+    const id = event.downstream_effects.refundAttemptId;
+    if (typeof id === "string" && claimedIds.has(id))
+      return { recoveryReason: event.reason };
+  }
   return hasReservedOrPending ? "reserved_or_pending" : null;
 }
 
