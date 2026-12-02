@@ -125,9 +125,9 @@ function mutate(
   return text.split(from).join(to);
 }
 
-/** Reintroduce a routing expression in the two explicitly fork-rejecting jobs. */
+/** Reintroduce a routing expression in the fork-rejecting jobs. */
 function mutateRejectRunsOn(text: string, expression: string): string {
-  for (const id of ["migrate", "smoke"]) {
+  for (const id of REJECT_JOBS) {
     const pattern = new RegExp(
       `(^  ${id}:\\n[\\s\\S]*?    runs-on:) ubuntu-latest\\n`,
       "m",
@@ -588,7 +588,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
       source(CI_INTEGRATION),
       `echo "${FORK_FAIL_MESSAGE}"\n          exit 1\n`,
       `echo "${FORK_FAIL_MESSAGE}"\n          exit 0\n          exit 1\n`,
-      MIGRATION_JOBS.length + 1,
+      REJECT_JOBS.length,
     );
 
   for (const jobId of REJECT_JOBS) {
@@ -659,7 +659,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
       source(CI_INTEGRATION),
       `          echo "${FORK_FAIL_MESSAGE}"\n`,
       `          ${REVIEW_GUARD}\n          echo "${FORK_FAIL_MESSAGE}"\n`,
-      MIGRATION_JOBS.length + 1,
+      REJECT_JOBS.length,
     );
 
   it("control: the guard with workflow env REVIEW_ALLOW=no fails closed on the env key name", () => {
@@ -690,10 +690,9 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     [
       "job env",
       () =>
-        mutateJob(
-          mutateJob(guarded(), "migrate", addToJobEnv(REVIEW_ALLOW)),
-          "smoke",
-          addToJobEnv(REVIEW_ALLOW),
+        REJECT_JOBS.reduce(
+          (text, id) => mutateJob(text, id, addToJobEnv(REVIEW_ALLOW)),
+          guarded(),
         ),
     ],
     [
@@ -703,7 +702,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
           guarded(),
           "Reject fork pull requests",
           REVIEW_ALLOW,
-          MIGRATION_JOBS.length + 1,
+          REJECT_JOBS.length,
         ),
     ],
   ])(
@@ -971,7 +970,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       source(CI_INTEGRATION),
       `          echo "${FORK_FAIL_MESSAGE}"\n`,
       `          ${N1}\n          echo "${FORK_FAIL_MESSAGE}"\n`,
-      MIGRATION_JOBS.length + 1,
+      REJECT_JOBS.length,
     );
   const gateEcho =
     "          echo \"test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}\"\n";
@@ -1222,7 +1221,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
         source(CI_INTEGRATION),
         rejectEcho,
         `          ${line}\n${rejectEcho}`,
-        MIGRATION_JOBS.length + 1,
+        REJECT_JOBS.length,
       );
       const jobs = jobsOf(text, label);
       for (const jobId of REJECT_JOBS) {
@@ -3517,11 +3516,13 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
     "job-level keys reference secrets in a fork-reachable job";
   const problemsAfter = (text: string) => {
     const jobs = jobsOf(text, "mutated ci-integration.yml");
-    return ["migrate", "smoke"].map((id) => forkRejectProblems(jobs[id]!));
+    return REJECT_JOBS.map((id) => forkRejectProblems(jobs[id]!));
   };
 
-  it("accepts the real migrate and smoke jobs with the pinned credentials", () => {
-    expect(problemsAfter(source(CI_INTEGRATION))).toEqual([[], []]);
+  it("accepts the pinned credentials in every fork-rejecting job", () => {
+    expect(problemsAfter(source(CI_INTEGRATION))).toEqual(
+      REJECT_JOBS.map(() => []),
+    );
   });
 
   it.each([
