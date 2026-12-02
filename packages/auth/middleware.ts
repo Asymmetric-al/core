@@ -2,6 +2,7 @@ import {
   isSessionCookieName,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
+  SESSION_CACHE_HEADERS,
 } from "@asym/database/session-cookie";
 import {
   getSupabasePublicConfig,
@@ -45,6 +46,7 @@ import {
   matchesListedRoute,
   matchesProtectedPrefix,
 } from "./route-matching";
+import { readBearerStaffSession } from "./staff-bearer-session";
 import { isCoreSessionHost, staffSessionRefusal } from "./staff-session";
 import {
   CHOOSER_PATH,
@@ -314,6 +316,21 @@ function isRoleAllowedForApp(
   return allowedRoles.includes(role);
 }
 
+function userBearer(request: NextRequest): string | null {
+  const token = request.headers
+    .get("authorization")
+    ?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token) return null;
+  try {
+    const claims = JSON.parse(
+      atob(token.split(".")[1]!.replaceAll("-", "+").replaceAll("_", "/")),
+    );
+    return claims.role === "authenticated" ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   const publicRoutes = options.publicRoutes ?? [];
   const authRoutes = options.authRoutes ?? [...DEFAULT_AUTH_ROUTES];
@@ -398,6 +415,17 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request.cookies
         .getAll()
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
+    const bearer = isApi || isStudioApi ? userBearer(request) : null;
+    if (bearer) {
+      const state = await readBearerStaffSession(bearer, null);
+      if (state.state !== "active" && state.state !== "unrestricted") {
+        const status = state.state === "unavailable" ? 503 : 401;
+        return NextResponse.json(
+          { error: "Staff session unavailable." },
+          { status, headers: SESSION_CACHE_HEADERS },
+        );
+      }
+    }
     if (isApi && !carriesSession) {
       if (address) return new NextResponse(null, { status: 404 });
       return withPathHeader(request, pathname, roleClass, name);

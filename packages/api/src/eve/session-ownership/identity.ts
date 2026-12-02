@@ -1,4 +1,5 @@
 import { hasTenantAdministratorMembership } from "@asym/auth/permissions";
+import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
@@ -89,9 +90,16 @@ function parseCookieHeader(cookieHeader: string) {
 
 async function resolveRequestAuthContext(request: Request) {
   const { getAuthContext } = await import("@asym/auth/context");
-  if (getBearerToken(request)) {
-    return getAuthContext(request, EVE_ADMIN_AUTH_OPTIONS);
+  async function verifySession(candidate: Request, token: string) {
+    const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
+    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) return auth;
+    const state = await readBearerStaffSession(token, auth.tenantId);
+    if (state.state !== "active" || state.userId !== auth.userId)
+      return createUnauthenticatedContext();
+    return auth;
   }
+  const bearer = getBearerToken(request);
+  if (bearer) return verifySession(request, bearer);
 
   const cookieHeader = request.headers.get("cookie");
   const { url, key } = getSupabasePublicConfig();
@@ -126,9 +134,9 @@ async function resolveRequestAuthContext(request: Request) {
   // Supabase getUser(token) before deriving any application identity from it.
   const authHeaders = new Headers(request.headers);
   authHeaders.set("authorization", `Bearer ${accessToken}`);
-  return getAuthContext(
+  return verifySession(
     new Request(request.url, { headers: authHeaders }),
-    EVE_ADMIN_AUTH_OPTIONS,
+    accessToken,
   );
 }
 
