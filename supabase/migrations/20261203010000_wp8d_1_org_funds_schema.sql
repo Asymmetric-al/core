@@ -50,8 +50,10 @@
 -- Web Studio draft residue (A5/D3): before running rollback, an editor could
 -- have saved a Web Studio project-page draft naming an untouched starter fund
 -- (cms.pages.fund_id / cms._pages_v.version_fund_id). Run this read-only
--- query first and delete or re-target any returned draft in Mission Control
--- so deleting the untouched starter fund leaves no dangling fund_id:
+-- query first and delete or re-target any returned draft in Mission Control,
+-- then run it again, and start the rollback only when it returns no rows
+-- (older saved versions of a re-targeted draft can still name the fund), so
+-- deleting the untouched starter fund leaves no dangling fund_id:
 --   SELECT 'cms.pages' AS source, p.id::TEXT AS page_id, p.tenant, p.slug, p._status::TEXT AS status, p.fund_id
 --     FROM cms.pages AS p JOIN public.funds AS f ON f.id::TEXT = p.fund_id
 --    WHERE f.fund_kind = 'organization'

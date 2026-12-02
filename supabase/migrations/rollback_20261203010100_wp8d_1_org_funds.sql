@@ -46,7 +46,10 @@
 --      WHERE f.fund_kind = 'organization';
 --
 --   If any row returns, delete or re-target that Web Studio draft in Mission
---   Control before executing this script.
+--   Control, then run the query again: a re-targeted draft can keep older
+--   saved versions in cms._pages_v that still name the starter fund, and
+--   this script deletes that fund without checking cms. Execute this script
+--   only when the query returns no rows.
 --
 -- Locks (D1 + D2). Rule: this file never waits for a lock while it holds one,
 -- so no live guest checkout, review, or staff transaction is ever the victim
