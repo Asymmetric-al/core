@@ -49,7 +49,9 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
   expect(withoutProof.status).toBe(403);
   expect(withoutProof.code).toBe("FRESH_PROOF_REQUIRED");
   expect(withoutProof.cache).toContain("no-store");
-  await page.goto("/favicon.ico");
+  await page.goto("/icon.svg");
+  expect(await page.evaluate(() => document.contentType)).toBe("image/svg+xml");
+  await page.waitForLoadState("networkidle");
   const ownSession = `select id from auth.sessions where user_id = '${P_ID}' and created_at >= '${start}'::timestamptz`;
   expect(sql(`select count(*) from (${ownSession}) as created`)).toBe("1");
   sql(
