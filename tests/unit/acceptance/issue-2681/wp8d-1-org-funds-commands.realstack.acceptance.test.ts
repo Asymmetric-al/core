@@ -526,6 +526,126 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("T1: a fund whose only money came by an applied correction (effective_values fundId or a designation line) has money history, so its restriction class change and its purpose-restricted rename are refused with 23514", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const adminA = await staff(db, fx.A, "admin");
+
+        const classFund = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "Correction Destination",
+            "unrestricted",
+            "listed",
+          ),
+        );
+        const purposeFund = outcomeOf(
+          await createOrgFund(
+            adminA,
+            fx.A.tenant,
+            fx.A.entity,
+            "Well repairs",
+            "purpose_restricted",
+            "listed",
+          ),
+        );
+
+        await role(db, null);
+        const partyId = (
+          await db.query(
+            "SELECT public.donor_party_for_insert($1, NULL, 'T1 Donor', NULL) AS p",
+            [fx.A.tenant],
+          )
+        ).rows[0].p as string;
+        const donorId = (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T1 Donor') RETURNING id",
+            [fx.A.tenant, partyId],
+          )
+        ).rows[0].id as string;
+        const giftTo = async (amount: number) =>
+          (
+            await db.query(
+              `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
+               VALUES ($1, $2, $3, $4, 'usd', 'completed') RETURNING id`,
+              [fx.A.tenant, donorId, fx.A.fund, amount],
+            )
+          ).rows[0].id as string;
+        const wholeGift = await giftTo(5000);
+        const splitGift = await giftTo(4000);
+
+        await db.query(
+          `INSERT INTO public.contribution_adjustments
+             (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+           VALUES ($1, $2, 'fund_correction', 'applied',
+                   pg_catalog.jsonb_build_object('fundId', $3::TEXT),
+                   'Donor asked to move the gift', 'contribution_hub')`,
+          [fx.A.tenant, wholeGift, classFund.id],
+        );
+        await db.query(
+          `INSERT INTO public.contribution_adjustments
+             (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+           VALUES ($1, $2, 'allocation_correction', 'applied',
+                   pg_catalog.jsonb_build_object('designationLines', pg_catalog.jsonb_build_array(
+                     pg_catalog.jsonb_build_object('id', 'line-1', 'amountCents', 2500, 'fundId', $3::TEXT, 'missionaryId', NULL, 'memo', NULL),
+                     pg_catalog.jsonb_build_object('id', 'line-2', 'amountCents', 1500, 'fundId', $4::TEXT, 'missionaryId', NULL, 'memo', NULL))),
+                   'Donor split the gift', 'contribution_hub')`,
+          [fx.A.tenant, splitGift, purposeFund.id, fx.A.fund],
+        );
+
+        const classChange = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, NULL, NULL, $3, false) AS r",
+          [fx.A.tenant, classFund.id, "purpose_restricted"],
+        );
+        expect(classChange.ok).toBe(false);
+        expect(classChange.code).toBe("23514");
+        expect(classChange.message).toBe(R1_MESSAGE);
+
+        const purposeRename = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, $3, NULL, NULL, false) AS r",
+          [fx.A.tenant, purposeFund.id, "Building repairs"],
+        );
+        expect(purposeRename.ok).toBe(false);
+        expect(purposeRename.code).toBe("23514");
+        expect(purposeRename.message).toBe(A4_NAME_LOCK_MESSAGE);
+
+        const purposeClassChange = await asCaller(
+          db,
+          adminA,
+          "SELECT public.update_organization_fund($1, $2, NULL, NULL, $3, false) AS r",
+          [fx.A.tenant, purposeFund.id, "unrestricted"],
+        );
+        expect(purposeClassChange.ok).toBe(false);
+        expect(purposeClassChange.code).toBe("23514");
+        expect(purposeClassChange.message).toBe(R1_MESSAGE);
+
+        await role(db, null);
+        const stored = (
+          await db.query(
+            "SELECT id, name, restriction_class FROM public.funds WHERE id = ANY($1::uuid[]) ORDER BY name",
+            [[classFund.id, purposeFund.id]],
+          )
+        ).rows;
+        expect(stored).toEqual([
+          {
+            id: classFund.id,
+            name: "Correction Destination",
+            restriction_class: "unrestricted",
+          },
+          {
+            id: purposeFund.id,
+            name: "Well repairs",
+            restriction_class: "purpose_restricted",
+          },
+        ]);
+      }));
+
     it("saves 2 of 5 pins, reorders existing pins, refuses 2D arrays, saves 0 pins with strictly 5 active funds, then adds 2 more for 6-pin and 7th-pin cap checks, and drops pin atomically on close", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
