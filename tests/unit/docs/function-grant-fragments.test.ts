@@ -116,6 +116,12 @@ function problems(
     else if (ledger.has(id) && ledger.get(id) !== mode + ":" + grants(roles))
       result.push(id + " disagrees with the ledger");
   }
+  if (
+    [...lines.slice(0, table), ...lines.slice(end)].some((line) =>
+      line.trimStart().startsWith("|"),
+    )
+  )
+    result.push("grant rows must belong to the single grants table");
   if (end === table + 2) result.push("missing function row");
   const paragraphs = lines
     .slice(end)
@@ -188,6 +194,32 @@ function ledgerProblems(securityDir: string) {
       )
         failures.push(file + ": place grant fragments in " + directory);
     }
+  }
+  const repository = path.resolve(securityDir, "../..");
+  const stray = spawnSync(
+    "git",
+    [
+      "grep",
+      "--untracked",
+      "-Ilz",
+      "-E",
+      "-e",
+      "^[[:space:]]*\\|?[[:space:]]*Function[[:space:]]*\\|[[:space:]]*Security[[:space:]]*\\|[[:space:]]*EXECUTE grantees",
+      "--",
+      "*.md",
+      ":(exclude)docs/security/**",
+    ],
+    { cwd: repository, encoding: "utf8" },
+  );
+  if (stray.status !== 0 && stray.status !== 1)
+    throw new Error("Could not inventory grant records");
+  for (const file of stray.stdout.split("\0").filter(Boolean)) {
+    if (
+      prose(readFileSync(path.join(repository, file), "utf8")).some(
+        (line) => line.includes(header[2]) && line.includes("|"),
+      )
+    )
+      failures.push(file + ": place grant fragments in " + directory);
   }
   inspect(securityDir);
   return failures;
