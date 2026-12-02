@@ -44,12 +44,6 @@ export interface FullLoginCardProps {
   onDemoLogin?: () => void | Promise<void>;
 }
 
-/**
- * Email and password sign-in on the base-maia Card, with an InputGroup
- * password toggle. The error sits above the submit button and is tied to
- * both fields.
- */
-
 export function FullLoginCard({
   title,
   subtitle = "Sign in to continue",
@@ -138,15 +132,16 @@ export function FullLoginCard({
             </InputGroup>
           </div>
 
-          {error ? (
-            <AuthMessage id={errorId} tone="error">
-              {error}
-            </AuthMessage>
-          ) : null}
-
           <AuthButton type="submit" loading={isLoading}>
             Sign in
           </AuthButton>
+          <div className="min-h-27 sm:min-h-22">
+            {error ? (
+              <AuthMessage id={errorId} tone="error">
+                {error}
+              </AuthMessage>
+            ) : null}
+          </div>
         </form>
 
         {demoEnabled && onDemoLogin ? (

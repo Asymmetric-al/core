@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { RotateCcw } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -74,42 +75,49 @@ function scopeLabel(scope: string) {
   return match ? `Issue #${match[1]}` : scope;
 }
 
-function Observed({ what, at }: { what: string; at: string }) {
+function Observed({ what, at }: { what: string; at?: string }) {
+  if (at === undefined) return <Skeleton className="h-4 w-56 max-w-full" />;
   return (
-    <p className="text-xs text-muted-foreground">
+    <p className="text-xs text-muted-foreground tabular-nums">
       {what} observed <When value={at} /> (<Ago value={at} />)
     </p>
   );
 }
 
 /** A count against a limit; the words carry the numbers, the meter only shows the share. */
-function Ratio({
-  label,
-  value,
-  max,
-  caption,
-}: {
+type Reading = {
   label: string;
   value: number;
   max: number;
   caption: string;
-}) {
-  const ceiling = Math.max(max, 1);
+};
+
+function Ratio({ reading }: { reading?: Reading }) {
+  const ceiling = Math.max(reading?.max ?? 1, 1);
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="text-sm font-medium tabular-nums">{caption}</p>
-      <Meter
-        aria-label={label}
-        value={Math.min(Math.max(value, 0), ceiling)}
-        min={0}
-        max={ceiling}
-        getAriaValueText={() => caption}
-      />
-      {value > max ? (
-        <p className="text-xs font-medium text-warning">
-          Above the configured limit.
-        </p>
-      ) : null}
+      {reading ? (
+        <>
+          <p className="text-sm font-medium tabular-nums">{reading.caption}</p>
+          <Meter
+            aria-label={reading.label}
+            value={Math.min(Math.max(reading.value, 0), ceiling)}
+            min={0}
+            max={ceiling}
+            getAriaValueText={() => reading.caption}
+          />
+        </>
+      ) : (
+        <>
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-2 w-full" />
+        </>
+      )}
+      <p className="min-h-4 text-xs font-medium text-warning">
+        {reading && reading.value > reading.max
+          ? "Above the configured limit."
+          : null}
+      </p>
     </div>
   );
 }
@@ -161,11 +169,15 @@ function EnginePanel({
       title="Engine"
       description="Archon's own health report and slot use."
     >
-      <Section value={engine} loading={loading} label="engine">
-        {(data, observedAt) => (
-          <EngineFacts health={data.health} observedAt={observedAt} />
-        )}
-      </Section>
+      {!engine && loading ? (
+        <EngineFacts />
+      ) : (
+        <Section value={engine} loading={loading} label="engine">
+          {(data, observedAt) => (
+            <EngineFacts health={data.health} observedAt={observedAt} />
+          )}
+        </Section>
+      )}
     </Panel>
   );
 }
@@ -174,39 +186,63 @@ function EngineFacts({
   health,
   observedAt,
 }: {
-  health: EngineHealth;
-  observedAt: string;
+  health?: EngineHealth;
+  observedAt?: string;
 }) {
-  const { active, maxConcurrent, queuedTotal } = health.concurrency;
+  const concurrency = health?.concurrency;
+  const facts = [
+    { term: "Version", value: health ? <Mono>{health.version}</Mono> : null },
+    { term: "Store id", value: health ? <Mono>{health.storeId}</Mono> : null },
+    { term: "Running workflows", value: health?.runningWorkflows },
+    {
+      term: "Slots in use",
+      value: concurrency
+        ? `${concurrency.active} of ${concurrency.maxConcurrent}`
+        : null,
+    },
+    { term: "Queued", value: concurrency?.queuedTotal },
+    {
+      term: "Observed",
+      value: observedAt ? (
+        <>
+          <When value={observedAt} /> (<Ago value={observedAt} />)
+        </>
+      ) : null,
+    },
+  ];
   return (
     <>
+      {!health ? (
+        <span role="status" className="sr-only">
+          Loading engine…
+        </span>
+      ) : null}
       <Facts>
         <Fact term="Status">
-          <StatusBadge
-            value={health.status === "ok" ? "completed" : "INCONCLUSIVE"}
-            label={health.status}
-          />
+          {health ? (
+            <StatusBadge
+              value={health.status === "ok" ? "completed" : "INCONCLUSIVE"}
+              label={health.status}
+            />
+          ) : (
+            <Skeleton className="h-5.5 w-12" />
+          )}
         </Fact>
-        <Fact term="Version">
-          <Mono>{health.version}</Mono>
-        </Fact>
-        <Fact term="Store id">
-          <Mono>{health.storeId}</Mono>
-        </Fact>
-        <Fact term="Running workflows">{health.runningWorkflows}</Fact>
-        <Fact term="Slots in use">
-          {active} of {maxConcurrent}
-        </Fact>
-        <Fact term="Queued">{queuedTotal}</Fact>
-        <Fact term="Observed">
-          <When value={observedAt} /> (<Ago value={observedAt} />)
-        </Fact>
+        {facts.map(({ term, value }) => (
+          <Fact key={term} term={term}>
+            {value ?? <Skeleton className="h-5 w-24" />}
+          </Fact>
+        ))}
       </Facts>
       <Ratio
-        label="Engine slots in use"
-        value={active}
-        max={maxConcurrent}
-        caption={`${active} of ${maxConcurrent} engine slots in use`}
+        reading={
+          concurrency && {
+            label: "Engine slots in use",
+            value: concurrency.active,
+            max: concurrency.maxConcurrent,
+            caption: `${concurrency.active} of ${concurrency.maxConcurrent} engine slots in use`,
+          }
+        }
       />
     </>
   );
@@ -252,7 +288,7 @@ function CapacityPanel({
             {capacityReason}, so the admission limit is not shown.
           </Unavailable>
         ) : loading ? (
-          <LoadingRows label="Loading admission capacity…" rows={1} />
+          <Admitted />
         ) : (
           <Unavailable>No capacity setting has been read yet.</Unavailable>
         )
@@ -271,32 +307,48 @@ function CapacityPanel({
         aria-label="Delivery runs on the current engine page"
         className="flex min-w-0 flex-col gap-2"
       >
-        <Section value={engine} loading={loading} label="engine">
-          {(data, observedAt) => {
-            const running = data.runs.filter(
-              (run) =>
-                run.workflow_name === "core-deliver" &&
-                run.status === "running",
-            ).length;
-            return (
-              <>
-                <Facts>
-                  <Fact term="Running core-deliver runs on the current engine page">
-                    {running}
-                  </Fact>
-                  <Fact term="Engine page">
-                    {data.runs.length
-                      ? `Runs ${data.offset + 1}–${data.offset + data.runs.length} of ${data.total}`
-                      : `No runs at offset ${data.offset} (of ${data.total})`}
-                  </Fact>
-                </Facts>
-                <Observed what="Engine runs" at={observedAt} />
-              </>
-            );
-          }}
-        </Section>
+        {!engine && loading ? (
+          <DeliveryRuns />
+        ) : (
+          <Section value={engine} loading={loading} label="engine">
+            {(data, observedAt) => (
+              <DeliveryRuns engine={data} observedAt={observedAt} />
+            )}
+          </Section>
+        )}
       </section>
     </Panel>
+  );
+}
+
+function DeliveryRuns({
+  engine,
+  observedAt,
+}: {
+  engine?: EngineState;
+  observedAt?: string;
+}) {
+  const running = engine?.runs.filter(
+    (run) => run.workflow_name === "core-deliver" && run.status === "running",
+  ).length;
+  const page = engine
+    ? engine.runs.length
+      ? `Runs ${engine.offset + 1}–${engine.offset + engine.runs.length} of ${engine.total}`
+      : `No runs at offset ${engine.offset} (of ${engine.total})`
+    : null;
+
+  return (
+    <>
+      <Facts>
+        <Fact term="Running core-deliver runs on the current engine page">
+          {running ?? <Skeleton className="h-5 w-8" />}
+        </Fact>
+        <Fact term="Engine page">
+          {page ?? <Skeleton className="h-5 w-24" />}
+        </Fact>
+      </Facts>
+      <Observed what="Engine runs" at={observedAt} />
+    </>
   );
 }
 
@@ -305,36 +357,61 @@ function Admitted({
   capacity,
   observedAt,
 }: {
-  issues: IssueSummary[];
-  capacity: number;
-  observedAt: string;
+  issues?: IssueSummary[];
+  capacity?: number;
+  observedAt?: string;
 }) {
-  const counted = issues.filter(countsAgainstCapacity);
+  const counted = issues?.filter(countsAgainstCapacity);
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      {!counted ? (
+        <span role="status" className="sr-only">
+          Loading admission capacity…
+        </span>
+      ) : null}
       <Ratio
-        label="Admitted issues of capacity"
-        value={counted.length}
-        max={capacity}
-        caption={`Admitted ${counted.length} of ${capacity}`}
+        reading={
+          counted && capacity !== undefined
+            ? {
+                label: "Admitted issues of capacity",
+                value: counted.length,
+                max: capacity,
+                caption: `Admitted ${counted.length} of ${capacity}`,
+              }
+            : undefined
+        }
       />
-      {counted.length ? (
-        <ul
-          aria-label="Issues counted against capacity"
-          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-        >
-          {counted.map((issue) => (
-            <li key={issue.issue} className="flex items-center gap-1">
-              <IssueButton issue={issue.issue} />
-              <StatusBadge value={issue.status} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <EmptyNote>
-          No admitted issue counts against capacity right now.
-        </EmptyNote>
-      )}
+      <div className="flex min-h-11 min-w-0 items-center">
+        {!counted ? (
+          <Skeleton className="h-8 w-44" />
+        ) : counted.length ? (
+          <div
+            role="region"
+            aria-label="Capacity issue links"
+            tabIndex={0}
+            className="w-full min-w-0 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <ul
+              aria-label="Issues counted against capacity"
+              className="flex min-w-0 items-center gap-2"
+            >
+              {counted.map((issue) => (
+                <li
+                  key={issue.issue}
+                  className="flex shrink-0 items-center gap-1"
+                >
+                  <IssueButton issue={issue.issue} />
+                  <StatusBadge value={issue.status} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <EmptyNote>
+            No admitted issue counts against capacity right now.
+          </EmptyNote>
+        )}
+      </div>
       <Observed what="Work items" at={observedAt} />
     </div>
   );
@@ -356,11 +433,26 @@ function AttentionPanel({
       title="Attention"
       description="Material findings from analysis that Samson also sees; open items first."
     >
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => (
-          <AttentionList items={data.attention} observedAt={observedAt} />
+      <div
+        role="region"
+        aria-label="Attention observations"
+        tabIndex={0}
+        className="flex h-60 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:h-40"
+      >
+        {!factory && loading ? (
+          <div role="status" className="flex flex-col gap-4">
+            <span className="sr-only">Loading attention observations…</span>
+            <Skeleton className="h-44 lg:h-29" />
+            <Skeleton className="h-8 w-56 lg:h-4" />
+          </div>
+        ) : (
+          <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+            {(data, observedAt) => (
+              <AttentionList items={data.attention} observedAt={observedAt} />
+            )}
+          </Section>
         )}
-      </Section>
+      </div>
     </Panel>
   );
 }

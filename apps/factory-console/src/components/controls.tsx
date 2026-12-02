@@ -14,6 +14,7 @@ import { Button } from "@asym/ui/components/shadcn/button-component";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { RotateCcw } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useControl, type Control, type ControlState } from "./data";
 import { Mono, StatusBadge, When, useConsole } from "./shared";
@@ -201,6 +202,7 @@ export function ControlButton({
   disabledReason,
   confirmTitle,
   confirmBody,
+  feedbackTarget,
 }: {
   action: ControlAction;
   label?: string;
@@ -209,6 +211,7 @@ export function ControlButton({
   disabledReason?: string;
   confirmTitle?: string;
   confirmBody?: React.ReactNode;
+  feedbackTarget?: HTMLElement | null;
 }) {
   const { scope } = useConsole();
   const authority = useAuthority();
@@ -227,6 +230,32 @@ export function ControlButton({
   const go = async (confirmed: boolean) => {
     await control.run(action, { confirmed });
   };
+  const detached = feedbackTarget !== undefined;
+  const unavailable =
+    reason &&
+    blocked &&
+    !running &&
+    (authority.global ? (
+      <span id={reasonId} className="sr-only">
+        Unavailable: {reason}
+      </span>
+    ) : (
+      <p
+        id={reasonId}
+        className="mt-1 break-words text-xs text-muted-foreground"
+      >
+        {reason}
+      </p>
+    ));
+  const receipt = (
+    <ReceiptView
+      control={{
+        state: control.state,
+        retry: control.retry,
+        canRetry: control.canRetry && authority.allowed,
+      }}
+    />
+  );
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div>
@@ -237,6 +266,7 @@ export function ControlButton({
             destructive && variant === "outline" ? "destructive" : variant
           }
           size="sm"
+          className={detached ? "w-full" : undefined}
           disabled={blocked}
           focusableWhenDisabled
           aria-describedby={
@@ -248,31 +278,38 @@ export function ControlButton({
             else void go(false);
           }}
         >
-          {running ? <Spinner aria-hidden="true" /> : null}
+          {detached ? (
+            <span
+              aria-hidden="true"
+              className="grid size-4 shrink-0 place-items-center"
+            >
+              {running ? <Spinner /> : null}
+            </span>
+          ) : running ? (
+            <Spinner aria-hidden="true" />
+          ) : null}
           {text}
         </Button>
-        {reason && blocked && !running ? (
-          authority.global ? (
-            <span id={reasonId} className="sr-only">
-              Unavailable: {reason}
-            </span>
-          ) : (
-            <p
-              id={reasonId}
-              className="mt-1 break-words text-xs text-muted-foreground"
-            >
-              {reason}
-            </p>
-          )
-        ) : null}
+        {!detached || authority.global ? unavailable : null}
       </div>
-      <ReceiptView
-        control={{
-          state: control.state,
-          retry: control.retry,
-          canRetry: control.canRetry && authority.allowed,
-        }}
-      />
+      {detached ? (
+        <>
+          <div aria-hidden="true" className="h-8 text-xs text-muted-foreground">
+            <ControlStatus state={control.state} />
+          </div>
+          {feedbackTarget
+            ? createPortal(
+                <div>
+                  {!authority.global ? unavailable : null}
+                  {receipt}
+                </div>,
+                feedbackTarget,
+              )
+            : null}
+        </>
+      ) : (
+        receipt
+      )}
       {destructive ? (
         <AlertDialog open={confirming && !blocked} onOpenChange={setConfirming}>
           <AlertDialogContent>
@@ -302,4 +339,11 @@ export function ControlButton({
       ) : null}
     </div>
   );
+}
+
+function ControlStatus({ state }: { state: ControlState }) {
+  if (state.phase === "idle") return null;
+  if (state.phase === "running") return "Requested";
+  if (state.phase === "error") return "Not confirmed";
+  return OUTCOME_LABEL[state.receipt.outcome];
 }

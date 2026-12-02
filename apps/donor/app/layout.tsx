@@ -14,7 +14,6 @@ import { NuqsAdapter } from "nuqs/adapters/next/app";
 
 import type { Metadata, Viewport } from "next";
 
-import { BoneyardRegistry } from "@/app/_providers/boneyard-registry";
 import { OpenPolicyProvider } from "@/components/providers/openpolicy-provider";
 
 import "./globals.css";
@@ -144,7 +143,6 @@ export default function RootLayout({
                       runs. Pinned by
                       tests/unit/apps/donor/static-shell-contract.test.ts. */}
                   <NuqsAdapter>
-                    <BoneyardRegistry />
                     <SessionRetainedDraftProvider>
                       <OpenPolicyProvider>
                         {/* Crossing into or out of the donor portal is one

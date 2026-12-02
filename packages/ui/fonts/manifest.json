@@ -15,7 +15,7 @@
       "preloadSubset": "latin",
       "fallback": {
         "family": "Inter Fallback",
-        "local": "Arial",
+        "localSources": ["Arial"],
         "metrics": {
           "ascent-override": "90.44%",
           "descent-override": "22.52%",
@@ -112,7 +112,7 @@
       "preloadSubset": "latin",
       "fallback": {
         "family": "Syne Fallback",
-        "local": "Arial",
+        "localSources": ["Arial"],
         "metrics": {
           "ascent-override": "93.93%",
           "descent-override": "27.93%",
@@ -173,12 +173,12 @@
       "preloadSubset": null,
       "fallback": {
         "family": "Geist Mono Fallback",
-        "local": "Arial",
+        "localSources": ["Courier New", "Liberation Mono"],
         "metrics": {
-          "ascent-override": "74.67%",
-          "descent-override": "21.92%",
+          "ascent-override": "100.516%",
+          "descent-override": "29.505%",
           "line-gap-override": "0%",
-          "size-adjust": "134.59%"
+          "size-adjust": "99.9837%"
         }
       },
       "googleCssUrl": "https://fonts.googleapis.com/css2?family=Geist+Mono:wght@100..900&display=swap",

@@ -57,6 +57,7 @@ const attention = vi.hoisted(() => ({
       }
     | undefined,
 }));
+const workerReview = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@asym/database/hooks", () => ({
   useMissionControlNeedsAttention: () => ({
     data: attention.data,
@@ -65,7 +66,7 @@ vi.mock("@asym/database/hooks", () => ({
     refetch: attention.refetch,
   }),
   useUnreviewedWorkersCount: () => ({
-    data: 0,
+    data: workerReview.count,
     isPending: false,
     isError: false,
     refetch: vi.fn(),
@@ -82,9 +83,29 @@ afterEach(() => {
   attention.data = undefined;
   attention.isError = false;
   attention.isLoading = false;
+  workerReview.count = 0;
 });
 
 describe("Mission Control overview", () => {
+  it("keeps the module directory ahead of the asynchronously loaded worker review notice", () => {
+    const view = render(<MissionControlHome />);
+    const directory = screen.getByRole("list", { name: "Workspace modules" });
+    expect(
+      screen.queryByRole("link", { name: /security level unreviewed/i }),
+    ).toBeNull();
+
+    workerReview.count = 1;
+    view.rerender(<MissionControlHome />);
+
+    const notice = screen.getByRole("link", {
+      name: "Security level unreviewed: 1 worker",
+    });
+    expect(
+      directory.compareDocumentPosition(notice) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("puts open follow-ups before general shortcuts", () => {
     attention.data = {
       groups: [

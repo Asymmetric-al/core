@@ -3,7 +3,6 @@
 import { isSupportedCurrency, minorUnitExponent } from "@asym/api/money";
 import { useDonorHistoryTransactions } from "@asym/database/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
-import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
@@ -40,6 +39,12 @@ import dynamic from "next/dynamic";
 import React, { useMemo, useReducer, useRef, useState } from "react";
 
 import { columns, ReceiptLink } from "./columns";
+import {
+  HistoryFilterBar,
+  HistoryHeader,
+  HistorySummaryFrame,
+  historyLayoutClassName,
+} from "./history-skeleton";
 import { getHistoryYearOptions } from "./history-year-options";
 import { MonthlyGivingTable } from "./monthly-giving-table";
 import { GIFT_TYPE_LABELS, type Transaction } from "./types";
@@ -245,9 +250,12 @@ function FilterMenu({
           // saying which filter this is.
           <Button
             variant="outline"
+            className="w-full"
             aria-label={`${label}: ${selected?.label ?? value}`}
           >
-            {value === "All" ? label : selected?.label}
+            <span className="min-w-0 flex-1 truncate text-left">
+              {value === "All" ? label : selected?.label}
+            </span>
             <ChevronDown data-icon="inline-end" aria-hidden />
           </Button>
         }
@@ -285,7 +293,7 @@ function YearSelect({
         if (next !== null) onChange(next);
       }}
     >
-      <SelectTrigger aria-label="Year">
+      <SelectTrigger aria-label="Year" className="w-full">
         <SelectValue placeholder="Year" />
       </SelectTrigger>
       <SelectContent>
@@ -308,11 +316,15 @@ function YearSummaryCard({
 }: {
   year: string;
   currentYear: string;
-  transactions: Transaction[];
+  transactions?: Transaction[];
   complete: boolean;
   exportAvailable: boolean;
 }) {
   const [chosenCurrency, setChosenCurrency] = useState("USD");
+  // The statement is an own-API download with the document's scope (WP2b).
+  const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
+  if (!transactions) return <HistorySummaryFrame year={year} />;
+
   const totals = giftCurrencyTotals(transactions);
   const chartCurrencies = totals
     .filter(
@@ -332,121 +344,108 @@ function YearSummaryCard({
     ? monthlyGivingSeries(chartTransactions, year, currency)
     : [];
   const chartName = `Paid gifts by month in ${year}${totals.length > 1 ? ` (${currency})` : ""}`;
-  // The statement is an own-API download with the document's scope (WP2b).
-  const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
 
   return (
-    <Card>
-      {/* Tighter on phones, so the gift list starts within the first screen. */}
-      <CardContent
-        className={cn(
-          "grid gap-4 sm:gap-6",
-          showChart && "lg:grid-cols-5 lg:items-center",
-        )}
-      >
-        <div
-          className={cn(
-            "flex flex-col gap-2 sm:gap-3",
-            showChart && "lg:col-span-2",
+    <HistorySummaryFrame
+      year={year}
+      label={complete ? `Paid in ${year}` : `Paid in the ${year} gifts shown`}
+      amount={(totals.length
+        ? totals
+        : [{ currency: "USD", paidUnits: 0 }]
+      ).map(({ currency: code, paidUnits }) => (
+        <p key={code} className="break-words">
+          {formatGiftMoney(paidUnits, code)}
+          {totals.length > 1 && (
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              {code}
+            </span>
           )}
-        >
-          <p className="text-sm text-muted-foreground">
-            {complete ? `Paid in ${year}` : `Paid in the ${year} gifts shown`}
-          </p>
-          {(totals.length ? totals : [{ currency: "USD", paidUnits: 0 }]).map(
-            ({ currency: code, paidUnits }) => (
-              <p
-                key={code}
-                className="break-words text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl"
-              >
-                {formatGiftMoney(paidUnits, code)}
-                {totals.length > 1 && (
-                  <span className="ml-2 text-sm font-normal text-muted-foreground">
-                    {code}
-                  </span>
-                )}
-              </p>
-            ),
-          )}
+        </p>
+      ))}
+      details={
+        <>
           {!complete ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-muted-foreground">
               Older gifts may be missing from the records shown for {year}.
             </p>
           ) : totals.length <= 1 ? (
-            <p className="text-sm text-foreground">
+            <p className="text-foreground">
               {yearSummary(transactions, year, currentYear)}
             </p>
           ) : null}
           {pending ? (
-            <p className="text-sm text-muted-foreground">Counted: {pending}.</p>
+            <p className="text-muted-foreground">Counted: {pending}.</p>
           ) : null}
           {note ? (
-            <p className="text-sm text-muted-foreground">
-              Not counted: {note}.
-            </p>
+            <p className="text-muted-foreground">Not counted: {note}.</p>
           ) : null}
-          {exportAvailable ? (
-            <Button
-              variant="outline"
-              className="self-start"
-              {...statementButtonProps}
-              onClick={() => void download(`/api/donor/statements/${year}`)}
-            >
-              <Download data-icon="inline-start" aria-hidden />
-              Download {year} giving activity
-            </Button>
-          ) : null}
-        </div>
-        {showChart ? (
-          <div className="min-w-0 space-y-2 lg:col-span-3">
-            {chartCurrencies.length > 1 && (
-              <Select
-                items={chartCurrencies.map((code) => ({
-                  value: code,
-                  label: code,
-                }))}
-                value={currency}
-                onValueChange={(code) => {
-                  if (code) setChosenCurrency(code);
-                }}
-              >
-                <SelectTrigger aria-label="Chart currency">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {chartCurrencies.map((code) => (
-                    <SelectItem key={code} value={code}>
-                      {code}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <div className="h-28 sm:h-40">
-              {/* The picture is for sighted readers; the table below gives
-                  screen readers the same months and exact amounts. */}
-              <div aria-hidden="true" className="size-full">
-                <MonthlyGivingChart
-                  data={series}
-                  currency={currency}
-                  currentMonth={
-                    year === currentYear ? new Date().getMonth() : 11
-                  }
-                />
-              </div>
-            </div>
-            <MonthlyGivingTable
-              caption={chartName}
-              year={year}
+        </>
+      }
+      action={
+        exportAvailable ? (
+          <Button
+            variant="outline"
+            {...statementButtonProps}
+            onClick={() => void download(`/api/donor/statements/${year}`)}
+          >
+            <Download data-icon="inline-start" aria-hidden />
+            Download {year} giving activity
+          </Button>
+        ) : null
+      }
+      chartHeader={
+        showChart && chartCurrencies.length > 1 ? (
+          <Select
+            items={chartCurrencies.map((code) => ({
+              value: code,
+              label: code,
+            }))}
+            value={currency}
+            onValueChange={(code) => {
+              if (code) setChosenCurrency(code);
+            }}
+          >
+            <SelectTrigger aria-label="Chart currency">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {chartCurrencies.map((code) => (
+                <SelectItem key={code} value={code}>
+                  {code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null
+      }
+      chart={
+        showChart ? (
+          /* The picture is for sighted readers; the table below gives
+             screen readers the same months and exact amounts. */
+          <div aria-hidden="true" className="size-full">
+            <MonthlyGivingChart
               data={series}
               currency={currency}
+              currentMonth={year === currentYear ? new Date().getMonth() : 11}
             />
           </div>
         ) : (
-          <p className="sr-only">Nothing to chart for {year}.</p>
-        )}
-      </CardContent>
-    </Card>
+          <div className="flex size-full items-center justify-center rounded-lg bg-muted text-sm text-muted-foreground">
+            Nothing to chart for {year}.
+          </div>
+        )
+      }
+      chartFooter={
+        showChart ? (
+          <MonthlyGivingTable
+            caption={chartName}
+            year={year}
+            data={series}
+            currency={currency}
+          />
+        ) : null
+      }
+    />
   );
 }
 
@@ -673,16 +672,15 @@ export default function DonorHistoryPage() {
           : "giving-history-live"
       }
       className={cn(
-        "mx-auto flex w-full max-w-6xl flex-col gap-4 pb-20 sm:gap-6",
+        historyLayoutClassName,
         !withinRouteVt && "animate-in fade-in duration-300",
       )}
     >
-      <PageHeader
-        title="Giving history"
+      <HistoryHeader
         description={
           oldestLoaded
             ? "Your most recent gifts, with available receipts and yearly activity downloads."
-            : "Your gifts, receipts and yearly activity downloads."
+            : undefined
         }
       >
         <YearSelect
@@ -692,7 +690,7 @@ export default function DonorHistoryPage() {
             dispatchFilters({ type: "set_year_filter", value })
           }
         />
-      </PageHeader>
+      </HistoryHeader>
 
       {transactionsQuery.isError ? (
         <Card ref={failureView}>
@@ -704,33 +702,34 @@ export default function DonorHistoryPage() {
             >
               We couldn’t load your giving history.
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={historyRetry.retrying}
-              focusableWhenDisabled
-              onClick={historyRetry.retry}
-            >
-              {historyRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
+            <div className="min-w-28">
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={historyRetry.retrying}
+                focusableWhenDisabled
+                onClick={historyRetry.retry}
+              >
+                {historyRetry.retrying ? "Trying again…" : "Try again"}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (
         <>
-          {transactionsQuery.isLoading ? (
-            <Skeleton className="h-56 w-full rounded-xl" />
-          ) : (
-            <YearSummaryCard
-              year={yearFilter}
-              complete={complete}
-              exportAvailable={exportAvailable}
-              currentYear={currentYear}
-              transactions={yearTransactions}
-            />
-          )}
+          <YearSummaryCard
+            year={yearFilter}
+            complete={complete}
+            exportAvailable={exportAvailable}
+            currentYear={currentYear}
+            transactions={
+              transactionsQuery.isLoading ? undefined : yearTransactions
+            }
+          />
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="flex-1">
+          <HistoryFilterBar
+            search={
               <InputGroup>
                 <InputGroupAddon>
                   <Search aria-hidden />
@@ -748,8 +747,8 @@ export default function DonorHistoryPage() {
                   }
                 />
               </InputGroup>
-            </div>
-            <div className="flex flex-wrap gap-2">
+            }
+            type={
               <FilterMenu
                 label="Type"
                 value={typeFilter}
@@ -758,6 +757,8 @@ export default function DonorHistoryPage() {
                   dispatchFilters({ type: "set_type_filter", value })
                 }
               />
+            }
+            status={
               <FilterMenu
                 label="Status"
                 value={statusFilter}
@@ -766,7 +767,9 @@ export default function DonorHistoryPage() {
                   dispatchFilters({ type: "set_status_filter", value })
                 }
               />
-              {filtersActive && (
+            }
+            clear={
+              filtersActive ? (
                 <Button
                   variant="ghost"
                   onClick={() => {
@@ -776,9 +779,9 @@ export default function DonorHistoryPage() {
                 >
                   Clear filters
                 </Button>
-              )}
-            </div>
-          </div>
+              ) : null
+            }
+          />
 
           <HistoryTransactionsCard
             complete={complete}

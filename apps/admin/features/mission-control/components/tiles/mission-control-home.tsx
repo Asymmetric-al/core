@@ -173,8 +173,6 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
 
         {canOpenContributions ? <NeedsAttentionSummary /> : null}
 
-        <WorkersReviewSummary />
-
         <section
           aria-labelledby={quickActionsHeadingId}
           className="flex flex-col gap-4"
@@ -278,6 +276,8 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
             </ul>
           </section>
         </ModuleCatalogDialog>
+
+        <WorkersReviewSummary />
       </div>
     </div>
   );

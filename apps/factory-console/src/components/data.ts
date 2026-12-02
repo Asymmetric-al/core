@@ -101,7 +101,10 @@ export function useLedger(
 ) {
   return useQuery({
     queryKey: keys.ledger(scope, query),
-    queryFn: () => api<LedgerPage>(ledgerPath(query)),
+    queryFn: async () => {
+      const page = await api<LedgerPage>(ledgerPath(query));
+      return { ...page, receivedAt: Date.now() };
+    },
     enabled: active,
     refetchInterval: paused || !active ? false : 30_000,
     refetchOnWindowFocus: !paused && active,

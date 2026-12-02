@@ -57,7 +57,7 @@ describe("reviewed app font assets", () => {
     expect(checkedInAssets.sort()).toEqual(assetFiles.sort());
   });
 
-  it("retains the original fallback metric descriptors", () => {
+  it("matches the fallback sources and metric descriptors in the manifest", () => {
     const stylesheet = readFileSync(resolve(fontRoot, "fallbacks.css"), "utf8");
     const faces = [...stylesheet.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(
       (match) =>
@@ -81,7 +81,9 @@ describe("reviewed app font assets", () => {
     for (const family of manifest.families) {
       expect(faces).toContainEqual({
         "font-family": family.fallback.family,
-        src: `local(${family.fallback.local})`,
+        src: family.fallback.localSources
+          .map((name) => `local(${name})`)
+          .join(", "),
         ...family.fallback.metrics,
       });
     }

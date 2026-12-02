@@ -24,6 +24,7 @@ const SERVERS: Record<string, string[]> = {
   "Tenant address (admin app)": ["admin"],
   "Request scope (admin app)": ["admin"],
   "Boneyard smoke (missionary app)": ["missionary"],
+  "Donor and missionary layout stability": ["donor", "missionary"],
   "Tenant address (missionary app)": ["missionary"],
   "Request scope (missionary app)": ["missionary"],
   "Request scope (donor app)": ["donor"],

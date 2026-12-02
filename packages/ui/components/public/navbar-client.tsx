@@ -165,14 +165,14 @@ export function NavbarClient({
               </span>
             </Link>
 
-            <div className="hidden md:flex items-center gap-6 lg:gap-8">
+            <div className="hidden items-center gap-2 md:flex lg:gap-4">
               {navLinks.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
                   aria-current={currentPage(link.href)}
                   className={cn(
-                    "text-sm font-semibold tracking-tight hover:opacity-70 transition-opacity touch-target flex items-center",
+                    "touch-target flex w-24 items-center justify-center text-center text-sm font-semibold tracking-tight transition-opacity hover:opacity-70 lg:w-28",
                     showScrolledStyles
                       ? "text-muted-foreground hover:text-foreground"
                       : "text-media-foreground",
@@ -181,15 +181,17 @@ export function NavbarClient({
                   {link.label}
                 </Link>
               ))}
-              <Link
-                href={ctaHref}
-                className={buttonVariants({
-                  variant: showScrolledStyles ? "default" : "inverse",
-                  size: "lg",
-                })}
-              >
-                {ctaLabel}
-              </Link>
+              <div className="grid w-30">
+                <Link
+                  href={ctaHref}
+                  className={buttonVariants({
+                    variant: showScrolledStyles ? "default" : "inverse",
+                    size: "lg",
+                  })}
+                >
+                  {ctaLabel}
+                </Link>
+              </div>
             </div>
 
             <SheetTrigger

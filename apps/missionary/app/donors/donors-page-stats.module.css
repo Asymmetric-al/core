@@ -1,0 +1,7 @@
+.reservedDetail {
+  visibility: hidden;
+}
+
+.reservedDetail::before {
+  content: attr(data-reserved-detail);
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@asym/ui/components/shadcn/button-component";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -8,6 +8,7 @@ import {
 } from "@asym/ui/components/shadcn/collapsible";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -80,32 +81,57 @@ export function Overview({ loading }: { loading: boolean }) {
   const { snapshot } = useConsole();
   const factory = snapshot?.factory;
   const engine = snapshot?.engine;
+  const responsesId = useId();
+  const [feedbackTarget, setFeedbackTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const awaitingSnapshot = loading && !snapshot;
+  const hasControls = factory?.state === "available" && factory.data.factory;
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Counts factory={factory} loading={loading} />
       <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="min-w-0">
-          <FactoryPanel factory={factory} loading={loading} />
+          <FactoryPanel
+            factory={factory}
+            loading={loading}
+            feedbackTarget={feedbackTarget}
+            responsesId={responsesId}
+          />
         </div>
-        <div className="min-w-0">
-          <NeedsYou factory={factory} engine={engine} loading={loading} />
-        </div>
-        <div className="min-w-0 lg:col-span-2">
-          <RunningNow factory={factory} engine={engine} loading={loading} />
-        </div>
-        <div className="min-w-0">
-          <NextPanel factory={factory} loading={loading} />
-        </div>
-        <div className="min-w-0">
-          <BlockedPanel factory={factory} loading={loading} />
-        </div>
-        <div className="min-w-0">
-          <CompletedPanel factory={factory} loading={loading} />
-        </div>
-        <div className="min-w-0">
-          <SelectionPanel factory={factory} loading={loading} />
-        </div>
+        {!awaitingSnapshot ? (
+          <>
+            <div className="min-w-0">
+              <NeedsYou factory={factory} engine={engine} loading={loading} />
+            </div>
+            <div className="min-w-0 lg:col-span-2">
+              <RunningNow factory={factory} engine={engine} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <NextPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <BlockedPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <CompletedPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <SelectionPanel factory={factory} loading={loading} />
+            </div>
+          </>
+        ) : null}
       </div>
+      {hasControls ? (
+        <section
+          id={responsesId}
+          tabIndex={-1}
+          aria-label="Factory control responses"
+        >
+          <h2 className="text-base font-semibold">Factory control responses</h2>
+          <div ref={setFeedbackTarget} className="space-y-2" />
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -123,6 +149,30 @@ const COUNTS: { label: string; status: IssueSummary["status"] }[] = [
   { label: "Not admitted (queued)", status: "queued" },
 ];
 
+function CountCards({ issues }: { issues: readonly IssueSummary[] | null }) {
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {COUNTS.map(({ label, status }) => (
+        <li
+          key={status}
+          className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3"
+        >
+          <span className="break-words text-xs text-muted-foreground">
+            {label}
+          </span>
+          {issues ? (
+            <span className="text-2xl font-semibold tabular-nums">
+              {issues.filter((issue) => issue.status === status).length}
+            </span>
+          ) : (
+            <Skeleton aria-hidden="true" className="h-8 w-8" />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Counts({
   factory,
   loading,
@@ -139,31 +189,24 @@ function Counts({
       <h2 id={headingId} className="sr-only">
         Issue counts
       </h2>
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => (
-          <>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {COUNTS.map(({ label, status }) => (
-                <li
-                  key={status}
-                  className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-3"
-                >
-                  <span className="break-words text-xs text-muted-foreground">
-                    {label}
-                  </span>
-                  <span className="text-2xl font-semibold tabular-nums">
-                    {
-                      data.issues.filter((issue) => issue.status === status)
-                        .length
-                    }
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Observed what="Counts" at={observedAt} />
-          </>
-        )}
-      </Section>
+      {loading && !factory ? (
+        <div className="flex flex-col gap-2">
+          <span role="status" className="sr-only">
+            Loading issue counts…
+          </span>
+          <CountCards issues={null} />
+          <Skeleton aria-hidden="true" className="h-4 w-40 max-w-full" />
+        </div>
+      ) : (
+        <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+          {(data, observedAt) => (
+            <>
+              <CountCards issues={data.issues} />
+              <Observed what="Counts" at={observedAt} />
+            </>
+          )}
+        </Section>
+      )}
     </section>
   );
 }
@@ -196,9 +239,13 @@ const MODE_TEXT: Record<
 function FactoryPanel({
   factory,
   loading,
+  feedbackTarget,
+  responsesId,
 }: {
   factory: FactoryValue;
   loading: boolean;
+  feedbackTarget: HTMLDivElement | null;
+  responsesId: string;
 }) {
   return (
     <Panel
@@ -208,7 +255,12 @@ function FactoryPanel({
       <Section value={factory} loading={loading} label={FACTORY_LABEL}>
         {(data, observedAt) =>
           data.factory ? (
-            <FactoryControls doc={data.factory} observedAt={observedAt} />
+            <FactoryControls
+              doc={data.factory}
+              observedAt={observedAt}
+              feedbackTarget={feedbackTarget}
+              responsesId={responsesId}
+            />
           ) : (
             <Unavailable title="Factory document unavailable">
               <p>The factory document is not installed yet.</p>
@@ -227,9 +279,13 @@ function FactoryPanel({
 function FactoryControls({
   doc,
   observedAt,
+  feedbackTarget,
+  responsesId,
 }: {
   doc: FactoryDoc;
   observedAt: string;
+  feedbackTarget: HTMLDivElement | null;
+  responsesId: string;
 }) {
   const reasonId = useId();
   const hintId = useId();
@@ -295,19 +351,22 @@ function FactoryControls({
           for that.
         </p>
       </div>
-      <div className="flex min-w-0 flex-wrap items-start gap-3">
+      <div className="grid min-w-0 grid-cols-2 items-start gap-3 min-[1400px]:grid-cols-4">
         {/* Each slot stays mounted so its receipt survives the state change it caused. */}
         <ControlButton
+          feedbackTarget={feedbackTarget}
           action={act(doc.intake === "open" ? "pause-intake" : "resume-intake")}
           disabled={doc.intake === "paused" && stopped}
           disabledReason="The factory is stopped. Resume it before opening intake."
         />
         <ControlButton
+          feedbackTarget={feedbackTarget}
           action={act(doc.mode === "run" ? "drain" : "resume")}
           confirmTitle="Drain the factory?"
           confirmBody="Intake pauses and nothing new is admitted. Issues already admitted keep going round by round, but nothing merges while draining: a ready pull request ends as PR ready. Nothing is discarded. Resume returns the factory to run, but intake stays paused until you also choose Resume intake."
         />
         <ControlButton
+          feedbackTarget={feedbackTarget}
           action={act("stop")}
           disabled={stopped}
           disabledReason="The factory is already stopped."
@@ -315,9 +374,16 @@ function FactoryControls({
           confirmBody="Intake pauses and no new round starts. A round already past its context check runs to the end of the round, but it will not merge. A round that reaches its claim or context check while the factory is stopped ends its issue as stopped, and that issue needs Reopen. Nothing is discarded. Resume returns the factory to run and restarts waiting rounds; intake stays paused until you choose Resume intake."
         />
         <ControlButton
+          feedbackTarget={feedbackTarget}
           action={act(doc.mergeHold ? "release-merge" : "hold-merge")}
         />
       </div>
+      <a
+        className={buttonVariants({ variant: "link", size: "sm" })}
+        href={`#${responsesId}`}
+      >
+        View control responses
+      </a>
     </>
   );
 }

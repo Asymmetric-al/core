@@ -82,6 +82,7 @@ import * as React from "react";
 
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { taskMatchesClientSearch } from "./task-search-match";
+import { TasksStatsGrid, type TasksSummary } from "./tasks-stats";
 
 import type {
   Task,
@@ -187,30 +188,6 @@ function TaskListSkeleton() {
   );
 }
 
-function SummaryFigure({
-  label,
-  value,
-  urgent = false,
-}: {
-  label: string;
-  value: number;
-  urgent?: boolean;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3 sm:py-4">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd
-        className={cn(
-          "text-2xl font-semibold tabular-nums tracking-tight",
-          urgent ? "text-destructive" : "text-foreground",
-        )}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
-
 type ViewFilter =
   "all" | "active" | "completed" | "overdue" | "today" | "deferred";
 type ViewMode = "list" | "board";
@@ -235,14 +212,6 @@ type TasksPageState = {
   taskToDelete: Task | null;
   typeFilter: TaskType | "all";
   priorityFilter: TaskPriority | "all";
-};
-
-type TasksStats = {
-  notStarted: number;
-  inProgress: number;
-  completed: number;
-  overdue: number;
-  dueToday: number;
 };
 
 type ActiveFilterChip = {
@@ -339,25 +308,6 @@ function TasksPageActions({
         }
       />
     </div>
-  );
-}
-
-/**
- * The workload at a glance. These are plain figures: the list's tabs, which
- * use the same words, are the one control that filters.
- */
-function TasksStatsGrid({ stats }: { stats: TasksStats }) {
-  return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <SummaryFigure label="Open" value={stats.notStarted + stats.inProgress} />
-      <SummaryFigure label="Done" value={stats.completed} />
-      {stats.overdue > 0 && (
-        <SummaryFigure label="Overdue" value={stats.overdue} urgent />
-      )}
-      {stats.dueToday > 0 && (
-        <SummaryFigure label="Due today" value={stats.dueToday} />
-      )}
-    </dl>
   );
 }
 
@@ -864,7 +814,9 @@ function useTasksPageController() {
   }, [viewMode]);
   // Until tasks have loaded there are no counts to report; zeros would
   // misstate the workload (first load, retry after a failure, or an error).
-  const showStats = !((loading || error) && filteredTasks.length === 0);
+  const pendingSummary = loading ? "loading" : "unavailable";
+  const summary: TasksSummary =
+    (loading || error) && filteredTasks.length === 0 ? pendingSummary : stats;
   const setSearchTerm = useCallback(
     (value: React.SetStateAction<string>) => setField("searchTerm", value),
     [setField],
@@ -1179,8 +1131,7 @@ function useTasksPageController() {
     setTaskDialogOpen,
     setEditingTask,
     setInitialStatus,
-    stats,
-    showStats,
+    summary,
     viewFilter,
     setViewFilter,
     showDeferredInList,
@@ -1231,8 +1182,7 @@ function TasksPageView() {
     setTaskDialogOpen,
     setEditingTask,
     setInitialStatus,
-    stats,
-    showStats,
+    summary,
     viewFilter,
     setViewFilter,
     showDeferredInList,
@@ -1312,7 +1262,7 @@ function TasksPageView() {
                 />
               </PageHeader>
               <div className="flex flex-col gap-6">
-                {showStats && <TasksStatsGrid stats={stats} />}
+                <TasksStatsGrid summary={summary} />
 
                 <TasksFilterBar
                   searchRef={searchRef}
