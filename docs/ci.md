@@ -540,6 +540,20 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   require admin, missionary, CMS, Support Hub, or boneyard servers. Dedicated
   admin, missionary, CMS, and boneyard scripts keep their own configs and should
   be run separately when those surfaces are in scope.
+- _Every failure in one run (AL-2671):_ every browser step of this job runs
+  after an earlier one failed, each only when the servers it drives answered
+  their health checks (`donor-ready`, `admin-ready`, `missionary-ready`), so
+  a red production gate no longer hides the steps after it and a step never
+  waits for a server that did not start. A step runs after an earlier TEST
+  failed, never after the setup it needs failed: when the seed, the CMS
+  fixtures or the browser install (`id: chromium`, the last common setup
+  step) failed, no server starts and no browser step runs, and the missionary
+  health wait runs only when the missionary app started
+  (`steps.missionary-start.outcome == 'success'`). No step sets
+  `continue-on-error`, so the job is red when any step failed. Every step
+  after the browser install is listed by name with its condition in
+  `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
+  however it is spelled, fails that pin until it is listed.
 - _Debug locally:_ Run `bun run test:e2e:auth-preflight` first, then `bun run test:e2e:production-gate` for the required production gate, `bun run test:e2e` for the broader local suite, `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
@@ -706,6 +720,28 @@ contracts.
   the seed, then Auth, PostgREST and Mailpit), then runs
   `bun run test:e2e:auth-mail` with Playwright's dev servers. A chain or seed
   the real image refuses fails the "Start the local Supabase stack" step.
+- _Every failure in one run (AL-2671):_ after the replay's comparison, every
+  test step (each PostgREST and local-stack suite, the browser install, the
+  browser journeys and the second-factor proofs) carries
+  `if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`,
+  and a browser journey also requires `steps.chromium.outcome == 'success'`.
+  A failed suite therefore no longer hides the suites after it: one run
+  reports every failure. The job is still red when any step failed, because
+  no step and not the job sets `continue-on-error`. A step runs after an
+  earlier TEST failed, never after the setup it needs failed: when the stack
+  did not start, a step before it failed, or the PostgreSQL client that
+  follows it did not install (`id: psql`; the operator proofs call `psql`),
+  every test step is skipped and the job fails at once, so nothing waits out
+  a time limit against a stack that is not there; a stack that stops mid-run
+  fails each later step in seconds, where it reads the stack's status. Every
+  step after the stack start carries that condition, whatever command it
+  runs, unless `tests/unit/helpers/local-supabase-steps.ts` lists it by name:
+  the client install, the replay and its comparison (no condition), the two
+  failure-only steps (`failure()`) and the two browser journeys. A new step
+  therefore fails
+  `tests/unit/workflows/local-supabase-every-failure.test.ts` until it has
+  the condition or is listed; that test also runs the job's steps through
+  these cases.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
 
 ## Mirror CI images workflow (`mirror-ci-images.yml`)
