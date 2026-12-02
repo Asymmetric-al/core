@@ -1,15 +1,3 @@
-/**
- * AL-2680 WP7 3b, items 12 and 17: one table of link cases that both link
- * readers must agree on, TypeScript's `readCoreLinkTargets`
- * (`packages/lib/payments/checkout-designations.ts`) and SQL's
- * `private.extract_core_links_from_body`.
- *
- * Each row is read as a link on an organization's own site whose only Core
- * hosts are the shared ones: a link to another host reads as nothing. A
- * path whose first segment is shaped like a language code is read twice, as
- * written and without that segment, so a link to an existing page is never
- * read as a link to another page only.
- */
 export const LINK_WORKER = "0d7c2a52-3b1e-4f8a-9c11-2a7f5e9b1c01";
 export const LINK_FUND = "8e1b4c63-7d2a-4e9f-b0c2-5f6a7b8c9d02";
 

@@ -141,9 +141,7 @@ function fakeDatabase(state: {
   presentationsTable?: boolean;
   presentations?: Array<{ id: string; tenant: string }>;
   sites?: Array<{ id: string; tenantId: string }>;
-  /** Live releases the 3b name re-screen withdrew, as its audit rows count them. */
   rescreenWithdrawn?: unknown;
-  /** The re-screen tally's read fails with this message. */
   rescreenFails?: string;
 }) {
   const db = {
@@ -1423,9 +1421,6 @@ describe("release database steps", () => {
       expect(args.join(" ")).not.toContain(HOSTED_DEFAULT_PRIVILEGES);
   });
 
-  // AL-2680 WP7 3b, gate 18: `supabase db push` hides RAISE NOTICE, so the
-  // migrate step reads the re-screen's committed tally back with one select
-  // and logs one line, zero too; a failed read stops the step.
   describe("3b: the migrate step prints how many live releases the name re-screen withdrew", () => {
     const migrateWith = (state: Parameters<typeof fakeDatabase>[0]) => {
       const fake = fakeDatabase({

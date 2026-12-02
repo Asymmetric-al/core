@@ -865,7 +865,6 @@ const RESCREEN_TALLY_SQL = `SELECT json_build_object(
   'withdrawn', (SELECT count(*) FROM public.audit_logs WHERE action = 'site_release.withdrawn_on_rescreen')
 )::text;`;
 
-/** Prints the committed count of live releases migration 20261204010000's re-screen withdrew. */
 export function reportRescreenWithdrawals({
   databaseUrl,
   query = queryJson,

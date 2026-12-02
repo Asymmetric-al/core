@@ -49,13 +49,11 @@ function checkBlockOf(text: string) {
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
-/** The two Payload tables the re-screen reads, as Payload names their keys. */
 const CMS_SOURCES_SQL = `
   CREATE TABLE IF NOT EXISTS cms.pages (id uuid PRIMARY KEY, tenant varchar, site_id uuid);
   CREATE TABLE IF NOT EXISTS cms.navigation (id uuid PRIMARY KEY, tenant varchar NOT NULL, site_id uuid NOT NULL);
 `;
 
-/** Every function in the schemas 3b touches, and every trigger on public tables. */
 const CATALOG_SQL = `
   SELECT json_build_object(
     'functions', (

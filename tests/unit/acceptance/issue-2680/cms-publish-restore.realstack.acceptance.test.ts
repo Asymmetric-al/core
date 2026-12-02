@@ -969,9 +969,6 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         SESSION_SPECS.delete(tokenW);
       }
 
-      // AL-2680 3b item 15: the withdrawn-head republish in the other order,
-      // the republish's intent opened while the bulk delete is between its
-      // guards: the delete is refused and the republish goes live.
       const liveOrderB = await s.admin.query(
         `select release_id from public.site_release_heads
           where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'`,
