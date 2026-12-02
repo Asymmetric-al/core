@@ -14,6 +14,17 @@ import {
 } from "./pg-supabase-adapter";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
+const SESSION_HOOKS = vi.hoisted(
+  () =>
+    new Map<
+      string,
+      {
+        calls: number;
+        onAfterBeforeDelete?: () => Promise<void>;
+        onBeforeAfterDelete?: () => Promise<void>;
+      }
+    >(),
+);
 
 vi.mock(
   "@payload-config",
@@ -48,10 +59,43 @@ vi.mock("@supabase/ssr", () => ({
           }),
         };
       }
-      return createRealPgSupabaseClient(ADMIN_URL, {
+      const client = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: spec,
       });
+      const hook = token ? SESSION_HOOKS.get(token) : undefined;
+      if (!hook) return client;
+      hook.calls += 1;
+      const callIndex = hook.calls;
+      if (callIndex === 1 && hook.onAfterBeforeDelete) {
+        const afterBefore = hook.onAfterBeforeDelete;
+        const origRpc = client.rpc.bind(client);
+        return {
+          ...client,
+          rpc: async (fn: string, params?: Record<string, unknown>) => {
+            const res = await origRpc(fn, params);
+            if (fn === "web_studio_publish_hold") {
+              await afterBefore();
+            }
+            return res;
+          },
+        };
+      }
+      if (callIndex === 2 && hook.onBeforeAfterDelete) {
+        const beforeAfter = hook.onBeforeAfterDelete;
+        const origGetSession = client.auth.getSession.bind(client.auth);
+        return {
+          ...client,
+          auth: {
+            ...client.auth,
+            getSession: async () => {
+              await beforeAfter();
+              return origGetSession();
+            },
+          },
+        };
+      }
+      return client;
     },
   ),
 }));
@@ -634,6 +678,261 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         collection: "navigation",
         id: nav.id,
       });
+    });
+
+    it("N6: bulk delete racing first publish and withdrawn-head republish rolls back in both orders", async () => {
+      const countPageRows = async (pageId: string): Promise<number> => {
+        const res = await s.admin.query(
+          "select count(*)::int as n from cms.pages where id = $1",
+          [pageId],
+        );
+        return res.rows[0].n as number;
+      };
+      const readHeadState = async (pageId: string): Promise<string | null> => {
+        const res = await s.admin.query(
+          `select status from public.site_release_heads
+            where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'`,
+          [A, SITE_A, pageId],
+        );
+        return (res.rows[0]?.status as string | undefined) ?? null;
+      };
+      const waitForBlockedShareLock = async (deadlineMs: number) => {
+        const start = Date.now();
+        while (Date.now() - start < deadlineMs) {
+          const res = await s.admin.query(
+            `select count(*)::int as n
+               from pg_stat_activity
+              where state = 'active'
+                and wait_event_type = 'Lock'
+                and query ilike '%from cms.pages%'`,
+          );
+          if ((res.rows[0].n as number) > 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error(
+          "Timed out waiting for publish FOR SHARE probe to block on bulk delete",
+        );
+      };
+
+      const pageOrderA = await s.page(A, SITE_A, {
+        title: "N6 Order A",
+        slug: `n6-order-a-${randomUUID().slice(0, 8)}`,
+      });
+      const vOrderA = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [pageOrderA.id],
+        )
+      ).rows[0].id as string;
+
+      const tokenA = `n6-a-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenA, SESSION_SPECS.get("pub-a")!);
+      SESSION_HOOKS.set(tokenA, {
+        calls: 0,
+        onAfterBeforeDelete: async () => {
+          const verify = await s.service.readPublishDocuments(
+            s.payload as never,
+            {
+              tenantId: A,
+              siteId: SITE_A,
+              page: { docId: pageOrderA.id, versionId: vOrderA },
+              verifySourceLock: true,
+            },
+          );
+          expect(verify.ok).toBe(true);
+          await publishRealHead({
+            sessionToken: "pub-a",
+            tenantId: A,
+            siteId: SITE_A,
+            page: {
+              docId: pageOrderA.id,
+              versionId: vOrderA,
+              slug: String(pageOrderA.slug),
+            },
+          });
+        },
+      });
+      try {
+        const bulkResA = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderA.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenA}` }),
+            ),
+          }),
+        );
+        expect(await readHeadState(pageOrderA.id)).toBe("live");
+        expect(await countPageRows(pageOrderA.id)).toBe(1);
+        expect(bulkResA.ok).toBe(false);
+        expect(bulkResA.status).toBe(409);
+      } finally {
+        SESSION_HOOKS.delete(tokenA);
+        SESSION_SPECS.delete(tokenA);
+      }
+
+      const pageOrderB = await s.page(A, SITE_A, {
+        title: "N6 Order B",
+        slug: `n6-order-b-${randomUUID().slice(0, 8)}`,
+      });
+      const vOrderB = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [pageOrderB.id],
+        )
+      ).rows[0].id as string;
+
+      const tokenB = `n6-b-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenB, SESSION_SPECS.get("pub-a")!);
+      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "authenticated",
+        session: SESSION_SPECS.get("pub-a")!,
+      });
+      const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "service_role",
+      });
+      let probePromise: Promise<{ ok: boolean }> | null = null;
+      let openedIntentId = "";
+      SESSION_HOOKS.set(tokenB, {
+        calls: 0,
+        onBeforeAfterDelete: async () => {
+          const reqRes = await callerA.rpc("request_site_publish", {
+            p_tenant_id: A,
+            p_site_id: SITE_A,
+            p_page_doc_id: pageOrderB.id,
+            p_page_version_id: vOrderB,
+            p_page_slug: String(pageOrderB.slug),
+            p_subject_kind: "standard",
+            p_ministry_assignment_id: null,
+            p_fund_id: null,
+            p_referenced_worker_ids: [],
+            p_referenced_fund_ids: [],
+            p_navigation_doc_id: null,
+            p_navigation_updated_at: null,
+            p_reach: "listed",
+            p_locale: "en",
+            p_navigation_referenced_worker_ids: [],
+            p_navigation_referenced_fund_ids: [],
+          });
+          expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
+          openedIntentId = (reqRes.data as { intent_id: string }).intent_id;
+          probePromise = s.service.readPublishDocuments(s.payload as never, {
+            tenantId: A,
+            siteId: SITE_A,
+            page: { docId: pageOrderB.id, versionId: vOrderB },
+            verifySourceLock: true,
+          });
+          await waitForBlockedShareLock(5000);
+        },
+      });
+      try {
+        const bulkResB = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderB.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenB}` }),
+            ),
+          }),
+        );
+        expect(bulkResB.ok).toBe(false);
+        expect(bulkResB.status).toBe(409);
+        expect(probePromise).not.toBeNull();
+        expect((await probePromise!).ok).toBe(true);
+        const fulfilRes = await serviceClient.rpc("fulfil_site_publish", {
+          p_intent_id: openedIntentId,
+          p_page_doc_id: pageOrderB.id,
+          p_page_version_id: vOrderB,
+          p_page_slug: String(pageOrderB.slug),
+          p_page_body: { title: "N6 Order B", blocks: [] },
+          p_page_media_asset_ids: [],
+          p_page_referenced_worker_ids: [],
+          p_page_referenced_fund_ids: [],
+          p_navigation_doc_id: null,
+          p_navigation_updated_at: null,
+          p_navigation_body: null,
+          p_content_digest: sha256(`cpr-${openedIntentId}`),
+          p_navigation_referenced_worker_ids: [],
+          p_navigation_referenced_fund_ids: [],
+        });
+        expect(fulfilRes.error, JSON.stringify(fulfilRes.error)).toBeNull();
+        expect(await readHeadState(pageOrderB.id)).toBe("live");
+        expect(await countPageRows(pageOrderB.id)).toBe(1);
+      } finally {
+        SESSION_HOOKS.delete(tokenB);
+        SESSION_SPECS.delete(tokenB);
+      }
+
+      const wOrderA = await callerA.rpc("withdraw_site_release", {
+        p_tenant_id: A,
+        p_site_id: SITE_A,
+        p_doc_kind: "page",
+        p_doc_id: pageOrderA.id,
+        p_locale: "en",
+        p_reason: "Prepare withdrawn-head republish bulk delete race",
+      });
+      expect(wOrderA.error).toBeNull();
+      expect(await readHeadState(pageOrderA.id)).toBe("withdrawn");
+
+      const tokenW = `n6-w-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenW, SESSION_SPECS.get("pub-a")!);
+      SESSION_HOOKS.set(tokenW, {
+        calls: 0,
+        onAfterBeforeDelete: async () => {
+          await publishRealHead({
+            sessionToken: "pub-a",
+            tenantId: A,
+            siteId: SITE_A,
+            page: {
+              docId: pageOrderA.id,
+              versionId: vOrderA,
+              slug: String(pageOrderA.slug),
+            },
+          });
+        },
+      });
+      try {
+        const bulkResW = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderA.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenW}` }),
+            ),
+          }),
+        );
+        expect(bulkResW.ok).toBe(false);
+        expect(bulkResW.status).toBe(409);
+        expect(await readHeadState(pageOrderA.id)).toBe("live");
+        expect(await countPageRows(pageOrderA.id)).toBe(1);
+      } finally {
+        SESSION_HOOKS.delete(tokenW);
+        SESSION_SPECS.delete(tokenW);
+      }
+
+      for (const pageId of [pageOrderA.id, pageOrderB.id]) {
+        await callerA.rpc("withdraw_site_release", {
+          p_tenant_id: A,
+          p_site_id: SITE_A,
+          p_doc_kind: "page",
+          p_doc_id: pageId,
+          p_locale: "en",
+          p_reason: "Cleanup N6 test page",
+        });
+        await s.service.serviceDelete(s.payload as never, {
+          collection: "pages",
+          id: pageId,
+        });
+      }
     });
   });
 });
