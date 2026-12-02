@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -99,6 +100,7 @@ function run(
     helpers?: object[];
     published?: string[];
     keptReads?: readonly string[] | undefined;
+    sessionClaimReview?: unknown;
   } = {},
 ) {
   const snapshot = {
@@ -131,7 +133,7 @@ function run(
   } else {
     args.push([]);
   }
-  args.push({ entries: [], reviewed: {} });
+  args.push({ entries: [], reviewed: {} }, more.sessionClaimReview);
   return (
     evaluateTenantRlsCatalog as (
       ...a: unknown[]
@@ -471,5 +473,81 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
       "TENANT_TABLE_PUBLISHED thread_notes",
     ]);
     expect(run([policy("currency_metadata", "true")]).failures).toEqual([]);
+  });
+});
+
+describe("reviewed staff session claim reader", () => {
+  const signature = "private.staff_request_session_id()";
+  const claim =
+    "NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id'";
+  const source = "SELECT " + claim;
+  const entry = {
+    signature,
+    reason: "Only checks whether the selected staff session is current.",
+    review: "AL-2671 session claim ruling, 2026-12-03",
+    pullRequest: 1,
+    bodySha256: createHash("sha256").update(source).digest("hex"),
+  };
+  const reader = {
+    function: signature,
+    body: source,
+    search_path: '""',
+    root: false,
+  };
+  function evaluate(helpers: object[], review: unknown = { entries: [entry] }) {
+    return codes(
+      run([], {
+        helpers: [...HELPERS, UID, ...helpers],
+        sessionClaimReview: review,
+      }),
+    );
+  }
+
+  it("admits only the reviewed body", () => {
+    expect(evaluate([reader])).toEqual([]);
+    expect(evaluate([{ ...reader, body: source + " " }])).toContain(
+      "SESSION_CLAIM_READER_CHANGED " + signature,
+    );
+  });
+  it.each(["app_metadata", "role", "tenant_id", "assignment_id", "sub"])(
+    "still judges a second claims read of %s",
+    (key) => {
+      const body =
+        source +
+        ", jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '" +
+        key +
+        "')";
+      expect(evaluate([{ ...reader, body }])).toContain(
+        "TENANT_HELPER_READS_CLAIM " + signature,
+      );
+    },
+  );
+  it("refuses the session key in another function or an overload", () => {
+    for (const fn of [
+      "private.other_reader()",
+      "private.staff_request_session_id(uuid)",
+    ]) {
+      expect(evaluate([reader, { ...reader, function: fn }])).toEqual([
+        "TENANT_HELPER_READS_CLAIM " + fn,
+      ]);
+    }
+  });
+  it("requires the listed reader to remain reachable", () => {
+    expect(evaluate([])).toContain("SESSION_CLAIM_READER_STALE " + signature);
+  });
+  it("rejects a malformed review or a second exception", () => {
+    for (const entries of [
+      [{ ...entry, reason: "" }],
+      [{ ...entry, bodySha256: "bad" }],
+      [{ ...entry, signature: "private.other_reader()" }],
+      [{ ...entry, pullRequest: -1 }],
+      [entry, entry],
+    ]) {
+      expect(
+        evaluate([reader], { entries }).some((code) =>
+          code.startsWith("SESSION_CLAIM_REVIEW_MALFORMED"),
+        ),
+      ).toBe(true);
+    }
   });
 });

@@ -115,6 +115,10 @@ SET LOCAL ROLE authenticated;
 SELECT pg_temp.check_expired(:'ta');
 SELECT pg_temp.identify(:'actor',NULL,:'ta',:'member_a');
 SELECT pg_temp.check_expired(:'ta');
+SELECT set_config('request.jwt.claims', jsonb_build_object('sub',:'actor','session_id','invalid')::text,true) IS NOT NULL;
+SELECT pg_temp.check_expired(:'ta');
+SELECT set_config('request.jwt.claims', jsonb_build_object('sub',:'actor','session_id','')::text,true) IS NOT NULL;
+SELECT pg_temp.check_expired(:'ta');
 RESET ROLE;
 
 INSERT INTO auth.sessions(id,user_id,created_at) VALUES
