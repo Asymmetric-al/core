@@ -170,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           const otherFund = (
             await db.query(
-              "INSERT INTO public.funds (tenant_id, legal_entity_id, name) VALUES ($1, $2, 'Second entity fund') RETURNING id",
+              "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
               [w.A.tenant, w.A.otherEntity],
             )
           ).rows[0].id as string;

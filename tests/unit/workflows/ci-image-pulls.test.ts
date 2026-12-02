@@ -360,8 +360,8 @@ describe("the image pins fail when an image comes from anywhere else", () => {
     [
       "a docker:// step",
       ci.replace(
-        "      - name: Install system dependencies (canvas)\n",
-        "      - uses: docker://alpine:3.20\n      - name: Install system dependencies (canvas)\n",
+        "      - name: Stage verified canvas prebuild\n",
+        "      - uses: docker://alpine:3.20\n      - name: Stage verified canvas prebuild\n",
       ),
     ],
   ])("a workflow with %s", (_, text) => {

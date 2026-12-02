@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildContributionDesignationSet,
+  deriveFundType,
   summarizeContributionDesignationSet,
 } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
 
@@ -308,5 +309,86 @@ describe("admin/contribution-shared/designation-set", () => {
     });
     expect(set.reconcilesToGiftAmount).toBe(true);
     expect(set.issues).toEqual([]);
+  });
+
+  it("deriveFundType reads explicit fund_kind ahead of legacy column heuristics (WP8d PR 1)", () => {
+    expect(
+      deriveFundType({
+        id: "org-1",
+        name: "General Ministry Fund",
+        missionary_id: null,
+        goal_amount: 50_000,
+        start_date: "2026-01-01",
+        end_date: "2026-12-31",
+        fund_kind: "organization",
+      }),
+    ).toBe("general");
+    expect(
+      deriveFundType({
+        id: "proj-1",
+        name: "Zero-Goal Project",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: "2026-01-01",
+        end_date: null,
+        fund_kind: "project",
+      }),
+    ).toBe("project");
+    expect(
+      deriveFundType({
+        id: "camp-1",
+        name: "Seasonless Campaign",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: null,
+        end_date: null,
+        fund_kind: "campaign",
+      }),
+    ).toBe("campaign");
+    expect(
+      deriveFundType({
+        id: "miss-1",
+        name: "Worker Support",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: null,
+        end_date: null,
+        fund_kind: "missionary",
+      }),
+    ).toBe("missionary");
+    expect(
+      deriveFundType({
+        id: "other-1",
+        name: "Legacy Zero-Goal Fund",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: null,
+        end_date: null,
+        fund_kind: "other",
+      }),
+    ).toBe("general");
+    expect(
+      deriveFundType({
+        id: "other-2",
+        name: "Explicit Other Fund",
+        missionary_id: null,
+        goal_amount: 50000,
+        start_date: "2026-01-01",
+        end_date: null,
+        fund_kind: "other",
+      }),
+    ).toBe("general");
+    expect(
+      deriveFundType({
+        id: "sys-1",
+        name: "Fee cover",
+        missionary_id: null,
+        goal_amount: 0,
+        start_date: null,
+        end_date: null,
+        system_purpose: "fee_cover",
+        fund_kind: "system",
+      }),
+    ).toBe("general");
   });
 });

@@ -304,7 +304,7 @@ export async function loadDesignationSetData(input: {
       ? input.supabaseAdmin
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)
@@ -337,6 +337,7 @@ export async function loadDesignationSetData(input: {
     start_date: asString(row.start_date),
     end_date: asString(row.end_date),
     system_purpose: asString(row.system_purpose),
+    fund_kind: asString(row.fund_kind),
   }));
 
   const missionaries = ((missionariesResult.data ?? []) as JsonRecord[]).map(
