@@ -59,6 +59,7 @@
 --   public.donation_saga_outbox, public.donations, public.donation_intake_lines,
 --   public.staged_gifts, public.staged_gift_allocations, public.posted_gift_lines,
 --   public.donor_pledges, public.giving_target_entity_locks,
+--   public.contribution_adjustments,
 --   public.external_identifiers, public.audit_logs, public.field_policies,
 --   and supabase_migrations.schema_migrations (when present);
 --   ACCESS EXCLUSIVE on public.funds, and private.wp8d_1_org_funds_down (when present);
@@ -94,6 +95,7 @@ BEGIN
       LOCK TABLE public.posted_gift_lines IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.donor_pledges IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.giving_target_entity_locks IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.contribution_adjustments IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.external_identifiers IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.audit_logs IN EXCLUSIVE MODE NOWAIT;
@@ -168,7 +170,26 @@ BEGIN
     (SELECT pg_catalog.count(*) FROM public.posted_gift_lines AS pl JOIN public.funds AS f ON f.id = pl.fund_id WHERE f.fund_kind = 'organization') +
     (SELECT pg_catalog.count(*) FROM public.donor_pledges AS dp JOIN public.funds AS f ON f.id = dp.fund_id WHERE f.fund_kind = 'organization') +
     (SELECT pg_catalog.count(*) FROM public.donation_saga_outbox AS o JOIN public.funds AS f ON f.id = o.fund_id WHERE f.fund_kind = 'organization') +
-    (SELECT pg_catalog.count(*) FROM public.giving_target_entity_locks AS lk JOIN public.funds AS f ON f.id = lk.fund_id WHERE f.fund_kind = 'organization')
+    (SELECT pg_catalog.count(*) FROM public.giving_target_entity_locks AS lk JOIN public.funds AS f ON f.id = lk.fund_id WHERE f.fund_kind = 'organization') +
+    (SELECT pg_catalog.count(*)
+       FROM public.contribution_adjustments AS ca
+       JOIN public.funds AS f
+         ON f.tenant_id = ca.tenant_id
+        AND (
+          pg_catalog.lower(ca.effective_values ->> 'fundId') = f.id::TEXT
+          OR EXISTS (
+            SELECT 1
+              FROM pg_catalog.jsonb_array_elements(
+                     CASE
+                       WHEN pg_catalog.jsonb_typeof(ca.effective_values -> 'designationLines') = 'array'
+                         THEN ca.effective_values -> 'designationLines'
+                       ELSE '[]'::JSONB
+                     END
+                   ) AS line(value)
+             WHERE pg_catalog.lower(line.value ->> 'fundId') = f.id::TEXT
+          )
+        )
+      WHERE f.fund_kind = 'organization')
   ) INTO v_money_refs;
   IF v_money_refs > 0 THEN
     RAISE EXCEPTION 'Down refused: % money row(s) reference an organization-level fund; use a forward fix instead.', v_money_refs
