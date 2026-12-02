@@ -4379,5 +4379,242 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(aliasFul.ok, aliasFul.message).toBe(true);
     });
+
+    it("N3: withdraws live releases in the same transaction when a withheld name enters or changes on any source record after restriction", async () => {
+      const siteN3 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'N3 Site', false, 'active')",
+        [siteN3, id.TA],
+      );
+
+      const statusOf = async (docId: string) =>
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, docId],
+          )
+        )?.status;
+
+      const pubStandard = async (
+        slugPrefix: string,
+        title: string,
+        summary = "Community notes",
+      ) => {
+        const docId = randomUUID();
+        const verId = randomUUID();
+        const slug = `${slugPrefix}-${docId.slice(0, 8)}`;
+        const body = {
+          schemaVersion: 1,
+          family: "standard",
+          title,
+          slug,
+          path: `/${slug}`,
+          summary,
+          blocks: [],
+        };
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteN3,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(req.ok, req.message).toBe(true);
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            pageBody: body,
+            digest: sha256(`n3-${docId}`),
+          }),
+        );
+        expect(ful.ok, ful.message).toBe(true);
+        return docId;
+      };
+
+      const johnUser = randomUUID();
+      const johnParty = randomUUID();
+      const johnWorker = randomUUID();
+      await db.query("insert into auth.users (id, email) values ($1, $2)", [
+        johnUser,
+        `john-${johnUser.slice(0, 8)}@example.test`,
+      ]);
+      await db.query(
+        `insert into public.profiles (id, user_id, email, full_name, display_name, role, tenant_id)
+         values ($1, $1, $2, 'John Smith', 'John Smith', 'missionary', $3)
+         on conflict (id) do update
+           set user_id = excluded.user_id,
+               full_name = excluded.full_name,
+               display_name = excluded.display_name,
+               tenant_id = excluded.tenant_id`,
+        [johnUser, `john-${johnUser.slice(0, 8)}@example.test`, id.TA],
+      );
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'John Smith', 'River Stone', 'restricted', 'manual', false)`,
+        [johnParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, $4, $2)`,
+        [johnWorker, id.TA, johnParty, johnUser],
+      );
+
+      const aliasDoc = randomUUID();
+      const aliasVer = randomUUID();
+      const aliasSlug = `river-stone-${johnWorker.slice(0, 8)}`;
+      const aliasReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN3,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          subjectKind: "missionary",
+          missionary: johnWorker,
+          reach: "link_only",
+        }),
+      );
+      expect(aliasReq.ok, aliasReq.message).toBe(true);
+      const aliasFul = await runService(
+        fulfilPublishSql({
+          intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "River Stone — Give",
+            slug: aliasSlug,
+            path: `/${aliasSlug}`,
+            blocks: [],
+          },
+          digest: sha256(`n3-alias-${aliasDoc}`),
+        }),
+      );
+      expect(aliasFul.ok, aliasFul.message).toBe(true);
+
+      const teamDoc = await pubStandard(
+        "n3-our-team",
+        "Our team",
+        "Notes from the Smith family this quarter.",
+      );
+      const partyNameDoc = await pubStandard(
+        "n3-party-name",
+        "Field bulletin",
+        "News from Harbor Ridge Fellowship.",
+      );
+      const revNameDoc = await pubStandard(
+        "n3-rev-name",
+        "Archive update",
+        "Previously known as Meadow Creek Team.",
+      );
+      const fundNameDoc = await pubStandard(
+        "n3-fund-name",
+        "Giving highlights",
+        "Support the Sunrise Basin Project.",
+      );
+      const linkUserDoc = await pubStandard(
+        "n3-link-user",
+        "Partner stories",
+        "Letter from Owen Mercer.",
+      );
+
+      await db.query(
+        "update public.profiles set display_name = 'The Smith Family' where id = $1",
+        [johnUser],
+      );
+      expect(await statusOf(teamDoc)).toBe("withdrawn");
+      expect(await statusOf(aliasDoc)).toBe("live");
+
+      await db.query(
+        "update public.parties set display_name = 'Harbor Ridge Fellowship' where tenant_id = $1 and id = $2",
+        [id.TA, johnParty],
+      );
+      expect(await statusOf(partyNameDoc)).toBe("withdrawn");
+      expect(await statusOf(aliasDoc)).toBe("live");
+
+      await db.query(
+        `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, story, display_name, review_state)
+         values ($1, $2, $3, 'Draft', 'Meadow Creek Team', 'withdrawn')`,
+        [id.TA, johnWorker, johnUser],
+      );
+      expect(await statusOf(revNameDoc)).toBe("withdrawn");
+      expect(await statusOf(aliasDoc)).toBe("live");
+
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose)
+         values ($1, $2, $2, 'Sunrise Basin Project', 'Support', true, $3, null)`,
+        [randomUUID(), id.TA, johnWorker],
+      );
+      expect(await statusOf(fundNameDoc)).toBe("withdrawn");
+      expect(await statusOf(aliasDoc)).toBe("live");
+
+      const linkedUser = randomUUID();
+      await db.query("insert into auth.users (id, email) values ($1, $2)", [
+        linkedUser,
+        `linked-${linkedUser.slice(0, 8)}@example.test`,
+      ]);
+      await db.query(
+        `insert into public.profiles (id, user_id, email, full_name, display_name, role, tenant_id)
+         values ($1, $1, $2, 'Owen Mercer', 'Owen Mercer', 'missionary', $3)
+         on conflict (id) do update
+           set user_id = excluded.user_id,
+               full_name = excluded.full_name,
+               display_name = excluded.display_name,
+               tenant_id = excluded.tenant_id`,
+        [linkedUser, `linked-${linkedUser.slice(0, 8)}@example.test`, id.TA],
+      );
+      await db.query(
+        `insert into public.account_links (tenant_id, party_id, user_id, linked_via)
+         values ($1, $2, $3, 'invitation')`,
+        [id.TA, johnParty, linkedUser],
+      );
+      expect(await statusOf(linkUserDoc)).toBe("withdrawn");
+      expect(await statusOf(aliasDoc)).toBe("live");
+
+      const freshStoryDoc = await pubStandard(
+        "n3-fresh-legal",
+        "Regional newsletter",
+        "Pray for Marcus Sterling on the road.",
+      );
+      const freshParty = randomUUID();
+      const freshWorker = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Alex Mercer', null, 'standard', 'unreviewed_default', false)`,
+        [freshParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [freshWorker, id.TA, freshParty],
+      );
+      const setId = await runAs(
+        admin,
+        `select public.set_worker_identity(
+          ${lit(id.TA)}::uuid,
+          ${lit(freshParty)}::uuid,
+          'Marcus Sterling',
+          'Sensitive Country',
+          'Valley City',
+          'Alex Mercer',
+          'restricted',
+          'Pine Ridge',
+          'Initial safety classification'
+        ) as res`,
+      );
+      expect(setId.ok, setId.message).toBe(true);
+      expect(await statusOf(freshStoryDoc)).toBe("withdrawn");
+    });
   },
 );
