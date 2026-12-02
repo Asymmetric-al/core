@@ -43,6 +43,7 @@ const cases = [
   ["invitation", invite, {}],
   ["payment account", payment, {}],
   ["export", report, null],
+  ["cancel", domains.cancelPOST, { attemptId: h.user }],
   ["add", domains.addPOST, {}],
   ["check", domains.checkPOST, {}],
   ["designate home", domains.homePOST, {}],
