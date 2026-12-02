@@ -1755,7 +1755,7 @@ BEGIN
 END;
 $$;
 -- 8d. Withdrawal names the live release the person confirmed. Without it the
--- command refuses before any lock; when another release went live since,
+-- command refuses before the head lock; when another release went live since,
 -- it refuses (40001, release_changed) and changes nothing, so an old
 -- confirmation never withdraws a newer release. The six-argument command is
 -- gone: no caller can withdraw without naming the release.
@@ -1784,13 +1784,13 @@ DECLARE
   v_now TIMESTAMPTZ;
   v_new_rev BIGINT;
 BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.publish');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'web_studio.publish');
+
   IF p_expected_release_id IS NULL THEN
     RAISE EXCEPTION 'Name the live release you confirmed before withdrawing it'
       USING ERRCODE = '22023', HINT = 'expected_release_required';
   END IF;
-
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'web_studio.publish');
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'web_studio.publish');
 
   IF p_site_id IS NULL OR p_doc_id IS NULL OR p_doc_kind NOT IN ('page', 'navigation') THEN
     RAISE EXCEPTION 'Site, document kind, and document ID are required' USING ERRCODE = '22023';
