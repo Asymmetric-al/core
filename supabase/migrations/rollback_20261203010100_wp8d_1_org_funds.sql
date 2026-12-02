@@ -59,10 +59,10 @@
 --   public.donation_saga_outbox, public.donations, public.donation_intake_lines,
 --   public.staged_gifts, public.staged_gift_allocations, public.posted_gift_lines,
 --   public.donor_pledges, public.giving_target_entity_locks,
---   public.contribution_adjustments,
 --   public.external_identifiers, public.audit_logs, public.field_policies,
 --   and supabase_migrations.schema_migrations (when present);
---   ACCESS EXCLUSIVE on public.funds, and private.wp8d_1_org_funds_down (when present);
+--   ACCESS EXCLUSIVE on public.funds, public.contribution_adjustments (its
+--   trigger is dropped), and private.wp8d_1_org_funds_down (when present);
 --   ACCESS SHARE on public.site_domains, public.sites,
 --   public.donor_portal_hosts, public.missionaries,
 --   public.payment_account_bindings (validated when restoring SQL function
@@ -95,7 +95,7 @@ BEGIN
       LOCK TABLE public.posted_gift_lines IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.donor_pledges IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.giving_target_entity_locks IN EXCLUSIVE MODE NOWAIT;
-      LOCK TABLE public.contribution_adjustments IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.contribution_adjustments IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.external_identifiers IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.audit_logs IN EXCLUSIVE MODE NOWAIT;
@@ -327,6 +327,8 @@ DROP FUNCTION IF EXISTS tenant_guard.set_organization_fund_shortcuts(UUID, UUID[
 DROP FUNCTION IF EXISTS tenant_guard.set_organization_fund_visibility(UUID, UUID, TEXT, TEXT);
 DROP FUNCTION IF EXISTS tenant_guard.update_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN);
 DROP FUNCTION IF EXISTS tenant_guard.create_organization_fund(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
+DROP TRIGGER IF EXISTS contribution_adjustments_lock_destination_funds ON public.contribution_adjustments;
+DROP FUNCTION IF EXISTS private.lock_contribution_adjustment_funds();
 DROP FUNCTION IF EXISTS private.fund_has_money_history(UUID, UUID);
 DROP FUNCTION IF EXISTS private.normalize_fund_text(TEXT);
 

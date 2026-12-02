@@ -1,7 +1,10 @@
 -- AL-2681 (WP8d PR 1, M2): governed tenant_guard organization-level fund
 -- lifecycle commands (create, update, visibility, shortcuts, pin, close) and
 -- public invoker wrappers; private.normalize_fund_text and
--- private.fund_has_money_history helpers; host-resolved public org-fund
+-- private.fund_has_money_history helpers; a contribution_adjustments trigger
+-- (private.lock_contribution_adjustment_funds) that takes FOR KEY SHARE on
+-- each destination fund, so a correction serializes with a fund edit like
+-- every other money road; host-resolved public org-fund
 -- projection (public.list_public_organization_funds); checkout_giving_config
 -- name and visibility updates; begin_line_gift hidden-fund refusal and
 -- FOR KEY SHARE serialization; check_signed_in_repeat_gift hidden/closed
@@ -19,10 +22,12 @@
 -- needs in one step, each NOWAIT, using EXCLUSIVE on every table whose rows
 -- the starter backfill's foreign keys or writes lock (EXCLUSIVE excludes ROW
 -- SHARE as well as writers, leaving no row lock to wait on), ROW SHARE on
--- public.missionaries (SQL body validation + nullable FK check), and ACCESS
+-- public.missionaries (SQL body validation + nullable FK check), SHARE ROW
+-- EXCLUSIVE on public.contribution_adjustments (CREATE TRIGGER), and ACCESS
 -- SHARE on the four remaining tables validated by SQL function bodies:
 --   EXCLUSIVE on public.tenants, public.legal_entities, public.funds,
 --   public.currency_metadata, private.wp8d_1_org_funds_down;
+--   SHARE ROW EXCLUSIVE on public.contribution_adjustments;
 --   ROW SHARE on public.missionaries;
 --   ACCESS SHARE on public.site_domains, public.sites,
 --   public.donor_portal_hosts, public.payment_account_bindings.
@@ -34,8 +39,8 @@
 -- While it runs, plain SELECT reads of all tables and all live reads/writes of
 -- missionaries, sites, site_domains, donor_portal_hosts, and
 -- payment_account_bindings proceed unblocked; locking/write requests on
--- tenants, legal_entities, funds, and currency_metadata meet only a short wait
--- until COMMIT.
+-- tenants, legal_entities, funds, and currency_metadata, and writes of
+-- contribution_adjustments, meet only a short wait until COMMIT.
 -- lock_timeout = '5s' bounds any remaining catalog lock.
 --
 -- Recovery. A run lost between COMMIT and its ledger row stops on replay at
@@ -71,6 +76,7 @@ BEGIN
       LOCK TABLE public.funds IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.currency_metadata IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE private.wp8d_1_org_funds_down IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.contribution_adjustments IN SHARE ROW EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.missionaries IN ROW SHARE MODE NOWAIT;
       LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
       LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
@@ -245,6 +251,47 @@ ALTER FUNCTION private.fund_has_money_history(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.fund_has_money_history(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.fund_has_money_history(UUID, UUID) TO tenant_guard;
+
+CREATE FUNCTION private.lock_contribution_adjustment_funds()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM 1
+     FROM public.funds AS f
+    WHERE f.tenant_id = NEW.tenant_id
+      AND f.id IN (
+        SELECT pg_catalog.lower(d.fund_text)::UUID
+          FROM (
+            SELECT NEW.effective_values ->> 'fundId' AS fund_text
+            UNION ALL
+            SELECT line.value ->> 'fundId'
+              FROM pg_catalog.jsonb_array_elements(
+                     CASE
+                       WHEN pg_catalog.jsonb_typeof(NEW.effective_values -> 'designationLines') = 'array'
+                         THEN NEW.effective_values -> 'designationLines'
+                       ELSE '[]'::JSONB
+                     END
+                   ) AS line(value)
+          ) AS d
+         WHERE pg_catalog.lower(d.fund_text) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      )
+    ORDER BY f.id
+      FOR KEY SHARE;
+  RETURN NULL;
+END;
+$$;
+
+ALTER FUNCTION private.lock_contribution_adjustment_funds() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.lock_contribution_adjustment_funds()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER contribution_adjustments_lock_destination_funds
+  AFTER INSERT OR UPDATE OF tenant_id, effective_values ON public.contribution_adjustments
+  FOR EACH ROW
+  EXECUTE FUNCTION private.lock_contribution_adjustment_funds();
 
 CREATE FUNCTION tenant_guard.create_organization_fund(
   p_tenant_id UUID,

@@ -1258,6 +1258,18 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     ).toMatch(
       /LOCK\s+TABLE\s+public\.missionaries\s+IN\s+ACCESS\s+SHARE\s+MODE\s+NOWAIT/i,
     );
+    expect(
+      m2Sql,
+      "T10: M2 locks contribution_adjustments SHARE ROW EXCLUSIVE NOWAIT before creating its trigger",
+    ).toMatch(
+      /LOCK\s+TABLE\s+public\.contribution_adjustments\s+IN\s+SHARE\s+ROW\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
+    );
+    expect(
+      rollbackSql,
+      "T9 + T10: Down locks contribution_adjustments ACCESS EXCLUSIVE NOWAIT before its guard and the trigger's drop",
+    ).toMatch(
+      /LOCK\s+TABLE\s+public\.contribution_adjustments\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
+    );
   });
 });
 
@@ -1755,6 +1767,23 @@ describe.skipIf(!ADMIN_URL)(
         }
         expect(await snapshotFundsAcl()).toEqual(beforeFundsAcl);
 
+        const correctionFundLock = async () =>
+          (
+            await client.query(
+              `SELECT pg_catalog.to_regprocedure('private.lock_contribution_adjustment_funds()') IS NOT NULL AS fn,
+                      EXISTS (
+                        SELECT 1
+                          FROM pg_catalog.pg_trigger AS t
+                         WHERE t.tgrelid = 'public.contribution_adjustments'::regclass
+                           AND t.tgname = 'contribution_adjustments_lock_destination_funds'
+                      ) AS trg`,
+            )
+          ).rows[0] as { fn: boolean; trg: boolean };
+        expect(
+          await correctionFundLock(),
+          "the Down drops the correction's fund lock trigger and its function",
+        ).toEqual({ fn: false, trg: false });
+
         const actorId = randomUUID();
         const clientKey = randomUUID();
         await client.query("BEGIN");
@@ -1806,6 +1835,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n as number;
         expect(reappliedStarter).toBe(2);
+        expect(
+          await correctionFundLock(),
+          "Up re-applied installs the correction's fund lock again",
+        ).toEqual({ fn: true, trg: true });
       } finally {
         await client.end();
       }

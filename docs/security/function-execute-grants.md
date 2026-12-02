@@ -1117,6 +1117,7 @@ column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 | `private.create_legal_entity_with_starter_funds(uuid, text, text, text, text)` | INVOKER  | `postgres` (owner)                          |
 | `private.normalize_fund_text(text)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`          |
 | `private.fund_has_money_history(uuid, uuid)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`          |
+| `private.lock_contribution_adjustment_funds()`                                 | DEFINER  | `postgres` (owner)                          |
 | `tenant_guard.create_organization_fund(uuid, uuid, text, text, text, text)`    | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.update_organization_fund(uuid, uuid, text, text, text, boolean)` | DEFINER  | `tenant_guard` (owner), `authenticated`     |
 | `tenant_guard.set_organization_fund_visibility(uuid, uuid, text, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated`     |
@@ -1140,7 +1141,13 @@ requires `READ COMMITTED`, re-checks the locked assignment under
 `private.share_lock_tenant`, and writes `crm_command_logs` (digest-only) and
 `audit_logs` rows, with one exception: `tenant_guard.pin_organization_fund` on
 a fund that is already pinned changes nothing, returns `changed: false`, and
-writes neither row. `public.list_public_organization_funds(text)` is the fourth
+writes neither row. `private.lock_contribution_adjustment_funds()` is the
+function of the trigger `contribution_adjustments_lock_destination_funds`
+(after an insert, or a change of `tenant_id` or `effective_values`, on
+`public.contribution_adjustments`): it takes `FOR KEY SHARE` on each
+destination fund of the row's tenant and grants EXECUTE to no role, since
+PostgreSQL does not check EXECUTE when a trigger fires.
+`public.list_public_organization_funds(text)` is the fourth
 entry on `docs/security/anon-definer-allowlist.json` (Ruling 4). Replaced in
 place with owner, security, and grantees unchanged: `platform.provision_tenant`
 (calls `private.create_legal_entity_with_starter_funds`, returns and audits
