@@ -67,10 +67,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import { readGuardReach } from "./guard-reach";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 /** SQL builders; arguments are SQL literals (fixture UUIDs are interpolated as '<uuid>'). */
 const enter = (t: string) => `select tenant_guard.enter(${t}::uuid)`;
 const acq = (t: string, s: string) =>
