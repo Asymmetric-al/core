@@ -458,16 +458,8 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         },
       },
     );
-    expect(noRefundOutcome.action).toBe("refund_claim_expired_uncreated");
-    expect(h.finalizeAttempt).toHaveBeenCalledWith(
-      expect.objectContaining({
-        attempt,
-        providerOutcome: expect.objectContaining({
-          status: "failed",
-          errorCode: "refund_claim_expired_uncreated",
-        }),
-      }),
-    );
+    expect(noRefundOutcome.action).toBe("refund_claim_needs_review");
+    expect(h.finalizeAttempt).not.toHaveBeenCalled();
 
     h.finalizeAttempt.mockResolvedValueOnce({
       attempt: { ...attempt, state: "finalized" },

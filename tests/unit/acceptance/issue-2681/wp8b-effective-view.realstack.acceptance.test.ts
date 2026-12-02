@@ -3046,106 +3046,49 @@ describe.skipIf(!ADMIN_URL)(
               ? String(firstClaim.rows[0]!.updated_at)
               : "";
 
-            if (order === "pending_first") {
-              await beginServiceTx(s1);
-              const s1Fin = await runQueryCatching(
-                s1,
-                `SELECT applied, reason, state, provider_outcome, provider_reference_id
-                   FROM public.finalize_contribution_refund_attempt_locked(
-                     $1::uuid, $2, $3::timestamptz,
-                     '{"provider":"stripe","status":"pending","referenceId":"re_k1_pending"}'::jsonb,
-                     're_k1_pending'
-                   )`,
-                [fx.A.tenant, key, t1],
+            const finalize = (client: pg.Client, token: string | null) =>
+              runQueryCatching(
+                client,
+                "SELECT applied, reason FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3, $4::jsonb, 're_k1_pending')",
+                [
+                  fx.A.tenant,
+                  key,
+                  token,
+                  JSON.stringify({
+                    provider: "stripe",
+                    status: "pending",
+                    referenceId: "re_k1_pending",
+                  }),
+                ],
               );
-              expect(s1Fin.ok).toBe(true);
-
-              await beginServiceTx(s2);
-              const s2FinPromise = runQueryCatching(
-                s2,
-                `SELECT applied, reason, state, provider_outcome, provider_reference_id
-                   FROM public.finalize_contribution_refund_attempt_locked(
-                     $1::uuid, $2, $3::timestamptz,
-                     '{"provider":"stripe","status":"failed","errorCode":"refund_exceeds_provider_remaining"}'::jsonb,
-                     NULL
-                   )`,
-                [fx.A.tenant, key, t1],
-              );
-
-              const waited = await blockedBy(db, s2Pid);
-              await s1.query("COMMIT");
-              const s2Fin = await s2FinPromise;
-              await s2.query("COMMIT");
-
-              expect(waited).toBe(true);
-              expect(s1Fin.ok && s1Fin.rows[0]).toMatchObject({
-                applied: true,
-                state: "finalized",
-                provider_reference_id: "re_k1_pending",
-              });
-              expect(s2Fin.ok && s2Fin.rows[0]).toMatchObject({
-                applied: false,
-                reason: "already_finalized",
-                state: "finalized",
-                provider_reference_id: "re_k1_pending",
-              });
-              expect(
-                s2Fin.ok
-                  ? (s2Fin.rows[0]!.provider_outcome as Record<string, unknown>)
-                      .status
-                  : null,
-              ).toBe("pending");
-            } else {
-              await beginServiceTx(s2);
-              const secondClaim = await runQueryCatching(
-                s2,
-                "SELECT id, updated_at::text AS updated_at, reused FROM public.claim_contribution_refund_attempt_locked($1::uuid, $2::uuid, 10000, $3)",
+            const duplicate = (client: pg.Client) =>
+              runQueryCatching(
+                client,
+                "SELECT state, updated_at, reused FROM public.claim_contribution_refund_attempt_locked($1,$2,10000,$3)",
                 [fx.A.tenant, donationId, key],
               );
-              await s2.query("COMMIT");
-              expect(secondClaim.ok).toBe(true);
-              expect(secondClaim.ok && secondClaim.rows[0]!.reused).toBe(true);
-              const t2 = secondClaim.ok
-                ? String(secondClaim.rows[0]!.updated_at)
-                : "";
-              expect(t2).not.toBe(t1);
 
-              await beginServiceTx(s1);
-              const staleFail = await runQueryCatching(
-                s1,
-                `SELECT applied, reason, state, provider_outcome
-                   FROM public.finalize_contribution_refund_attempt_locked(
-                     $1::uuid, $2, $3::timestamptz,
-                     '{"provider":"stripe","status":"failed","errorCode":"refund_exceeds_provider_remaining"}'::jsonb,
-                     NULL
-                   )`,
-                [fx.A.tenant, key, t1],
-              );
-              await s1.query("COMMIT");
-              expect(staleFail.ok && staleFail.rows[0]).toMatchObject({
-                applied: false,
-                reason: "claim_superseded",
-                state: "claimed",
-              });
-
-              await beginServiceTx(s2);
-              const s2Fin = await runQueryCatching(
-                s2,
-                `SELECT applied, state, provider_reference_id
-                   FROM public.finalize_contribution_refund_attempt_locked(
-                     $1::uuid, $2, $3::timestamptz,
-                     '{"provider":"stripe","status":"pending","referenceId":"re_k1_reclaim"}'::jsonb,
-                     're_k1_reclaim'
-                   )`,
-                [fx.A.tenant, key, t2],
-              );
-              await s2.query("COMMIT");
-              expect(s2Fin.ok && s2Fin.rows[0]).toMatchObject({
-                applied: true,
-                state: "finalized",
-                provider_reference_id: "re_k1_reclaim",
-              });
-            }
+            await beginServiceTx(s1);
+            await beginServiceTx(s2);
+            const ownerFirst = order === "pending_first";
+            const initial = await (ownerFirst
+              ? finalize(s1, t1)
+              : duplicate(s1));
+            const competing = ownerFirst ? duplicate(s2) : finalize(s2, t1);
+            const waited = await blockedBy(db, s2Pid);
+            await s1.query("COMMIT");
+            const other = await competing;
+            await s2.query("COMMIT");
+            expect(waited).toBe(true);
+            const [owner, replay] = ownerFirst
+              ? [initial, other]
+              : [other, initial];
+            expect(owner.ok && owner.rows[0]).toMatchObject({ applied: true });
+            expect(replay.ok && replay.rows[0]).toMatchObject(
+              ownerFirst
+                ? { state: "finalized", reused: true }
+                : { state: "claimed", reused: true, updated_at: null },
+            );
 
             await beginStaffTx(s1, finance);
             const postAttempt = await runQueryCatching(
@@ -3169,8 +3112,75 @@ describe.skipIf(!ADMIN_URL)(
         ));
     }
 
+    for (const recoverFirst of [true, false]) {
+      it(`T2: dispatch permission and aged recovery serialize (recovery first = ${recoverFirst})`, () =>
+        withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
+          const requestId = randomUUID();
+          const key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
+          await db.query(
+            "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface,status) VALUES ($1,$2,$3,'refund','{}','refund fixture','contribution_hub','pending')",
+            [requestId, fx.A.tenant, donationId],
+          );
+          const claim = () =>
+            db.query(
+              "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,4000,$3,$4,NULL,'approved')",
+              [fx.A.tenant, donationId, key, requestId],
+            );
+          const { id } = (await claim()).rows[0]!;
+          const { token } = (
+            await db.query(
+              "UPDATE public.contribution_refund_attempts SET claimed_at=now()-interval '20 minutes',updated_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token",
+              [id],
+            )
+          ).rows[0]!;
+          const parameters = {
+            payment_intent: "pi_fixture",
+            amount: 4000,
+            metadata: { refund_attempt_id: id },
+            expand: ["charge"],
+          };
+          const move = (client: pg.Client, recover: boolean) =>
+            runQueryCatching(
+              client,
+              "SELECT id, updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,$4::jsonb)",
+              [
+                fx.A.tenant,
+                id,
+                token,
+                recover ? null : JSON.stringify(parameters),
+              ],
+            );
+          const pid = await pidOf(s2);
+          await beginServiceTx(s1);
+          await beginServiceTx(s2);
+          const winner = await move(s1, recoverFirst);
+          const competing = move(s2, !recoverFirst);
+          const waited = await blockedBy(db, pid);
+          await s1.query("COMMIT");
+          const loser = await competing;
+          await s2.query("COMMIT");
+          expect(winner.ok && winner.rows).toHaveLength(1);
+          expect(waited).toBe(true);
+          expect(loser.ok && loser.rows).toHaveLength(0);
+          const revision = winner.ok && winner.rows[0]!.token;
+          const wrong = await db.query(
+            'SELECT applied FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3,\'{"provider":"stripe","status":"pending","referenceId":"re_fixture"}\',\'re_fixture\')',
+            [fx.A.tenant, key, token],
+          );
+          expect(wrong.rows[0]!.applied).toBe(false);
+          if (recoverFirst) {
+            const release = await db.query(
+              "SELECT public.release_contribution_refund_claim_locked($1,$2,$3,$4) AS released",
+              [fx.A.tenant, key, revision, requestId],
+            );
+            expect(release.rows[0]!.released).toBe(true);
+            expect((await claim()).rows[0]!.id).not.toBe(id);
+          }
+        }));
+    }
+
     for (const order of ["release_first", "approve_first"] as const) {
-      it(`K2 (${order}): releasing an unasked claim unlocks posting and reverts the correction request to pending, while approval retry can resume a live claim`, () =>
+      it(`K2 (${order}): releasing an unasked claim unlocks posting and reverts the correction request to pending, and the approval retry receives no live token`, () =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -3216,9 +3226,7 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query("COMMIT");
             expect(retryClaim.ok).toBe(true);
             expect(retryClaim.ok && retryClaim.rows[0]!.reused).toBe(true);
-            const t2 = retryClaim.ok
-              ? String(retryClaim.rows[0]!.updated_at)
-              : "";
+            expect(retryClaim.ok && retryClaim.rows[0]!.updated_at).toBeNull();
 
             const s2Pid = await pidOf(s2);
             if (order === "release_first") {
@@ -3226,7 +3234,7 @@ describe.skipIf(!ADMIN_URL)(
               const released = await runQueryCatching(
                 s1,
                 "SELECT public.release_contribution_refund_claim_locked($1::uuid, $2, $3::timestamptz, $4::uuid) AS released",
-                [fx.A.tenant, key, t2, requestId],
+                [fx.A.tenant, key, t1, requestId],
               );
               expect(released.ok && released.rows[0]!.released).toBe(true);
 
@@ -3252,7 +3260,12 @@ describe.skipIf(!ADMIN_URL)(
               expect(approveRes.ok).toBe(true);
             } else {
               await beginStaffTx(s1, finance);
-              const blockedApprove = await runQueryCatching(
+              await db.query("BEGIN");
+              await db.query(
+                "LOCK TABLE public.crm_command_logs IN ACCESS EXCLUSIVE MODE",
+              );
+              const posterPid = await pidOf(s1);
+              const blockedApprove = runQueryCatching(
                 s1,
                 "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
                 [
@@ -3263,19 +3276,25 @@ describe.skipIf(!ADMIN_URL)(
                   "K2 blocked before release",
                 ],
               );
+              expect(await blockedBy(db, posterPid)).toBe(true);
+              await beginServiceTx(s2);
+              const changing = runQueryCatching(
+                s2,
+                "SELECT public.release_contribution_refund_claim_locked($1::uuid, $2, $3::timestamptz, $4::uuid) AS released",
+                [fx.A.tenant, key, t1, requestId],
+              );
+              const changerWaited = await blockedBy(db, s2Pid);
+              await db.query("ROLLBACK");
+              const refused = await blockedApprove;
               await s1.query("ROLLBACK");
-              expect(blockedApprove).toEqual({
+              const released = await changing;
+              expect(changerWaited).toBe(true);
+              expect(refused).toEqual({
                 ok: false,
                 code: "23514",
                 message: "staged_gift_refund_reserved",
               });
 
-              await beginServiceTx(s2);
-              const released = await runQueryCatching(
-                s2,
-                "SELECT public.release_contribution_refund_claim_locked($1::uuid, $2, $3::timestamptz, $4::uuid) AS released",
-                [fx.A.tenant, key, t2, requestId],
-              );
               await s2.query("COMMIT");
               expect(released.ok && released.rows[0]!.released).toBe(true);
 
@@ -3383,7 +3402,12 @@ describe.skipIf(!ADMIN_URL)(
               expect(approveRes.ok).toBe(true);
             } else {
               await beginStaffTx(s1, finance);
-              const whileAction = await runQueryCatching(
+              await db.query("BEGIN");
+              await db.query(
+                "LOCK TABLE public.crm_command_logs IN ACCESS EXCLUSIVE MODE",
+              );
+              const posterPid = await pidOf(s1);
+              const whileAction = runQueryCatching(
                 s1,
                 "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
                 [
@@ -3394,15 +3418,9 @@ describe.skipIf(!ADMIN_URL)(
                   "K3 blocked while requires_action",
                 ],
               );
-              await s1.query("ROLLBACK");
-              expect(whileAction).toEqual({
-                ok: false,
-                code: "23514",
-                message: "staged_gift_refund_reserved",
-              });
-
+              expect(await blockedBy(db, posterPid)).toBe(true);
               await beginServiceTx(s2);
-              const converged = await runQueryCatching(
+              const changing = runQueryCatching(
                 s2,
                 `SELECT public.converge_contribution_refund_attempt_locked(
                    $1::uuid, $2::uuid,
@@ -3410,6 +3428,18 @@ describe.skipIf(!ADMIN_URL)(
                  ) AS converged`,
                 [fx.A.tenant, attemptId],
               );
+              const changerWaited = await blockedBy(db, s2Pid);
+              await db.query("ROLLBACK");
+              const refused = await whileAction;
+              await s1.query("ROLLBACK");
+              const converged = await changing;
+              expect(changerWaited).toBe(true);
+              expect(refused).toEqual({
+                ok: false,
+                code: "23514",
+                message: "staged_gift_refund_reserved",
+              });
+
               await s2.query("COMMIT");
               expect(converged.ok && converged.rows[0]!.converged).toBe(true);
 

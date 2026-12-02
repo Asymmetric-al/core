@@ -1129,7 +1129,7 @@ describe("contribution refundContribution dependency", () => {
       },
     );
 
-    it("replays an ambiguous full refund with the original key after local and live state converge", async () => {
+    it("reports an ambiguous refund in progress without resubmitting the request", async () => {
       const donation = donationRow();
       const stub = createSupabaseStub({ donation });
       const firstStripe = createStripeStub(() => {
@@ -1161,24 +1161,20 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: retryStripe.createStripe,
-          expectedRevision: "revision-before-first-attempt",
-        }),
-      );
-
-      expect(retryStripe.chargeRetrieves).toHaveLength(0);
-      expect(retryStripe.calls).toHaveLength(1);
-      expect(retryStripe.calls[0]!.options.idempotencyKey).toBe(
-        `${IDEMPOTENCY_KEY}:refund`,
-      );
-      expect(outcome).toEqual({
-        provider: "stripe",
-        status: "succeeded",
-        referenceId: "re_1",
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: retryStripe.createStripe,
+            expectedRevision: "revision-before-first-attempt",
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(/in progress/i),
       });
+      expect(retryStripe.chargeRetrieves).toHaveLength(0);
+      expect(retryStripe.calls).toHaveLength(0);
 
       donation.status = "completed";
       donation.refund_amount = 0;
@@ -1272,6 +1268,7 @@ describe("contribution refundContribution dependency", () => {
     });
 
     it.each([
+      "StripeRateLimitError",
       "StripeConnectionError",
       "StripeAPIError",
       "StripeIdempotencyError",
@@ -1693,17 +1690,13 @@ describe("contribution refundContribution dependency", () => {
       await Promise.resolve();
       releaseSecondClaim();
 
-      const [first, second] = await Promise.all([firstPromise, secondPromise]);
-
-      expect(first).toEqual({
-        provider: "stripe",
-        status: "pending",
-        referenceId: "re_k1_pending",
-      });
-      expect(second).toEqual({
-        provider: "stripe",
-        status: "pending",
-        referenceId: "re_k1_pending",
+      const outcomes = await Promise.allSettled([firstPromise, secondPromise]);
+      expect(
+        outcomes.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(outcomes).toContainEqual({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 409 }),
       });
       expect(retrieveCalls).toBe(1);
       expect(stub.refundAttempts[0]).toMatchObject({
