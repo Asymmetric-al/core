@@ -27,6 +27,19 @@ SELECT pg_temp.check_result(public.check_staff_session(:'ta')->>'state' = 'activ
 SELECT pg_temp.check_result(public.check_staff_session(:'ta')->>'proof' IS NULL, 'fresh proof required');
 RESET ROLE;
 
+DO $$
+DECLARE
+  before_touch timestamptz;
+  after_touch timestamptz;
+  sid uuid := current_setting('request.jwt.claims')::jsonb->>'session_id';
+BEGIN
+  UPDATE private.staff_sessions SET last_seen_at = statement_timestamp() - interval '1 millisecond'
+    WHERE session_id = sid RETURNING last_seen_at INTO before_touch;
+  PERFORM public.check_staff_session(NULL);
+  SELECT last_seen_at INTO STRICT after_touch FROM private.staff_sessions WHERE session_id = sid;
+  IF after_touch <= before_touch THEN RAISE EXCEPTION 'last activity lost within a second'; END IF;
+END $$;
+
 SET LOCAL ROLE service_role;
 SELECT pg_temp.check_result(public.record_staff_proof(:'staff', :'s1', :'ta', 'password'), 'server records proof');
 RESET ROLE;
