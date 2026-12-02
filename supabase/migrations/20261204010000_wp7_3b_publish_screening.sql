@@ -1,11 +1,13 @@
 -- AL-2680 (WP7 pull request 3b, "Complete Web Studio publish name
 -- screening", #2941): one fold whose every Unicode White_Space character
 -- delimits words; block boundaries kept inside list items; link reading that
--- keeps a language-shaped first segment as written too and classifies a link
--- by the host it opens on; one lock order for publishing and list changes;
--- restriction and profile changes judged by private.screen_publish_withheld_names
--- on released bodies; withdrawal names the confirmed live release; and a
--- re-screen of every live head on apply.
+-- keeps a language-shaped first segment as written too, classifies a link by
+-- the host it opens on and refuses a host it cannot read in one plain form;
+-- addresses screened for names after their percent escapes are decoded; one
+-- lock order for publishing and list changes, a new worker and a new login
+-- link included; restriction and profile changes judged by
+-- private.screen_publish_withheld_names on released bodies; withdrawal names
+-- the confirmed live release; and a re-screen of every live head on apply.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - SHARE ROW EXCLUSIVE on public.site_release_heads (the re-screen updates heads)
@@ -25,7 +27,8 @@
 -- references, one link away included (all judged before any head changes).
 -- Each match is withdrawn with cause 'worker_restriction'. A head whose
 -- Payload source (cms.pages or cms.navigation, by tenant, Site and ID) is
--- gone is then withdrawn with cause 'manual'. Each withdrawn head gets one
+-- gone, or whose body carries a link the reader cannot read, is then
+-- withdrawn with cause 'manual'. Each withdrawn head gets one
 -- audit_logs row, action 'site_release.withdrawn_on_rescreen', with no name,
 -- address or content; the release job prints their count
 -- (scripts/release/release-database.mjs, docs/ops/release-job.md). With live
@@ -89,70 +92,6 @@ BEGIN
   END LOOP;
 END
 $locks$;
-
--- 1. The workers a release references, read again from its body: its
--- subject, its fund's worker, every worker and fund its links name, and the
--- current subject of every live page of its Site and locale that a link
--- reaches (one link away). Stored reference columns are not read: a page that
--- was a worker's when the linker was published may no longer be.
-CREATE FUNCTION private.site_release_reference_workers(
-  p_tenant_id UUID,
-  p_release_id UUID
-)
-RETURNS UUID[]
-LANGUAGE sql
-STABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  WITH rel AS (
-    SELECT r.tenant_id, r.site_id, r.locale, r.ministry_assignment_id, r.fund_id, r.body
-      FROM public.site_releases AS r
-     WHERE r.tenant_id = p_tenant_id
-       AND r.id = p_release_id
-  ),
-  links AS (
-    SELECT l.worker_ids, l.fund_ids, l.page_paths
-      FROM rel
-     CROSS JOIN LATERAL private.extract_core_links_from_body(rel.tenant_id, rel.body) AS l
-  ),
-  targets AS (
-    SELECT t.worker_ids, t.fund_ids
-      FROM rel
-     CROSS JOIN links
-     CROSS JOIN LATERAL private.resolve_referenced_page_targets(
-       rel.tenant_id, rel.site_id, rel.locale, links.page_paths
-     ) AS t
-  ),
-  fund_refs AS (
-    SELECT rel.fund_id AS fund_id FROM rel
-    UNION
-    SELECT u.f FROM links CROSS JOIN LATERAL pg_catalog.unnest(links.fund_ids) AS u(f)
-    UNION
-    SELECT u.f FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.fund_ids) AS u(f)
-  ),
-  worker_refs AS (
-    SELECT rel.ministry_assignment_id AS worker_id FROM rel
-    UNION
-    SELECT u.w FROM links CROSS JOIN LATERAL pg_catalog.unnest(links.worker_ids) AS u(w)
-    UNION
-    SELECT u.w FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.worker_ids) AS u(w)
-    UNION
-    SELECT f.missionary_id
-      FROM fund_refs AS fr
-      JOIN public.funds AS f
-        ON f.tenant_id = p_tenant_id
-       AND f.id = fr.fund_id
-  )
-  SELECT COALESCE(
-    pg_catalog.array_agg(DISTINCT wr.worker_id ORDER BY wr.worker_id)
-      FILTER (WHERE wr.worker_id IS NOT NULL),
-    '{}'::UUID[]
-  )
-    FROM worker_refs AS wr;
-$$;
-ALTER FUNCTION private.site_release_reference_workers(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.site_release_reference_workers(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 -- 2. One fold. Every Unicode White_Space character delimits words: vertical
 -- tab (U+000B), form feed (U+000C) and next line (U+0085) are no longer
@@ -291,48 +230,161 @@ $$;
 -- the host it opens on: "https:/x" and "https:x" stay on the Site, "http:/x"
 -- and "//x" name host x, and a backslash before the query reads as a slash.
 -- Tab, line feed and carriage return are dropped, as a browser drops them.
--- Printable ASCII percent escapes other than %25 are decoded. A path whose
--- first segment is shaped like a language code is read as written and
--- without that segment, so a link to an existing page is never read as a
--- link to another page only. The extractor always returns one row and says
--- so (ROWS 1): with the default estimate of 1000 rows, each reference read
--- cost the planner millions and compiled to machine code on every call.
-CREATE FUNCTION private.decode_ascii_percent_escapes(p_text TEXT)
+-- A link that names a host is read only in one plain form: a host of ASCII
+-- letters, digits, hyphens and dots, and an optional port of one to five
+-- digits up to 65535. Any other host (an empty port, a user name, a
+-- percent-encoded or non-ASCII character, brackets) is returned as
+-- unreadable, never skipped as an outside link: a publish naming one is
+-- refused and a live head carrying one cannot be judged. Dot segments are
+-- resolved on the path as written, as a browser resolves them: an empty
+-- segment is a segment, so "/workers//../<W>" opens "/workers/<W>". Only then
+-- is each segment decoded and trimmed of the characters JavaScript's trim
+-- removes, and empty segments are dropped. A query key is decoded and never
+-- trimmed; a query value is decoded and each of its comma-separated parts is
+-- trimmed the same way. A path whose first
+-- segment is shaped like a language code is read as written and without that
+-- segment, so a link to an existing page is never read as a link to another
+-- page only. The extractor always returns one row and says so (ROWS 1): with
+-- the default estimate of 1000 rows, each reference read cost the planner
+-- millions and compiled to machine code on every call.
+--
+-- private.plain_link_text gives both the link reader and the name screen the
+-- same plain form of an address: tab, line feed and carriage return dropped,
+-- and percent escapes decoded once, as UTF-8 where the bytes are valid; any
+-- other escape is left as written.
+CREATE FUNCTION private.plain_link_text(p_text TEXT)
 RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_text TEXT;
+  v_out TEXT := '';
+  v_run TEXT;
+  v_bytes BYTEA;
+  v_count INTEGER;
+  v_at INTEGER;
+  v_lead INTEGER;
+  v_len INTEGER;
+  v_code INTEGER;
+  v_next INTEGER;
+  v_ok BOOLEAN;
+  v_k INTEGER;
+BEGIN
+  IF p_text IS NULL THEN
+    RETURN NULL;
+  END IF;
+  v_text := pg_catalog.regexp_replace(p_text, E'[\\t\\n\\r]+', '', 'g');
+  IF pg_catalog.strpos(v_text, '%') = 0 THEN
+    RETURN v_text;
+  END IF;
+
+  FOR v_run IN
+    SELECT m.parts[1]
+      FROM pg_catalog.regexp_matches(v_text, '(?:%[0-9A-Fa-f]{2})+|[^%]+|%', 'g')
+           WITH ORDINALITY AS m(parts, ord)
+     ORDER BY m.ord
+  LOOP
+    IF pg_catalog.left(v_run, 1) <> '%' OR pg_catalog.char_length(v_run) < 3 THEN
+      v_out := v_out || v_run;
+      CONTINUE;
+    END IF;
+    v_bytes := pg_catalog.decode(pg_catalog.replace(v_run, '%', ''), 'hex');
+    v_count := pg_catalog.length(v_bytes);
+    v_at := 0;
+    WHILE v_at < v_count LOOP
+      v_lead := pg_catalog.get_byte(v_bytes, v_at);
+      v_len := CASE
+        WHEN v_lead BETWEEN 1 AND 127 THEN 1
+        WHEN v_lead BETWEEN 194 AND 223 THEN 2
+        WHEN v_lead BETWEEN 224 AND 239 THEN 3
+        WHEN v_lead BETWEEN 240 AND 244 THEN 4
+        ELSE 0
+      END;
+      v_ok := v_len > 0 AND v_at + v_len <= v_count;
+      IF v_ok THEN
+        v_code := CASE v_len
+          WHEN 1 THEN v_lead
+          WHEN 2 THEN v_lead & 31
+          WHEN 3 THEN v_lead & 15
+          ELSE v_lead & 7
+        END;
+        FOR v_k IN 1 .. v_len - 1 LOOP
+          v_next := pg_catalog.get_byte(v_bytes, v_at + v_k);
+          IF (v_next & 192) <> 128 THEN
+            v_ok := false;
+            EXIT;
+          END IF;
+          v_code := (v_code << 6) | (v_next & 63);
+        END LOOP;
+      END IF;
+      IF v_ok AND (
+           (v_len = 3 AND (v_code < 2048 OR v_code BETWEEN 55296 AND 57343))
+           OR (v_len = 4 AND (v_code < 65536 OR v_code > 1114111))
+         ) THEN
+        v_ok := false;
+      END IF;
+      IF v_ok THEN
+        v_out := v_out || pg_catalog.chr(v_code);
+        v_at := v_at + v_len;
+      ELSE
+        v_out := v_out || pg_catalog.substr(v_run, v_at * 3 + 1, 3);
+        v_at := v_at + 1;
+      END IF;
+    END LOOP;
+  END LOOP;
+  RETURN v_out;
+END;
+$$;
+ALTER FUNCTION private.plain_link_text(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.plain_link_text(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.plain_link_text(TEXT) TO tenant_guard;
+
+-- The name screen reads every address in that plain form: the whole address
+-- is folded, and each path segment is cut before the query and decoded.
+CREATE OR REPLACE FUNCTION private.screened_address_lines(p_address TEXT)
+RETURNS SETOF TEXT
 LANGUAGE sql
 IMMUTABLE
 PARALLEL SAFE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT COALESCE(
-    pg_catalog.string_agg(
-      CASE
-        WHEN t.part ~ '^%[2-7][0-9A-Fa-f]$'
-         AND pg_catalog.lower(t.part) NOT IN ('%25', '%7f')
-          THEN pg_catalog.chr(('x' || pg_catalog.lpad(pg_catalog.substr(t.part, 2), 8, '0'))::BIT(32)::INTEGER)
-        ELSE t.part
-      END,
-      '' ORDER BY t.ord
-    ),
-    ''
+  WITH address AS (
+    SELECT pg_catalog.regexp_replace(COALESCE(p_address, ''), E'[\\t\\n\\r]+', '', 'g') AS raw
   )
-    FROM pg_catalog.regexp_matches(COALESCE(p_text, ''), '%[0-9A-Fa-f]{2}|[^%]+|%', 'g')
-         WITH ORDINALITY AS m(parts, ord)
-   CROSS JOIN LATERAL (SELECT m.parts[1] AS part, m.ord AS ord) AS t;
+  SELECT ' ' || f.folded || ' '
+    FROM address AS a
+   CROSS JOIN LATERAL (
+     SELECT private.fold_name_for_screening(private.plain_link_text(a.raw)) AS folded
+   ) AS f
+   WHERE f.folded <> ''
+  UNION
+  SELECT '-' || s.seg || '-'
+    FROM address AS a
+   CROSS JOIN LATERAL (
+     SELECT private.web_address_segment_for_screening(private.plain_link_text(raw_seg)) AS seg
+       FROM pg_catalog.regexp_split_to_table(
+         pg_catalog.split_part(pg_catalog.split_part(a.raw, '#', 1), '?', 1),
+         '/'
+       ) AS raw_seg
+   ) AS s
+   WHERE s.seg <> '';
 $$;
-ALTER FUNCTION private.decode_ascii_percent_escapes(TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.decode_ascii_percent_escapes(TEXT) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.decode_ascii_percent_escapes(TEXT) TO tenant_guard;
 
-CREATE OR REPLACE FUNCTION private.extract_core_links_from_body(
+DROP FUNCTION private.extract_core_links_from_body(UUID, JSONB);
+CREATE FUNCTION private.extract_core_links_from_body(
   p_tenant_id UUID,
   p_body JSONB
 )
 RETURNS TABLE (
   worker_ids UUID[],
   fund_ids UUID[],
-  page_paths TEXT[]
+  page_paths TEXT[],
+  unreadable_links TEXT[]
 )
 LANGUAGE plpgsql
 STABLE
@@ -344,6 +396,8 @@ DECLARE
   v_workers UUID[] := '{}'::UUID[];
   v_funds UUID[] := '{}'::UUID[];
   v_paths TEXT[] := '{}'::TEXT[];
+  v_unreadable TEXT[] := '{}'::TEXT[];
+  v_written TEXT;
   v_href TEXT;
   v_cut INTEGER;
   v_scheme TEXT;
@@ -371,9 +425,10 @@ DECLARE
   v_uuid_re CONSTANT TEXT := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   v_locale_re CONSTANT TEXT := '^[a-z]{2}(-[a-z0-9]{2,8})?$';
   v_page_seg_re CONSTANT TEXT := '^[a-z0-9]+(-[a-z0-9]+)*$';
+  v_space_edges CONSTANT TEXT := E'^[\\t\\n\\u000b\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+|[\\t\\n\\u000b\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+$';
 BEGIN
   IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
-    RETURN QUERY SELECT '{}'::UUID[], '{}'::UUID[], '{}'::TEXT[];
+    RETURN QUERY SELECT '{}'::UUID[], '{}'::UUID[], '{}'::TEXT[], '{}'::TEXT[];
     RETURN;
   END IF;
 
@@ -401,6 +456,7 @@ BEGIN
        AND e.key IN ('primaryCtaHref', 'buttonHref', 'href', 'url')
        AND e.value IS NOT NULL
   LOOP
+    v_written := v_href;
     v_href := pg_catalog.regexp_replace(v_href, E'[\\t\\n\\r]+', '', 'g');
     v_href := pg_catalog.regexp_replace(v_href, E'^[\\u0001-\\u0020]+|[\\u0001-\\u0020]+$', '', 'g');
     IF v_href = '' OR pg_catalog.left(v_href, 1) = '#' THEN
@@ -435,7 +491,12 @@ BEGIN
       IF v_authority = '' THEN
         CONTINUE;
       END IF;
-      v_host := pg_catalog.regexp_replace(v_authority, '^.*@', '');
+      IF (v_authority COLLATE "C") !~ '^[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+         OR COALESCE(pg_catalog.substring(v_authority COLLATE "C", ':([0-9]{1,5})$')::INTEGER, 0) > 65535 THEN
+        v_unreadable := v_unreadable || v_written;
+        CONTINUE;
+      END IF;
+      v_host := v_authority;
       v_rest := pg_catalog.substr(v_after_scheme, pg_catalog.char_length(v_authority) + 1);
       IF v_rest = '' THEN
         v_rest := '/';
@@ -460,10 +521,10 @@ BEGIN
         IF v_eq_pos <= 1 THEN
           CONTINUE;
         END IF;
-        v_key := pg_catalog.lower(pg_catalog.btrim(private.decode_ascii_percent_escapes(
+        v_key := pg_catalog.lower(private.plain_link_text(
           pg_catalog.replace(pg_catalog.left(v_pair, v_eq_pos - 1), '+', ' ')
-        )));
-        v_val := private.decode_ascii_percent_escapes(
+        ));
+        v_val := private.plain_link_text(
           pg_catalog.replace(pg_catalog.substr(v_pair, v_eq_pos + 1), '+', ' ')
         );
         IF v_key = ANY (ARRAY[
@@ -471,14 +532,14 @@ BEGIN
           'assignmentid', 'assignment_id', 'ministry_assignment_id'
         ]) THEN
           FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
-            v_tok := pg_catalog.lower(pg_catalog.btrim(v_tok));
+            v_tok := pg_catalog.lower(pg_catalog.regexp_replace(v_tok, v_space_edges, '', 'g'));
             IF (v_tok COLLATE "C") ~ v_uuid_re THEN
               v_workers := v_workers || v_tok::UUID;
             END IF;
           END LOOP;
         ELSIF v_key = ANY (ARRAY['fund_id', 'fundid']) THEN
           FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
-            v_tok := pg_catalog.lower(pg_catalog.btrim(v_tok));
+            v_tok := pg_catalog.lower(pg_catalog.regexp_replace(v_tok, v_space_edges, '', 'g'));
             IF (v_tok COLLATE "C") ~ v_uuid_re THEN
               v_funds := v_funds || v_tok::UUID;
             END IF;
@@ -488,6 +549,9 @@ BEGIN
     END IF;
 
     v_clean_segs := '{}'::TEXT[];
+    IF pg_catalog.left(v_raw_path, 1) = '/' THEN
+      v_raw_path := pg_catalog.substr(v_raw_path, 2);
+    END IF;
     v_segs := pg_catalog.string_to_array(v_raw_path, '/');
     IF v_segs IS NOT NULL THEN
       FOREACH v_seg IN ARRAY v_segs LOOP
@@ -500,12 +564,17 @@ BEGIN
           END IF;
           CONTINUE;
         END IF;
-        v_seg := pg_catalog.lower(pg_catalog.btrim(private.decode_ascii_percent_escapes(v_seg)));
-        IF v_seg <> '' THEN
-          v_clean_segs := v_clean_segs || v_seg;
-        END IF;
+        v_clean_segs := v_clean_segs || v_seg;
       END LOOP;
     END IF;
+    v_segs := v_clean_segs;
+    v_clean_segs := '{}'::TEXT[];
+    FOREACH v_seg IN ARRAY v_segs LOOP
+      v_seg := pg_catalog.lower(pg_catalog.regexp_replace(private.plain_link_text(v_seg), v_space_edges, '', 'g'));
+      IF v_seg <> '' THEN
+        v_clean_segs := v_clean_segs || v_seg;
+      END IF;
+    END LOOP;
 
     FOR v_slice_idx IN 1..3 LOOP
       IF v_slice_idx = 1 THEN
@@ -610,9 +679,87 @@ BEGIN
     COALESCE(
       (SELECT pg_catalog.array_agg(DISTINCT (p COLLATE "C") ORDER BY (p COLLATE "C")) FROM pg_catalog.unnest(v_paths) AS up(p) WHERE p IS NOT NULL),
       '{}'::TEXT[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT (u COLLATE "C") ORDER BY (u COLLATE "C")) FROM pg_catalog.unnest(v_unreadable) AS uu(u) WHERE u IS NOT NULL),
+      '{}'::TEXT[]
     );
 END;
 $$;
+
+ALTER FUNCTION private.extract_core_links_from_body(UUID, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) TO tenant_guard;
+-- 4b. The workers a release references, read again from its body: its
+-- subject, its fund's worker, every worker and fund its links name, and the
+-- current subject of every live page of its Site and locale that a link
+-- reaches (one link away). Stored reference columns are not read: a page that
+-- was a worker's when the linker was published may no longer be. A release
+-- whose body carries a link the reader cannot read is not judged: the answer
+-- is NULL, and every caller withdraws such a head.
+CREATE FUNCTION private.site_release_reference_workers(
+  p_tenant_id UUID,
+  p_release_id UUID
+)
+RETURNS UUID[]
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH rel AS (
+    SELECT r.tenant_id, r.site_id, r.locale, r.ministry_assignment_id, r.fund_id, r.body
+      FROM public.site_releases AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_release_id
+  ),
+  links AS (
+    SELECT l.worker_ids, l.fund_ids, l.page_paths, l.unreadable_links
+      FROM rel
+     CROSS JOIN LATERAL private.extract_core_links_from_body(rel.tenant_id, rel.body) AS l
+  ),
+  targets AS (
+    SELECT t.worker_ids, t.fund_ids
+      FROM rel
+     CROSS JOIN links
+     CROSS JOIN LATERAL private.resolve_referenced_page_targets(
+       rel.tenant_id, rel.site_id, rel.locale, links.page_paths
+     ) AS t
+  ),
+  fund_refs AS (
+    SELECT rel.fund_id AS fund_id FROM rel
+    UNION
+    SELECT u.f FROM links CROSS JOIN LATERAL pg_catalog.unnest(links.fund_ids) AS u(f)
+    UNION
+    SELECT u.f FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.fund_ids) AS u(f)
+  ),
+  worker_refs AS (
+    SELECT rel.ministry_assignment_id AS worker_id FROM rel
+    UNION
+    SELECT u.w FROM links CROSS JOIN LATERAL pg_catalog.unnest(links.worker_ids) AS u(w)
+    UNION
+    SELECT u.w FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.worker_ids) AS u(w)
+    UNION
+    SELECT f.missionary_id
+      FROM fund_refs AS fr
+      JOIN public.funds AS f
+        ON f.tenant_id = p_tenant_id
+       AND f.id = fr.fund_id
+  )
+  SELECT CASE
+           WHEN EXISTS (
+             SELECT 1 FROM links WHERE pg_catalog.cardinality(links.unreadable_links) > 0
+           ) THEN NULL
+           ELSE COALESCE(
+             pg_catalog.array_agg(DISTINCT wr.worker_id ORDER BY wr.worker_id)
+               FILTER (WHERE wr.worker_id IS NOT NULL),
+             '{}'::UUID[]
+           )
+         END
+    FROM worker_refs AS wr;
+$$;
+ALTER FUNCTION private.site_release_reference_workers(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.site_release_reference_workers(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 
 -- 5. The release text extractor transforms its arguments, reads no table and
@@ -629,16 +776,27 @@ GRANT EXECUTE ON FUNCTION private.web_address_segment_for_screening(TEXT) TO ten
 
 -- 6. One judgement for every list change. The changed Parties are locked
 -- first, in ID order, as a publish share-locks the tenant's worker Parties
--- before it screens: whichever of a publish and a list change commits second
--- waits for the first and then sees it, because every later statement here
--- reads a fresh snapshot. Every live head of the tenant is then judged at
--- once, before any head changes, by private.screen_publish_withheld_names on
--- its released body and address, and by the workers its body references now
+-- before it screens. For a withheld worker, the profile rows linked to its
+-- Party are then share-locked, so a name change of a login waits for a link
+-- made in this transaction, and a link waits for a name change in progress
+-- and then reads the new name. Last, the organization's screening point is
+-- taken alone: every fulfil passes it shared after its Party locks and before
+-- it screens, so whichever of a publish and a list change commits second has
+-- seen the first, a worker created in this transaction included. Every
+-- statement after the point reads a fresh snapshot. Every live head of the
+-- tenant is then judged at once, before any head changes, by
+-- private.screen_publish_withheld_names on its released body and address,
+-- and by the workers its body references now
 -- (private.site_release_reference_workers): a do-not-publish worker, or a
--- restricted or high-risk worker on a listed page or a menu. A restriction
--- (p_include_structural) also withdraws every head that references the
--- restricted worker. Stored reference columns and stored screened text no
--- longer decide a live head. Each head's references are read once, in a
+-- restricted or high-risk worker on a listed page or a menu. A head whose
+-- body carries a link that cannot be read is withdrawn as manual, like an
+-- orphan, since it cannot be judged. A restriction (p_include_structural)
+-- also withdraws every head that references the restricted worker. The
+-- withdrawal applies only to a head still live on the release that was
+-- judged: a manual withdrawal or a newer release that commits between the
+-- judgement and the update is left as it is (a publish cannot, as it waits on
+-- the point). Stored reference columns and stored screened text no longer
+-- decide a live head. Each head's references are read once, in a
 -- materialized list, so no plan repeats that read per missionary row.
 CREATE OR REPLACE FUNCTION private.withdraw_site_releases_for_parties(
   p_tenant_id UUID,
@@ -681,6 +839,29 @@ BEGIN
     RETURN;
   END IF;
 
+  PERFORM prof.id
+    FROM public.profiles AS prof
+   WHERE prof.id IN (
+           SELECT m.profile_id
+             FROM public.missionaries AS m
+            WHERE m.tenant_id = p_tenant_id
+              AND m.party_id = ANY (v_restricted_parties)
+              AND m.profile_id IS NOT NULL
+         )
+      OR prof.user_id IN (
+           SELECT al.user_id
+             FROM public.account_links AS al
+            WHERE al.tenant_id = p_tenant_id
+              AND al.party_id = ANY (v_restricted_parties)
+              AND al.user_id IS NOT NULL
+         )
+   ORDER BY prof.id
+     FOR SHARE;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('site_publish_screen:' || p_tenant_id::TEXT, 0)
+  );
+
   IF NOT EXISTS (
     SELECT 1
       FROM public.site_release_heads AS h
@@ -691,6 +872,7 @@ BEGIN
 
   WITH live AS MATERIALIZED (
     SELECT h.id AS head_id,
+           h.release_id,
            h.doc_kind,
            COALESCE(r.path, h.path) AS page_path,
            r.reach,
@@ -704,7 +886,9 @@ BEGIN
        AND h.status = 'live'
   ),
   judged AS (
-    SELECT l.head_id
+    SELECT l.head_id,
+           l.release_id,
+           l.refs IS NULL AS unreadable
       FROM live AS l
      WHERE pg_catalog.cardinality(
              CASE
@@ -713,6 +897,7 @@ BEGIN
                ELSE private.screen_publish_withheld_names(p_tenant_id, l.page_path, l.body, NULL)
              END
            ) > 0
+        OR l.refs IS NULL
         OR (p_include_structural AND l.refs && v_workers)
         OR EXISTS (
           SELECT 1
@@ -735,10 +920,14 @@ BEGIN
      SET status = 'withdrawn',
          release_id = NULL,
          path = NULL,
-         withdrawal_cause = 'worker_restriction',
+         withdrawal_cause = CASE WHEN j.unreadable THEN 'manual' ELSE 'worker_restriction' END,
          head_revision = h.head_revision + 1,
          updated_at = pg_catalog.now()
-   WHERE h.id IN (SELECT j.head_id FROM judged AS j);
+    FROM judged AS j
+   WHERE h.tenant_id = p_tenant_id
+     AND h.id = j.head_id
+     AND h.status = 'live'
+     AND h.release_id = j.release_id;
 
   v_withheld_names := private.withheld_folded_names_for_parties(p_tenant_id, v_restricted_parties);
 
@@ -825,12 +1014,16 @@ END;
 $$;
 
 
--- 8. The publish commands. Fulfil locks the Site FOR NO KEY UPDATE, so two
--- publishes on one Site are judged one after the other; checks intent expiry
--- by the clock after it waits on the Parties and again before it writes; adds
--- only a paired page's subject to its menu's references; and judges a paired
--- page against the menu being published, with live listed linkers' links
--- read from their bodies. Request makes the same pair and linker judgement.
+-- 8. The publish commands. Fulfil share-locks the Site row, as a gift does,
+-- and takes the Site's publish lock alone, so two publishes on one Site are
+-- judged one after the other while a gift on that Site never waits for
+-- either. After its Party locks it passes the organization's screening point
+-- shared (section 6). It checks intent expiry by the clock after those waits
+-- and again before it writes; refuses a link it cannot read; adds only a
+-- paired page's subject to its menu's references; and judges a paired page
+-- against the menu being published, with live listed linkers' links read
+-- from their bodies. Request makes the same pair and linker judgement and
+-- refuses the same unreadable links.
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -882,6 +1075,7 @@ DECLARE
   v_nav_path_targets RECORD;
   v_nav_checked_workers UUID[];
   v_offending_fields TEXT[];
+  v_unreadable TEXT[];
   v_expected_page_rev BIGINT;
   v_expected_nav_rev BIGINT;
   v_intent_id UUID;
@@ -1142,6 +1336,27 @@ BEGIN
     v_expected_nav_rev := NULL;
   END IF;
 
+  IF p_page_doc_id IS NOT NULL THEN
+    SELECT l.unreadable_links
+      INTO v_unreadable
+      FROM private.extract_core_links_from_body(v_ctx.tenant_id, p_page_body) AS l;
+    IF pg_catalog.cardinality(v_unreadable) > 0 THEN
+      RAISE EXCEPTION 'Cannot publish: the page links to %, an address Web Studio cannot read. Write it as https://name.example/path, with no user name, empty port or encoded character in the name.',
+        v_unreadable[1]
+        USING ERRCODE = '22023', HINT = 'link_unreadable';
+    END IF;
+  END IF;
+  IF p_navigation_doc_id IS NOT NULL THEN
+    SELECT l.unreadable_links
+      INTO v_unreadable
+      FROM private.extract_core_links_from_body(v_ctx.tenant_id, p_navigation_body) AS l;
+    IF pg_catalog.cardinality(v_unreadable) > 0 THEN
+      RAISE EXCEPTION 'Cannot publish: the menu links to %, an address Web Studio cannot read. Write it as https://name.example/path, with no user name, empty port or encoded character in the name.',
+        v_unreadable[1]
+        USING ERRCODE = '22023', HINT = 'link_unreadable';
+    END IF;
+  END IF;
+
   v_offending_fields := private.screen_publish_withheld_names(
     v_ctx.tenant_id,
     CASE WHEN p_page_doc_id IS NOT NULL THEN p_page_slug ELSE NULL END,
@@ -1282,7 +1497,11 @@ BEGIN
     FROM public.sites AS s
    WHERE s.tenant_id = p_tenant_id
      AND s.id = v_intent_peek.site_id
-     FOR NO KEY UPDATE;
+     FOR SHARE;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('site_publish:' || v_intent_peek.site_id::TEXT, 0)
+  );
 
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'tenant_guard: tenant is not active' USING ERRCODE = '42501';
@@ -1356,6 +1575,10 @@ BEGIN
    ORDER BY p.id
      FOR SHARE;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('site_publish_screen:' || p_tenant_id::TEXT, 0)
+  );
+
   IF v_intent.expires_at <= pg_catalog.clock_timestamp() THEN
     RAISE EXCEPTION 'Publish intent has expired'
       USING ERRCODE = '22023', HINT = 'intent_expired';
@@ -1365,9 +1588,14 @@ BEGIN
     IF p_navigation_body IS NULL OR pg_catalog.jsonb_typeof(p_navigation_body) IS DISTINCT FROM 'object' THEN
       RAISE EXCEPTION 'Serialized navigation body is required' USING ERRCODE = '22023';
     END IF;
-    SELECT l.worker_ids, l.fund_ids, l.page_paths
+    SELECT l.worker_ids, l.fund_ids, l.page_paths, l.unreadable_links
       INTO v_nav_body_links
       FROM private.extract_core_links_from_body(p_tenant_id, p_navigation_body) AS l;
+    IF pg_catalog.cardinality(v_nav_body_links.unreadable_links) > 0 THEN
+      RAISE EXCEPTION 'Cannot publish: the menu links to %, an address Web Studio cannot read. Write it as https://name.example/path, with no user name, empty port or encoded character in the name.',
+        v_nav_body_links.unreadable_links[1]
+        USING ERRCODE = '22023', HINT = 'link_unreadable';
+    END IF;
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
       INTO v_nav_ref_paths
       FROM pg_catalog.unnest(
@@ -1406,9 +1634,14 @@ BEGIN
       RAISE EXCEPTION 'Serialized page body is required' USING ERRCODE = '22023';
     END IF;
 
-    SELECT l.worker_ids, l.fund_ids, l.page_paths
+    SELECT l.worker_ids, l.fund_ids, l.page_paths, l.unreadable_links
       INTO v_page_body_links
       FROM private.extract_core_links_from_body(p_tenant_id, p_page_body) AS l;
+    IF pg_catalog.cardinality(v_page_body_links.unreadable_links) > 0 THEN
+      RAISE EXCEPTION 'Cannot publish: the page links to %, an address Web Studio cannot read. Write it as https://name.example/path, with no user name, empty port or encoded character in the name.',
+        v_page_body_links.unreadable_links[1]
+        USING ERRCODE = '22023', HINT = 'link_unreadable';
+    END IF;
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT pg_catalog.lower(pg_catalog.btrim(p_item)) ORDER BY pg_catalog.lower(pg_catalog.btrim(p_item))), '{}'::TEXT[])
       INTO v_page_ref_paths
       FROM pg_catalog.unnest(
@@ -1902,8 +2135,9 @@ GRANT EXECUTE ON FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, T
 -- read again from each release's body, never from stored reference columns.
 -- All of a tenant's heads are judged in one statement before any of them
 -- changes, so a one-hop target is judged before the sweep removes it. A head
--- whose Payload source is gone is then withdrawn as an orphan. Each
--- withdrawn head gets one audit row without names, addresses or content.
+-- whose Payload source is gone, or whose body carries a link the reader
+-- cannot read, is then withdrawn as an orphan. Each withdrawn head gets one
+-- audit row without names, addresses or content.
 DO $rescreen$
 DECLARE
   v_live_before UUID[];
@@ -1956,21 +2190,31 @@ BEGIN
            updated_at = pg_catalog.now()
      WHERE h.id = ANY ($1)
        AND h.status = 'live'
-       AND NOT (
-         (h.doc_kind = 'page' AND EXISTS (
+       AND (
+         EXISTS (
            SELECT 1
-             FROM cms.pages AS s
-            WHERE s.id::TEXT = h.doc_id::TEXT
-              AND pg_catalog.lower(s.tenant::TEXT) = h.tenant_id::TEXT
-              AND s.site_id::TEXT = h.site_id::TEXT
-         ))
-         OR (h.doc_kind = 'navigation' AND EXISTS (
-           SELECT 1
-             FROM cms.navigation AS s
-            WHERE s.id::TEXT = h.doc_id::TEXT
-              AND pg_catalog.lower(s.tenant::TEXT) = h.tenant_id::TEXT
-              AND s.site_id::TEXT = h.site_id::TEXT
-         ))
+             FROM public.site_releases AS r
+            CROSS JOIN LATERAL private.extract_core_links_from_body(r.tenant_id, r.body) AS l
+            WHERE r.tenant_id = h.tenant_id
+              AND r.id = h.release_id
+              AND pg_catalog.cardinality(l.unreadable_links) > 0
+         )
+         OR NOT (
+           (h.doc_kind = 'page' AND EXISTS (
+             SELECT 1
+               FROM cms.pages AS s
+              WHERE s.id::TEXT = h.doc_id::TEXT
+                AND pg_catalog.lower(s.tenant::TEXT) = h.tenant_id::TEXT
+                AND s.site_id::TEXT = h.site_id::TEXT
+           ))
+           OR (h.doc_kind = 'navigation' AND EXISTS (
+             SELECT 1
+               FROM cms.navigation AS s
+              WHERE s.id::TEXT = h.doc_id::TEXT
+                AND pg_catalog.lower(s.tenant::TEXT) = h.tenant_id::TEXT
+                AND s.site_id::TEXT = h.site_id::TEXT
+           ))
+         )
        )
   $orphans$
   USING v_live_before;

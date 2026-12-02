@@ -3,6 +3,11 @@
 -- screening"): standalone rollback for
 -- 20261204010000_wp7_3b_publish_screening.sql.
 --
+-- Run it only once the admin app is back on a build that does not send
+-- p_expected_release_id to withdraw_site_release, or while Web Studio
+-- withdrawals are stopped: after this file, a build that sends that argument
+-- cannot withdraw a release.
+--
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this file is never applied by it. An operator's last resort, only while
 -- 20261204010000 is the newest migration applied, and only when no release
@@ -15,12 +20,13 @@
 --
 -- What it does, in one transaction: restores the 20261202011100 definitions
 -- and grants that 20261204010000 replaced (the name fold, the rich-text
--- walker, the link reader, the party withdrawal and its profile trigger, the
--- request and fulfil commands, the SECURITY DEFINER release text extractor,
--- and the six-argument withdraw commands with their grants), drops the
--- functions 20261204010000 added (private.site_release_reference_workers,
--- private.decode_ascii_percent_escapes and the seven-argument withdraw
--- commands), and removes only version 20261204010000 from
+-- walker, the link reader with its three-column answer, the address lines of
+-- the name screen, the party withdrawal and its profile trigger, the request
+-- and fulfil commands, the SECURITY DEFINER release text extractor, and the
+-- six-argument withdraw commands with their grants), drops the functions
+-- 20261204010000 added (private.site_release_reference_workers,
+-- private.plain_link_text and the seven-argument withdraw commands), and
+-- removes only version 20261204010000 from
 -- supabase_migrations.schema_migrations so a future release applies it again.
 --
 -- What it keeps: no head row changes. Heads the re-screen withdrew stay
@@ -201,7 +207,8 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION private.extract_core_links_from_body(
+DROP FUNCTION private.extract_core_links_from_body(UUID, JSONB);
+CREATE FUNCTION private.extract_core_links_from_body(
   p_tenant_id UUID,
   p_body JSONB
 )
@@ -466,8 +473,35 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION private.extract_core_links_from_body(UUID, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.extract_core_links_from_body(UUID, JSONB) TO tenant_guard;
 
-DROP FUNCTION private.decode_ascii_percent_escapes(TEXT);
+CREATE OR REPLACE FUNCTION private.screened_address_lines(p_address TEXT)
+RETURNS SETOF TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT ' ' || f.folded || ' '
+    FROM (SELECT private.fold_name_for_screening(p_address) AS folded) AS f
+   WHERE f.folded <> ''
+  UNION
+  SELECT '-' || s.seg || '-'
+    FROM (
+      SELECT private.web_address_segment_for_screening(raw_seg) AS seg
+        FROM pg_catalog.regexp_split_to_table(
+          pg_catalog.split_part(pg_catalog.split_part(COALESCE(p_address, ''), '#', 1), '?', 1),
+          '/'
+        ) AS raw_seg
+    ) AS s
+   WHERE s.seg <> '';
+$$;
+
+
+DROP FUNCTION private.plain_link_text(TEXT);
 
 ALTER FUNCTION private.extract_release_screened_text(TEXT, JSONB) SECURITY DEFINER;
 REVOKE EXECUTE ON FUNCTION private.extract_screened_entries(TEXT, TEXT, JSONB) FROM tenant_guard;
