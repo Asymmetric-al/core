@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { MIGRATION_JOBS } from "../helpers/migrate-jobs";
 import {
   PINNED_SERVICE_CREDENTIALS,
   parseWorkflowSource,
@@ -217,10 +218,10 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
     ).toEqual(pullReferences.slice().reverse());
   });
 
-  it("the eight service containers that pull an image are the eight known jobs", () => {
+  it("service containers pull images in exactly the known jobs", () => {
     expect(pulls.map(({ where }) => where).sort()).toEqual([
       "api-contract.yml api-contract",
-      "ci-integration.yml migrate",
+      ...MIGRATION_JOBS.map((id) => `ci-integration.yml ${id}`).sort(),
       "ci-integration.yml smoke",
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",

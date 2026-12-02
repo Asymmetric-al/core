@@ -83,54 +83,338 @@ jobs:
       - name: Verify Payload migration status
         run: bun run cms:migrate:status
       - name: Apply demo seed
+        id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
       - name: Verify donation fee replay
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: psql "$DATABASE_URL" -f tests/integration/supabase/donation-fee-replay-verification.sql -v ON_ERROR_STOP=1
       - name: Verify seed counts
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: node scripts/verify/seed-counts.mjs
       - name: Verify document-cutover reader role (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2067/reader-role.integration.acceptance.test.ts
       - name: Verify identity email normalizer and donor keys (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: bun x vitest run tests/unit/acceptance/issue-2254/identity.realstack.acceptance.test.ts
       - name: Verify tenant isolation (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2270/authz-execute-grants.realstack.acceptance.test.ts
       - name: Verify tenant table RLS posture (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts
       - name: Verify claim tables (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2255/claim-tables.realstack.acceptance.test.ts
       - name: Verify donor spine composite FKs (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.acceptance.test.ts
       - name: Verify RLS catalog gate (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts
-      - name: Verify AL-2671 program suites, issues 2670-2689 (real stack)
+
+  migrate-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
         env:
-          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-26[78][0-9]/*.realstack.acceptance.test.ts
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install dependencies
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
+      - name: Install PostgreSQL client
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Apply migrations
+        run: node scripts/verify/supabase-migrations.mjs
+      - name: Verify disposable Supabase Auth compatibility
+        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
+      - name: Apply Payload migrations
+        run: bun run cms:migrate
+      - name: Verify Payload migration status
+        run: bun run cms:migrate:status
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
       - name: Verify release job database steps, schema fingerprint and CMS roles (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           RELEASE_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts
       - name: Qualify the pinned Payload release (cms:qualify)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           PAYLOAD_QUALIFICATION_ADMIN_URL: ${{ env.DATABASE_URL }}
         run: bun run cms:qualify -- --database=payload_qualification
+
+  migrate-program-2670-2674:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install dependencies
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
+      - name: Install PostgreSQL client
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Apply migrations
+        run: node scripts/verify/supabase-migrations.mjs
+      - name: Verify disposable Supabase Auth compatibility
+        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
+      - name: Apply Payload migrations
+        run: bun run cms:migrate
+      - name: Verify Payload migration status
+        run: bun run cms:migrate:status
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify AL-2671 program suites, issues 2670-2674 (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts
+
+  migrate-program-2675-2679:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install dependencies
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
+      - name: Install PostgreSQL client
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Apply migrations
+        run: node scripts/verify/supabase-migrations.mjs
+      - name: Verify disposable Supabase Auth compatibility
+        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
+      - name: Apply Payload migrations
+        run: bun run cms:migrate
+      - name: Verify Payload migration status
+        run: bun run cms:migrate:status
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify AL-2671 program suites, issues 2675-2679 (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts
+
+  migrate-program-2680-2689:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install dependencies
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
+      - name: Install PostgreSQL client
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Apply migrations
+        run: node scripts/verify/supabase-migrations.mjs
+      - name: Verify disposable Supabase Auth compatibility
+        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
+      - name: Apply Payload migrations
+        run: bun run cms:migrate
+      - name: Verify Payload migration status
+        run: bun run cms:migrate:status
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify AL-2671 program suites, issues 2680-2689 (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-268[0-9]/*.realstack.acceptance.test.ts
 
   smoke:
     needs: migrate
@@ -536,12 +820,23 @@ jobs:
 
   e2e-smoke-gate:
     if: always()
-    needs: [migrate, smoke, test-e2e-smoke]
+    needs:
+      - migrate
+      - migrate-release
+      - migrate-program-2670-2674
+      - migrate-program-2675-2679
+      - migrate-program-2680-2689
+      - smoke
+      - test-e2e-smoke
     runs-on: ubuntu-slim
     steps:
       - name: Fail if E2E smoke failed
         run: |
           echo "migrate: ${{ needs.migrate.result }}"
+          echo "migrate-release: ${{ needs['migrate-release'].result }}"
+          echo "migrate-program-2670-2674: ${{ needs['migrate-program-2670-2674'].result }}"
+          echo "migrate-program-2675-2679: ${{ needs['migrate-program-2675-2679'].result }}"
+          echo "migrate-program-2680-2689: ${{ needs['migrate-program-2680-2689'].result }}"
           echo "smoke: ${{ needs.smoke.result }}"
           echo "test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}"
 
@@ -549,6 +844,26 @@ jobs:
           # order so an upstream failure is not reported as an E2E failure.
           if [ "${{ needs.migrate.result }}" != "success" ]; then
             echo "Root cause: migrate (${{ needs.migrate.result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-release'].result }}" != "success" ]; then
+            echo "Root cause: migrate-release (${{ needs['migrate-release'].result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-program-2670-2674'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-2670-2674 (${{ needs['migrate-program-2670-2674'].result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-program-2675-2679'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-2675-2679 (${{ needs['migrate-program-2675-2679'].result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-program-2680-2689'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-2680-2689 (${{ needs['migrate-program-2680-2689'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi

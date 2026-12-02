@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2907,
+  "reasons": [
+    "AL-2681 item 61: both repeat-gift commands decide the login's own gift through private.is_own_line_gift, a postgres-owned invoker only the guard may execute"
+  ],
+  "entries": ["private.is_own_line_gift(uuid,uuid,uuid,uuid) EXECUTE"]
+}

@@ -31,10 +31,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DEFAULTS_MIGRATION, postAssert } from "./harness";
 import * as H from "./privileges-harness";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const BUILD_TIMEOUT = 900_000;
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
