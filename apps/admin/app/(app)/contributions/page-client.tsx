@@ -33,6 +33,12 @@ import {
 import { boneyardContributionsFixture, mockContributions } from "./data";
 import { useContributionFreshness } from "./freshness-indicator";
 import {
+  ContributionsFundFilterBar,
+  contributionFundHref,
+  scopeContributionsToFund,
+  useContributionFundScope,
+} from "./fund-filter";
+import {
   ContributionsMainBody,
   ContributionsPageActions,
   hasContributionsPageActions,
@@ -41,6 +47,7 @@ import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 
 import type { Contribution } from "./types";
+import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 
 /** When `"1"`, table data comes from `mockContributions` (local dev only). */
 const USE_MOCK_CONTRIBUTIONS_UI =
@@ -121,6 +128,7 @@ export default function ContributionsPage({
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
+  const fundScope = useContributionFundScope(searchParams);
   const selectedGiftParam = isContributionGiftParam(giftParam)
     ? giftParam
     : null;
@@ -177,6 +185,15 @@ export default function ContributionsPage({
     [giftParam, pathname, router, searchParams],
   );
 
+  const changeFundSelection = useCallback(
+    (selection: OrganizationFundGiftsSelection | null) => {
+      router.replace(contributionFundHref(pathname, searchParams, selection), {
+        scroll: false,
+      });
+    },
+    [pathname, router, searchParams],
+  );
+
   const handleSelectContribution = useCallback(
     (contribution: Contribution) => openGift(contribution.id),
     [openGift],
@@ -212,12 +229,15 @@ export default function ContributionsPage({
   }, [hasInvalidGiftParam, pathname, router, searchParams]);
 
   const isError = contributionsQuery.isError;
-  const isPagePending = contributionsQuery.isPending;
-  const contributionRows = isError
-    ? []
-    : USE_MOCK_CONTRIBUTIONS_UI
-      ? mockContributions
-      : (contributionsQuery.data ?? []);
+  const isPagePending = contributionsQuery.isPending || fundScope.isLoading;
+  const contributionRows = scopeContributionsToFund(
+    isError
+      ? []
+      : USE_MOCK_CONTRIBUTIONS_UI
+        ? mockContributions
+        : (contributionsQuery.data ?? []),
+    fundScope,
+  );
   // The server leaves retired kinds (CRM posting) out of Needs Attention;
   // their old failures stay on each gift as history only.
   const needsAttentionGroups = isError
@@ -261,6 +281,13 @@ export default function ContributionsPage({
             onRetry={() => void contributionsQuery.refetch()}
           />
         ) : (
+          <ContributionsFundFilterBar
+            scope={fundScope}
+            shownCount={contributionRows.length}
+            onChange={changeFundSelection}
+          />
+        )}
+        {isError || fundScope.isError ? null : (
           <BoneyardSkeleton
             name="admin-contributions-content"
             loading={isPagePending}

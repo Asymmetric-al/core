@@ -40,7 +40,11 @@ export {
   type CrmReportPeriodKey,
   type CrmReportSelection,
 } from "./admin-crm-report";
-export { useOrganizationFundsSummary } from "./organization-funds";
+export {
+  useOrganizationFundGifts,
+  useOrganizationFundsSummary,
+  type OrganizationFundGiftsSelection,
+} from "./organization-funds";
 export { useDonorHistoryTransactions } from "./donor-history";
 export {
   usePublicLocations,

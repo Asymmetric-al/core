@@ -115,7 +115,7 @@ async function readAwaitingReview(
   return byFund;
 }
 
-function currenciesOf(metadata: Record<string, unknown> | undefined) {
+export function currenciesOf(metadata: Record<string, unknown> | undefined) {
   const value = metadata?.currencies;
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")

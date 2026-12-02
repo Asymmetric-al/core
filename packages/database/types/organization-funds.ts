@@ -32,6 +32,21 @@ export interface OrganizationFundsSummaryResponse {
   requestId?: string;
 }
 
+export interface OrganizationFundGiftsResponse {
+  fund: {
+    id: string;
+    name: string;
+    restrictionClass: OrganizationFundRestrictionClass;
+    isActive: boolean;
+  } | null;
+  donationIds: string[];
+  giftCount: number;
+  netGivingCents: number | null;
+  currencies: string[];
+  completeness: AdminCrmReportCompleteness;
+  requestId?: string;
+}
+
 export interface OrganizationFundRecord {
   id: string;
   tenant_id: string;

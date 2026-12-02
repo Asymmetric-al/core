@@ -392,8 +392,14 @@ function toReportGifts(
   return gifts;
 }
 
+export interface ReportGiftSets {
+  byRow: Map<string, Set<string>>;
+  posted: Set<string>;
+}
+
 interface ReportAggregate {
   rows: CrmReportRow[];
+  giftIdsByRow: Map<string, Set<string>>;
   /** Distinct donors across the visible rows (anonymous gifts left out). */
   distinctDonorCount: number;
   /** Distinct gifts across the visible rows (a split gift counts once). */
@@ -479,6 +485,7 @@ function aggregateGifts(input: {
   return {
     distinctDonorCount: donorIds.size,
     distinctGiftCount: giftIds.size,
+    giftIdsByRow: new Map(visible.map((row) => [row.id, row.giftIds])),
     rows: visible
       .map(({ currencies, donorIds: _donorIds, giftIds: _giftIds, ...row }) =>
         input.getLineMetadata
@@ -539,6 +546,12 @@ interface ReportInput {
 
 export function buildAdminCrmReport(input: ReportInput) {
   return buildReport(input);
+}
+
+export async function buildAdminCrmReportGiftSets(input: ReportInput) {
+  const giftSets: ReportGiftSets = { byRow: new Map(), posted: new Set() };
+  const report = await buildReport(input, undefined, giftSets);
+  return { giftSets, report };
 }
 
 export async function buildAdminCrmExportGroups(input: ReportInput) {
@@ -652,6 +665,7 @@ async function fetchPostedReportGifts(
 async function buildReport(
   input: ReportInput,
   anonymousDonors?: Set<string>,
+  giftSets?: ReportGiftSets,
 ): Promise<AdminCrmReportResponse> {
   if (input.params.slice === "sync-failures") {
     const rows = await buildSyncFailureRows(
@@ -680,6 +694,7 @@ async function buildReport(
   );
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
+  for (const gift of postedGifts) giftSets?.posted.add(gift.id);
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
   const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
   const completeness: AdminCrmReportCompleteness = {
@@ -687,12 +702,16 @@ async function buildReport(
     donationLimit,
     includedGiftCount: donations.length + postedGifts.length,
   };
-  const respond = (aggregate: ReportAggregate) =>
-    buildReportResponse(input.params, aggregate.rows, {
+  const respond = (aggregate: ReportAggregate) => {
+    for (const [rowId, ids] of aggregate.giftIdsByRow) {
+      giftSets?.byRow.set(rowId, ids);
+    }
+    return buildReportResponse(input.params, aggregate.rows, {
       completeness,
       distinctDonorCount: aggregate.distinctDonorCount,
       distinctGiftCount: aggregate.distinctGiftCount,
     });
+  };
   const lines = gifts.flatMap((gift) => gift.lines);
 
   function recordLookupCompleteness(
