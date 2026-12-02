@@ -57,7 +57,13 @@ function FundAmount({ fund }: { fund: FundRow }) {
 }
 
 function FundShare({ fund }: { fund: FundRow }) {
-  return <>{fund.currencies.length > 1 ? "—" : SHARE.format(fund.share)}</>;
+  return (
+    <>
+      {fund.share === null || fund.currencies.length > 1
+        ? "—"
+        : SHARE.format(fund.share)}
+    </>
+  );
 }
 
 function FundLabel({ fund }: { fund: FundRow }) {

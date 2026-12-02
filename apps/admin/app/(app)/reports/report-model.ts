@@ -155,8 +155,8 @@ export interface FundRow {
   amountCents: number;
   giftCount: number;
   donorCount: number;
-  /** Share of all completed giving, 0–1. */
-  share: number;
+  /** Share of all completed giving, 0–1; null when the report holds more than one currency. */
+  share: number | null;
   lastGiftAt: string | null;
   restrictionClass: string | null;
   currencies: string[];
@@ -175,13 +175,16 @@ export function deriveFundRows(
   report: AdminCrmReportResponse | null,
 ): FundRow[] {
   const total = report?.totals.amountCents ?? 0;
+  const shareOf = (amountCents: number) =>
+    total > 0 ? amountCents / total : 0;
+  const acrossCurrencies = reportCurrencies(report).length > 1;
   return (report?.rows ?? []).map((row) => ({
     id: row.id,
     label: row.label,
     amountCents: row.amountCents,
     giftCount: row.giftCount,
     donorCount: row.donorCount,
-    share: total > 0 ? row.amountCents / total : 0,
+    share: acrossCurrencies ? null : shareOf(row.amountCents),
     lastGiftAt: row.lastGiftAt,
     restrictionClass: restrictionClassLabel(row.metadata ?? {}),
     currencies: rowCurrencies(row.metadata),
