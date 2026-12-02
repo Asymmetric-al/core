@@ -201,13 +201,16 @@ async function session(
   }
 }
 
-const gift = (
+const LEGACY_WRITERS = [
+  "begin_donation_saga",
+  "atomic_create_donation_with_audit",
+] as const;
+
+const legacyGiftCode = (
   c: pg.Client,
   tenant: string,
-  user: string,
-  writer:
-    | "begin_donation_saga"
-    | "atomic_create_donation_with_audit" = "begin_donation_saga",
+  user: string | null,
+  writer: (typeof LEGACY_WRITERS)[number],
 ) =>
   c
     .query(
@@ -218,7 +221,30 @@ const gift = (
         ? [tenant, user, randomUUID()]
         : [tenant, user],
     )
-    .then((r) => r.rows[0].r as { donor_id: string; donation_id: string });
+    .then(
+      () => "ok",
+      (e: { code?: string }) => e.code ?? "?",
+    );
+
+async function droppedFor(w: World, user: string | null) {
+  const before = await state(w, user ?? randomUUID());
+  for (const writer of LEGACY_WRITERS) {
+    const c = await session();
+    try {
+      expect([writer, await legacyGiftCode(c, w.tenant, user, writer)]).toEqual(
+        [writer, "42883"],
+      );
+    } finally {
+      await finish(c);
+    }
+  }
+  const after = await state(w, user ?? randomUUID());
+  expect([after.parties, after.donors, after.gifts]).toEqual([
+    before.parties,
+    before.donors,
+    before.gifts,
+  ]);
+}
 
 const redeem = (c: pg.Client, tenant: string, t: string) =>
   c
@@ -263,67 +289,51 @@ async function state(w: World, user: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2, item zero (a) and (b) (issue 2835, 26-27 November; ruling decision-wp5-rest-1-confirm-findings): every writer of a donor or an account link for (organization, login) takes ('donor_party_writer', organization:login), resolves the Party (account link, else sole worker row, else that login's donor), locks it FOR UPDATE and reads its donors: none, one is inserted; one, it is used; more, 21000 and nothing written; the claim takes the same lock before it links, and a login is tied to at most one Party",
   () => {
-    it("(a, b) the claim commits first, then the same person's gift that was in flight: one donor and one Party, the claimed one, and the gift waited on the claim's writer lock (red: the gift makes a second Party)", () =>
+    it("(a, b) the claim links the claimed donor's Party, and the same person's gift through either dropped legacy writer is 42883 and writes nothing: one donor and one Party, the claimed one (D-18, AL-2681 WP8b; at the base the gift waited on the claim's writer lock and used the claimed donor)", () =>
       inWorld(async (w) => {
         const { user, mail } = await w.login();
         const claimed = await w.party("Claimable");
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
         const claim = await session(user, w.tenant);
-        const giver = await session();
         try {
           expect(await redeem(claim, w.tenant, t)).toEqual({
             status: "linked",
           });
-          const pending = gift(giver, w.tenant, user);
-          const waited = await blockedOrSettled(
-            w.admin,
-            pending,
-            giver.pid,
-            claim.pid,
-          );
           await claim.query("commit");
-          const made = await pending;
-          await giver.query("commit");
-          const after = await state(w, user);
-          expect(after.parties).toEqual([{ id: claimed }]);
-          expect(after.donors.map((d) => d.id)).toEqual([donor]);
-          expect(made.donor_id).toBe(donor);
-          expect(after.links).toEqual([{ party_id: claimed }]);
-          expect(waited).toBe(true);
         } finally {
-          await finish(claim, giver);
+          await finish(claim);
         }
+        await droppedFor(w, user);
+        const after = await state(w, user);
+        expect(after.parties).toEqual([{ id: claimed }]);
+        expect(after.donors.map((d) => d.id)).toEqual([donor]);
+        expect(after.links).toEqual([{ party_id: claimed }]);
       }));
 
-    it("(a, b) the gift commits first on a new Party, then the claim: refused with its uniform answer, nothing linked, one Party for the login, the claimed donor untouched, the refusal audited as caller_has_other_party and the pair recorded once for staff (red: the claim links a second Party)", () =>
+    it("(a, b) a login that already holds its own donor on a new Party, stored as the dropped begin_donation_saga stored a first gift's donor, is refused by the claim with its uniform answer, nothing linked, the claimed donor untouched, the refusal audited as caller_has_other_party and the pair recorded once for staff (D-18, AL-2681 WP8b: the gift writer is dropped, so the donor is stored by the Party writer as its owner; at the base the claim also waited on the gift's writer lock)", () =>
       inWorld(async (w) => {
         const { user, mail } = await w.login();
         const claimed = await w.party("Claimable");
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
-        const giver = await session();
+        const own = (
+          await w.admin.query(
+            `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
+             values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0) returning id`,
+            [w.tenant, user],
+          )
+        ).rows[0].id as string;
         const claim = await session(user, w.tenant);
         try {
-          const made = await gift(giver, w.tenant, user);
-          const pending = redeem(claim, w.tenant, t);
-          const waited = await blockedOrSettled(
-            w.admin,
-            pending,
-            claim.pid,
-            giver.pid,
-          );
-          await giver.query("commit");
-          const answer = await pending;
+          const answer = await redeem(claim, w.tenant, t);
           await claim.query("commit");
           const after = await state(w, user);
           expect(answer).toEqual({ status: "refused" });
           expect(after.links).toEqual([]);
-          const own = after.donors.find((d) => d.id === made.donor_id)!;
-          expect(own.profile_id).toBe(user);
           expect(
-            after.donors.filter((d) => d.profile_id === user),
-          ).toHaveLength(1);
+            after.donors.filter((d) => d.profile_id === user).map((d) => d.id),
+          ).toEqual([own]);
           expect(after.donors.find((d) => d.id === donor)).toEqual({
             id: donor,
             party_id: claimed,
@@ -342,13 +352,12 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           expect(after.candidates).toEqual([
             {
-              existing_donor_id: made.donor_id,
+              existing_donor_id: own,
               incoming_donor_id: donor,
               confidence: "possible",
               status: "open",
             },
           ]);
-          expect(waited).toBe(true);
 
           const again = await session(user, w.tenant);
           try {
@@ -361,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
           }
           expect((await state(w, user)).candidates).toHaveLength(1);
         } finally {
-          await finish(giver, claim);
+          await finish(claim);
         }
       }));
 
@@ -501,139 +510,47 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-    it("(a) a worker with no account link whose Party already carries a donor with no profile gives through both legacy writers at once: that donor gets both gifts and no donor is added (red: a second donor on the worker's Party)", () =>
+    it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor)", () =>
       inWorld(async (w) => {
         const { user } = await w.login();
         const party = await w.party("Worker");
         await w.worker(party, user);
         const existing = await w.donor(party);
-        const first = await session();
-        const second = await session();
-        try {
-          const one = await gift(first, w.tenant, user);
-          const pending = gift(
-            second,
-            w.tenant,
-            user,
-            "atomic_create_donation_with_audit",
-          );
-          expect(
-            await blockedOrSettled(w.admin, pending, second.pid, first.pid),
-          ).toBe(true);
-          await first.query("commit");
-          const two = await pending;
-          await second.query("commit");
-          const after = await state(w, user);
-          expect(after.donors).toEqual([
-            { id: existing, party_id: party, profile_id: null },
-          ]);
-          expect([one.donor_id, two.donor_id]).toEqual([existing, existing]);
-          expect(after.gifts).toEqual([
-            { donor_id: existing },
-            { donor_id: existing },
-          ]);
-        } finally {
-          await finish(first, second);
-        }
+        await droppedFor(w, user);
+        expect((await state(w, user)).donors).toEqual([
+          { id: existing, party_id: party, profile_id: null },
+        ]);
       }));
 
-    it("(a) two logins linked to one Party with no donor give at once: one donor on that Party gets both gifts, and the second waits on the Party row (red: two donors on one Party)", () =>
+    it("(a) two logins linked to one Party with no donor each get 42883 from either dropped legacy writer, and no donor is written on that Party (D-18, AL-2681 WP8b; at the base one donor got both gifts and the second waited on the Party row)", () =>
       inWorld(async (w) => {
         const a = await w.login();
         const b = await w.login();
         const party = await w.party("Shared");
         await w.link(a.user, party);
         await w.link(b.user, party);
-        const first = await session();
-        const second = await session();
-        try {
-          const one = await gift(first, w.tenant, a.user);
-          const pending = gift(second, w.tenant, b.user);
-          const waited = await blockedOrSettled(
-            w.admin,
-            pending,
-            second.pid,
-            first.pid,
-          );
-          await first.query("commit");
-          const two = await pending;
-          await second.query("commit");
-          const after = await state(w, a.user);
-          expect(after.donors).toEqual([
-            { id: one.donor_id, party_id: party, profile_id: a.user },
-          ]);
-          expect(two.donor_id).toBe(one.donor_id);
-          expect(after.gifts).toHaveLength(2);
-          expect(waited).toBe(true);
-          expect(
-            (
-              await w.admin.query(
-                "select count(*)::int n from public.parties where tenant_id = $1",
-                [w.tenant],
-              )
-            ).rows,
-          ).toEqual([{ n: 1 }]);
-        } finally {
-          await finish(first, second);
-        }
+        await droppedFor(w, a.user);
+        await droppedFor(w, b.user);
+        expect((await state(w, a.user)).donors).toEqual([]);
       }));
 
-    it("(a) a login whose Party (its sole worker row's) has no donor while the login holds a donor on another Party is refused by either legacy writer (21000) and nothing is written (red: the gift goes to the other Party's donor)", () =>
+    it("(a) a login whose Party (its sole worker row's) has no donor while the login holds a donor on another Party gets 42883 from either dropped legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base)", () =>
       inWorld(async (w) => {
         const { user } = await w.login();
         await w.worker(await w.party("Worker"), user);
         const elsewhere = await w.donor(await w.party("Elsewhere"), {
           profile: user,
         });
-        for (const writer of [
-          "begin_donation_saga",
-          "atomic_create_donation_with_audit",
-        ] as const) {
-          const c = await session();
-          try {
-            const code = await gift(c, w.tenant, user, writer).then(
-              () => null,
-              (e: { code?: string }) => e.code ?? "?",
-            );
-            expect([writer, code]).toEqual([writer, "21000"]);
-          } finally {
-            await finish(c);
-          }
-        }
+        await droppedFor(w, user);
         const after = await state(w, user);
         expect(after.gifts).toEqual([]);
         expect(after.donors.map((d) => d.id)).toEqual([elsewhere]);
       }));
 
-    it("(a) a guest (no login) still gets a new Party and donor for each gift, without the writer lock (guard)", () =>
+    it("(a) a guest (no login) gift through the dropped begin_donation_saga is 42883 and writes no Party or donor (D-18, AL-2681 WP8b; at the base each guest gift got a new Party and donor without the writer lock)", () =>
       inWorld(async (w) => {
-        const c = await session();
-        try {
-          const one = await c
-            .query(
-              "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => null, p_actor_user_id => null, p_amount => 500, p_idempotency_key => $2) r",
-              [w.tenant, randomUUID()],
-            )
-            .then((r) => r.rows[0].r);
-          const two = await c
-            .query(
-              "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => null, p_actor_user_id => null, p_amount => 500, p_idempotency_key => $2) r",
-              [w.tenant, randomUUID()],
-            )
-            .then((r) => r.rows[0].r);
-          expect(one.donor_id).not.toBe(two.donor_id);
-          const parties = await c.query(
-            "select count(distinct party_id)::int n from public.donors where tenant_id = $1",
-            [w.tenant],
-          );
-          expect(parties.rows).toEqual([{ n: 2 }]);
-          const locks = await c.query(
-            "select count(*)::int n from pg_catalog.pg_locks where pid = pg_catalog.pg_backend_pid() and locktype = 'advisory' and objsubid = 2 and classid::bigint = (pg_catalog.hashtext('donor_party_writer')::bigint & 4294967295)",
-          );
-          expect(locks.rows).toEqual([{ n: 0 }]);
-        } finally {
-          await finish(c);
-        }
+        await droppedFor(w, null);
+        expect((await state(w, randomUUID())).parties).toEqual([]);
       }));
 
     it("(b) the two helpers the claim calls are postgres-owned definers with an empty search path, EXECUTE for tenant_guard only; neither reads auth (red: 42883)", () =>

@@ -11,6 +11,9 @@ import { PayloadClipboardReset } from "@/src/cms-ui/web-studio/shell/payload-cli
 export const metadata: Metadata = {
   title: "Sign in",
   description: "Sign in to the admin portal.",
+  other: {
+    "asym-surface": "admin-login",
+  },
 };
 
 type LoginPageProps = {

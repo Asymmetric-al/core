@@ -2637,6 +2637,12 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
     });
 });
 
+async function openedPanel() {
+  const panel = await screen.findByRole("region", { name: /earlier gift/i });
+  await waitFor(() => expect(document.activeElement).toBe(panel));
+  return panel;
+}
+
 describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about first, on this page, with one key", () => {
   const paused = (repeatCheck: Record<string, unknown>): Answer => ({
     status: 200,
@@ -2660,7 +2666,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
     fireEvent.click(giveButton());
-    return screen.findByRole("region", { name: /earlier gift/i });
+    return openedPanel();
   }
 
   it("a recent paid gift: a neutral panel names it, keeps the card field, takes focus, is announced politely, disables Give, and nothing is charged", async () => {
@@ -2865,7 +2871,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
     fireEvent.click(giveButton());
-    return screen.findByRole("region", { name: /earlier gift/i });
+    return openedPanel();
   }
 
   async function letGo(key: string) {
@@ -3068,7 +3074,7 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
   async function signedInGive() {
     await ready();
     fireEvent.click(giveButton());
-    return screen.findByRole("region", { name: /earlier gift/i });
+    return openedPanel();
   }
 
   function gateFirstDonate() {
@@ -3310,7 +3316,7 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
     fireEvent.click(giveButton());
-    const panel = await screen.findByRole("region", { name: /earlier gift/i });
+    const panel = await openedPanel();
     const confirm = within(panel).getByRole("button", {
       name: /^Give \$25(\.00)? again$/,
     });
