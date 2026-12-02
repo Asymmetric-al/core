@@ -25,11 +25,7 @@ import { formatSupportDuration } from "../../../lib/format-duration";
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -114,7 +110,7 @@ export function SlaPolicyList() {
       <SettingsPanel
         title="SLA policies"
         description="First reply, next reply, and resolution targets for donor conversations."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState
           noun="SLA policies"
@@ -126,7 +122,6 @@ export function SlaPolicyList() {
               icon={<Gauge className="size-4" />}
               title="No SLA policies yet"
               description="Create a policy to set response and resolution targets."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

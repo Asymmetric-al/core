@@ -135,7 +135,10 @@ export function InvitationDoorway({
     }
   }, [onNavigate, selector, verifier]);
 
-  const missingVerifier = checkedHash && !verifier;
+  const feedback =
+    checkedHash && !verifier
+      ? "This invitation link is incomplete. Open the full link you received to accept it."
+      : errorMessage;
 
   return (
     <AuthShell>
@@ -154,16 +157,11 @@ export function InvitationDoorway({
             link.
           </p>
 
-          {missingVerifier ? (
-            <AuthMessage tone="error">
-              This invitation link is incomplete. Open the full link you
-              received to accept it.
-            </AuthMessage>
-          ) : null}
-
-          {errorMessage ? (
-            <AuthMessage tone="error">{errorMessage}</AuthMessage>
-          ) : null}
+          <div className="min-h-27 sm:min-h-22">
+            {feedback ? (
+              <AuthMessage tone="error">{feedback}</AuthMessage>
+            ) : null}
+          </div>
 
           <AuthButton
             type="button"

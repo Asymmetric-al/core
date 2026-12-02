@@ -6,6 +6,8 @@ import path from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { siteConfigShared } from "../../../../packages/config/site-shared";
+import { pageMetadata } from "../../../../packages/lib/seo/metadata";
 import * as homeSections from "../../../../packages/ui/components/public/home-sections";
 
 vi.mock("next/image", () => ({
@@ -18,12 +20,44 @@ const SAMPLE = "Sample figures for this demo organization, not live totals.";
 const repoRoot = path.resolve(__dirname, "../../../..");
 
 describe("donor public site figures", () => {
-  it("labels the impact ledger and project progress as sample figures", () => {
+  it("labels illustrative totals and links each featured missionary to their own public profile", () => {
     render(<homeSections.HomeStats />);
     expect(screen.getByText(SAMPLE)).toBeTruthy();
     cleanup();
-    render(<homeSections.HomeFeatured />);
-    expect(screen.getByText(SAMPLE)).toBeTruthy();
+    render(
+      <homeSections.HomeFeatured
+        workers={[
+          {
+            id: "missionary-one",
+            title: "First missionary",
+            location: "Bangkok, Thailand",
+            image: "/sample.jpg",
+            category: "Education",
+          },
+          {
+            id: "missionary-two",
+            title: "Second missionary",
+            location: "Nairobi, Kenya",
+            image: "/sample.jpg",
+            category: "Health",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/sample missionary profiles/i)).toBeTruthy();
+    for (const [name, id] of [
+      ["First missionary", "missionary-one"],
+      ["Second missionary", "missionary-two"],
+    ]) {
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        `/workers/${id}`,
+      );
+    }
+    expect(
+      screen
+        .getByRole("link", { name: "View all missionaries" })
+        .getAttribute("href"),
+    ).toBe("/workers");
   });
 
   it("has no invented live activity", () => {
@@ -38,6 +72,23 @@ describe("donor public site figures", () => {
     expect(screen.queryByText(/Live Deployment/i)).toBeNull();
     expect(screen.queryByText(/Real-Time Data/i)).toBeNull();
     expect(screen.queryByText(/under 4 hours/i)).toBeNull();
+  });
+});
+
+describe("public giving page previews", () => {
+  it("describes the available card gift and preserves checkout privacy", () => {
+    const ways = pageMetadata.waysToGive;
+    expect(ways.description).toMatch(/one-time gift by card/i);
+    expect(ways.openGraph?.description).toBe(ways.description);
+    expect(JSON.stringify([ways.title, ways.description])).not.toMatch(
+      /crypto|legacy giving/i,
+    );
+    const checkout = pageMetadata.checkout;
+    expect(checkout.description).toMatch(/recipient and amount/i);
+    expect(checkout.robots).toEqual({ index: false, follow: false });
+    expect(JSON.stringify([checkout, siteConfigShared.keywords])).not.toMatch(
+      /100%|tax.deductible|501c3/i,
+    );
   });
 });
 

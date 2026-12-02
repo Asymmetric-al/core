@@ -100,7 +100,7 @@ Supabase Auth's own factor API stays open to every signed-in person, so someone 
 The coordinator's and the owner's, by hand, before the release that carries the operator area. None costs money: TOTP is free on every plan, and phone factors, the paid add-on, stay off.
 
 - Each Supabase project (development, production): Authentication, Multi-Factor: TOTP enrolment on and verification on; phone and WebAuthn off; maximum enrolled factors 2 or more.
-- The staff Vercel project: `OPERATIONS_NAMES` as bare `host[:port]` entries, no scheme, for Production and for the development environment; unset for Preview; redeploy after setting it.
+- The staff Vercel project: `OPERATIONS_NAMES` as bare `host[:port]` entries, no scheme, for Production and for the development environment; unset for Preview; redeploy after setting it. Any custom operations host outside the platform suffixes seeded in `private.reserved_domain_hosts` (`asymmetric.al`, `asymmetrical.org`, `vercel.app`, `supabase.co`, and RFC reserved TLDs) must also be inserted into `private.reserved_domain_hosts` by the database owner so SQL domain onboarding writers refuse it directly.
 
 Without `OPERATIONS_NAMES` the area answers `404` everywhere (`403` to a request without a front header while `CORE_SERVE_UNDER_PATHS=1`); without TOTP the enrolment screen says two-step sign-in is switched off. Both fail closed.
 

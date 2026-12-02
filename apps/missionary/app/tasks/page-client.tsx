@@ -82,6 +82,7 @@ import * as React from "react";
 
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { taskMatchesClientSearch } from "./task-search-match";
+import { TasksStatsGrid, type TasksSummary } from "./tasks-stats";
 
 import type {
   Task,
@@ -187,33 +188,17 @@ function TaskListSkeleton() {
   );
 }
 
-function SummaryFigure({
-  label,
-  value,
-  urgent = false,
-}: {
-  label: string;
-  value: number;
-  urgent?: boolean;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card px-4 py-3 sm:py-4">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd
-        className={cn(
-          "text-2xl font-semibold tabular-nums tracking-tight",
-          urgent ? "text-destructive" : "text-foreground",
-        )}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
-
 type ViewFilter =
   "all" | "active" | "completed" | "overdue" | "today" | "deferred";
 type ViewMode = "list" | "board";
+const emptyTaskTitles: Record<ViewFilter, string> = {
+  all: "No tasks yet",
+  active: "All caught up",
+  completed: "No completed tasks",
+  overdue: "No overdue tasks",
+  today: "No tasks due today",
+  deferred: "No deferred tasks",
+};
 type TaskCompletionOrigin = TaskCompletionControl | "board";
 type TasksPageState = {
   viewFilter: ViewFilter;
@@ -227,14 +212,6 @@ type TasksPageState = {
   taskToDelete: Task | null;
   typeFilter: TaskType | "all";
   priorityFilter: TaskPriority | "all";
-};
-
-type TasksStats = {
-  notStarted: number;
-  inProgress: number;
-  completed: number;
-  overdue: number;
-  dueToday: number;
 };
 
 type ActiveFilterChip = {
@@ -334,26 +311,8 @@ function TasksPageActions({
   );
 }
 
-/**
- * The workload at a glance. These are plain figures: the list's tabs, which
- * use the same words, are the one control that filters.
- */
-function TasksStatsGrid({ stats }: { stats: TasksStats }) {
-  return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <SummaryFigure label="Open" value={stats.notStarted + stats.inProgress} />
-      <SummaryFigure label="Done" value={stats.completed} />
-      {stats.overdue > 0 && (
-        <SummaryFigure label="Overdue" value={stats.overdue} urgent />
-      )}
-      {stats.dueToday > 0 && (
-        <SummaryFigure label="Due today" value={stats.dueToday} />
-      )}
-    </dl>
-  );
-}
-
 type TasksFilterBarProps = {
+  searchRef: React.RefObject<HTMLInputElement | null>;
   viewMode: ViewMode;
   viewFilter: ViewFilter;
   searchTerm: string;
@@ -370,6 +329,7 @@ type TasksFilterBarProps = {
 };
 
 function TasksFilterBar({
+  searchRef,
   viewMode,
   viewFilter,
   searchTerm,
@@ -385,6 +345,7 @@ function TasksFilterBar({
   return (
     <FilterBar
       search={{
+        inputRef: searchRef,
         value: searchTerm,
         onChange: setSearchTerm,
         placeholder: "Search tasks…",
@@ -473,6 +434,9 @@ function TasksFilterBar({
 }
 
 type TasksContentProps = {
+  hasRefinements: boolean;
+  hasTasks: boolean;
+  clearRefinements: () => void;
   error: string | null;
   loading: boolean;
   displayedTasks: Task[];
@@ -517,6 +481,9 @@ function DeferredTasksNote({
 }
 
 function TasksContent({
+  hasTasks,
+  hasRefinements,
+  clearRefinements,
   error,
   loading,
   displayedTasks,
@@ -582,6 +549,25 @@ function TasksContent({
           {/* Overlay uses captured bones + fixture; keep children minimal to avoid duplicating the full task list. */}
           <div />
         </BoneyardSkeleton>
+      ) : displayedTasks.length === 0 && hasRefinements ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ListFilter aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle role="heading" aria-level={2}>
+              No matching tasks
+            </EmptyTitle>
+            <EmptyDescription>
+              Try a different search or clear your filters.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={clearRefinements}>
+              Clear search and filters
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : viewMode === "board" ? (
         <motion.div
           key="board-view"
@@ -637,10 +623,12 @@ function TasksContent({
               <CheckCircle2 aria-hidden />
             </EmptyMedia>
             <EmptyTitle role="heading" aria-level={2}>
-              All caught up
+              {hasTasks ? emptyTaskTitles[viewFilter] : emptyTaskTitles.all}
             </EmptyTitle>
             <EmptyDescription>
-              No tasks found for the current filters.
+              {!hasTasks || viewFilter === "all"
+                ? "Add a task to plan your next partner follow-up."
+                : "Choose All to see tasks in other views."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -826,7 +814,9 @@ function useTasksPageController() {
   }, [viewMode]);
   // Until tasks have loaded there are no counts to report; zeros would
   // misstate the workload (first load, retry after a failure, or an error).
-  const showStats = !((loading || error) && filteredTasks.length === 0);
+  const pendingSummary = loading ? "loading" : "unavailable";
+  const summary: TasksSummary =
+    (loading || error) && filteredTasks.length === 0 ? pendingSummary : stats;
   const setSearchTerm = useCallback(
     (value: React.SetStateAction<string>) => setField("searchTerm", value),
     [setField],
@@ -1129,6 +1119,7 @@ function useTasksPageController() {
   };
   return {
     viewMode,
+    hasTasks: filteredTasks.length > 0,
     loading,
     refresh,
     addTaskRef,
@@ -1140,8 +1131,7 @@ function useTasksPageController() {
     setTaskDialogOpen,
     setEditingTask,
     setInitialStatus,
-    stats,
-    showStats,
+    summary,
     viewFilter,
     setViewFilter,
     showDeferredInList,
@@ -1176,9 +1166,11 @@ function useTasksPageController() {
 }
 
 function TasksPageView() {
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const {
     notSetUp,
     viewMode,
+    hasTasks,
     loading,
     refresh,
     addTaskRef,
@@ -1190,8 +1182,7 @@ function TasksPageView() {
     setTaskDialogOpen,
     setEditingTask,
     setInitialStatus,
-    stats,
-    showStats,
+    summary,
     viewFilter,
     setViewFilter,
     showDeferredInList,
@@ -1271,9 +1262,10 @@ function TasksPageView() {
                 />
               </PageHeader>
               <div className="flex flex-col gap-6">
-                {showStats && <TasksStatsGrid stats={stats} />}
+                <TasksStatsGrid summary={summary} />
 
                 <TasksFilterBar
+                  searchRef={searchRef}
                   viewMode={viewMode}
                   viewFilter={viewFilter}
                   searchTerm={searchTerm}
@@ -1288,6 +1280,18 @@ function TasksPageView() {
                 />
 
                 <TasksContent
+                  hasTasks={hasTasks}
+                  hasRefinements={
+                    Boolean(searchTerm) ||
+                    typeFilter !== "all" ||
+                    priorityFilter !== "all"
+                  }
+                  clearRefinements={() => {
+                    setSearchTerm("");
+                    setTypeFilter("all");
+                    setPriorityFilter("all");
+                    searchRef.current?.focus();
+                  }}
                   error={error}
                   loading={loading}
                   displayedTasks={displayedTasks}

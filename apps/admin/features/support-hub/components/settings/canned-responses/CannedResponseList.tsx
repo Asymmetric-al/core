@@ -20,11 +20,7 @@ import { useDeleteSupportCannedResponse } from "../../../hooks/use-support-mutat
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
 import { useSettingsEditor } from "../use-settings-editor";
@@ -82,7 +78,7 @@ export function CannedResponseList() {
       <SettingsPanel
         title="Canned responses"
         description="Replies you send often. In the reply composer, type / and the shortcode to insert one."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState
           noun="canned responses"
@@ -94,7 +90,6 @@ export function CannedResponseList() {
               icon={<MessageSquareText className="size-4" />}
               title="No canned responses yet"
               description="Create a reply you send often, such as how to get a tax receipt."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

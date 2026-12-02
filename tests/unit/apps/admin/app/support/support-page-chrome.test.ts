@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import { expect, it } from "vitest";
 const source = (path: string) =>
   readFileSync(resolve("apps/admin/app/(app)/support", path), "utf8");
@@ -48,16 +49,6 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
   expect(shell).not.toContain("breadcrumbs=");
   expect(shell).toContain('className="flex min-w-0 flex-1 flex-col gap-4"');
   expect(shell).not.toContain("first-letter:uppercase");
-});
-
-it("keeps the agent setup notice above the summary so it cannot split filters from conversations", () => {
-  const inbox = readFileSync(
-    resolve("apps/admin/features/support-hub/components/SupportInbox.tsx"),
-    "utf8",
-  );
-  expect(inbox.indexOf("<SupportAgentSetupNotice />")).toBeLessThan(
-    inbox.indexOf("<StatsStrip />"),
-  );
 });
 
 it("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {

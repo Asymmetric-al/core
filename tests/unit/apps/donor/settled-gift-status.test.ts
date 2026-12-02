@@ -49,7 +49,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       gift("Failed", { id: "d-failed" }),
     ]);
     expect(givenThisYear(portal, NOW)).toMatchObject({
-      paid: 0,
+      totals: [{ currency: "USD", paidUnits: 0 }],
       paidCount: 0,
     });
     expect(lastSupported(portal)).toBeNull();
@@ -60,7 +60,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       gift("Received", { id: "d-r" }),
     ]);
     expect(givenThisYear(paidPortal, NOW)).toMatchObject({
-      paid: 50,
+      totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
     });
     expect(lastSupported(paidPortal)).toEqual(jordan);

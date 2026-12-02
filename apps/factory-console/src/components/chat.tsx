@@ -552,56 +552,67 @@ export function Chat({ active: shown }: { active: boolean }) {
             title="Samson"
             id={threadHeading}
             description={
-              selectedId ? (
-                <>
-                  Conversation <Mono>{selectedId}</Mono>
-                </>
-              ) : (
-                "New conversation. Nothing is recorded until Samson's reply is."
-              )
+              <span className="block min-h-10 sm:min-h-5">
+                {selectedId ? (
+                  <>
+                    Conversation <Mono>{selectedId}</Mono>
+                  </>
+                ) : (
+                  "New conversation. Nothing is recorded until Samson's reply is."
+                )}
+              </span>
             }
           >
-            {!authority ? (
-              <Unavailable title="Samson chat is disconnected">
-                <p>{authorityReason}</p>
-                <p className="mt-1 text-xs">
-                  Sending and Apply stay disabled until a current observation is
-                  read. Recorded conversations remain visible as history.
-                </p>
-              </Unavailable>
-            ) : null}
-            {chat.isPending ? (
-              <LoadingRows label="Loading the conversation…" rows={2} />
-            ) : (
-              <Thread conversation={selected} selectedId={selectedId} />
-            )}
-            {active && source ? (
-              target === selectedId ? (
-                <PendingTurn
-                  turn={active}
-                  source={source}
-                  waiting={waiting}
-                  unconfirmed={unconfirmed}
-                  replyRecorded={replyRecorded}
-                  timedOut={timedOut}
-                />
-              ) : (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
-                  <p className="min-w-0">
-                    A message to Samson is still waiting in another
-                    conversation.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => select(target)}
-                  >
-                    Show the waiting message
-                  </Button>
-                </div>
-              )
-            ) : null}
-            {view ? <Answering view={view} /> : null}
+            <section
+              aria-label="Conversation history"
+              tabIndex={0}
+              className="flex h-72 min-w-0 flex-col-reverse overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-96"
+            >
+              <div className="flex min-w-0 shrink-0 flex-col gap-4">
+                {!authority ? (
+                  <Unavailable title="Samson chat is disconnected">
+                    <p>{authorityReason}</p>
+                    <p className="mt-1 text-xs">
+                      Sending and Apply stay disabled until a current
+                      observation is read. Recorded conversations remain visible
+                      as history.
+                    </p>
+                  </Unavailable>
+                ) : null}
+                {chat.isPending ? (
+                  <LoadingRows label="Loading the conversation…" rows={2} />
+                ) : (
+                  <Thread conversation={selected} selectedId={selectedId} />
+                )}
+                {active && source ? (
+                  target === selectedId ? (
+                    <PendingTurn
+                      turn={active}
+                      source={source}
+                      waiting={waiting}
+                      unconfirmed={unconfirmed}
+                      replyRecorded={replyRecorded}
+                      timedOut={timedOut}
+                    />
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
+                      <p className="min-w-0">
+                        A message to Samson is still waiting in another
+                        conversation.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => select(target)}
+                      >
+                        Show the waiting message
+                      </Button>
+                    </div>
+                  )
+                ) : null}
+                {view ? <Answering view={view} /> : null}
+              </div>
+            </section>
             <Composer
               draft={draft}
               sending={sending}
@@ -671,14 +682,16 @@ function ConversationsPanel({
       title="Conversations"
       id={heading}
       description={
-        view ? (
-          <>
-            Read <When value={view.observedAt} /> (
-            <Ago value={view.observedAt} />)
-          </>
-        ) : (
-          "Not read yet"
-        )
+        <span className="block min-h-10 tabular-nums">
+          {view ? (
+            <>
+              Read <When value={view.observedAt} /> (
+              <Ago value={view.observedAt} />)
+            </>
+          ) : (
+            "Not read yet"
+          )}
+        </span>
       }
       action={
         <Button
@@ -692,58 +705,66 @@ function ConversationsPanel({
         </Button>
       }
     >
-      {loading ? (
-        <LoadingRows label="Loading Samson's conversations…" />
-      ) : !view ? (
-        <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
-      ) : view.conversations.length ? (
-        <ul
-          aria-label="Conversations with Samson"
-          className="flex min-w-0 flex-col gap-1"
-        >
-          {view.conversations.map((conversation) => {
-            const current = conversation.id === selectedId;
-            return (
-              <li key={conversation.id} className="min-w-0">
-                <Button
-                  variant={current ? "secondary" : "ghost"}
-                  className="w-full"
-                  aria-current={current ? "true" : undefined}
-                  onClick={() => onSelect(conversation.id)}
-                >
-                  <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
-                    <span className="truncate">{previewOf(conversation)}</span>
-                    <span className="shrink-0 text-xs">
-                      {conversation.updatedAt ? (
-                        <Ago value={conversation.updatedAt} />
-                      ) : (
-                        "no messages"
-                      )}
+      <section
+        aria-label="Conversation list"
+        tabIndex={0}
+        className="h-40 overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        {loading ? (
+          <LoadingRows label="Loading Samson's conversations…" />
+        ) : !view ? (
+          <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
+        ) : view.conversations.length ? (
+          <ul
+            aria-label="Conversations with Samson"
+            className="flex min-w-0 flex-col gap-1"
+          >
+            {view.conversations.map((conversation) => {
+              const current = conversation.id === selectedId;
+              return (
+                <li key={conversation.id} className="min-w-0">
+                  <Button
+                    variant={current ? "secondary" : "ghost"}
+                    className="w-full"
+                    aria-current={current ? "true" : undefined}
+                    onClick={() => onSelect(conversation.id)}
+                  >
+                    <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
+                      <span className="truncate">
+                        {previewOf(conversation)}
+                      </span>
+                      <span className="w-20 shrink-0 text-right text-xs tabular-nums">
+                        {conversation.updatedAt ? (
+                          <Ago value={conversation.updatedAt} />
+                        ) : (
+                          "no messages"
+                        )}
+                      </span>
                     </span>
-                  </span>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <div className="flex flex-col gap-1">
-          <EmptyNote>No conversations yet.</EmptyNote>
-          <EmptyNote>Send Samson a message to start one.</EmptyNote>
-        </div>
-      )}
-      {view?.malformed.length ? (
-        <ErrorNote>
-          <p className="font-medium">Some conversations could not be read</p>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
-            {view.malformed.map((entry) => (
-              <li key={entry.name} className="break-words">
-                <Mono>{entry.name}</Mono>: {entry.reason}
-              </li>
-            ))}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
-        </ErrorNote>
-      ) : null}
+        ) : (
+          <div className="flex flex-col gap-1">
+            <EmptyNote>No conversations yet.</EmptyNote>
+            <EmptyNote>Send Samson a message to start one.</EmptyNote>
+          </div>
+        )}
+        {view?.malformed.length ? (
+          <ErrorNote>
+            <p className="font-medium">Some conversations could not be read</p>
+            <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
+              {view.malformed.map((entry) => (
+                <li key={entry.name} className="break-words">
+                  <Mono>{entry.name}</Mono>: {entry.reason}
+                </li>
+              ))}
+            </ul>
+          </ErrorNote>
+        ) : null}
+      </section>
     </Panel>
   );
 }
@@ -1190,7 +1211,10 @@ function Answering({ view }: { view: ChatView }) {
             {view.answering.map((run) => (
               <li key={run.runId} className="break-words">
                 Samson is answering (run <RunButton run={run.runId} />) since{" "}
-                <Ago value={run.startedAt} /> <StatusBadge value={run.status} />
+                <span className="inline-block w-16 tabular-nums">
+                  <Ago value={run.startedAt} />
+                </span>{" "}
+                <StatusBadge value={run.status} />
               </li>
             ))}
           </ul>
@@ -1249,13 +1273,13 @@ function Composer({
             Samson can propose one operation. Nothing happens until you press
             Apply.
           </p>
-          <p id={counter}>
+          <p id={counter} className="w-16 shrink-0 text-right tabular-nums">
             {draft.length}/{QUESTION_MAX}
             <span className="sr-only"> characters</span>
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-3">
         <Button
           type="submit"
           disabled={!draft.trim() || blockedReason !== null}
@@ -1267,11 +1291,9 @@ function Composer({
           )}
           Send to Samson
         </Button>
-        {blockedReason ? (
-          <p className="min-w-0 text-xs text-muted-foreground">
-            {blockedReason}
-          </p>
-        ) : null}
+        <p className="min-h-12 w-full text-xs text-muted-foreground sm:min-h-8">
+          {blockedReason}
+        </p>
       </div>
     </form>
   );

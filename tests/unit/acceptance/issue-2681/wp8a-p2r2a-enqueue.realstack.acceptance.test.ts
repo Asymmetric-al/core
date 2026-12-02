@@ -179,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
         const theirs = await lineIntake(db, fx.B);
         await tryIt("another tenant", theirs.donationId);
         await grant(db, HOSTED_SERVICE_GRANTS);
-        await role(db, "service_role");
+        await role(db, null);
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",

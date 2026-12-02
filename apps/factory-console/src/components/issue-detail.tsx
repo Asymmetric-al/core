@@ -122,9 +122,11 @@ function IssueBody({ issue, open }: { issue: number; open: boolean }) {
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-6">
       <SheetHeader className="p-0 pr-8">
         <SheetTitle className="text-lg">Issue #{issue}</SheetTitle>
-        <SheetDescription>
-          <Summary view={view} pending={query.isPending} />
-        </SheetDescription>
+        <div className="min-h-12 sm:min-h-6">
+          <SheetDescription className="tabular-nums">
+            <Summary view={view} pending={query.isPending} />
+          </SheetDescription>
+        </div>
       </SheetHeader>
       <div className="flex flex-wrap items-center gap-2">
         <Button

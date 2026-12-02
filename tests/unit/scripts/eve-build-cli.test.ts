@@ -261,7 +261,6 @@ describe("named Eve build commands", () => {
         NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
         SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
         STRIPE_SECRET_KEY: "sk_test_1234567890",
-        STRIPE_WEBHOOK_SECRET: "whsec_test_1234567890",
         INNGEST_EVENT_KEY: "test-inngest-event-key",
         INNGEST_SIGNING_KEY: "signkey-test-1234567890",
         RESEND_API_KEY: "re_test_1234567890",

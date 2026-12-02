@@ -17,9 +17,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@asym/ui/components/shadcn/table";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
+import { ChevronDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import * as React from "react";
 
@@ -103,10 +118,6 @@ function StatRegion({
   );
 }
 
-/**
- * The chart's values for screen readers: the plotted bars are hidden from
- * them, so each month's exact amounts are read from this table instead.
- */
 function YearOverYearTable({
   months,
   currency,
@@ -116,34 +127,57 @@ function YearOverYearTable({
 }) {
   const { period, rows } = yearOverYearTable(months);
   return (
-    // A table grows to fit its content whatever its width, so the hidden
-    // wrapper does the clipping; sr-only on the table could widen the page.
-    <div className="sr-only">
-      <table>
-        <caption>{`${YEAR_OVER_YEAR_TITLE}, ${period}`}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Month</th>
-            <th scope="col">{YEAR_OVER_YEAR_SERIES.thisYear}</th>
-            <th scope="col">{YEAR_OVER_YEAR_SERIES.lastYear}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={3}>No months to show.</td>
-            </tr>
-          ) : null}
-          {rows.map((month) => (
-            <tr key={month.key}>
-              <th scope="row">{month.name}</th>
-              <td>{formatMoney(month.thisYearCents, currency)}</td>
-              <td>{formatMoney(month.lastYearCents, currency)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Collapsible className="mt-3 min-w-0">
+      <CollapsibleTrigger
+        render={(props, state) => (
+          <Button {...props} variant="outline" size="sm">
+            Monthly amounts
+            <ChevronDown
+              data-icon="inline-end"
+              aria-hidden
+              className={state.open ? "rotate-180" : undefined}
+            />
+          </Button>
+        )}
+      />
+      <CollapsibleContent className="pt-3">
+        <Table>
+          <TableCaption>{`${YEAR_OVER_YEAR_TITLE}, ${period}`}</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">Month</TableHead>
+              <TableHead scope="col">
+                <span className="block text-end whitespace-normal">
+                  {YEAR_OVER_YEAR_SERIES.thisYear}
+                </span>
+              </TableHead>
+              <TableHead scope="col">
+                <span className="block text-end whitespace-normal">
+                  {YEAR_OVER_YEAR_SERIES.lastYear}
+                </span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((month) => (
+              <TableRow key={month.key}>
+                <TableHead scope="row">{month.name}</TableHead>
+                <TableCell>
+                  <span className="block text-end tabular-nums">
+                    {formatMoney(month.thisYearCents, currency)}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="block text-end tabular-nums">
+                    {formatMoney(month.lastYearCents, currency)}
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -157,6 +191,16 @@ function changeSentence(
   if (changePct === 0)
     return `The same as the 12 months before (${formatMoney(priorCents, currency)})`;
   return `${changePct > 0 ? "Up" : "Down"} ${Math.abs(changePct)}% on the 12 months before (${formatMoney(priorCents, currency)})`;
+}
+
+function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
+  if (year.giftCount === 0) return "No completed gifts in this period";
+  if (!year.currency) {
+    const count = year.giftCount === 1 ? "One gift" : `${year.giftCount} gifts`;
+    return `${count}. ${MONEY_UNAVAILABLE}`;
+  }
+  if (year.giftCount === 1) return "One completed gift in the last 12 months";
+  return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }
 
 function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
@@ -179,7 +223,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
       <Card>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            No gifts in the last 12 months yet.
+            No completed gifts in the last 12 months.
           </p>
         </CardContent>
       </Card>
@@ -234,19 +278,13 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
           comparison={
             retention.priorPartners === 0
               ? "No partners gave in the year before"
-              : `${retention.retainedPartners} of ${retention.priorPartners} partners from the year before gave again`
+              : `${retention.retainedPartners} of ${retention.priorPartners} ${retention.priorPartners === 1 ? "partner" : "partners"} from the year before gave again`
           }
         />
         <StatRegion
           title="Typical gift"
           value={formatMoney(year.medianGiftCents, year.currency)}
-          comparison={
-            !year.currency
-              ? `${year.giftCount} gifts. ${MONEY_UNAVAILABLE}`
-              : year.averageGiftCents === null
-                ? "No gifts yet"
-                : `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`
-          }
+          comparison={typicalGiftDescription(year)}
         />
       </div>
 
@@ -274,7 +312,11 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
         title="How people gave"
         description="The last 12 months by kind of gift."
       >
-        {year.currency ? (
+        {year.giftCount === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No completed gifts in the last 12 months.
+          </p>
+        ) : year.currency ? (
           <div className="flex flex-col gap-4">
             <div
               role="img"

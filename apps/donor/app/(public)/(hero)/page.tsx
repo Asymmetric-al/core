@@ -12,6 +12,8 @@ import { LatestMinistryUpdates } from "./latest-ministry-updates";
 
 import type { Metadata } from "next";
 
+import { getFieldWorkers } from "@/lib/mock-data";
+
 export const metadata: Metadata = pageMetadata.home;
 
 export default function HomePage() {
@@ -19,9 +21,9 @@ export default function HomePage() {
     <div className="flex flex-col min-h-dvh bg-background selection:bg-invert/10 selection:text-foreground">
       <DonateActionJsonLd />
       <HomeHero />
+      <HomeFeatured workers={getFieldWorkers().slice(0, 3)} />
       <HomeMission />
       <HomeStats />
-      <HomeFeatured />
       {/* The only request-time read on this route; everything above it stays in
           the static shell. A null fallback is fine — the section renders null
           on an empty result anyway, and it sits below the fold. */}

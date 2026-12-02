@@ -71,7 +71,7 @@ export default function YearOverYearChart({
         <YAxis
           tickLine={false}
           axisLine={false}
-          width={48}
+          width="auto"
           fontSize={12}
           stroke="var(--muted-foreground)"
           tickFormatter={(value) =>

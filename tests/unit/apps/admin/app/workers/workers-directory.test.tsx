@@ -177,6 +177,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       name: "Unreviewed workers",
     });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(
+      within(table)
+        .getByRole("link", { name: "Worker aaaa" })
+        .getAttribute("href"),
+    ).toBe(`/workers/${A}?review=unreviewed`);
     const nav = screen.getByRole("navigation", { name: "Filter workers" });
     expect(
       within(nav)
@@ -202,6 +207,37 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         "No worker's security level is waiting for review.",
       ),
     ).toBeTruthy();
+  });
+
+  it("keeps each worker's name, review state, alias and login available on a narrow screen", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    }));
+    fetchMock.mockResolvedValue(
+      reply(200, {
+        workers: [
+          worker(A, {
+            securityLevelSource: "unreviewed_default",
+            publicAlias: "ทีมภาคเหนือ",
+            hasLogin: true,
+          }),
+        ],
+      }),
+    );
+    show();
+    expect(await screen.findByPlaceholderText("Search workers")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Worker aaaa" }).getAttribute("href"),
+    ).toBe(`/workers/${A}`);
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+    expect(screen.getByText(/ทีมภาคเหนือ/)).toBeTruthy();
+    expect(screen.getByText(/Linked/)).toBeTruthy();
   });
 
   it("says when there are no workers, shows nothing but a skeleton while loading, and on a failed read offers Try again", async () => {
@@ -434,6 +470,42 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       client.refetchQueries({ queryKey: ["admin", "worker-legal-entities"] }),
     );
 
+  it("keeps the entered worker details and requires no entity choice when a delayed read finds one entity", async () => {
+    const entities = Promise.withResolvers<ReturnType<typeof reply>>();
+    const { dialog, posted } = await openAddWorker(() => entities.promise);
+    const form = within(dialog);
+    const submit = form.getByRole("button", { name: "Add worker" });
+    const reason = form.getByLabelText("Reason");
+
+    fireEvent.click(submit);
+    expect(
+      form.getByText("Wait until the legal entities have loaded."),
+    ).toBeTruthy();
+    expect(posted).toEqual([]);
+    expect(document.activeElement).toBe(reason);
+
+    entities.resolve(reply(200, { legalEntities: [ENTITY_ONE] }));
+    await waitFor(() =>
+      expect(form.queryByText("Loading the legal entities…")).toBeNull(),
+    );
+    expect(
+      form.queryByText("Wait until the legal entities have loaded."),
+    ).toBeNull();
+    expect(form.queryByRole("radiogroup", { name: "Legal entity" })).toBeNull();
+    expect(document.activeElement).toBe(reason);
+
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(posted).toEqual([
+        {
+          displayName: "Worker Heron",
+          legalName: "Legal Heron",
+          reason: "New field worker",
+        },
+      ]),
+    );
+  });
+
   it("issue 2835 item 1 (28 November): while the legal-entity list is loading Add worker says so and sends nothing; when the read failed it says so, offers Try again and sends nothing; Try again loads the list (red: the picker is hidden and the worker is sent with no entity)", async () => {
     let answer: (value: unknown) => void = () => undefined;
     let next: () => Promise<unknown> = () =>
@@ -589,7 +661,10 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       .getQueryCache()
       .findAll({ queryKey: ["admin", "worker-legal-entities"] });
     expect(query!.queryKey).toContain(ORGANIZATION);
-    expect(dialog).toBeTruthy();
+    expect(await within(dialog).findByText(ENTITY_ONE.name)).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
+    ).toBeNull();
   });
 
   it("issue 2835 item 7: the required fields say so: Display name and Legal name are required inputs and the Legal entity group is marked required (red: none is marked)", async () => {

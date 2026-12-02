@@ -72,12 +72,12 @@ Completed in this pass:
 Final closure attempt result:
 
 - Created temporary Supabase Auth proof user
-  `phase3-proof-admin+20260513165953@risencode.org` with `super_admin` profile
+  `proof-admin@example.org` with `super_admin` profile
   role in the proof tenant, signed in through Supabase password auth, used the
   returned bearer token only in memory, and deleted the profile/auth user after
   proof.
 - The deployed `POST /api/email/test-send` route returned HTTP 200 for the safe
-  app send to `will@risencode.org`.
+  app send to `tester@example.org`.
 - The app-created send persisted `email_send_logs` row
   `0080f9a2-26fe-4567-b73a-4cddb9ef27a6` for Resend message
   `cdf483d0-69b4-4ce7-a6c6-e0acaf1763ec`.
@@ -95,9 +95,9 @@ Final closure attempt result:
 - Resend CLI verification confirmed CLI v2.2.1 is authenticated from macOS
   Keychain profile `default`, `send.asymmetric.al` is verified with sending
   enabled, and the same webhook endpoint/events are enabled.
-- A safe direct provider test email to `will@risencode.org` was accepted by
+- A safe direct provider test email to `tester@example.org` was accepted by
   Resend and reached `delivered` status.
-- A safe CLI provider test email to `will@risencode.org` was accepted by Resend
+- A safe CLI provider test email to `tester@example.org` was accepted by Resend
   and reached `delivered` status.
 - The earlier direct provider sends remain recorded only as provider/domain
   delivery proof because they bypassed app persistence. The final app-route

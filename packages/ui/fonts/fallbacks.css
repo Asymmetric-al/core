@@ -16,9 +16,9 @@
 }
 @font-face {
   font-family: Geist Mono Fallback;
-  src: local(Arial);
-  ascent-override: 74.67%;
-  descent-override: 21.92%;
+  src: local("Courier New"), local("Liberation Mono");
+  ascent-override: 100.516%;
+  descent-override: 29.505%;
   line-gap-override: 0%;
-  size-adjust: 134.59%;
+  size-adjust: 99.9837%;
 }

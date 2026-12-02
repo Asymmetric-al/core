@@ -11,7 +11,7 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -19,7 +19,8 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
   DropdownMenuLabel,
-  DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
 } from "@asym/ui/components/shadcn/dropdown-menu";
 import {
   InputGroup,
@@ -32,19 +33,16 @@ import {
   Search,
   MapPin,
   Filter,
-  Globe,
   ChevronDown,
   X,
-  Sparkles,
-  Activity,
   ArrowRight,
   Info,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useMemo } from "react";
+import { useRef, useState, useMemo } from "react";
 
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import { QuickGiveInput } from "@/features/giving/components/QuickGiveInput";
 import { getFieldWorkers, type FieldWorker } from "@/lib/mock-data";
@@ -148,6 +146,7 @@ function WorkerCard({
 
 export function WorkersPageClient() {
   const [searchTerm, setSearchTerm] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   // Route VT owns the entrance when active (incl. hero/title share morphs);
   // only run the card fade/stagger on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
@@ -172,13 +171,14 @@ export function WorkersPageClient() {
   );
 
   const filteredWorkers = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
     return workers.filter((worker) => {
-      const searchLower = searchTerm.toLowerCase();
       const matchesSearch =
-        !searchTerm ||
-        worker.title.toLowerCase().includes(searchLower) ||
-        worker.location.toLowerCase().includes(searchLower) ||
-        worker.description.toLowerCase().includes(searchLower);
+        !query ||
+        worker.title.toLowerCase().includes(query) ||
+        worker.location.toLowerCase().includes(query) ||
+        worker.category.toLowerCase().includes(query) ||
+        worker.description.toLowerCase().includes(query);
 
       const matchesCategory =
         categoryFilter === "All" || worker.category === categoryFilter;
@@ -193,16 +193,18 @@ export function WorkersPageClient() {
     setSearchTerm("");
     setCategoryFilter("All");
     setRegionFilter("All");
+    searchRef.current?.focus();
   };
 
   const hasActiveFilters =
-    categoryFilter !== "All" || regionFilter !== "All" || searchTerm;
+    categoryFilter !== "All" || regionFilter !== "All" || searchTerm !== "";
 
   return (
     <div className="min-h-dvh bg-card">
-      <WorkersHero regions={regions} />
+      <WorkersHero />
 
       <WorkerDirectoryFilters
+        searchRef={searchRef}
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
         categoryFilter={categoryFilter}
@@ -220,51 +222,28 @@ export function WorkersPageClient() {
         withinRouteVt={withinRouteVt}
         clearFilters={clearFilters}
       />
-
-      <WorkersCallToAction />
     </div>
   );
 }
 
-function WorkersHero({ regions }: { regions: string[] }) {
+function WorkersHero() {
   return (
-    <section className="relative bg-invert pt-32 sm:pt-40 lg:pt-48 pb-40 sm:pb-52 lg:pb-64 overflow-hidden">
-      <div className="absolute inset-0 z-0 pointer-events-none">
-        <div className="absolute inset-0 to-invert" />
-        <div className="absolute top-0 right-0 w-150 sm:w-200 lg:w-250 h-150 sm:h-200 lg:h-250 bg-radial from-success/10 to-transparent rounded-full" />
-        <div className="absolute bottom-0 left-0 w-125 sm:w-150 lg:w-200 h-125 sm:h-150 lg:h-200 bg-radial from-info/10 to-transparent rounded-full" />
-      </div>
-
-      <div className="container-responsive relative z-10">
-        <div className="max-w-5xl space-y-6 sm:space-y-8">
-          <div className="inline-flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-card/5 border border-background/10 text-invert-foreground/60 text-xs sm:text-sm font-medium sm:backdrop-blur-xl">
-            <Globe
-              className="size-3 sm:w-4 sm:h-4 text-success"
-              aria-hidden="true"
-            />
-            <span>Operational Map: {regions.length - 1} Regions</span>
-          </div>
-
-          <h1 className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-semibold tracking-normal text-invert-foreground leading-[0.9]">
-            Field <br className="sm:hidden" />
-            <span className="text-invert-foreground/75">Directory.</span>
-          </h1>
-
-          <p className="text-base sm:text-lg md:text-xl text-invert-foreground/75 max-w-2xl font-light leading-relaxed">
-            A verified roster of frontline partners delivering critical
-            restoration.
-            <span className="text-invert-foreground font-medium">
-              {" "}
-              100% Direct. 0% Delay.
-            </span>
-          </p>
-        </div>
+    <section className="bg-invert pb-16 pt-28 text-invert-foreground sm:pb-20 sm:pt-32">
+      <div className="container-responsive space-y-3">
+        <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-6xl">
+          Missionary directory
+        </h1>
+        <p className="max-w-2xl text-pretty text-base leading-relaxed text-invert-foreground/80 sm:text-lg">
+          Explore ministries by location or mission focus. Open a profile to
+          read the story and see giving options.
+        </p>
       </div>
     </section>
   );
 }
 
 function WorkerDirectoryFilters({
+  searchRef,
   searchTerm,
   setSearchTerm,
   categoryFilter,
@@ -276,6 +255,7 @@ function WorkerDirectoryFilters({
   hasActiveFilters,
   clearFilters,
 }: {
+  searchRef: RefObject<HTMLInputElement | null>;
   searchTerm: string;
   setSearchTerm: Dispatch<SetStateAction<string>>;
   categoryFilter: string;
@@ -284,12 +264,12 @@ function WorkerDirectoryFilters({
   regionFilter: string;
   regions: string[];
   setRegionFilter: Dispatch<SetStateAction<string>>;
-  hasActiveFilters: string | true;
+  hasActiveFilters: boolean;
   clearFilters: () => void;
 }) {
   return (
-    <div className="container-responsive -mt-20 sm:-mt-28 lg:-mt-32 relative z-20">
-      <div className="bg-card/95 backdrop-blur-xl rounded-xl sm:rounded-2xl shadow-sm  border border-border p-3 sm:p-4">
+    <div className="container-responsive relative z-20 -mt-8">
+      <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4">
         <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
           <div className="flex-1">
             <label htmlFor="worker-search" className="sr-only">
@@ -300,9 +280,10 @@ function WorkerDirectoryFilters({
                 <Search aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
+                ref={searchRef}
                 id="worker-search"
                 type="text"
-                placeholder="Search name, region, or focus..."
+                placeholder="Search by name, location or mission focus"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -310,94 +291,89 @@ function WorkerDirectoryFilters({
           </div>
 
           <div className="flex gap-2 flex-wrap sm:flex-nowrap">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="outline" className="flex-1 justify-between">
-                    <Filter
-                      className="size-4 text-muted-foreground shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {categoryFilter === "All" ? "Focus" : categoryFilter}
-                    </span>
-                    <ChevronDown
-                      className="size-3 opacity-50 shrink-0"
-                      aria-hidden="true"
-                    />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Category</DropdownMenuLabel>
+            <DirectoryFilter
+              label="Mission focus"
+              value={categoryFilter}
+              options={categories}
+              icon={Filter}
+              onChange={setCategoryFilter}
+            />
+            <DirectoryFilter
+              label="Region"
+              value={regionFilter}
+              options={regions}
+              icon={MapPin}
+              onChange={setRegionFilter}
+            />
 
-                  <DropdownMenuSeparator />
-                  {categories.map((cat) => (
-                    <DropdownMenuCheckboxItem
-                      key={cat}
-                      checked={categoryFilter === cat}
-                      onCheckedChange={() => setCategoryFilter(cat)}
-                      className="rounded-lg h-9 font-medium text-sm"
-                    >
-                      {cat}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="outline" className="flex-1 justify-between">
-                    <MapPin
-                      className="size-4 text-muted-foreground shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {regionFilter === "All" ? "Region" : regionFilter}
-                    </span>
-                    <ChevronDown
-                      className="size-3 opacity-50 shrink-0"
-                      aria-hidden="true"
-                    />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Region</DropdownMenuLabel>
-
-                  <DropdownMenuSeparator />
-                  {regions.map((reg) => (
-                    <DropdownMenuCheckboxItem
-                      key={reg}
-                      checked={regionFilter === reg}
-                      onCheckedChange={() => setRegionFilter(reg)}
-                      className="rounded-lg h-9 font-medium text-sm"
-                    >
-                      {reg}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {hasActiveFilters && (
+            <span
+              className={cn(
+                "inline-flex shrink-0",
+                !hasActiveFilters && "invisible",
+              )}
+            >
               <Button
                 variant="ghost"
                 onClick={clearFilters}
-                className="shrink-0"
+                disabled={!hasActiveFilters}
                 aria-label="Clear all filters"
               >
                 <X className="size-5" aria-hidden="true" />
               </Button>
-            )}
+            </span>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function DirectoryFilter({
+  label,
+  value,
+  options,
+  icon: Icon,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  icon: typeof Filter;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <div className="min-w-0 grow basis-0 sm:w-48 sm:flex-none">
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="outline"
+              className="w-full"
+              aria-label={`${label}: ${value}`}
+            >
+              <Icon data-icon="inline-start" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-left">
+                {value === "All" ? label : value}
+              </span>
+              <ChevronDown data-icon="inline-end" aria-hidden />
+            </Button>
+          }
+        />
+      </div>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{label}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+            {options.map((option) => (
+              <DropdownMenuRadioItem key={option} value={option}>
+                {option}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -411,9 +387,9 @@ function WorkerDirectoryResults({
   clearFilters: () => void;
 }) {
   return (
-    <div className="container-responsive py-16 sm:py-20 lg:py-24">
+    <div className="container-responsive py-6 sm:py-8">
       {/* The directory is static demo data (@asym/mock-data). */}
-      <Alert variant="info" role="note" className="mb-8 sm:mb-12">
+      <Alert variant="info" role="note" className="mb-6">
         <Info aria-hidden="true" />
         <AlertTitle>Sample profiles</AlertTitle>
         <AlertDescription>
@@ -423,28 +399,14 @@ function WorkerDirectoryResults({
           </p>
         </AlertDescription>
       </Alert>
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 sm:mb-12 gap-4 sm:gap-6">
-        <div className="space-y-1 sm:space-y-2">
-          <span className="text-sm font-medium text-muted-foreground ">
-            Active Partners
-          </span>
-          <p className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-foreground">
-            {filteredWorkers.length}{" "}
-            <span className="font-normal text-muted-foreground">
-              missionaries
-            </span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-3 bg-background px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl border border-border">
-          <Activity
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span className="text-xs sm:text-sm font-medium text-muted-foreground">
-            Sort: Priority
-          </span>
-        </div>
-      </div>
+      <p
+        role="status"
+        aria-atomic="true"
+        className="mb-4 text-lg font-medium tabular-nums text-foreground"
+      >
+        {filteredWorkers.length}{" "}
+        {filteredWorkers.length === 1 ? "missionary" : "missionaries"}
+      </p>
 
       {filteredWorkers.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 lg:gap-10">
@@ -470,54 +432,10 @@ function WorkerDirectoryResults({
             adjusting your filters.
           </p>
           <Button onClick={clearFilters} variant="outline">
-            Reset Filters
+            Show all missionaries
           </Button>
         </div>
       )}
     </div>
-  );
-}
-
-function WorkersCallToAction() {
-  return (
-    <section className="bg-invert py-20 sm:py-28 lg:py-32 relative overflow-hidden text-center">
-      <div className="absolute inset-0 opacity-30 pointer-events-none">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-125 sm:w-150 lg:w-200 h-125 sm:h-150 lg:h-200 bg-radial from-success to-transparent rounded-full" />
-      </div>
-
-      <div className="container-responsive relative z-10 px-4">
-        <Sparkles
-          className="size-6 sm:h-8 sm:w-8 text-warning mx-auto mb-6 sm:mb-8"
-          aria-hidden="true"
-        />
-        <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-semibold text-invert-foreground tracking-tight mb-4 sm:mb-6">
-          Not sure who to support?
-        </h2>
-        <p className="text-base sm:text-lg md:text-xl text-invert-foreground/75 max-w-2xl mx-auto mb-8 sm:mb-10 lg:mb-12 font-light leading-relaxed">
-          Search and filter the directory, then give to the missionary you
-          choose.
-        </p>
-        <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4">
-          <Link
-            href="/workers#worker-search"
-            className={cn(
-              buttonVariants({ variant: "inverse", size: "lg" }),
-              "w-full sm:w-auto",
-            )}
-          >
-            Search the directory
-          </Link>
-          <Link
-            href="/about"
-            className={cn(
-              buttonVariants({ variant: "outline-inverse", size: "lg" }),
-              "w-full sm:w-auto",
-            )}
-          >
-            How We Verify
-          </Link>
-        </div>
-      </div>
-    </section>
   );
 }

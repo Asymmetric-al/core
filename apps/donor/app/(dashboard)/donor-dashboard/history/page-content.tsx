@@ -1,9 +1,8 @@
 "use client";
 
+import { isSupportedCurrency, minorUnitExponent } from "@asym/api/money";
 import { useDonorHistoryTransactions } from "@asym/database/hooks";
-import { formatCurrency } from "@asym/lib/utils";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
-import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
@@ -37,9 +36,15 @@ import { useLoadRetry, useOwnApiDownload } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, Download, Search } from "lucide-react";
 import dynamic from "next/dynamic";
-import React, { useMemo, useReducer, useRef } from "react";
+import React, { useMemo, useReducer, useRef, useState } from "react";
 
 import { columns, ReceiptLink } from "./columns";
+import {
+  HistoryFilterBar,
+  HistoryHeader,
+  HistorySummaryFrame,
+  historyLayoutClassName,
+} from "./history-skeleton";
 import { getHistoryYearOptions } from "./history-year-options";
 import { MonthlyGivingTable } from "./monthly-giving-table";
 import { GIFT_TYPE_LABELS, type Transaction } from "./types";
@@ -47,7 +52,12 @@ import { GIFT_TYPE_LABELS, type Transaction } from "./types";
 import type { MonthlyGivingPoint } from "./monthly-giving-chart";
 
 import { makeDisplayDate } from "@/lib/dates";
-import { isSettledGift } from "@/lib/gift-status";
+import {
+  formatGiftMoney,
+  giftCurrencyTotals,
+  isSettledGift,
+  settledGiftCents,
+} from "@/lib/gift-status";
 
 // Recharts loads only when the summary chart is on screen.
 const MonthlyGivingChart = dynamic(() => import("./monthly-giving-chart"), {
@@ -65,7 +75,8 @@ type HistoryFiltersAction =
   | { type: "set_search_term"; value: string }
   | { type: "set_year_filter"; value: string }
   | { type: "set_type_filter"; value: string }
-  | { type: "set_status_filter"; value: string };
+  | { type: "set_status_filter"; value: string }
+  | { type: "clear_filters" };
 
 function createDefaultHistoryFilters(): HistoryFiltersState {
   return {
@@ -89,6 +100,13 @@ function historyFiltersReducer(
       return { ...state, typeFilter: action.value };
     case "set_status_filter":
       return { ...state, statusFilter: action.value };
+    case "clear_filters":
+      return {
+        ...state,
+        searchTerm: "",
+        typeFilter: "All",
+        statusFilter: "All",
+      };
     default:
       return state;
   }
@@ -132,8 +150,17 @@ export function unsettledNote(
  * landing in the next year's January.
  */
 export function monthlyGivingSeries(
-  transactions: { date: string; amount: number; status: string }[],
+  transactions: Pick<
+    Transaction,
+    | "date"
+    | "amount"
+    | "amountCents"
+    | "refundedAmount"
+    | "refundedAmountCents"
+    | "status"
+  >[],
   year: string,
+  currency = "USD",
 ): MonthlyGivingPoint[] {
   const totalsCents = Array.from({ length: 12 }, () => 0);
   for (const transaction of transactions) {
@@ -143,13 +170,13 @@ export function monthlyGivingSeries(
     if (date.getFullYear().toString() !== year) continue;
     const month = date.getMonth();
     totalsCents[month] =
-      (totalsCents[month] ?? 0) + Math.round(transaction.amount * 100);
+      (totalsCents[month] ?? 0) + settledGiftCents(transaction);
   }
   return totalsCents.map((cents, monthIndex) => ({
     month: new Date(Number(year), monthIndex, 1).toLocaleString("en-US", {
       month: "short",
     }),
-    amount: cents / 100,
+    amount: cents / 10 ** minorUnitExponent(currency),
   }));
 }
 
@@ -167,9 +194,10 @@ export function yearSummary(
   year: string,
   currentYear: string,
 ): string {
-  const paid = transactions.filter((t) => isSettledGift(t.status));
+  const paid = transactions.filter((t) => settledGiftCents(t) > 0);
   const isCurrent = year === currentYear;
   if (paid.length === 0) {
+    if (transactions.length > 0) return `No paid gifts in ${year}.`;
     return isCurrent
       ? `You haven’t made a gift in ${year} yet.`
       : `You didn’t make any gifts in ${year}.`;
@@ -180,7 +208,7 @@ export function yearSummary(
   for (const t of paid) {
     byRecipient.set(
       t.recipient,
-      (byRecipient.get(t.recipient) ?? 0) + t.amount,
+      (byRecipient.get(t.recipient) ?? 0) + settledGiftCents(t),
     );
   }
   const names = [...byRecipient.entries()]
@@ -212,9 +240,12 @@ function FilterMenu({
           // saying which filter this is.
           <Button
             variant="outline"
+            className="w-full"
             aria-label={`${label}: ${selected?.label ?? value}`}
           >
-            {value === "All" ? label : selected?.label}
+            <span className="min-w-0 flex-1 truncate text-left">
+              {value === "All" ? label : selected?.label}
+            </span>
             <ChevronDown data-icon="inline-end" aria-hidden />
           </Button>
         }
@@ -238,11 +269,12 @@ function FilterMenu({
 function YearSelect({
   value,
   onChange,
+  years,
 }: {
   value: string;
   onChange: (value: string) => void;
+  years: string[];
 }) {
-  const years = getHistoryYearOptions();
   return (
     <Select
       items={years.map((year) => ({ value: year, label: year }))}
@@ -251,7 +283,7 @@ function YearSelect({
         if (next !== null) onChange(next);
       }}
     >
-      <SelectTrigger aria-label="Year">
+      <SelectTrigger aria-label="Year" className="w-full">
         <SelectValue placeholder="Year" />
       </SelectTrigger>
       <SelectContent>
@@ -269,81 +301,137 @@ function YearSummaryCard({
   year,
   currentYear,
   transactions,
+  complete,
+  exportAvailable,
 }: {
   year: string;
   currentYear: string;
-  transactions: Transaction[];
+  transactions?: Transaction[];
+  complete: boolean;
+  exportAvailable: boolean;
 }) {
-  const paidTotal = transactions
-    .filter((t) => isSettledGift(t.status))
-    .reduce((sum, t) => sum + t.amount, 0);
-  const note = unsettledNote(transactions);
-  const hasPaid = paidTotal > 0;
-  const statementLabel =
-    year === currentYear
-      ? `Download ${year} summary so far`
-      : `Download ${year} statement`;
-  const series = monthlyGivingSeries(transactions, year);
-  const chartName = `Paid gifts by month in ${year}`;
+  const [chosenCurrency, setChosenCurrency] = useState("USD");
   // The statement is an own-API download with the document's scope (WP2b).
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
+  if (!transactions) return <HistorySummaryFrame year={year} />;
+
+  const totals = giftCurrencyTotals(transactions);
+  const chartCurrencies = totals
+    .filter(
+      (entry) => isSupportedCurrency(entry.currency) && entry.paidUnits > 0,
+    )
+    .map((entry) => entry.currency);
+  const currency = chartCurrencies.includes(chosenCurrency)
+    ? chosenCurrency
+    : (chartCurrencies[0] ?? "USD");
+  const chartTransactions = transactions.filter(
+    (gift) => (gift.currency?.toUpperCase() || "USD") === currency,
+  );
+  const showChart = complete && chartCurrencies.length > 0;
+  const note = unsettledNote(transactions);
+  const series = showChart
+    ? monthlyGivingSeries(chartTransactions, year, currency)
+    : [];
+  const chartName = `Paid gifts by month in ${year}${totals.length > 1 ? ` (${currency})` : ""}`;
 
   return (
-    <Card>
-      {/* Tighter on phones, so the gift list starts within the first screen. */}
-      <CardContent className="grid gap-4 sm:gap-6 lg:grid-cols-5 lg:items-center">
-        <div className="flex flex-col gap-2 sm:gap-3 lg:col-span-2">
-          <p className="text-sm text-muted-foreground">Paid in {year}</p>
-          <p className="text-3xl font-semibold tracking-tight tabular-nums text-foreground sm:text-4xl">
-            {formatCurrency(paidTotal)}
-          </p>
-          <p className="text-sm text-foreground">
-            {yearSummary(transactions, year, currentYear)}
-          </p>
-          {note ? (
-            <p className="text-sm text-muted-foreground">
-              Not counted: {note}.
+    <HistorySummaryFrame
+      year={year}
+      label={complete ? `Paid in ${year}` : `Paid in the ${year} gifts shown`}
+      amount={(totals.length
+        ? totals
+        : [{ currency: "USD", paidUnits: 0 }]
+      ).map(({ currency: code, paidUnits }) => (
+        <p key={code} className="break-words">
+          {formatGiftMoney(paidUnits, code)}
+          {totals.length > 1 && (
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              {code}
+            </span>
+          )}
+        </p>
+      ))}
+      details={
+        <>
+          {!complete ? (
+            <p className="text-muted-foreground">
+              Older gifts may be missing from the records shown for {year}.
+            </p>
+          ) : totals.length <= 1 ? (
+            <p className="text-foreground">
+              {yearSummary(transactions, year, currentYear)}
             </p>
           ) : null}
-          {hasPaid ? (
-            <Button
-              variant="outline"
-              className="self-start"
-              {...statementButtonProps}
-              onClick={() => void download(`/api/donor/statements/${year}`)}
-            >
-              <Download data-icon="inline-start" aria-hidden />
-              {statementLabel}
-            </Button>
+          {note ? (
+            <p className="text-muted-foreground">Not counted: {note}.</p>
           ) : null}
-        </div>
-        <div className="h-28 sm:h-40 lg:col-span-3">
-          {hasPaid ? (
-            <>
-              {/* The picture is for sighted readers; the table below gives
-                  screen readers the same months and exact amounts. */}
-              <div aria-hidden="true" className="size-full">
-                <MonthlyGivingChart
-                  data={series}
-                  currentMonth={
-                    year === currentYear ? new Date().getMonth() : 11
-                  }
-                />
-              </div>
-              <MonthlyGivingTable
-                caption={chartName}
-                year={year}
-                data={series}
-              />
-            </>
-          ) : (
-            <div className="flex size-full items-center justify-center rounded-lg bg-muted text-sm text-muted-foreground">
-              Nothing to chart for {year}.
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+        </>
+      }
+      action={
+        exportAvailable ? (
+          <Button
+            variant="outline"
+            {...statementButtonProps}
+            onClick={() => void download(`/api/donor/statements/${year}`)}
+          >
+            <Download data-icon="inline-start" aria-hidden />
+            Download {year} giving activity
+          </Button>
+        ) : null
+      }
+      chartHeader={
+        showChart && chartCurrencies.length > 1 ? (
+          <Select
+            items={chartCurrencies.map((code) => ({
+              value: code,
+              label: code,
+            }))}
+            value={currency}
+            onValueChange={(code) => {
+              if (code) setChosenCurrency(code);
+            }}
+          >
+            <SelectTrigger aria-label="Chart currency">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {chartCurrencies.map((code) => (
+                <SelectItem key={code} value={code}>
+                  {code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null
+      }
+      chart={
+        showChart ? (
+          /* The picture is for sighted readers; the table below gives
+             screen readers the same months and exact amounts. */
+          <div aria-hidden="true" className="size-full">
+            <MonthlyGivingChart
+              data={series}
+              currency={currency}
+              currentMonth={year === currentYear ? new Date().getMonth() : 11}
+            />
+          </div>
+        ) : (
+          <div className="flex size-full items-center justify-center rounded-lg bg-muted text-sm text-muted-foreground">
+            Nothing to chart for {year}.
+          </div>
+        )
+      }
+      chartFooter={
+        showChart ? (
+          <MonthlyGivingTable
+            caption={chartName}
+            year={year}
+            data={series}
+            currency={currency}
+          />
+        ) : null
+      }
+    />
   );
 }
 
@@ -393,6 +481,7 @@ export function HistoryTransactionsCard({
   filtersActive = true,
   year,
   filterSummary,
+  complete = true,
 }: {
   filteredTransactions: Transaction[];
   isLoading?: boolean;
@@ -401,8 +490,14 @@ export function HistoryTransactionsCard({
   year?: string;
   /** The type and status choices, such as "Monthly gift, Paid". */
   filterSummary?: string;
+  complete?: boolean;
 }) {
   const count = filteredTransactions.length;
+  const emptyYear = complete
+    ? year
+      ? `No gifts in ${year} yet`
+      : "No gifts yet"
+    : `No ${year} gifts among the records shown`;
   const matchText =
     count === 0
       ? "No gifts match"
@@ -414,13 +509,11 @@ export function HistoryTransactionsCard({
   const announcement = isLoading
     ? ""
     : filtersActive
-      ? `${matchText}${year ? ` in ${year}` : ""}${
+      ? `${matchText}${year ? ` in ${year}` : ""}${complete ? "" : " among the records shown"}${
           filterSummary ? `: ${filterSummary}` : ""
         }`
       : count === 0
-        ? year
-          ? `No gifts in ${year} yet`
-          : "No gifts yet"
+        ? emptyYear
         : "";
   return (
     <>
@@ -460,11 +553,11 @@ export function HistoryTransactionsCard({
               </>
             ) : (
               <>
-                <p className="font-medium text-foreground">
-                  {year ? `No gifts in ${year} yet` : "No gifts yet"}
-                </p>
+                <p className="font-medium text-foreground">{emptyYear}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Gifts you make will appear here with their receipts.
+                  {complete
+                    ? "Gifts you make will appear here with their receipts."
+                    : "This list includes your most recent gifts."}
                 </p>
               </>
             )}
@@ -487,6 +580,7 @@ export default function DonorHistoryPage() {
   // The collection keeps its error status until a refetch succeeds. However
   // the gifts recover, focus on the error view moves to the heading.
   const pageRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const { failureView, ...historyRetry } = useLoadRetry({
     error: transactionsQuery.isError,
     loading: transactionsQuery.isLoading,
@@ -494,11 +588,36 @@ export default function DonorHistoryPage() {
     landing: () => pageRef.current?.querySelector("h1"),
   });
   const { searchTerm, statusFilter, typeFilter, yearFilter } = filters;
+  const filtersActive =
+    searchTerm.trim() !== "" || typeFilter !== "All" || statusFilter !== "All";
   const currentYear = getHistoryYearOptions()[0]!;
   const transactions = useMemo(
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
   );
+  const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
+  const complete =
+    !oldestLoaded ||
+    makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+  const years = useMemo(() => {
+    const options = new Set(getHistoryYearOptions());
+    for (const gift of transactions) {
+      const year = makeDisplayDate(gift.date).getFullYear();
+      if (Number.isFinite(year)) options.add(String(year));
+      if (gift.statementYear != null) options.add(String(gift.statementYear));
+    }
+    return [...options].sort((a, b) => Number(b) - Number(a));
+  }, [transactions]);
+  const exportAvailable =
+    !complete ||
+    transactions.some(
+      (gift) =>
+        isSettledGift(gift.status) &&
+        (gift.statementYear === Number(yearFilter) ||
+          (gift.statementYear === undefined &&
+            gift.receiptUrl &&
+            makeDisplayDate(gift.date).getFullYear() === Number(yearFilter))),
+    );
 
   // The summary describes the selected year, so it ignores the table's
   // search, type and status filters.
@@ -539,21 +658,25 @@ export default function DonorHistoryPage() {
           : "giving-history-live"
       }
       className={cn(
-        "mx-auto flex w-full max-w-6xl flex-col gap-4 pb-20 sm:gap-6",
+        historyLayoutClassName,
         !withinRouteVt && "animate-in fade-in duration-300",
       )}
     >
-      <PageHeader
-        title="Giving history"
-        description="Every gift you’ve made, with receipts and yearly statements."
+      <HistoryHeader
+        description={
+          oldestLoaded
+            ? "Your most recent gifts, with available receipts and yearly activity downloads."
+            : undefined
+        }
       >
         <YearSelect
           value={yearFilter}
+          years={years}
           onChange={(value) =>
             dispatchFilters({ type: "set_year_filter", value })
           }
         />
-      </PageHeader>
+      </HistoryHeader>
 
       {transactionsQuery.isError ? (
         <Card ref={failureView}>
@@ -565,36 +688,40 @@ export default function DonorHistoryPage() {
             >
               We couldn’t load your giving history.
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={historyRetry.retrying}
-              focusableWhenDisabled
-              onClick={historyRetry.retry}
-            >
-              {historyRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
+            <div className="min-w-28">
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={historyRetry.retrying}
+                focusableWhenDisabled
+                onClick={historyRetry.retry}
+              >
+                {historyRetry.retrying ? "Trying again…" : "Try again"}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (
         <>
-          {transactionsQuery.isLoading ? (
-            <Skeleton className="h-56 w-full rounded-xl" />
-          ) : (
-            <YearSummaryCard
-              year={yearFilter}
-              currentYear={currentYear}
-              transactions={yearTransactions}
-            />
-          )}
+          <YearSummaryCard
+            year={yearFilter}
+            complete={complete}
+            exportAvailable={exportAvailable}
+            currentYear={currentYear}
+            transactions={
+              transactionsQuery.isLoading ? undefined : yearTransactions
+            }
+          />
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="flex-1">
+          <HistoryFilterBar
+            search={
               <InputGroup>
                 <InputGroupAddon>
                   <Search aria-hidden />
                 </InputGroupAddon>
                 <InputGroupInput
+                  ref={searchRef}
                   placeholder="Search by name, fund or gift ID"
                   aria-label="Search giving history"
                   value={searchTerm}
@@ -606,8 +733,8 @@ export default function DonorHistoryPage() {
                   }
                 />
               </InputGroup>
-            </div>
-            <div className="flex gap-2">
+            }
+            type={
               <FilterMenu
                 label="Type"
                 value={typeFilter}
@@ -616,6 +743,8 @@ export default function DonorHistoryPage() {
                   dispatchFilters({ type: "set_type_filter", value })
                 }
               />
+            }
+            status={
               <FilterMenu
                 label="Status"
                 value={statusFilter}
@@ -624,17 +753,27 @@ export default function DonorHistoryPage() {
                   dispatchFilters({ type: "set_status_filter", value })
                 }
               />
-            </div>
-          </div>
+            }
+            clear={
+              filtersActive ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    dispatchFilters({ type: "clear_filters" });
+                    searchRef.current?.focus();
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : null
+            }
+          />
 
           <HistoryTransactionsCard
+            complete={complete}
             filteredTransactions={filteredTransactions}
             isLoading={transactionsQuery.isLoading}
-            filtersActive={
-              searchTerm.trim() !== "" ||
-              typeFilter !== "All" ||
-              statusFilter !== "All"
-            }
+            filtersActive={filtersActive}
             year={yearFilter}
             filterSummary={[
               TYPE_OPTIONS.find((option) => option.value === typeFilter),

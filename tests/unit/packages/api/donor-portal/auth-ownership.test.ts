@@ -30,6 +30,7 @@ import {
   getOwnedDonation,
   getOwnedStatementDonations,
 } from "../../../../../packages/api/src/donor-portal/service";
+import { GET as downloadGivingActivity } from "../../../../../packages/api/src/donor-portal/statements";
 
 type QueryResult<T> = {
   data: T | null;
@@ -43,6 +44,7 @@ function createQueryMock<T>(result: QueryResult<T>) {
     gte: ReturnType<typeof vi.fn>;
     lt: ReturnType<typeof vi.fn>;
     order: ReturnType<typeof vi.fn>;
+    range: ReturnType<typeof vi.fn>;
     limit: ReturnType<typeof vi.fn>;
     single: ReturnType<typeof vi.fn>;
     maybeSingle: ReturnType<typeof vi.fn>;
@@ -53,6 +55,14 @@ function createQueryMock<T>(result: QueryResult<T>) {
     gte: vi.fn(() => query),
     lt: vi.fn(() => query),
     order: vi.fn(() => query),
+    range: vi.fn((from: number, to: number) =>
+      Promise.resolve({
+        ...result,
+        data: Array.isArray(result.data)
+          ? result.data.slice(from, to + 1)
+          : result.data,
+      }),
+    ),
     limit: vi.fn(() => query),
     single: vi.fn(() => Promise.resolve(result)),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
@@ -324,5 +334,117 @@ describe("donor portal auth and ownership", () => {
     );
     expect(donations).toHaveLength(1);
     expect(donations[0]?.id).toBe("settled");
+  });
+
+  it("keeps scoped same-day gifts after the PostgREST response limit", async () => {
+    const rows = Array.from({ length: 1001 }, (_, index) => ({
+      id: `gift-${String(index).padStart(4, "0")}`,
+      gift_date: "2026-02-01",
+      amount: 100,
+      currency: "usd",
+      status: index === 0 ? "pending" : "completed",
+      missionary: null,
+      fund: null,
+    }));
+    const query = createQueryMock({ data: rows.slice(0, 1000), error: null });
+    query.range.mockImplementation((from: number, to: number) =>
+      Promise.resolve({ data: rows.slice(from, to + 1), error: null }),
+    );
+    const donations = await getOwnedStatementDonations({
+      supabaseAdmin: { from: () => query } as never,
+      donorId: "donor-1",
+      tenantId: "tenant-1",
+      year: 2026,
+    });
+
+    expect(donations.map(({ id }) => id)).toEqual(
+      rows.slice(1).map(({ id }) => id),
+    );
+    expect(query.order).toHaveBeenCalledWith("gift_date", { ascending: true });
+    expect(query.order).toHaveBeenCalledWith("id", { ascending: true });
+    for (const field of ["tenant_id", "donor_id", "intake_format"]) {
+      expect(query.eq.mock.calls.filter(([key]) => key === field)).toHaveLength(
+        query.range.mock.calls.length,
+      );
+    }
+  });
+
+  it("exports owned gift activity with gross amounts and refunds separated by currency", async () => {
+    const date = "2026-02-01T00:00:00.000Z";
+    const settled = {
+      status: "completed",
+      gift_date: date,
+      fund: { id: "water", name: "Water" },
+    };
+    const activity = createQueryMock({
+      data: [
+        {
+          ...settled,
+          id: "usd-1",
+          amount: 10000,
+          currency: "usd",
+          refund_amount: 1250,
+        },
+        {
+          ...settled,
+          id: "usd-2",
+          amount: 5000,
+          currency: "usd",
+          refund_amount: 0,
+        },
+        {
+          ...settled,
+          id: "jpy-1",
+          amount: 2500,
+          currency: "jpy",
+          refund_amount: 500,
+        },
+        {
+          ...settled,
+          id: "pending",
+          amount: 90000,
+          currency: "usd",
+          status: "pending",
+        },
+      ],
+      error: null,
+    });
+    const reads = {
+      profiles: createQueryMock({
+        data: { id: "profile-1", user_id: "user-1" },
+        error: null,
+      }),
+      account_links: createQueryMock({
+        data: { party_id: "party-1" },
+        error: null,
+      }),
+      donors: createQueryMock({
+        data: [{ id: "donor-1", name: "Ada" }],
+        error: null,
+      }),
+      donations: activity,
+    };
+    getAdminClientMock.mockReturnValue({
+      client: { from: (table: keyof typeof reads) => reads[table] },
+      error: null,
+    });
+    const response = await downloadGivingActivity(
+      request("/api/donor/statements/2026"),
+      { params: Promise.resolve({ year: "2026" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    expect(response.headers.get("content-disposition")).toContain(
+      "giving-statement-2026.txt",
+    );
+    const text = await response.text();
+    expect(text).toContain("2026 Giving activity");
+    expect(text).toContain("USD\t$150.00\t$12.50");
+    expect(text).toContain("JPY\t¥2,500\t¥500");
+    expect(text).toContain("usd-1\tWater\tUSD\t$100.00\t$12.50");
+    expect(text).not.toContain("pending");
+    expect(text).not.toMatch(/tax.deductible|giving statement/i);
+    expect(activity.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
+    expect(activity.eq).toHaveBeenCalledWith("donor_id", "donor-1");
   });
 });

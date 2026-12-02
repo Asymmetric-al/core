@@ -24,6 +24,21 @@ vi.mock("@asym/database/supabase", () => ({
 
 afterEach(cleanup);
 
+it("distinguishes an account lookup in progress from an unavailable sign-in email", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ user: null })),
+  );
+  try {
+    render(<SettingsPage />);
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    await screen.findByText("Unavailable");
+    expect(screen.queryByText("Loading…")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("offers only settings that really work", () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   render(<SettingsPage />);

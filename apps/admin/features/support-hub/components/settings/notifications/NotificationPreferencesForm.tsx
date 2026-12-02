@@ -97,13 +97,14 @@ export function NotificationPreferencesForm() {
   const agentsUnknown =
     agents.length === 0 && (agentsQuery.isLoading || agentsQuery.isError);
   if (preferencesUnknown || agentsUnknown) {
+    const isError = preferences.isError || agentsQuery.isError;
     return (
       <>
         <SettingsPanel title={PANEL_TITLE} description={PANEL_DESCRIPTION}>
           <SettingsListState
             noun="notification preferences"
             isLoading={preferences.isLoading || agentsQuery.isLoading}
-            isError={preferences.isError || agentsQuery.isError}
+            isError={isError}
             itemCount={0}
             onRetry={() =>
               Promise.all([preferences.refetch(), agentsQuery.refetch()])
@@ -112,7 +113,7 @@ export function NotificationPreferencesForm() {
             {null}
           </SettingsListState>
         </SettingsPanel>
-        <UnavailableAlerts />
+        {isError ? <UnavailableAlerts /> : null}
       </>
     );
   }
@@ -120,14 +121,7 @@ export function NotificationPreferencesForm() {
   if (!agentId) {
     return (
       <>
-        <SettingsPanel
-          title={PANEL_TITLE}
-          description={
-            access.canManageAll
-              ? "Pick an agent to manage their in-app alerts."
-              : PANEL_DESCRIPTION
-          }
-        >
+        <SettingsPanel title={PANEL_TITLE} description={PANEL_DESCRIPTION}>
           <p className="text-xs text-muted-foreground">
             {access.canManageAll
               ? "No agents yet."

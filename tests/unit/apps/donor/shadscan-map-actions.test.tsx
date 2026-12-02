@@ -24,6 +24,16 @@ vi.mock("@asym/database/hooks", () => ({
         summary: "Serving families",
         image_public_id: null,
       },
+      {
+        id: "project-1",
+        title: "River project",
+        type: "project",
+        lat: 15,
+        lng: 21,
+        linked_id: null,
+        summary: "Clean water",
+        image_public_id: null,
+      },
     ],
   }),
 }));
@@ -41,10 +51,12 @@ vi.mock("@asym/ui/components/primitives/map", () => {
   };
 });
 
-import { WhereWeWorkMap } from "../../../../apps/donor/app/(public)/(solid)/where-we-work/map-wrapper";
 import { listShortcuts } from "../../../../packages/ui/components/primitives/shortcut";
 
 import type { ReactNode } from "react";
+
+const { WhereWeWorkMap } =
+  await import("../../../../apps/donor/app/(public)/(solid)/where-we-work/map-wrapper");
 
 beforeEach(() => setPlatform("other"));
 
@@ -53,6 +65,25 @@ afterEach(() => {
   setPlatform("other");
   vi.unstubAllGlobals();
 });
+
+it.each([390, 1280])(
+  "offers only available destinations for a project at %ipx",
+  async (width) => {
+    vi.stubGlobal("innerWidth", width);
+    render(<WhereWeWorkMap />);
+    fireEvent.click(screen.getByRole("button", { name: "View River project" }));
+    const detail = await screen.findByRole("dialog", {
+      name: "River project",
+      description: "Clean water",
+    });
+    expect(
+      within(detail).queryByRole("button", { name: "Learn More" }),
+    ).toBeNull();
+    expect(
+      within(detail).getAllByRole("button", { name: /close/i }).length,
+    ).toBeGreaterThan(0);
+  },
+);
 
 function stubSearchDom() {
   vi.stubGlobal(

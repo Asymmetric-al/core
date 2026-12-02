@@ -13,12 +13,21 @@ import { FilterBar } from "../../../../packages/ui/components/primitives/filter-
 
 afterEach(cleanup);
 
-function Harness() {
+function Harness({
+  inputRef,
+}: {
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+}) {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(["Type: Call", "Priority: High"]);
   return (
     <FilterBar
-      search={{ value: search, onChange: setSearch, label: "Search tasks" }}
+      search={{
+        value: search,
+        onChange: setSearch,
+        label: "Search tasks",
+        inputRef,
+      }}
       activeFilters={filters.map((label) => ({
         label,
         onRemove: () =>
@@ -53,7 +62,11 @@ it("keeps keyboard focus in the filter bar when chips are removed", () => {
 });
 
 it("moves focus to the search field after Clear all", () => {
-  render(<Harness />);
+  const inputRef = React.createRef<HTMLInputElement>();
+  render(<Harness inputRef={inputRef} />);
+  expect(inputRef.current).toBe(
+    screen.getByRole("textbox", { name: "Search tasks" }),
+  );
   const clear = screen.getByRole("button", { name: "Clear all" });
   act(() => clear.focus());
   fireEvent.click(clear);

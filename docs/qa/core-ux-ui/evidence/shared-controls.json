@@ -1,0 +1,144 @@
+{
+  "sourceRevisions": {
+    "recovery": "d551e2867",
+    "publicDiscovery": "d9b938fff",
+    "table": "96419f9b0",
+    "aboutRegression": "bad65f5ad"
+  },
+  "table": {
+    "context": "Actual WorkersDirectory in Chromium with a synthetic worker and intercepted reads",
+    "narrowCard": {
+      "width": 320,
+      "scrollWidth": 320,
+      "cardLeft": 16,
+      "cardRight": 304,
+      "titleLength": 158,
+      "aliasLength": 95,
+      "textLeft": 33,
+      "textRight": 261,
+      "allTextInsideCard": true
+    },
+    "reset": {
+      "focus": {
+        "tag": "INPUT",
+        "label": "Search workers",
+        "text": ""
+      },
+      "rows": 1,
+      "query": "",
+      "overflow": 0,
+      "url": "?review=unreviewed",
+      "errors": []
+    },
+    "clear": {
+      "focus": {
+        "tag": "INPUT",
+        "label": "Search workers",
+        "text": ""
+      },
+      "rows": 1,
+      "query": ""
+    },
+    "collapsedReset": {
+      "focus": {
+        "tag": "BUTTON",
+        "label": "Open search",
+        "text": ""
+      },
+      "rows": 1
+    },
+    "desktopReset": {
+      "focus": {
+        "tag": "INPUT",
+        "label": "Search workers",
+        "text": ""
+      },
+      "value": "",
+      "rows": 1
+    },
+    "desktopClear": {
+      "focus": {
+        "tag": "INPUT",
+        "label": "Search workers",
+        "text": ""
+      },
+      "value": "",
+      "rows": 1
+    }
+  },
+  "recovery": {
+    "context": "Actual donor Next route with local responses",
+    "requestPending": {
+      "inputReadOnly": true,
+      "focus": {
+        "tag": "INPUT",
+        "label": null,
+        "text": ""
+      },
+      "submitDisabled": true
+    },
+    "deliberateFocusMove": true,
+    "retryFocusedEmail": true,
+    "outageFocus": {
+      "tag": "INPUT",
+      "label": null,
+      "text": ""
+    },
+    "outageAlert": "The reset link couldn’t be sent. Try again in a moment.",
+    "browserZoom": {
+      "zoom": 2,
+      "original": {
+        "width": 1248,
+        "scrollWidth": 1248,
+        "ratio": 1
+      },
+      "zoomed": {
+        "width": 624,
+        "scrollWidth": 624,
+        "ratio": 2
+      },
+      "focused": "Check your email",
+      "retryFocus": true,
+      "calls": 1
+    }
+  },
+  "publicDiscovery": {
+    "mobile": {
+      "h": "Ministry in the field",
+      "width": [
+        320,
+        320
+      ],
+      "seen": [
+        [
+          "/workers/miss-001",
+          "The Miller Family"
+        ],
+        [
+          "/financials",
+          "Financial Integrity"
+        ],
+        [
+          "/ways-to-give",
+          "Invest in Hope"
+        ]
+      ],
+      "violations": []
+    },
+    "desktop": {
+      "nav": [
+        "GHGIVEHOPE",
+        "About",
+        "Missionaries",
+        "Financials",
+        "Ways to Give",
+        "Give Now"
+      ],
+      "heroLoaded": true,
+      "width": [
+        1280,
+        1280
+      ]
+    }
+  }
+}

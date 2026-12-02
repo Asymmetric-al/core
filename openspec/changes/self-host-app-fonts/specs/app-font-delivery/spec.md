@@ -30,7 +30,7 @@ provenance. Missing required font files MUST fail compilation.
 
 The application font contract SHALL retain Inter weights 300, 400, 500, 600 and 700, Syne weights 400, 500, 600, 700 and 800, and Geist Mono weights 100 through 900.
 
-Every clause in `openspec/contracts/app-font-delivery.md#contract-d7c0d738a3e0ce3cf763` MUST apply without exception.
+Every clause in `openspec/contracts/app-font-delivery.md#contract-f3bc3b75803f31dad6a5` MUST apply without exception.
 
 #### Scenario: A multilingual page uses all configured weights
 
@@ -42,4 +42,10 @@ Every clause in `openspec/contracts/app-font-delivery.md#contract-d7c0d738a3e0ce
 
 - WHEN the root layout is rendered
 - THEN exactly the Inter and Syne Latin files are preloaded
-- AND the existing fallback metrics apply until those web fonts load
+- AND the configured metric-adjusted fallbacks apply until their web fonts load
+
+#### Scenario: Geist Mono arrives after text is visible
+
+- GIVEN a matching local monospace fallback is available
+- WHEN a delayed Geist Mono response replaces the fallback
+- THEN the character advance and line metrics keep the visible text in place

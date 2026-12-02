@@ -313,8 +313,8 @@ function LaneHeader({ lane, headingId }: { lane: Lane; headingId: string }) {
   const { issue, detail } = lane;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-col items-start gap-3 sm:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h3 id={headingId} className="break-words text-base font-semibold">
             {laneTitle(lane)}
           </h3>
@@ -334,15 +334,22 @@ function LaneHeader({ lane, headingId }: { lane: Lane; headingId: string }) {
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid w-full max-w-64 grid-cols-8 items-center gap-2 sm:shrink-0">
           <Button
             size="sm"
             variant="outline"
+            className="col-span-5"
             onClick={() => openIssue(issue.issue)}
           >
-            Open issue #{issue.issue}
+            <span className="truncate tabular-nums">
+              Open issue #{issue.issue}
+            </span>
           </Button>
-          {lane.runId ? <RunButton run={lane.runId}>Open run</RunButton> : null}
+          {lane.runId ? (
+            <div className="col-span-3 grid grid-cols-1">
+              <RunButton run={lane.runId}>Open run</RunButton>
+            </div>
+          ) : null}
         </div>
       </div>
       <Facts>

@@ -73,7 +73,9 @@ package and returns to the owner.
 
 - [ ] 7.1 Core's DNS challenge, the six recorded proofs, activation by the
       administrator, scheduled re-checks; an operator may start the first
-      challenge (ruling 5); the first administrator's operator-issued link.
+      challenge (ruling 5) and designate the organization's first home domain
+      once proofs 1–5 pass (`ruling-n2` err 7); the first administrator's
+      operator-issued link.
 - [ ] 7.2 The no-holding-page move proved before any live website is onboarded
       (ruling 12).
 

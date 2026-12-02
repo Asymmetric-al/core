@@ -11,24 +11,49 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the admin app's React Query instance.
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the dashboard's initial render.
+import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the app's personal documents widget.
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
-import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the widget's fixture type.
+import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
 
 const fixture = vi.hoisted(() => ({
+  initialDocuments: vi.fn(),
   serverFunction: vi.fn(),
 }));
 
 vi.mock(
+  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
+  () => ({
+    sharedServerFunctions: {
+      "get-activity-widget-docs": fixture.initialDocuments,
+    },
+  }),
+);
+vi.mock(
+  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data",
+  () => ({ loadWebStudioDashboardData: async () => ({}) }),
+);
+vi.mock(
+  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard",
+  () => ({
+    WebStudioDashboard: (props: React.ComponentProps<typeof YourDocuments>) => (
+      <YourDocuments {...props} />
+    ),
+  }),
+);
+
+vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
-    >()),
+    ...(await importOriginal<Record<string, unknown>>()),
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
     useAuth: () => ({
       user: { id: 1 },
@@ -265,6 +290,38 @@ it("switches to the user's recently viewed documents", async () => {
     name: "get-activity-widget-docs",
     args: { limit: 5, page: 1, type: "recents" },
   });
+});
+
+it("shows the two access-checked initial pages while browser reads are pending", async () => {
+  const pendingRead = Promise.withResolvers<unknown>();
+  fixture.serverFunction.mockReturnValue(pendingRead.promise);
+  fixture.initialDocuments.mockImplementation(async ({ type }) => {
+    const items = type === "pinned" ? PINNED : VIEWED;
+    return { items, page: 1, totalDocs: items.length };
+  });
+  const req = { user: { id: 1 } };
+  const page = await WebStudioDashboardView({
+    initPageResult: { req, cookies: new Map(), permissions: {} },
+    importMap: {},
+  } as never);
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
+
+  for (const type of ["pinned", "recents"]) {
+    expect(fixture.initialDocuments).toHaveBeenCalledWith(
+      expect.objectContaining({ req, user: req.user, limit: 5, page: 1, type }),
+    );
+  }
+  expect(screen.getByRole("link", { name: "Year-End Giving" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
+  expect(screen.getByRole("link", { name: /Clinic photo/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
+
+  client.removeQueries({
+    predicate: (query) => query.queryKey.includes("pinned"),
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "Pinned" }));
+  expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
 });
 
 it("explains where pinning happens when nothing is pinned", async () => {

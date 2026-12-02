@@ -1,0 +1,126 @@
+import { expect, test } from "@playwright/test";
+
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+
+const year = new Date().getFullYear();
+const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
+  (status, index) => ({
+    id: `history-layout-gift-${index}`,
+    date: `${year}-01-15T10:00:00`,
+    amount: index === 0 ? 1_234.56 : 25,
+    status,
+    type: "Recurring",
+    method: "Card",
+    designation: {
+      name: "Community outreach partnership fund",
+      type: "fund",
+      avatarUrl: null,
+    },
+    fund: null,
+    missionary: null,
+    receiptUrl:
+      status === "Paid"
+        ? `/api/donor/receipts/history-layout-gift-${index}`
+        : null,
+  }),
+);
+
+for (const viewport of [
+  { width: 390, height: 844, mobile: true },
+  { width: 1440, height: 900, mobile: false },
+]) {
+  test.describe(`giving history at ${viewport.width}px`, () => {
+    test.use({ isMobile: viewport.mobile, hasTouch: viewport.mobile });
+
+    test(`giving history controls stay put through loading and filtering at ${viewport.width}px`, async ({
+      page,
+      storageState,
+    }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      if (!storageState) {
+        const { ok, status } = await installDemoSessionInBrowser(page, "donor");
+        expect(
+          ok,
+          `donor demo session failed with status ${status}`,
+        ).toBeTruthy();
+      }
+
+      const gifts = Promise.withResolvers<void>();
+      await page.route("**/api/donor/portal", async (route) => {
+        await gifts.promise;
+        await route.fulfill({ json: { portal: { donations } } });
+      });
+
+      await page.goto("/donor-dashboard/history", {
+        waitUntil: "domcontentloaded",
+      });
+      const search = page.getByRole("textbox", {
+        name: "Search giving history",
+      });
+      const yearSelect = page.getByRole("combobox", { name: "Year" });
+      const type = page.getByRole("button", { name: /^Type: / });
+      const status = page.getByRole("button", { name: /^Status: / });
+      const controls = [yearSelect, search, type, status];
+      const positions = () =>
+        Promise.all(
+          controls.map((control) =>
+            control.evaluate((element) => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return {
+                x: x + window.scrollX,
+                y: y + window.scrollY,
+                width,
+                height,
+              };
+            }),
+          ),
+        );
+
+      try {
+        await expect(search).toBeVisible({ timeout: 90_000 });
+        expect(
+          await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+        ).toBe(viewport.mobile);
+        await page.evaluate(() => document.fonts.ready);
+        const before = await positions();
+        gifts.resolve();
+        await expect(
+          page.getByRole("button", {
+            name: `Download ${year} giving activity`,
+          }),
+        ).toBeVisible();
+        await expect(page.getByText(/Counted: 1 received/)).toBeVisible();
+        await expect(page.getByText(/Not counted: 1 processing/)).toBeVisible();
+        expect(await positions()).toEqual(before);
+
+        await type.click();
+        await page.getByRole("menuitemradio", { name: "Monthly gift" }).click();
+        await page.keyboard.press("Escape");
+        await expect(type).toHaveAccessibleName("Type: Monthly gift");
+
+        await status.click();
+        await page
+          .getByRole("menuitemradio", { name: "Received, not yet receipted" })
+          .click();
+        await page.keyboard.press("Escape");
+        await expect(status).toHaveAccessibleName(
+          "Status: Received, not yet receipted",
+        );
+        expect(await positions()).toEqual(before);
+
+        await yearSelect.click();
+        await page.getByRole("option", { name: String(year - 1) }).click();
+        await expect(
+          page.getByText(`Nothing to chart for ${year - 1}.`),
+        ).toBeVisible();
+        expect(await positions()).toEqual(before);
+      } finally {
+        gifts.resolve();
+      }
+    });
+  });
+}

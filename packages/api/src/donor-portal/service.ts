@@ -18,6 +18,7 @@ import {
   loadPostedEffectiveLinesForTenant,
 } from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
+import { readAllPages } from "../shared/read-all-pages";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -516,19 +517,25 @@ export async function getOwnedStatementDonations(input: {
 }): Promise<DonorPortalDonationRow[]> {
   const start = `${input.year}-01-01T00:00:00.000Z`;
   const end = `${input.year + 1}-01-01T00:00:00.000Z`;
-  const result = (await input.supabaseAdmin
-    .from("donations")
-    .select(DONATION_SELECT)
-    .eq("tenant_id", input.tenantId)
-    .eq("donor_id", input.donorId)
-    .eq("intake_format", "legacy_header")
-    .gte("gift_date", start)
-    .lt("gift_date", end)
-    .order("gift_date", {
-      ascending: true,
-    })) as SupabaseResult<DonorPortalDonationRow[]>;
+  const rows = await readAllPages<DonorPortalDonationRow>(async (from, to) => {
+    const page = (await input.supabaseAdmin
+      .from("donations")
+      .select(DONATION_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", input.donorId)
+      .eq("intake_format", "legacy_header")
+      .gte("gift_date", start)
+      .lt("gift_date", end)
+      .order("gift_date", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)) as SupabaseResult<DonorPortalDonationRow[]>;
+    return {
+      data: assertArrayResult(page, "Unable to load donor statement gifts"),
+      error: null,
+    };
+  });
 
-  return normalizeDonationRows(
-    assertArrayResult(result, "Unable to load donor statement gifts"),
-  ).filter((donation) => isSettledDonationStatus(donation.status));
+  return normalizeDonationRows(rows).filter((donation) =>
+    isSettledDonationStatus(donation.status),
+  );
 }

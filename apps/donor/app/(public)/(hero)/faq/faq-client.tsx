@@ -33,101 +33,9 @@ import {
 } from "lucide-react";
 import React, { useState, useMemo, useRef } from "react";
 
+import { FAQ_DATA, type FAQItem, type Category } from "./faq-data";
+
 import type { LucideIcon } from "lucide-react";
-
-type Category = "General" | "Financials" | "Donations" | "Partners" | "Account";
-
-interface FAQItem {
-  question: string;
-  answer: React.ReactNode;
-  category: Category;
-  popular?: boolean;
-}
-
-const FAQ_DATA: FAQItem[] = [
-  {
-    category: "Financials",
-    question: "How much of my donation actually goes to the field?",
-    answer:
-      "We are committed to radical efficiency. **85%** of all expenses go directly to program services and field partners. 10% is allocated to fundraising to sustain our growth, and 5% covers necessary administrative overhead. We believe you should know exactly where your money goes.",
-    popular: true,
-  },
-  {
-    category: "Financials",
-    question: "How do you ensure financial accountability?",
-    answer:
-      "We employ a rigorous multi-step accountability process. This includes annual independent audits, quarterly field reports from partners, and randomized site visits. Our transparency portal allows donors to see exactly how funds are deployed.",
-    popular: true,
-  },
-  {
-    category: "Financials",
-    question: "Are my donations tax-deductible?",
-    answer:
-      "Yes. GiveHope is a registered 501(c)(3) nonprofit organization in the United States. All donations are tax-deductible to the full extent allowed by law. You will receive an instant email receipt for every gift and a consolidated annual statement in January.",
-  },
-  {
-    category: "Donations",
-    question: "Can I designate my gift to a specific project?",
-    answer:
-      "Absolutely. You have full control. You can choose to support a specific field worker, a regional fund (e.g., East Africa), or a thematic fund (e.g., Clean Water). Undesignated gifts go to the 'Where Needed Most' fund, which allows us to respond rapidly to emergencies.",
-    popular: true,
-  },
-  {
-    category: "Donations",
-    question: "Do you accept stock or cryptocurrency?",
-    answer:
-      "Yes, we accept donations of appreciated stock, mutual funds, and major cryptocurrencies (Bitcoin, Ethereum, USDC). These giving methods can often provide significant tax advantages. Please visit our 'Ways to Give' page for transfer instructions.",
-  },
-  {
-    category: "Donations",
-    question: "Can I set up a recurring monthly donation?",
-    answer:
-      "Yes! Monthly partners are the backbone of our mission. You can set up a recurring gift using a credit card or bank transfer (ACH). ACH is preferred as it lowers processing fees, meaning more of your gift reaches the field.",
-  },
-  {
-    category: "Donations",
-    question: "What happens if a project is fully funded?",
-    answer:
-      "In the rare event that a specific project receives more funds than needed, we will redirect the surplus to a similar project in the same region or sector (e.g., another clean water project) to ensure your intent is honored.",
-  },
-  {
-    category: "Partners",
-    question: "How do you vet your field partners?",
-    answer:
-      "We take vetting seriously. Our 5-step process includes: 1) Initial application and background checks, 2) Theological and ethical alignment review, 3) Financial history audit, 4) Peer references from other NGOs, and 5) An on-site visit by our Director of Field Operations.",
-    popular: true,
-  },
-  {
-    category: "Partners",
-    question: "Do field workers receive 100% of the funds raised for them?",
-    answer:
-      "When you give to a specific worker, 100% of the net donation (after credit card processing fees) is granted to their project account. We cover our own HQ operational costs through a separate general fund and specific 'overhead' donations.",
-  },
-  {
-    category: "Partners",
-    question: "Can I communicate directly with the people I support?",
-    answer:
-      "Yes! Our platform enables secure messaging. You can send notes of encouragement directly through the Donor Portal. For safety and privacy reasons, we moderate these messages and do not share direct personal contact information.",
-  },
-  {
-    category: "Account",
-    question: "How do I update my credit card information?",
-    answer:
-      "Saved payment methods and billing settings are not yet available in the Donor Portal for most organizations. Until self-service card management is available, please contact your organization directly to update the card on an active recurring gift.",
-  },
-  {
-    category: "Account",
-    question: "Where can I find my year-end tax statement?",
-    answer:
-      "Your annual giving statement is available for download in the 'History' tab of the Donor Portal by January 31st of the following year. We also email a copy to the address on file.",
-  },
-  {
-    category: "Account",
-    question: "How do I cancel my monthly pledge?",
-    answer:
-      "You can view your recurring gifts in the Donor Portal. Self-service pause and cancellation are not available here yet, so please contact your organization directly for any changes to a recurring gift.",
-  },
-];
 
 const CATEGORY_CHIPS: {
   value: Category | "All";
@@ -171,24 +79,7 @@ const FAQAccordionItem = ({
           animate={{ opacity: 1 }}
           transition={reducedMotion ? { duration: 0 } : transitionStandard}
         >
-          {typeof item.answer === "string" ? (
-            <p>
-              {item.answer.split("**").map((part, i) =>
-                i % 2 === 1 ? (
-                  <strong
-                    key={`${item.question}-highlight-${part}`}
-                    className="font-semibold text-foreground"
-                  >
-                    {part}
-                  </strong>
-                ) : (
-                  part
-                ),
-              )}
-            </p>
-          ) : (
-            item.answer
-          )}
+          <p>{item.answer}</p>
         </motion.div>
       </AccordionContent>
     </AccordionItem>
@@ -205,8 +96,7 @@ export function FAQPageClient() {
     return FAQ_DATA.filter((item) => {
       const matchesSearch =
         item.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (typeof item.answer === "string" &&
-          item.answer.toLowerCase().includes(searchQuery.toLowerCase()));
+        item.answer.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesCategory =
         activeCategory === "All" || item.category === activeCategory;
 
@@ -241,8 +131,8 @@ export function FAQPageClient() {
               How can we help?
             </h1>
             <p className="text-xl text-muted-foreground font-light mb-10 text-balance">
-              Transparency and trust are our currency. Everything you need to
-              know about our mission, financials, and operations.
+              Find information about giving, missionary profiles and your donor
+              account.
             </p>
 
             <InputGroup className="max-w-lg mx-auto">
