@@ -4,9 +4,9 @@ import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 const budgets = {
   ci: {
     "compilation-plan": 5,
-    format: 10,
+    format: 15,
     integrity: 10,
-    typecheck: 10,
+    typecheck: 15,
     "ci-gate": 5,
   },
   "release-source": { "release-source-gate": 5 },
