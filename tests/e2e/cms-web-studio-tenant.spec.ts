@@ -1785,7 +1785,14 @@ test("@cms a server function from a page opened for one organization, after anot
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
-    // One page viewed in each organization, so each has a recently viewed list.
+    // Fill the first page of recents so the next page makes a fresh read.
+    for (let index = 1; index <= 5; index++) {
+      const recentTitle = `Recent ${index} ${stamp}`;
+      const id = await createDraftPage(page, base, recentTitle);
+      created.push([DEMO, id]);
+      await page.goto(`${base}/web-studio/collections/pages/${id}`);
+      await expect(title).toHaveValue(recentTitle);
+    }
     const alpha = await createDraftPage(page, base, `Alpha ${stamp}`);
     created.push([DEMO, alpha]);
     await page.goto(`${base}/web-studio/collections/pages/${alpha}`);
@@ -1806,6 +1813,12 @@ test("@cms a server function from a page opened for one organization, after anot
         .or(card.getByText("No pinned documents")),
     ).toBeVisible();
     await expect(recentLink(page, `Alpha ${stamp}`)).toBeVisible();
+    await card.getByRole("tab", { name: "Recently viewed" }).click();
+    const nextPage = card.getByRole("button", {
+      name: "Next page",
+      exact: true,
+    });
+    await expect(nextPage).toBeEnabled();
     // Tab two switches Web Studio to the second organization.
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
@@ -1816,7 +1829,7 @@ test("@cms a server function from a page opened for one organization, after anot
         new URL(response.url()).pathname === "/web-studio" &&
         Boolean(response.request().headers()["next-action"]),
     );
-    await card.getByRole("tab", { name: "Recently viewed" }).click();
+    await nextPage.click();
     const response = await call;
 
     await expect(staleNotice(page)).toBeVisible();

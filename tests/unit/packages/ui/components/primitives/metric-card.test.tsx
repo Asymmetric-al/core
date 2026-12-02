@@ -149,9 +149,7 @@ describe("MetricCard compactUntil", () => {
       />,
     );
     const skeleton = container.querySelector('[data-slot="skeleton"]')!;
-    expect(skeleton.className).toContain("h-5");
-    expect(skeleton.className).toContain("xl:h-7");
-    expect(skeleton.className).not.toContain("sm:h-7");
+    expect(skeleton.classList.contains("h-lh")).toBe(true);
   });
 
   it("treats compactUntil sm the same as compactOnPhone", () => {

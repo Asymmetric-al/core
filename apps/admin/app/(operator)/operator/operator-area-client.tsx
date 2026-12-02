@@ -526,7 +526,9 @@ function AreaPanel({
           </ItemGroup>
         </CardContent>
       </Card>
-      {signingOut ? null : (
+      {signingOut ? (
+        <div className="h-9 pointer-coarse:h-11" aria-hidden="true" />
+      ) : (
         <EnrolmentPanel
           mode="another"
           onVerified={onChanged}
@@ -679,29 +681,32 @@ export function OperatorAreaClient() {
     }
   }
 
-  if (view.kind === "loading") {
-    return (
-      <div className="flex max-w-xl flex-col gap-4" aria-busy="true">
-        <Skeleton className="h-8 w-2/3" />
-        <Skeleton className="h-40 w-full" />
-      </div>
-    );
-  }
-
+  const loading = view.kind === "loading";
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <StateBody
-        view={view}
-        signingOut={signingOut}
-        isSigningOut={isSigningOut}
-        reread={reread}
-        removal={{ removalLocked, beginRemoval, settleRemoval }}
-      />
-      <div>
-        <Button variant="outline" onClick={signOut} disabled={signingOut}>
-          Sign out
+      <div className={loading ? "invisible" : undefined}>
+        <Button
+          variant="outline"
+          onClick={signOut}
+          disabled={loading || signingOut}
+        >
+          {loading ? null : "Sign out"}
         </Button>
       </div>
+      {loading ? (
+        <div className="flex flex-col gap-4" aria-busy="true">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : (
+        <StateBody
+          view={view}
+          signingOut={signingOut}
+          isSigningOut={isSigningOut}
+          reread={reread}
+          removal={{ removalLocked, beginRemoval, settleRemoval }}
+        />
+      )}
     </div>
   );
 }

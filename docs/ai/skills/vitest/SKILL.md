@@ -60,8 +60,15 @@ bun run test:unit:feedback
 5. **Reset all changed state.** `clearMocks: true` clears call history but does
    not restore globals, timers, dates, env values, or spy implementations. Undo
    those changes in hooks.
-6. **Run focused, then full.** Iterate on the smallest file/name filter and run
-   `bun run test:unit` before handoff.
+6. **Run focused; the whole suite is CI's.** Iterate on the smallest file/name
+   filter. Before a handoff run the tests you added or changed and every test
+   file that names a file you changed
+   (`node scripts/verify/tests-naming-changes.mjs --run`). `--run` runs the
+   files the root Vitest configuration includes and prints the others as "not
+   run here": run each of those with its own runner. Required CI runs
+   `bun run test:unit` whole on every push to a same-repository pull request:
+   run it locally only on a machine you do not share
+   (`docs/ai/rules/general.md`, CI gate).
 
 ## Core-specific guardrails
 
@@ -89,7 +96,8 @@ bun run test:unit:feedback
 - [ ] Mocks intercept external boundaries and respect Vitest hoisting.
 - [ ] Globals, env, timers, dates, spies, DOM, and module state are isolated.
 - [ ] Assertions are deterministic and do not depend on network or test order.
-- [ ] Focused tests pass, then `bun run test:unit` passes.
+- [ ] The tests you added or changed pass, and so does every test file that
+      names a file you changed; the whole suite is CI's.
 - [ ] Coverage output is described without overstating its current signal.
 
 ## Provenance

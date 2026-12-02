@@ -83,6 +83,106 @@ test("history and decisions are searchable, filterable and paged", async ({
   await noSeriousAxe(page);
 });
 
+test("history categories keep their position while a filtered page arrives", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    (url) =>
+      url.pathname === "/api/console/ledger" &&
+      url.searchParams.get("q") === "roadmap",
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+  );
+
+  try {
+    await ready(page, "/#history");
+    const view = panel(page);
+    const categories = view.getByRole("list", {
+      name: "Recorded history by kind",
+    });
+    const categoryTop = () =>
+      categories.evaluate(
+        (element) => element.getBoundingClientRect().top + window.scrollY,
+      );
+
+    await expect(categories).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const initialTop = await categoryTop();
+
+    await view
+      .getByRole("searchbox", { name: "Search history" })
+      .fill("roadmap");
+    await view.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(view.getByText("· reading…", { exact: true })).toBeVisible();
+    expect(await categoryTop()).toBeCloseTo(initialTop);
+
+    release.resolve();
+    await expect(view.getByRole("status")).toHaveText("2 matching records.");
+    expect(await categoryTop()).toBeCloseTo(initialTop);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("history paging controls stay in place during and after the next read", async ({
+  page,
+  request,
+}) => {
+  expect(
+    (
+      await request.post(`${FIXTURE}/fixture/scale`, {
+        data: { issues: 60, history: 6 },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await ready(page, "/#history");
+  const nav = page.getByRole("navigation", { name: "History pages" });
+  const older = nav.getByRole("button", { name: "Older" });
+  const newer = nav.getByRole("button", { name: "Newer" });
+  const positions = () =>
+    Promise.all(
+      [older, newer].map((button) =>
+        button.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return [
+            rect.left + window.scrollX,
+            rect.top + window.scrollY,
+            rect.width,
+            rect.height,
+          ];
+        }),
+      ),
+    );
+  const nextPage = Promise.withResolvers<void>();
+  await page.route(
+    (url) =>
+      url.pathname.endsWith("/api/console/ledger") &&
+      Number(url.searchParams.get("offset")) > 0,
+    async (route) => {
+      await nextPage.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await expect(older).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await positions();
+    await older.click();
+    await expect(nav.getByText(/reading…/)).toBeVisible();
+    expect(await positions()).toEqual(before);
+    nextPage.resolve();
+    await expect(newer).toBeEnabled();
+    expect(await positions()).toEqual(before);
+  } finally {
+    nextPage.resolve();
+  }
+});
+
 test("performance counts verified deliveries and says when history is insufficient", async ({
   page,
 }) => {

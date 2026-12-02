@@ -56,10 +56,13 @@ has no `main` branch; do not create or target one.
 
 - Confirm the normal PR base is `develop`. Internal developers push a canonical
   feature branch; external contributors push a fork branch.
-- Run `bun run ci:preflight` before opening or updating a PR.
-- If your change affects user flows, also run:
-  - `bun run test:e2e:production-gate`
-  - `bun run test:e2e` for broader local coverage when the change needs it
+- Run the local checks sized by the change before opening or updating a PR
+  (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
+  required CI runs the whole suites on every push to a same-repository PR.
+- If your change affects a screen or a route a person sees, also run the
+  browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
+  "Local checks before a handback"), for example
+  `bun run test:e2e:production-gate`. The whole browser suite is CI's.
 - Confirm branch target is correct: `develop` for development validation and
   `production` only for an intentional production release.
 

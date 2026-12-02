@@ -11,13 +11,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const history = vi.hoisted(() => ({
   isError: false,
+  isLoading: false,
   refetch: vi.fn(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({
     data: [],
-    isLoading: false,
+    isLoading: history.isLoading,
     isError: history.isError,
     collection: { utils: { refetch: history.refetch } },
   }),
@@ -74,6 +75,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   history.isError = false;
+  history.isLoading = false;
   history.refetch.mockReset();
 });
 
@@ -84,6 +86,30 @@ function failToLoad() {
   act(() => retry.focus());
   return { view, retry };
 }
+
+it("keeps the yearly summary card and the filters mounted while the gifts load", () => {
+  history.isLoading = true;
+  const { rerender } = render(<DonorHistoryPage />);
+  const summary = screen
+    .getByText(/^Paid in \d{4}$/)
+    .closest('[data-slot="card"]');
+  const search = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Search giving history",
+  });
+  fireEvent.change(search, { target: { value: "Jordan" } });
+  expect(summary?.getAttribute("aria-busy")).toBe("true");
+  expect(screen.queryByText("$0.00")).toBeNull();
+
+  history.isLoading = false;
+  rerender(<DonorHistoryPage />);
+
+  expect(screen.getByText("$0.00").closest('[data-slot="card"]')).toBe(summary);
+  expect(summary?.getAttribute("aria-busy")).not.toBe("true");
+  expect(screen.getByRole("textbox", { name: "Search giving history" })).toBe(
+    search,
+  );
+  expect(search.value).toBe("Jordan");
+});
 
 it("offers Try again instead of asking the donor to refresh the page", () => {
   failToLoad();

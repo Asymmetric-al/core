@@ -512,6 +512,29 @@ describe("Support Hub settings drafts", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   });
 
+  it("shows unavailable alerts below preferences after the first load settles", () => {
+    hooks.preferencesLoading = true;
+    hooks.agentsLoading = true;
+    const { rerender } = render(<NotificationPreferencesForm />);
+    const description = screen.getByText(/Choose what the For you note/);
+    expect(screen.getByText("Loading notification preferences…")).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Not available yet" }),
+    ).toBeNull();
+
+    hooks.preferencesLoading = false;
+    hooks.agentsLoading = false;
+    rerender(<NotificationPreferencesForm />);
+    expect(screen.getByText(/Choose what the For you note/)).toBe(description);
+    const empty = screen.getByText("No agents yet.");
+    const unavailable = screen.getByRole("region", {
+      name: "Not available yet",
+    });
+    expect(empty.compareDocumentPosition(unavailable)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it("lets staff who aren't support admins edit only their own preferences", () => {
     hooks.agents = [agent("agent-1", "Alex"), agent("agent-2", "Blair")];
     hooks.access = { agentId: "agent-2", canManageAll: false };

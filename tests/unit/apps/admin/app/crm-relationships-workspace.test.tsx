@@ -223,6 +223,26 @@ describe("CRM relationships workspace", () => {
     expect(viewport?.getAttribute("style") ?? "").toContain("60dvh");
   });
 
+  it("keeps the desktop grid viewport in place when its first page arrives", () => {
+    relationshipsHook.mockReturnValue(
+      relationshipsState({ isLoading: true, relationships: [], report: null }),
+    );
+    const { container, rerender } = render(<RelationshipsPage />);
+    const viewport = container.querySelector<HTMLElement>(
+      '[data-slot="data-grid-table-viewport"]',
+    );
+    expect(viewport?.style.height).toContain("60dvh");
+    expect(screen.getByText("Loading relationships…")).toBeTruthy();
+
+    relationshipsHook.mockReturnValue(relationshipsState());
+    rerender(<RelationshipsPage />);
+    expect(
+      container.querySelector('[data-slot="data-grid-table-viewport"]'),
+    ).toBe(viewport);
+    expect(viewport?.style.height).toContain("60dvh");
+    expect(screen.getByText("50 relationships")).toBeTruthy();
+  });
+
   it("formats commitments from integer cents", () => {
     relationshipsHook.mockReturnValue(
       relationshipsState({
@@ -905,6 +925,7 @@ describe("CRM relationships workspace", () => {
     expect(cards).toHaveLength(4);
     for (const card of cards) {
       expect(card.getAttribute("data-state")).toBe("loading");
+      expect(card.querySelector('[data-slot="card-content"]')).not.toBeNull();
     }
   });
 

@@ -1,5 +1,5 @@
-import PageClient from "./page-client";
+import { DonorDashboardMainBody } from "../../../features/donor/components/donor-dashboard-main-body";
 
 export default function Page() {
-  return <PageClient />;
+  return <DonorDashboardMainBody />;
 }

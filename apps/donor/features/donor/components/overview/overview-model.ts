@@ -184,14 +184,19 @@ export function givenThisYear(
   };
 }
 
+export function statementSeasonYear(now = new Date()): number | null {
+  return now.getMonth() <= 3 ? now.getFullYear() - 1 : null;
+}
+
 /** Last year's statement, offered January to April (tax season). */
 export function statementPromptYear(
   snapshot: DonorPortalSnapshot | undefined,
   now = new Date(),
 ): number | null {
-  if (now.getMonth() > 3) return null;
-  const year = now.getFullYear() - 1;
-  return snapshot?.summary.statementYears.includes(year) ? year : null;
+  const year = statementSeasonYear(now);
+  return year !== null && snapshot?.summary.statementYears.includes(year)
+    ? year
+    : null;
 }
 
 /** Checkout for a missionary account the donor gives to. */

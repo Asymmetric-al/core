@@ -20,6 +20,12 @@ const config: NextConfig = {
   async headers() {
     return [
       {
+        source: "/api/console/:path+",
+        headers: [
+          { key: "Content-Type", value: "application/json; charset=utf-8" },
+        ],
+      },
+      {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },

@@ -13,6 +13,7 @@ import { Card } from "@asym/ui/components/shadcn/card";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   Elements,
   PaymentElement,
@@ -102,6 +103,8 @@ type Outcome = {
 type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
 
 const DEFAULT_CENTS = 2500;
+const COVER_FEE_LABEL =
+  "Add the card fee so the full amount reaches the ministry";
 const OPEN_STATES = new Set([
   "requires_payment_method",
   "requires_confirmation",
@@ -111,6 +114,26 @@ const LOST: Outcome = {
   notice: { tone: "error", text: CHECKOUT_WORDS.lostConnection },
   final: false,
 };
+
+function CheckoutDetailsSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading gift details"
+      className="flex flex-col gap-6"
+    >
+      <Skeleton className="h-6 w-4/5" />
+      <Field>
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-9 w-full" />
+      </Field>
+      <div aria-hidden="true" className="flex items-center gap-3">
+        <Skeleton className="size-4 shrink-0" />
+        <span className="invisible text-sm">{COVER_FEE_LABEL}</span>
+      </div>
+    </div>
+  );
+}
 
 type RepeatDecision = "confirmed_repeat" | "confirmed_unchecked";
 
@@ -770,6 +793,7 @@ function GiveForm(props: {
         </div>
       )}
       <PaymentElement
+        className="min-h-40"
         options={{
           layout: { type: "tabs", defaultCollapsed: false },
           wallets: { applePay: "never", googlePay: "never", link: "never" },
@@ -797,7 +821,18 @@ function GiveForm(props: {
         onToken={setToken}
         resetSignal={resetSignal}
       />
-      <div role="alert" aria-atomic="true" className="empty:absolute">
+      <Button
+        ref={giveRef}
+        type="submit"
+        disabled={!stripe || !elements || !props.amountValid || repeat !== null}
+        aria-disabled={busy || undefined}
+        aria-busy={busy}
+      >
+        {props.amountValid && props.amountInBounds
+          ? `Give ${formatCurrency(total / 100)}`
+          : "Give"}
+      </Button>
+      <div role="alert" aria-atomic="true" className="min-h-24">
         {shown ? (
           <Alert
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
@@ -847,17 +882,6 @@ function GiveForm(props: {
           onStop={stopRepeat}
         />
       ) : null}
-      <Button
-        ref={giveRef}
-        type="submit"
-        disabled={!stripe || !elements || !props.amountValid || repeat !== null}
-        aria-disabled={busy || undefined}
-        aria-busy={busy}
-      >
-        {props.amountValid && props.amountInBounds
-          ? `Give ${formatCurrency(total / 100)}`
-          : "Give"}
-      </Button>
     </form>
   );
 }
@@ -1052,6 +1076,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     setHeld(null);
   };
   const signInFirst = accountSurface && mode !== "signed_in";
+  const configPending = config.state === "loading";
+  const showDetails = !formFinal && !heldReading;
   const pageNotice = heldReading
     ? null
     : config.state === "unavailable"
@@ -1078,7 +1104,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     <div
       data-checkout-gift=""
       aria-busy={giving || undefined}
-      className="min-h-dvh bg-background pb-24 pt-24 font-sans"
+      className="min-h-dvh bg-background pb-24 pt-24 font-sans tabular-nums"
     >
       <div className="container mx-auto max-w-2xl px-4">
         <Card className="flex flex-col gap-6 p-6">
@@ -1113,16 +1139,20 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             />
           ) : (
             <>
-              {formFinal || heldReading ? null : (
+              {showDetails ? (
+                <p className="text-sm text-muted-foreground">
+                  {CHECKOUT_WORDS.oneEntityNotice}
+                </p>
+              ) : null}
+              {!showDetails ? null : configPending ? (
+                <CheckoutDetailsSkeleton />
+              ) : (
                 <>
                   {config.state === "ready" ? (
                     <p className="text-base font-medium">
                       {recipientLine(link.target.kind, config.recipientName)}
                     </p>
                   ) : null}
-                  <p className="text-sm text-muted-foreground">
-                    {CHECKOUT_WORDS.oneEntityNotice}
-                  </p>
                   <Field>
                     <FieldLabel htmlFor="checkout-amount">
                       Amount (USD)
@@ -1173,7 +1203,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                       htmlFor="checkout-cover"
                       className="text-sm"
                     >
-                      Add the card fee so the full amount reaches the ministry
+                      {COVER_FEE_LABEL}
                     </label>
                   </div>
                   {props.surface === "website" &&
@@ -1207,7 +1237,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                   {CHECKOUT_WORDS.checkingPayment}
                 </p>
               ) : null}
-              {!heldReading && config.state !== "unavailable" && signInFirst ? (
+              {!heldReading && config.state === "ready" && signInFirst ? (
                 <Link
                   className="self-start text-sm underline"
                   href={signInHref}

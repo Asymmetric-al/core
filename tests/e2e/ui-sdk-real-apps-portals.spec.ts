@@ -13,6 +13,7 @@ import { donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
 
@@ -27,8 +28,7 @@ import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
 // a session cookie plus answers for `auth/v1/user` and the profile row. The
 // retained-draft provider needs that profile to accept writing at all.
 
-const missionaryBaseURL =
-  process.env.PLAYWRIGHT_MISSIONARY_BASE_URL ?? "http://localhost:4000";
+const missionaryBaseURL = resolveSurfaceBaseUrl(MISSIONARY_SURFACE);
 const SUPABASE_URL = "https://example.supabase.co";
 
 const VIEWPORTS = [
@@ -853,6 +853,46 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
   });
 
   for (const viewport of VIEWPORTS) {
+    test(
+      `Recurring gifts: receiving the billing notice does not move the gift list at ${viewport.label}`,
+      { tag: "@layout-stability" },
+      async ({ page }) => {
+        await signIn(page, DONOR_APP, viewport);
+        const gifts = deferred();
+        const wallet = deferred();
+        await page.route("**/api/donor/portal", async (route) => {
+          await gifts.released;
+          await json(route, { portal: portalSnapshot(AVERY) });
+        });
+        await page.route("**/api/donor/payment-methods", async (route) => {
+          await wallet.released;
+          await json(route, { status: "unavailable", methods: [] });
+        });
+
+        try {
+          await open(page, DONOR_APP, "/donor-dashboard/pledges");
+          const loading = page.getByRole("status", {
+            name: "Loading recurring gifts",
+          });
+          await hydrated(page, loading);
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          const top = () =>
+            loading.evaluate((node) => node.getBoundingClientRect().y);
+          const before = await top();
+          wallet.release();
+          await expect(
+            page.getByRole("status", { name: "Billing availability" }),
+          ).toHaveText(
+            "Saved payment methods and billing settings aren't available here yet.",
+          );
+          expect(await top()).toBeCloseTo(before, 0);
+        } finally {
+          wallet.release();
+          gifts.release();
+        }
+      },
+    );
+
     test(`Updates: the type-of-update toggle group is one tab stop, moves with arrows and announces the result at ${viewport.label}`, async ({
       page,
     }, testInfo) => {
@@ -1534,6 +1574,131 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         [],
       );
     });
+
+    test(
+      `Partners: stats and search keep the roster in place at ${viewport.label}`,
+      { tag: "@layout-stability" },
+      async ({ page }) => {
+        await signIn(page, MISSIONARY_APP, viewport);
+        const profile = deferred();
+        const donors = deferred();
+        const portal = deferred();
+        await page.route(
+          (url) => url.pathname === "/rest/v1/profiles",
+          async (route) => {
+            await profile.released;
+            await route.fallback();
+          },
+        );
+        await page.route(
+          (url) => url.pathname === "/api/missionary/donors",
+          async (route) => {
+            await donors.released;
+            await json(route, {
+              donors: PARTNERS,
+              hasMore: false,
+              nextOffset: null,
+            });
+          },
+        );
+        await page.route(
+          (url) => url.pathname === "/api/missionary/portal",
+          async (route) => {
+            await portal.released;
+            await json(route, {
+              portal: {
+                support: {
+                  recurringMonthlyCents: null,
+                  recurringCurrency: null,
+                  monthlyPartnerCount: 1,
+                },
+              },
+            });
+          },
+        );
+
+        try {
+          await open(page, MISSIONARY_APP, "/donors");
+          const heading = page.getByRole("heading", { name: /^All partners/ });
+          const header = page.locator('[data-slot="card-header"]').filter({
+            has: heading,
+          });
+          const search = page.getByRole("textbox", { name: "Search partners" });
+          const emptyDetail = page.getByText("Choose a partner", {
+            exact: true,
+          });
+          const geometry = () =>
+            header.evaluate((element) => {
+              const { top, bottom, left } = element.getBoundingClientRect();
+              return {
+                top: top + window.scrollY,
+                bottom: bottom + window.scrollY,
+                actions: Array.from(
+                  element.querySelectorAll('button[aria-label$=" partners"]'),
+                  (button) => button.getBoundingClientRect().left - left,
+                ),
+              };
+            });
+          await hydrated(page, search);
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+          });
+          await expect(heading).toHaveAccessibleName("All partners");
+          const pending = await geometry();
+          expect(pending.actions).toHaveLength(2);
+
+          const emptyBefore = viewport.phone
+            ? null
+            : await emptyDetail.boundingBox();
+          if (!viewport.phone) expect(emptyBefore).not.toBeNull();
+          profile.release();
+          await expect(
+            page
+              .getByRole("button", { name: "Add partner", exact: true })
+              .first(),
+          ).toBeVisible({ timeout: 30_000 });
+          if (!viewport.phone) {
+            expect((await emptyDetail.boundingBox())?.y).toBe(emptyBefore?.y);
+          }
+
+          donors.release();
+          await expect(
+            page
+              .getByText(/Lifetime giving is unavailable/)
+              .filter({ visible: true }),
+          ).toBeVisible({ timeout: 30_000 });
+          expect.soft((await geometry()).top).toBe(pending.top);
+
+          portal.release();
+          await expect(
+            page
+              .getByText(/Committed amount unavailable/)
+              .filter({ visible: true }),
+          ).toBeVisible({ timeout: 30_000 });
+          expect.soft((await geometry()).top).toBe(pending.top);
+
+          const ready = await geometry();
+          await search.fill("Avery");
+          const clear = page.getByRole("button", {
+            name: "Clear all",
+            exact: true,
+          });
+          await expect(clear).toBeVisible();
+          await expect(heading).toHaveAccessibleName("All partners (1)");
+          expect.soft(await geometry()).toEqual(ready);
+
+          await clear.click();
+          await expect(search).toBeFocused();
+          await expect(search).toHaveValue("");
+          await expect(heading).toHaveAccessibleName("All partners");
+          expect(await geometry()).toEqual(ready);
+        } finally {
+          profile.release();
+          donors.release();
+          portal.release();
+        }
+      },
+    );
 
     test(`Partners: Sort and Filter radio menus, filter chip removal focus and the detail tabs at ${viewport.label}`, async ({
       page,
