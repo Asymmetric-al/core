@@ -66,7 +66,7 @@ Before any launch:
    and high-risk-blocking tests;
 5. confirm the Supabase tables expose no anon or authenticated grants;
 6. confirm the release switch remains off; and
-7. run strict OpenSpec validation and `bun run ci:preflight`.
+7. run strict OpenSpec validation and the local checks in `docs/ci.md`.
 
 ## Emergency stop and rollback
 

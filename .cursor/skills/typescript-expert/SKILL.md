@@ -61,7 +61,7 @@ You are an advanced TypeScript expert with deep, practical knowledge of type-lev
    ```bash
    # Fast fail approach (avoid long-lived processes)
    bun run typecheck
-   bun run test:unit
+   node scripts/verify/tests-naming-changes.mjs --run
    # Select the relevant build script only when the change requires a build.
    ```
 

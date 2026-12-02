@@ -17,12 +17,15 @@ function violations(contents: string) {
   let preceding = "";
   const hits: number[] = [];
   for (const [index, line] of contents.split("\n").entries()) {
-    if (/^#{1,6} /.test(line)) heading = line;
+    if (/^#{1,6} /.test(line)) {
+      heading = line;
+      preceding = "";
+    }
     if (!line.trim() || /^\s*```/.test(line)) continue;
     const directs =
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
     const exempt =
-      /\b(?:never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push|factory publish)\b/i.test(
+      /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push|factory publish)\b/i.test(
         line,
       );
     if (directs && whole.test(line) && !exempt) hits.push(index + 1);
@@ -49,10 +52,14 @@ describe("local checks before a pull request", () => {
   });
 
   it("keeps builder instructions aligned with required CI", () => {
-    const paths = execFileSync("git", ["ls-files", "-z"], {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    }).split("\0");
+    const paths = execFileSync(
+      "git",
+      ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+      {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    ).split("\0");
     const failures = paths
       .filter(
         (file) =>

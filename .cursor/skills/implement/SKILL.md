@@ -10,7 +10,7 @@ If the user passes a ticket reference, fetch it from the issue tracker and state
 
 Apply Core `tdd` at an established public seam. Ask only when material behavior or the seam is ambiguous.
 
-Run typechecking and single test files regularly. Before review, run the gate that fits the change as `docs/ai/rules/testing.md` describes: `bun run check` for a tight loop and `bun run ci:preflight` before a pull request.
+Run each changed test and use `node scripts/verify/tests-naming-changes.mjs --run` to find its callers in tests. Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`.
 
 Once done, call the Skill tool with "code-review" to review the work.
 

@@ -8,13 +8,13 @@
     ".codex/agents/micaiah.toml": "8207dfa26757b086d0f4028110e4d368bed1d194b75b07283d6d9ed6ee22b568",
     ".codex/agents/luke.toml": "7fc68c3740a8c0e23de248ae5ebc55844073a7d5350932d54b014d87a12246c6",
     ".codex/agents/agabus.toml": "08c36066d38dfa510d18c4574cae7048ba3b8db6932ef195a0b6b51cbff4a9d0",
-    "docs/ai/skills/samson-factory/SKILL.md": "79b1f5f3a37f26d0295c75871b01e374c70b99b325ce65fcbe02d760c29898ba",
+    "docs/ai/skills/samson-factory/SKILL.md": "028f8c44350ce900fdd4b71bb54aed9436dc1ef6989ab4925fef0a952eccd23b",
     "docs/ai/skills/samson-factory/references/protocol.md": "2699ef1757f3ed8ca21c61d59fd38584cc6e2b97af4dd4174fe90def12e650fb"
   },
   "roles": {
     "samson": "82d95fb8bfc8ea875446e60ea2e16c06aa46752c20eb333807ecc8c7ecd46e88",
     "ezra": "e7d25702ecb37be00749b125e210cbdaaf5ca23e2c1c58a0c0ff8664a06dd250",
-    "bezalel": "4cf8052c3934f163293c4e230f09830dab80f0d8eea25b8406412cce3ea28cfa",
+    "bezalel": "b9d2cfee8171ac4dea0ef684a794a9d239d61465acaeb6536aaf0ce2d67b2477",
     "micaiah": "2d0d63fd15ac3dc36e4abb22198b2532fd53bb104b9f3f0c72d02dd1806e4191",
     "luke": "a5a9cef91d6477a5d4cce59441f34d3abf8f1a958265b6bbe2f914673103f365",
     "agabus": "3f264b7eca4c90f71ff8cf7a221bb374a341d4ab77c7b9069d737c1ccf347b40"
@@ -42,7 +42,7 @@
     },
     "deliver/commands/build.md": {
       "role": "bezalel",
-      "sha256": "9f2adb5e372a1413a9fd1b40d50ab0129fdd71f4b51858dbe15d066e3c12b2a6"
+      "sha256": "f38909b6cf11be0f6476dd5891ca413a5493e2ab6eea9475c9e14ae9c3247d25"
     },
     "deliver/commands/review-micaiah.md": {
       "role": "micaiah",

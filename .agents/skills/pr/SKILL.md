@@ -13,7 +13,7 @@ metadata:
 
 ## This repository (Asymmetric-al/core)
 
-Core adaptation reviewed 2026-12-01 from `mattpocock/skills` at `adadb05629fd2a12717e1db6b4aa698116b6c3c9`. Core PRs target `develop` (never `production`), use `CONTEXT.md` (not `GLOSSARY.md`) for domain vocabulary, and report only checks actually run (`bun run check`, `bun run ci:preflight`, focused tests). Follow `docs/ai/rules/general.md`.
+Core adaptation reviewed 2026-12-01 from `mattpocock/skills` at `adadb05629fd2a12717e1db6b4aa698116b6c3c9`. Core PRs target `develop` (never `production`), use `CONTEXT.md` (not `GLOSSARY.md`) for domain vocabulary, and report only checks actually run using the handback procedure in `docs/ci.md`. Follow `docs/ai/rules/general.md`.
 
 ### Triggers
 
