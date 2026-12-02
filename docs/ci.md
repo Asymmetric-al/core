@@ -86,12 +86,108 @@ bunx --no-install turbo prune @asym/donor --docker
 The local preflight has two profiles in one script
 (`scripts/verify/ci-preflight.mjs`):
 
-| Command                                     | Profile                         | Who runs it                                                                                    |
-| ------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production`                              |
-| `bun run ci:preflight`                      | full                            | You, before a pull request is ready; the factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`) |
-| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                    |
-| `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                  |
+| Command                                     | Profile                         | Who runs it                                                                                   |
+| ------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production`                             |
+| `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
+| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
+| `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
+
+### Local checks before a handback
+
+Required CI runs the whole unit suite, the whole acceptance suite, the
+`migrate` job and the browser smoke on every push to a same-repository pull
+request, and the build of the apps a change calls for (every app on a pull
+request into `production`), so a handback or a push needs only the checks the
+change itself calls for. The rule and its six items are in
+`docs/ai/rules/general.md` (CI gate). Two of the items are searches.
+
+**Every test file that names a file the branch changed.** A helper changed
+without the unit test that names it was the miss this rule comes from. One
+command finds those test files, and with `--run` runs the ones the root
+Vitest configuration includes:
+
+```bash
+node scripts/verify/tests-naming-changes.mjs        # prints the test files
+node scripts/verify/tests-naming-changes.mjs --run  # prints them, runs the root Vitest ones
+```
+
+It takes the changed files from the commits since `origin/develop`, the
+uncommitted edits and the untracked files (`--base <ref>` names another base;
+`-- <file>...` searches for the files you name instead). It prints every test
+file that names one of them and every test file the branch itself changed, and
+on standard error the count for each changed file. A file is named:
+
+- by as much of the end of its path as tells it apart from every other file:
+  `release-blockers` for `scripts/release/release-blockers.mjs`,
+  `admin/package.json` for `apps/admin/package.json`,
+  `admin/app/api/sign-in/route` for that route. A code file is found with or
+  without its extension, since imports drop it. A name never matches inside
+  a longer one (`route` finds neither `router` nor `route.test`), never where
+  the path goes on after it (`admin/users` is not `admin/users/42`), and only
+  where the folders written before it are the file's own: `admin/users` of
+  `packages/api/src/admin/users.ts` is found in `../api/src/admin/users` and
+  not in the address `auth/v1/admin/users`;
+- an `index` file also by its folder, as an import of the folder reads:
+  `admin/crm/notes` for `packages/api/src/admin/crm/notes/index.ts`;
+- a file in a workspace package also by the package's own alias, read from
+  the package's manifest (its name and `exports`) and, for the tests inside
+  a workspace, from its `tsconfig.json` paths: `@asym/lib/utils` for
+  `packages/lib/utils.ts`, `@asym/api/money` for
+  `packages/api/src/money/index.ts`. No list of aliases is kept in the script;
+- by its bare name only in the test files of its own folder and below, where
+  an import reads `./route`;
+- never by one plain word alone: `production.mjs` is searched with its
+  extension, with its folder (`release/production`) or beside it. A root file
+  whose name other files share (`AGENTS.md`, `README.md`) is found only where
+  the root file is meant, and a root dot-file (`.npmrc`) by its whole name;
+- a manifest (`package.json` anywhere, `bun.lock`, `turbo.json`) always prints
+  its guards: `bun-lock-drift.test.ts`, `ci-build-policy.test.ts` and
+  `vercel-ignore-build.test.ts`. A root manifest is not searched by its name,
+  which more than a thousand test files hold. For the root `package.json`
+  each script you changed is searched by its name: a name with a colon or a
+  hyphen (`verify:comments`) wherever it stands, a plain one (`check`) where
+  a test runs it (`bun run check`) or reads it as a property
+  (`scripts.check`, `scripts["check"]`). The base tells which scripts
+  changed, so the search refuses a base it cannot read. For a dependency or a
+  setting, search yourself
+  (`git grep -l -F -e '"globalEnv"' -- 'tests/**/*.test.ts'`).
+
+`--run` passes the files of the root Vitest configuration to Vitest, started
+as `node` with Vitest's own entry file and no shell, so a path with a space
+arrives whole. It starts nothing when there are none: a bare
+`bunx vitest run` is the whole suite, so never build that command from an
+empty list. It prints every other file it found (a browser spec, a test with
+a runner of its own) under "not run here" and does not run it: run each of
+those with its own runner, a browser spec as the next search shows. The
+search cannot see a path that a test builds piece by piece
+(`join("scripts", "release", name)`) or a folder a test reads whole; the
+pins, item 4 of the rule, cover those.
+
+**The browser spec that drives a screen you changed.** A browser spec names
+routes and words on the screen, not source files, so the search above does not
+find it. When the change touches a page, a route or a component a person sees:
+
+```bash
+# 1. the specs that drive it: search by the route, by the words on the screen
+#    you changed, by a test id. A helper under tests/e2e may hold the route or
+#    the words for its specs: when a helper matches, find the specs that use
+#    it with
+#    node scripts/verify/tests-naming-changes.mjs -- tests/e2e/helpers/<file>
+git grep -l -e '/web-studio' -e 'Publish changes' -- tests/e2e
+# 2. the script that runs a spec: a script that lists the file, or the tag in
+#    the spec's titles (@cms runs under test:e2e:cms)
+git grep -n 'cms-web-studio-tenant.spec' -- package.json 'playwright*.config.ts'
+# 3. the CI step that runs that script, with the servers and variables it sets
+git grep -n 'test:e2e:web-studio-tenant' -- .github/workflows
+```
+
+Run the spec with that script on servers started the way that CI step starts
+them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
+checkouts"). Run the spec files that drive what you changed, not the whole
+browser suite, and say in the handback which you ran. The full browser job
+(`test-e2e`) does not block a merge into `develop`, so a spec that nobody ran
+before the handback is otherwise first read after the merge.
 
 ### Full profile
 
@@ -216,7 +312,39 @@ bun run release:production
 
 The release command checks deployment discipline, full local CI preflight, and that
 `HEAD` is already reachable from fetched `develop`, then summarizes deployment
-impact before pushing to `origin/production`. The push starts the Release
+impact before pushing to `origin/production`.
+
+**The push is the commit the gates ran on (AL-2671).** The command reads the
+commit once, at its start. It computes the deployment impact for that commit
+and pushes it as `<commit>^{commit}:refs/heads/production`, never `HEAD`. That
+form can only be the commit object: a branch or a tag that carries the same
+hexadecimal name cannot stand in for it. After its gates, right before its
+last read of the release blockers and the push, it checks that `HEAD` is still
+that commit and that no tracked file or index entry differs from it, and
+refuses otherwise.
+
+**Two full runs, as before.** The command runs
+`bun run ci:preflight -- --full` itself, and the pre-push hook runs the full
+profile again at the push: the second run is the check that the tree being
+pushed is the tree that was tested. `scripts/git/pre-push.mjs` and
+`scripts/git/pre-push-guard.mjs` are unchanged. GitHub's protection of
+`production` requires the six checks (`ci-gate`, `e2e-gate`,
+`e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke`) on the commit
+at the push. The command reads none of them: `docs/ops/release-job.md`, step
+4, says how to wait for them.
+
+**Release blockers.** The command reads them at its start and again right
+before the push. Each read is made against github.com, whatever host the
+environment names, and a label answer or an issue row it cannot read is a
+refusal.
+
+What stays open: between the command's last check and the hook's run the
+checkout could be moved by hand; the hook then tests what is checked out while
+the commit the command named is pushed. The release checkout is the releasing
+person's alone for the length of the release. A blocker labelled after the
+last read is not seen, and GitHub does not enforce the label.
+
+The push starts the Release
 workflow, which is the only thing that deploys production; Vercel's Git
 integration deploys no branch (`apps/*/vercel.json`).
 Emergency bypasses require an explicit reason:

@@ -11,4 +11,4 @@ Follow `docs/ai/rules/async-qa-foreman.md`. It owns the triggers, the context pa
 - The main agent builds and owns the result. `/qa-foreman` (`.cursor/agents/qa-foreman.md`) runs in the background, challenges the plan, diff, tests and completion claim, and does not take over broad implementation.
 - Define success criteria and a verification plan before coding, spawn `/qa-foreman` early, and keep working while it runs.
 - Do not declare completion while a valid Critical or Major finding is open or the verdict is `CONTINUE` without a written, evidence-based rejection.
-- Prefer targeted checks (`bun run lint:<app>`, `bun run typecheck:<app>`, a focused Vitest path) before `bun run check` or `bun run ci:preflight`. List skipped checks with the reason.
+- Run targeted checks (`bun run lint:<app>`, `bun run typecheck:<app>`, a focused Vitest path) and the local checks sized by the change (`docs/ai/rules/general.md`, CI gate). `bun run check` and the full `bun run ci:preflight` are the suites required CI runs: not on a machine shared with other agents. List skipped checks with the reason.

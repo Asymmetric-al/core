@@ -98,12 +98,12 @@ function assertReleaseSourceBranch(branch) {
   );
 }
 
-function readChangedFiles(remote) {
+function readChangedFiles(remote, commit) {
   run("git", ["fetch", remote, TARGET_BRANCH], { inherit: true });
   const targetRef = `${remote}/${TARGET_BRANCH}`;
   const changed = run(
     "git",
-    ["diff", "--name-only", "-z", `${targetRef}...HEAD`, "--"],
+    ["diff", "--name-only", "-z", `${targetRef}...${commit}`, "--"],
     { maxBuffer: DIFF_MAX_BUFFER_BYTES },
   );
   return changed.split("\0").filter(Boolean);
@@ -160,9 +160,27 @@ function runGate(label, command, args, options = {}) {
   run(command, args, { inherit: true, ...options });
 }
 
+function assertCheckoutIsStill(commit) {
+  const head = run("git", ["rev-parse", "HEAD"]);
+  const changed = run("git", ["status", "--porcelain", "--untracked-files=no"]);
+  if (head === commit && changed.length === 0) return;
+  const found =
+    head === commit
+      ? "the index or a tracked file differs from it"
+      : `HEAD is ${head}, not ${commit}`;
+  const files = changed.split("\n").filter(Boolean).slice(0, 5);
+  throw new Error(
+    `production release refused: the checkout is no longer the commit the gates ran on (${found})${files.length > 0 ? `: ${files.join("; ")}` : ""}. Nothing was pushed. Leave this checkout alone while the release runs, then run it again.`,
+  );
+}
+
 function pushProduction({ remote, commit, dryRun }) {
   const releaseReason = `release ${commit.slice(0, 12)} to ${TARGET_BRANCH}`;
-  const pushArgs = ["push", remote, `HEAD:${TARGET_BRANCH}`];
+  const pushArgs = [
+    "push",
+    remote,
+    `${commit}^{commit}:refs/heads/${TARGET_BRANCH}`,
+  ];
 
   if (dryRun) {
     console.log(`==> dry run: git ${pushArgs.join(" ")}`);
@@ -209,7 +227,7 @@ async function main() {
 
   assertReleaseSourceIsOnDevelop(args.remote, commit);
 
-  const changedFiles = readChangedFiles(args.remote);
+  const changedFiles = readChangedFiles(args.remote, commit);
   const impact = summarizeDeploymentImpact(changedFiles);
 
   console.log("");
@@ -225,6 +243,7 @@ async function main() {
   console.log(formatImpactSummary(impact));
   console.log("");
 
+  assertCheckoutIsStill(commit);
   assertNoReleaseBlockers({ stage: "pre-push" });
   pushProduction({ remote: args.remote, commit, dryRun: args.dryRun });
 

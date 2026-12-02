@@ -64,13 +64,25 @@ without repairing it. Setup does not start an issue trial.
 - **GitHub operations:** internal Windows developers may use their authenticated
   Windows `gh` for normal issue, pull-request, review, check, and Actions work;
   see `docs/guides/development/contributing.md`.
-- **Required local PR-readiness gate:** `bun run ci:preflight`, the full
-  profile (conditional development compilation; exact stages and focused
-  debugging commands are documented in `docs/ci.md`).
+- **Local checks before a pull request:** sized by the change, never a whole
+  suite. All six: the tests you added or changed; every test file that names a
+  file you changed (`node scripts/verify/tests-naming-changes.mjs --run`, then
+  each file it prints as "not run here" with that file's own runner); the
+  browser spec that drives a screen you changed; the tests that pin a name
+  you changed; for a migration the replay and your own real-stack suites; then
+  the fast profile. Required CI runs the whole unit and acceptance suites on
+  every push to a same-repository pull request, and a pull request is ready
+  when the required checks are green on its exact head
+  (`docs/ai/rules/general.md`, CI gate, has the rule; `docs/ci.md` has the
+  searches).
+- **Full profile:** `bun run ci:preflight` mirrors CI's blocking stages
+  (conditional development compilation; exact stages and focused debugging
+  commands are documented in `docs/ci.md`). A push to `production` and the
+  factory's publish step run it; it is not required before a pull request.
 - **Push gate:** `git push` runs the fast profile
   (`bun run ci:preflight -- --fast`): formatting of changed files, affected
-  lint and typecheck, and the verifiers whose inputs changed. It does not
-  replace the full profile before a pull request is ready.
+  lint and typecheck, and the verifiers whose inputs changed. The unit,
+  acceptance and build stages are required CI's.
 - **Agent edit hook:** Claude Code, Codex and Cursor format and lint each file
   an agent edits through `scripts/agent-hooks/after-edit.mjs`; it reports
   lint problems instead of fixing them. Codex runs it

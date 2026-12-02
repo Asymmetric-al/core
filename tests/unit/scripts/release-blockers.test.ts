@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -69,6 +71,42 @@ describe("release blockers query edge cases", () => {
     expect(evaluateReleaseBlockers(result).allowed).toBe(false);
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ["no state", { state: undefined }],
+    ["a null state", { state: null }],
+    ["an empty state", { state: "" }],
+    ["no pull_request field", { pull_request: undefined }],
+    [
+      "a pull_request that is neither null nor an object",
+      { pull_request: "yes" },
+    ],
+  ])(
+    "refuses a labelled row with %s, as it refuses an API error",
+    (_label, fields) => {
+      const { run } = fakeRun(LABEL_OK, { status: 0, stdout: issue(fields) });
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+    },
+  );
+
+  it("still ignores a row that says it is closed or a pull request", () => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: [
+        issue({ number: 2, state: "closed" }),
+        issue({ number: 3, pull_request: { url: "https://example.invalid" } }),
+      ].join("\n"),
+    });
+    expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
+  });
+
+  it("asks github.com by name whatever host the environment names", () => {
+    const source = readFileSync("scripts/release/release-blockers.mjs", "utf8");
+    expect(source).toMatch(/GH_HOST: RELEASE_HOST/);
+    expect(source).toMatch(/export const RELEASE_HOST = "github\.com";/);
+  });
+
   it("refuses a malformed or absent query result", () => {
     for (const result of [undefined, null, {}, { ok: false }]) {
       const verdict = evaluateReleaseBlockers(result);
@@ -94,4 +132,106 @@ describe("assertNoReleaseBlockers", () => {
     expect(logged).toEqual([]);
     expect(calls).toHaveLength(1);
   });
+});
+
+describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, R7)", () => {
+  it.each<[string, Reply]>([
+    ["a blank answer", { status: 0, stdout: "" }],
+    ["an answer that is not the label", { status: 0, stdout: "{}" }],
+    [
+      "the answer for another label",
+      { status: 0, stdout: '{"name":"release-blocker-old"}' },
+    ],
+    ["an answer that is not JSON", { status: 0, stdout: "<html></html>" }],
+  ])(
+    "refuses when the label lookup succeeds with %s, and does not list",
+    (_label, reply) => {
+      const { run, calls } = fakeRun(reply, { status: 0, stdout: "" });
+      const result = queryReleaseBlockers({ run });
+      expect(result.ok).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(evaluateReleaseBlockers(result).message).toContain(
+        "could not verify release blockers",
+      );
+    },
+  );
+
+  it("takes the label whatever its capitals, as GitHub does", () => {
+    const { run } = fakeRun(
+      { status: 0, stdout: '{"name":"Release-Blocker"}' },
+      { status: 0, stdout: "" },
+    );
+    expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
+  });
+
+  it.each([
+    ["a state it does not know", { state: "draft" }],
+    ["a state in other capitals", { state: "OPEN" }],
+    ["a pull request marker that is a list", { pull_request: [] }],
+    ["a pull request marker that is a text", { pull_request: "yes" }],
+  ])("refuses a row with %s instead of dropping it", (_label, fields) => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: `${issue({ number: 7, ...fields })}\n`,
+    });
+    const result = queryReleaseBlockers({ run });
+    expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+    expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+  });
+
+  it("still leaves out a closed issue and a pull request, and counts the open issue", () => {
+    const { run } = fakeRun(LABEL_OK, {
+      status: 0,
+      stdout: [
+        issue({ number: 3, state: "closed" }),
+        issue({ number: 9, pull_request: { url: "x" } }),
+        issue({ number: 5 }),
+      ].join("\n"),
+    });
+    expect(queryReleaseBlockers({ run })).toMatchObject({
+      ok: true,
+      blockers: [{ number: 5 }],
+    });
+  });
+});
+
+describe("the blocker lookup refuses an answer of the wrong shape (AL-2671, the last cut, L3)", () => {
+  it.each<[string, string]>([
+    ["a list that holds the label's name", '{"name":["release-blocker"]}'],
+    ["a list inside a list", '{"name":[["Release-Blocker"]]}'],
+    ["a number", '{"name":7}'],
+    ["an object", '{"name":{"name":"release-blocker"}}'],
+    ["null", '{"name":null}'],
+  ])(
+    "refuses a label whose name is %s and not a text, and does not list",
+    (_label, stdout) => {
+      const { run, calls } = fakeRun(
+        { status: 0, stdout },
+        { status: 0, stdout: "" },
+      );
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(calls).toHaveLength(1);
+      expect(evaluateReleaseBlockers(result).message).toContain(
+        "could not verify release blockers",
+      );
+    },
+  );
+
+  it.each<[string, string]>([
+    ["an empty object", "{}"],
+    ["a list", "[]"],
+    ["null", "null"],
+    ["a text", '"release-blocker"'],
+    ["a number", "0"],
+    ["a row in a list", `[${issue({ number: 4 })}]`],
+  ])(
+    "refuses a list answer whose line is %s and not an issue row",
+    (_label, stdout) => {
+      const { run } = fakeRun(LABEL_OK, { status: 0, stdout: `${stdout}\n` });
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+    },
+  );
 });

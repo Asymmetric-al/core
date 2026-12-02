@@ -48,3 +48,9 @@ goal is signal over noise: real bugs surface, nits do not bury them.
   fresh nits — to avoid fix→new-nit loops.
 - Merge safety is enforced by GitHub required checks, not by review bots; a passing/failing review
   is advisory.
+- Answer each bot thread once, for the record, and resolve it. Do not wait for a bot to
+  acknowledge a reply: a bot may process only a limited number of replies an hour (CodeRabbit:
+  about 25), so later replies can go unread. The merge decision reads the threads and the
+  required checks, not the acknowledgement.
+- How deep a review goes is sized by what the diff touches: `docs/ai/rules/general.md`, "Review
+  depth by risk".

@@ -4,6 +4,7 @@ export const RELEASE_BLOCKER_LABEL = "release-blocker";
 // Fixed, not derived from --remote: a misconfigured remote must not point the
 // check at a fork that has no blockers.
 export const RELEASE_REPO = "Asymmetric-al/core";
+export const RELEASE_HOST = "github.com";
 
 const LABEL_MISSING = "label missing";
 const LABEL_ARGS = [
@@ -27,7 +28,7 @@ function runGh(...input) {
   return spawnSync("gh", args, {
     encoding: "utf8",
     timeout: 30_000,
-    env: process.env,
+    env: { ...process.env, GH_HOST: RELEASE_HOST },
   });
 }
 
@@ -54,16 +55,33 @@ function callGh(run, args) {
   return String(result.stdout ?? "");
 }
 
+const ISSUE_STATES = ["open", "closed"];
+
 function parseIssue(line) {
   const issue = JSON.parse(line);
   if (
     !Number.isInteger(issue?.number) ||
     typeof issue.title !== "string" ||
-    typeof issue.html_url !== "string"
+    typeof issue.html_url !== "string" ||
+    !ISSUE_STATES.includes(issue.state) ||
+    !("pull_request" in issue) ||
+    (issue.pull_request !== null &&
+      (typeof issue.pull_request !== "object" ||
+        Array.isArray(issue.pull_request)))
   ) {
     throw new Error("unexpected gh output");
   }
   return issue;
+}
+
+function assertLabelAnswer(stdout) {
+  const label = JSON.parse(stdout);
+  if (
+    typeof label?.name !== "string" ||
+    label.name.toLowerCase() !== RELEASE_BLOCKER_LABEL
+  ) {
+    throw new Error("unexpected gh output");
+  }
 }
 
 /**
@@ -73,12 +91,14 @@ function parseIssue(line) {
  */
 export function queryReleaseBlockers({ run = runGh } = {}) {
   try {
+    let label;
     try {
-      callGh(run, LABEL_ARGS);
+      label = callGh(run, LABEL_ARGS);
     } catch (error) {
       if (error.notFound) return { ok: false, reason: LABEL_MISSING };
       throw error;
     }
+    assertLabelAnswer(label);
     const blockers = callGh(run, LIST_ARGS)
       .split(/\r?\n/u)
       .filter((line) => line.trim())
