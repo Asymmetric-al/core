@@ -4616,5 +4616,258 @@ describe.skipIf(!ADMIN_URL)(
       expect(setId.ok, setId.message).toBe(true);
       expect(await statusOf(freshStoryDoc)).toBe("withdrawn");
     });
+
+    it("N5: limits link references and restriction withdrawals to one hop (page subject or named address) so transitive chains keep home and menu live in both publish orders", async () => {
+      const makeWorker = async (name: string) => {
+        const partyId = randomUUID();
+        const workerId = randomUUID();
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+           values ($1, $2, $3, $4, 'standard', 'manual', false)`,
+          [partyId, id.TA, name, `Alias ${workerId.slice(0, 6)}`],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+           values ($1, $2, $3, null, $2)`,
+          [workerId, id.TA, partyId],
+        );
+        return { partyId, workerId };
+      };
+
+      const pubPage = async (opts: {
+        site: string;
+        docId: string;
+        slug: string;
+        title: string;
+        subjectKind?: "standard" | "missionary";
+        missionary?: string | null;
+        href?: string | null;
+        summary?: string;
+      }) => {
+        const verId = randomUUID();
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: opts.site,
+            pageDoc: opts.docId,
+            pageVersion: verId,
+            pageSlug: opts.slug,
+            subjectKind: opts.subjectKind ?? "standard",
+            missionary: opts.missionary ?? null,
+            reach: "listed",
+          }),
+        );
+        expect(req.ok, req.message).toBe(true);
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            pageDoc: opts.docId,
+            pageVersion: verId,
+            pageSlug: opts.slug,
+            pageBody: {
+              schemaVersion: 1,
+              family: opts.subjectKind ?? "standard",
+              title: opts.title,
+              slug: opts.slug,
+              path: opts.slug === "home" ? "/" : `/${opts.slug}`,
+              summary: opts.summary ?? "Summary",
+              blocks: opts.href
+                ? [
+                    {
+                      blockType: "call-to-action",
+                      headline: "Explore",
+                      buttonLabel: "Open",
+                      buttonHref: opts.href,
+                    },
+                  ]
+                : [],
+            },
+            digest: sha256(`n5-${opts.docId}`),
+          }),
+        );
+        expect(ful.ok, ful.message).toBe(true);
+      };
+
+      const pubNav = async (site: string, navDoc: string, href: string) => {
+        const navTs = "2026-12-01T16:00:00Z";
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site,
+            navDoc,
+            navUpdatedAt: navTs,
+            reach: "listed",
+          }),
+        );
+        expect(req.ok, req.message).toBe(true);
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            navDoc,
+            navUpdatedAt: navTs,
+            navBody: {
+              label: "Main",
+              items: [{ label: "Home", href, openInNewTab: false }],
+            },
+            digest: sha256(`n5-nav-${navDoc}`),
+          }),
+        );
+        expect(ful.ok, ful.message).toBe(true);
+      };
+
+      const statusOf = async (docId: string) =>
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, docId],
+          )
+        )?.status;
+
+      const site1 = randomUUID();
+      const site2 = randomUUID();
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status) values
+           ($1, $3, 'N5 Order 1', false, 'active'),
+           ($2, $3, 'N5 Order 2', false, 'active')`,
+        [site1, site2, id.TA],
+      );
+
+      const jane1 = await makeWorker("N5 Jane Alpha");
+      const jane1Slug = `n5-jane-1-${jane1.workerId.slice(0, 8)}`;
+      const jane1Doc = randomUUID();
+      const team1Doc = randomUUID();
+      const home1Doc = randomUUID();
+      const menu1Doc = randomUUID();
+      const mention1Doc = randomUUID();
+      const hub1Doc = randomUUID();
+
+      await pubPage({
+        site: site1,
+        docId: jane1Doc,
+        slug: jane1Slug,
+        title: "Field Update",
+        subjectKind: "missionary",
+        missionary: jane1.workerId,
+      });
+      await pubPage({
+        site: site1,
+        docId: team1Doc,
+        slug: "team",
+        title: "Our Team",
+        href: `/${jane1Slug}`,
+      });
+      await pubPage({
+        site: site1,
+        docId: home1Doc,
+        slug: "home",
+        title: "Home",
+        href: "/team",
+      });
+      await pubNav(site1, menu1Doc, "/");
+      await pubPage({
+        site: site1,
+        docId: mention1Doc,
+        slug: "community-note",
+        title: "Community Note",
+        summary: "Thankful for N5 Jane Alpha this season.",
+      });
+      await pubPage({
+        site: site1,
+        docId: hub1Doc,
+        slug: "hub",
+        title: "Hub",
+        href: "/community-note",
+      });
+
+      const home1Refs = await scalar<string[]>(
+        `select r.referenced_worker_ids
+           from public.site_release_heads h
+           join public.site_releases r on r.id = h.release_id
+          where h.tenant_id = $1 and h.doc_id = $2`,
+        [id.TA, home1Doc],
+      );
+      expect(home1Refs?.referenced_worker_ids).toEqual([]);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+        [id.TA, jane1.partyId],
+      );
+      expect(await statusOf(jane1Doc)).toBe("withdrawn");
+      expect(await statusOf(team1Doc)).toBe("withdrawn");
+      expect(await statusOf(home1Doc)).toBe("live");
+      expect(await statusOf(menu1Doc)).toBe("live");
+      expect(await statusOf(mention1Doc)).toBe("withdrawn");
+      expect(await statusOf(hub1Doc)).toBe("live");
+
+      const jane2 = await makeWorker("N5 Jane Beta");
+      const jane2Slug = `n5-jane-2-${jane2.workerId.slice(0, 8)}`;
+      const jane2Doc = randomUUID();
+      const team2Doc = randomUUID();
+      const home2Doc = randomUUID();
+      const menu2Doc = randomUUID();
+      const namedAddrDoc = randomUUID();
+      const index2Doc = randomUUID();
+      const top2Doc = randomUUID();
+
+      await pubPage({
+        site: site2,
+        docId: team2Doc,
+        slug: "team",
+        title: "Our Team",
+        href: `/${jane2Slug}`,
+      });
+      await pubPage({
+        site: site2,
+        docId: home2Doc,
+        slug: "home",
+        title: "Home",
+        href: "/team",
+      });
+      await pubNav(site2, menu2Doc, "/");
+      await pubPage({
+        site: site2,
+        docId: jane2Doc,
+        slug: jane2Slug,
+        title: "Field Update",
+        subjectKind: "missionary",
+        missionary: jane2.workerId,
+      });
+
+      const namedSlug = `n5-jane-beta-story`;
+      await pubPage({
+        site: site2,
+        docId: index2Doc,
+        slug: "story-index",
+        title: "Story Index",
+        href: `/${namedSlug}`,
+      });
+      await pubPage({
+        site: site2,
+        docId: top2Doc,
+        slug: "top-page",
+        title: "Top",
+        href: "/story-index",
+      });
+      await pubPage({
+        site: site2,
+        docId: namedAddrDoc,
+        slug: namedSlug,
+        title: "Neutral Story",
+      });
+
+      await db.query(
+        "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+        [id.TA, jane2.partyId],
+      );
+      expect(await statusOf(jane2Doc)).toBe("withdrawn");
+      expect(await statusOf(team2Doc)).toBe("withdrawn");
+      expect(await statusOf(home2Doc)).toBe("live");
+      expect(await statusOf(menu2Doc)).toBe("live");
+      expect(await statusOf(namedAddrDoc)).toBe("withdrawn");
+      expect(await statusOf(index2Doc)).toBe("withdrawn");
+      expect(await statusOf(top2Doc)).toBe("live");
+    });
   },
 );
