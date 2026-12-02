@@ -7,6 +7,8 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { waitForOverlayOpen } from "./helpers/overlay";
+
 // Browser proof for Web Studio's column order: the real View menu
 // (apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/
 // grid-view-menu.tsx) inside its Base UI popover, with Web Studio's
@@ -190,6 +192,7 @@ test("saves a keyboard move and keeps focus on the handle", async ({
     ["layout", "updatedAt", "slug"],
   ]);
 
+  await waitForOverlayOpen(popover(page));
   const results = await new AxeBuilder({ page })
     .include('[role="dialog"]')
     .analyze();

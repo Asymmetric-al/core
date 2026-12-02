@@ -7,6 +7,8 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { waitForOverlayOpen } from "./helpers/overlay";
+
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
@@ -109,6 +111,7 @@ for (const linked of [false, true])
             dialog.getByRole("link", { name: "View Profile", exact: true }),
           ).toHaveAttribute("href", "/workers/worker-1");
         }
+        await waitForOverlayOpen(dialog);
         const axe = await new AxeBuilder({ page })
           .include('[role="dialog"]')
           .analyze();
