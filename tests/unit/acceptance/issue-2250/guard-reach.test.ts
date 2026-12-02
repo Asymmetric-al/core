@@ -86,7 +86,7 @@ it("rejects a fragment that is not valid JSON", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
   writeFileSync(join(dir, "broken.json"), "{");
-  expect(() => readGuardReach(dir)).toThrow(SyntaxError);
+  expect(() => readGuardReach(dir)).toThrow(/broken\.json/);
 });
 
 it.each([
@@ -107,4 +107,15 @@ it.each([
   fragment(dir, "valid", [known]);
   fragment(dir, "invalid", entries);
   expect(() => readGuardReach(dir)).toThrow(error);
+});
+
+it.each([
+  null,
+  [],
+  { reasons: ["why"], entries: [17] },
+  { reasons: [17], entries: [known] },
+])("names the fragment when its JSON has the wrong shape", (value) => {
+  const dir = folder();
+  writeFileSync(join(dir, "wrong-shape.json"), JSON.stringify(value));
+  expect(() => readGuardReach(dir)).toThrow(/wrong-shape\.json/);
 });
