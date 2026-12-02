@@ -31,6 +31,13 @@ SET LOCAL ROLE service_role;
 SELECT pg_temp.check_result(public.record_staff_proof(:'staff', :'s1', :'ta', 'password'), 'server records proof');
 RESET ROLE;
 
+SET LOCAL ROLE tenant_guard;
+SELECT pg_temp.check_result(private.staff_session_is_current(:'staff', :'s1'), 'human command owner can check session');
+SELECT pg_temp.check_result(private.staff_proof_is_fresh(:'ta', :'staff', :'s1'), 'human command owner can check proof');
+SELECT pg_temp.check_result(NOT private.staff_proof_is_fresh(:'tb', :'staff', :'s1'), 'proof does not follow the person across organizations');
+SELECT pg_temp.check_result(NOT private.staff_session_is_current(:'donor', :'s1'), 'session belongs to its person');
+RESET ROLE;
+
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.check_result(public.check_staff_session(:'ta')->>'proof' = 'password', 'fresh password admitted');
 SELECT pg_temp.check_result(public.check_staff_session(:'tb')->>'proof' IS NULL, 'different organization refused');
@@ -72,5 +79,26 @@ FROM unnest(ARRAY['anon','authenticated']) AS r
 CROSS JOIN unnest(ARRAY['private.staff_sessions','private.staff_session_proofs']) AS t;
 SELECT pg_temp.check_result(NOT has_function_privilege('authenticated',
   'public.record_staff_proof(uuid,uuid,uuid,text)', 'EXECUTE'), 'only Core records proof');
+
+SELECT pg_temp.check_result(NOT has_function_privilege(r, f, 'EXECUTE'), 'SQL predicates stay inside the command boundary')
+FROM unnest(ARRAY['anon','authenticated','service_role']) AS r
+CROSS JOIN unnest(ARRAY['private.staff_session_is_current(uuid,uuid)','private.staff_proof_is_fresh(uuid,uuid,uuid)']) AS f;
+
+SET LOCAL ROLE anon;
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO private.staff_sessions(session_id, last_seen_at) VALUES (gen_random_uuid(), now());
+    RAISE EXCEPTION 'unexpected anon ledger write';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO private.staff_sessions(session_id, last_seen_at) VALUES (gen_random_uuid(), now());
+    RAISE EXCEPTION 'unexpected authenticated ledger write';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
 
 ROLLBACK;
