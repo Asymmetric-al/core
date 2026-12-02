@@ -152,7 +152,12 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
-  if (input.coreHead?.status === "live") {
+  const publication = resolvePublicationDecision(input);
+  if (publication.kind === "unconfirmed") {
+    return publication.state;
+  }
+
+  if (publication.kind === "confirmed" && input.coreHead?.status === "live") {
     return {
       description: "This document has a live release on the site.",
       label: "Published",
@@ -214,8 +219,16 @@ function instantsDiffer(
   return current !== published;
 }
 
+type PublicationHeadInput = Pick<
+  NativeDocumentPrimaryStateInput,
+  "coreHead" | "coreHeadStatus" | "hasDrafts"
+> & {
+  currentUpdatedAt?: string | null;
+  currentVersionId?: string | null;
+};
+
 function resolveConfirmedPublicationState(
-  input: NativeDocumentStateItemsInput,
+  input: PublicationHeadInput,
 ): NativeDocumentPrimaryState {
   if (input.coreHead?.status === "live") {
     const hasNewerPageDraft =
@@ -274,6 +287,53 @@ function resolveConfirmedPublicationState(
   };
 }
 
+function resolvePublicationDecision(
+  input: PublicationHeadInput,
+):
+  | { kind: "confirmed"; state: NativeDocumentPrimaryState }
+  | { kind: "loading"; state: NativeDocumentPrimaryState }
+  | { kind: "unavailable"; state: NativeDocumentPrimaryState }
+  | { kind: "unconfirmed"; state: NativeDocumentPrimaryState } {
+  if (input.coreHeadStatus === "unavailable") {
+    if (input.coreHead) {
+      const lastConfirmed = resolveConfirmedPublicationState(input);
+      return {
+        kind: "unconfirmed",
+        state: {
+          description: `Could not confirm the current publication state. Last confirmed: ${lastConfirmed.label}. Retry to check.`,
+          label: "Publication state unconfirmed",
+          tone: "warning",
+        },
+      };
+    }
+    return {
+      kind: "unavailable",
+      state: {
+        description:
+          "Could not read whether this document is live on the site. Retry to check.",
+        label: "Publication state unavailable",
+        tone: "warning",
+      },
+    };
+  }
+
+  if (!input.coreHead && input.coreHeadStatus === "loading") {
+    return {
+      kind: "loading",
+      state: {
+        description: "Reading whether this document is live on the site.",
+        label: "Checking publication state",
+        tone: "muted",
+      },
+    };
+  }
+
+  return {
+    kind: "confirmed",
+    state: resolveConfirmedPublicationState(input),
+  };
+}
+
 function resolvePublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
@@ -285,32 +345,7 @@ function resolvePublicationState(
     };
   }
 
-  if (input.coreHeadStatus === "unavailable") {
-    if (input.coreHead) {
-      const lastConfirmed = resolveConfirmedPublicationState(input);
-      return {
-        description: `Could not confirm the current publication state. Last confirmed: ${lastConfirmed.label}. Retry to check.`,
-        label: "Publication state unconfirmed",
-        tone: "warning",
-      };
-    }
-    return {
-      description:
-        "Could not read whether this document is live on the site. Retry to check.",
-      label: "Publication state unavailable",
-      tone: "warning",
-    };
-  }
-
-  if (!input.coreHead && input.coreHeadStatus === "loading") {
-    return {
-      description: "Reading whether this document is live on the site.",
-      label: "Checking publication state",
-      tone: "muted",
-    };
-  }
-
-  return resolveConfirmedPublicationState(input);
+  return resolvePublicationDecision(input).state;
 }
 
 function resolveAutosaveState(
