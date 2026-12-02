@@ -446,6 +446,7 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8a-rest2b-item-zero.realstack",
     "issue-2681/wp8a-rest2b-limit.realstack",
     "issue-2681/wp8a-rest2c0-item-zero.realstack",
+    "issue-2681/wp8b-contract.realstack",
     "issue-2681/wp8b-posting-commands.realstack",
     "issue-2681/wp8b-posting-races.realstack",
     "issue-2681/wp8b-posting-schema.realstack",

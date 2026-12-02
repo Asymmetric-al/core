@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { legacySagaGift } from "./wp8a-p2r1a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   committedWorld,
@@ -107,18 +108,8 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     async function legacyGift(client: pg.Client, side: Side) {
-      const user = randomUUID();
       await grant(client, HOSTED_SERVICE_GRANTS);
-      await client.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
-      await role(client, "service_role");
-      const r = (
-        await client.query(
-          `SELECT public.begin_donation_saga($1, $2, $2, 4000, 'usd', NULL, NULL, $3, NULL, NULL, '{}'::jsonb) AS r`,
-          [side.tenant, user, `legacy-${randomUUID()}`],
-        )
-      ).rows[0].r as { donation_id: string; outbox_id: string };
-      await role(client, null);
-      return r;
+      return legacySagaGift(client, side.tenant);
     }
 
     async function legacyRows(client: pg.Client, tenant: string) {

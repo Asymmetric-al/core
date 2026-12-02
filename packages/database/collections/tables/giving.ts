@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  donationSchema,
   donorActivitySchema,
   donorPledgeSchema,
   fundSchema,
@@ -21,13 +20,6 @@ export const donorActivitiesCollection = defineSupabaseCollection({
 export const donorPledgesCollection = defineSupabaseCollection({
   tableName: "donor_pledges",
   schema: donorPledgeSchema,
-  keys: ["id"],
-  realtime: { enabled: false, reason: financeRlsRequired },
-});
-
-export const donationsCollection = defineSupabaseCollection({
-  tableName: "donations",
-  schema: donationSchema,
   keys: ["id"],
   realtime: { enabled: false, reason: financeRlsRequired },
 });
