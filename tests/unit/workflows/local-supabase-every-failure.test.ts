@@ -185,6 +185,7 @@ it("assigns every configured mail spec once to two independent jobs", () => {
     const job = jobs[id]!;
     expect(job, id).toBeDefined();
     expect(job.needs).toBeUndefined();
+    expect(job.if).toBeUndefined();
     const command = job
       .steps!.find((s) => s.name === mailStep)!
       .run!.trim()
@@ -215,6 +216,11 @@ it.each(mailJobs)(
     );
     expect(mailSteps.find((s) => s.id === "psql")).toEqual(client);
     expect(install).toEqual(browser);
+    const artifact = mailSteps.find(
+      (s) => s.name === "Upload artifact on failure",
+    )!;
+    expect(artifact.with?.name).toBe(`${id}-results`);
+    expect(artifact.with?.path).toBe("test-results/auth-mail/");
     expect(mail.if).toBe(SETUP_AND_BROWSER_READY);
     expect(stepsWithTheWrongCondition(mailSteps)).toEqual([]);
     expect(job["continue-on-error"]).toBeUndefined();

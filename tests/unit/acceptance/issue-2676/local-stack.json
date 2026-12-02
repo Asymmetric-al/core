@@ -1,0 +1,4 @@
+{
+  "postgrest": "tenant",
+  "localstack": "operator"
+}

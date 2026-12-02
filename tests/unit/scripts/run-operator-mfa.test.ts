@@ -1,6 +1,7 @@
 // AL-2675 (WP2c, part 1): the runner of the operators' second-factor proof
 // reads the stack's values from `supabase status`, refuses a stack that is
 // not on this machine, and makes the suite fail rather than skip.
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
@@ -113,14 +114,17 @@ describe("run-operator-mfa", () => {
       ".github/workflows/local-supabase.yml",
       "utf8",
     );
-    const start = workflow.indexOf("- name: Start the local Supabase stack");
-    const proof = workflow.indexOf(
-      "run: node scripts/e2e/run-operator-mfa.mjs",
+    const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
+      "local-supabase"
+    ]!.steps!;
+    const compare = steps.findIndex(
+      (s) => s.name === "The replay fingerprints exactly as the stack does",
     );
-    expect(start).toBeGreaterThan(0);
-    const mail = workflow.indexOf("run: bun run test:e2e:auth-mail");
-    expect(mail).toBeGreaterThan(start);
-    expect(proof).toBeGreaterThan(mail);
+    const proof = steps.findIndex(
+      (s) => s.run === "node scripts/e2e/run-operator-mfa.mjs",
+    );
+    expect(compare).toBeGreaterThan(steps.findIndex((s) => s.id === "stack"));
+    expect(proof).toBeGreaterThan(compare);
     for (const path of [
       "scripts/e2e/run-operator-mfa.mjs",
       "scripts/platform/**",
