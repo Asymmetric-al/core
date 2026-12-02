@@ -1,4 +1,12 @@
-import { readFileSync, readdirSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 
@@ -49,7 +57,7 @@ function problems(name: string, text: string) {
 
 const goodName = "al-2681-wp8d-1-org-funds.md";
 const example =
-  "## Functions changed by AL-2681\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n| example() | INVOKER | owner |\n\nMigration `example.sql` introduces the function.";
+  "## Functions changed by AL-2681 (WP8d part 1, org funds)\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n| example() | INVOKER | owner |\n\nMigration `example.sql` introduces the function.";
 it("accepts a work-package slug with a complete grant record", () =>
   expect(problems(goodName, example)).toEqual([]));
 it.each([
@@ -78,7 +86,8 @@ it.each([
   expect(problems(name, text)).toContain(reason);
 });
 
-it("validates every ledger fragment on disk", () => {
+function ledgerProblems(securityDir: string) {
+  const folder = path.join(securityDir, "function-execute-grants");
   const entries = readdirSync(folder, { withFileTypes: true });
   const failures = entries
     .filter((entry) => entry.name !== "README.md")
@@ -91,8 +100,58 @@ it("validates every ledger fragment on disk", () => {
         : ["expected a fragment file"];
       return issues.map((issue) => entry.name + ": " + issue);
     });
-  expect(failures).toEqual([]);
+  return failures;
+}
+
+it("validates every ledger fragment on disk", () => {
+  expect(ledgerProblems("docs/security")).toEqual([]);
+  const entries = readdirSync(folder, { withFileTypes: true });
   expect(
     entries.some((entry) => entry.name === "README.md" && entry.isFile()),
   ).toBe(true);
 });
+
+const oldRecord = "| `example()` | INVOKER | owner |";
+const oldLedger =
+  "## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n" +
+  oldRecord;
+function planted(name: string, contents: string) {
+  const root = mkdtempSync(path.join(tmpdir(), "grant-fragment-"));
+  try {
+    mkdirSync(path.join(root, "function-execute-grants"));
+    writeFileSync(path.join(root, "function-execute-grants.md"), oldLedger);
+    writeFileSync(
+      path.join(root, "function-execute-grants/README.md"),
+      "Fragment guide",
+    );
+    writeFileSync(path.join(root, "function-execute-grants", name), contents);
+    return ledgerProblems(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+it.each([
+  ["al-2681-20261202120000-wp8d.md", example],
+  [goodName, example.split("\n\nMigration")[0]],
+  [
+    goodName,
+    example
+      .replace("## Functions", "```md\n## Functions")
+      .replace("\n\n| Function", "\n```\n\n| Function"),
+  ],
+  [goodName, example.replace(/##[^\n]+/, "## Notes")],
+  [goodName, example.replace("| --- | --- | --- |", " --- | --- | --- ")],
+  [goodName, example.replace("example() |", "- |")],
+  [goodName, example.replace("owner |", "--- |")],
+  [goodName, example + "\n\n| Other | Table |\n| --- | --- |\n| a | b |"],
+  ["../" + goodName, example],
+  [goodName, example.replace("INVOKER", "DEFINER")],
+  [goodName, example.replace("owner |", "owner, anonymous |")],
+])(
+  "rejects a planted malformed or conflicting record (%#)",
+  (name, contents) => {
+    expect(planted(name, contents)).not.toEqual([]);
+  },
+);
+it("accepts the ledger's matching standing record", () =>
+  expect(planted(goodName, example)).toEqual([]));
