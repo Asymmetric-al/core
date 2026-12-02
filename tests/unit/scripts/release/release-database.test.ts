@@ -1388,6 +1388,7 @@ describe("release database steps", () => {
       "role password",
       "role password",
       "payload",
+      "re-screen tally",
     ]);
     expect(calls[0]).toEqual([
       process.execPath,
@@ -2377,6 +2378,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       "role password",
       "role password",
       "payload",
+      "re-screen tally",
       "sweep",
     ]);
     expect(children).toHaveLength(1);
