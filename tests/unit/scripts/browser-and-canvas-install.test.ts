@@ -1,0 +1,177 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { aptFixture, runnerImageAptFiles } from "./support/github-apt-fixture";
+
+const scratch: string[] = [];
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "ci-install-"));
+  scratch.push(root);
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ devDependencies: { canvas: "3.2.3" } }),
+  );
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const command = (name: string, body: string) =>
+    writeFileSync(join(bin, name), "#!/bin/bash\nset -eu\n" + body, {
+      mode: 0o755,
+    });
+  function run(
+    script: string,
+    args: string[] = [],
+    env: Record<string, string> = {},
+  ) {
+    return spawnSync("bash", [resolve("scripts/github", script), ...args], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        HOME: root,
+        RUNNER_TEMP: root,
+        ...env,
+      },
+    });
+  }
+  return { root, command, run };
+}
+
+afterEach(() => {
+  for (const path of scratch.splice(0))
+    rmSync(path, { recursive: true, force: true });
+});
+
+describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
+  it.each([
+    ["0", 1, 0],
+    ["1 0", 2, 0],
+    ["1 7", 2, 7],
+  ] as const)(
+    "bounds Chromium attempts with exit sequence %s",
+    (statuses, attempts, status) => {
+      const { root, command, run } = fixture();
+      mkdirSync(join(root, "scripts/github"), { recursive: true });
+      writeFileSync(
+        join(root, "scripts/github/prepare-apt.sh"),
+        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; apt-get update',
+      );
+      command("sudo", 'exec "$@"');
+      command("dpkg", 'echo "dpkg $*" >> apt.calls');
+      command("apt-get", 'echo "$*" >> apt.calls');
+      command(
+        "bunx",
+        `test "$*" = "--no-install playwright install --with-deps chromium"
+echo browser >> attempts
+set -- ${statuses}
+[ "$(wc -l < attempts)" -eq 1 ] && exit "$1"
+exit "$2"`,
+      );
+      expect(run("install-chromium.sh").status).toBe(status);
+      expect(
+        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+      ).toHaveLength(attempts);
+      const calls = readFileSync(join(root, "apt.calls"), "utf8")
+        .trim()
+        .split("\n");
+      expect(calls).toEqual(
+        attempts === 1
+          ? ["prepare:0", "update"]
+          : [
+              "prepare:0",
+              "update",
+              "prepare:1",
+              "update",
+              "dpkg --configure -a",
+              "install -f -y",
+            ],
+      );
+    },
+  );
+
+  it("refreshes the qualified runner mirror on an install retry", () => {
+    const result = aptFixture(runnerImageAptFiles).run({
+      unreachableHosts: [],
+      env: { APT_USE_IMAGE_MIRROR: "1" },
+    });
+    expect(result.status).toBe(0);
+    expect(result.updateUris.join(" ")).toMatch(/azure\.archive\.ubuntu\.com/);
+  });
+
+  it("refuses an unqualified image mirror", () => {
+    const result = aptFixture({}).run({ env: { APT_USE_IMAGE_MIRROR: "1" } });
+    expect(result.status).not.toBe(0);
+  });
+
+  it.each([22, 0])(
+    "refuses a failed fetch or unverified canvas archive (curl %s)",
+    (status) => {
+      const { command, run } = fixture();
+      command("curl", `echo garbage; exit ${status}`);
+      const result = run("canvas-prebuild.sh", ["stage"]);
+      expect(result.status).toBe(status || 1);
+    },
+  );
+
+  it("bounds transient fetch retries and validates the installed contents of the staged archive", () => {
+    const { root, command, run } = fixture();
+    const stage = join(root, "build/Release");
+    mkdirSync(stage, { recursive: true });
+    writeFileSync(join(stage, "canvas.node"), "native");
+    writeFileSync(join(stage, "libfixture.so"), "library");
+    execFileSync("tar", ["-czf", "fixture.tgz", "build"], { cwd: root });
+    command(
+      "curl",
+      `echo "$*" > curl.args
+while [ "$1" != "--output" ]; do shift; done
+cp fixture.tgz "$2"`,
+    );
+    command("sha256sum", "cat >/dev/null");
+    command("node", "exit 0");
+    expect(run("canvas-prebuild.sh", ["stage"]).status).toBe(0);
+    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+      /--retry [12] /,
+    );
+    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+      /--retry-max-time [1-9]\d* /,
+    );
+    const installed = join(root, "node_modules/canvas");
+    mkdirSync(installed, { recursive: true });
+    execFileSync("tar", ["-xzf", join(root, "fixture.tgz"), "-C", installed]);
+    expect(run("canvas-prebuild.sh", ["verify"]).status).toBe(0);
+    writeFileSync(
+      join(installed, "build/Release/libfixture.so"),
+      "different library",
+    );
+    expect(run("canvas-prebuild.sh", ["verify"]).status).not.toBe(0);
+  });
+
+  it("names the active release installer and its recovery in operational guidance", () => {
+    expect(readFileSync("docs/ops/release-job.md", "utf8")).toContain(
+      "Stage verified canvas prebuild",
+    );
+    expect(readFileSync("docs/ai/rules/general.md", "utf8")).toContain(
+      "canvas-prebuild.sh",
+    );
+  });
+  it("requires the pinned installed binary before a job uses canvas", () => {
+    const { root, run } = fixture();
+    mkdirSync(join(root, "node_modules/canvas/build/Release"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(root, "node_modules/canvas/build/Release/canvas.node"),
+      "local build",
+    );
+    expect(run("canvas-prebuild.sh", ["verify"]).status).toBe(1);
+  });
+});

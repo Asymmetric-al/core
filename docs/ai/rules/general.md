@@ -126,7 +126,7 @@ without being listed here. The paths named are today's examples:
 - **It runs with production secrets or write permission:** the release path
   (`scripts/release/**`, the push hook, `release.yml`, `release-source.yml`)
   and every script those run, wherever it lives
-  (`scripts/github/install-postgresql-client.sh`, `install-canvas-deps.sh`
+  (`scripts/github/install-postgresql-client.sh`, `canvas-prebuild.sh`
   and `prepare-apt.sh`, `scripts/supabase-cli.mjs`,
   `scripts/verify/supabase-migrations.mjs`,
   `scripts/sql/hosted-default-privileges.sql`); a workflow that holds a
