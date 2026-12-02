@@ -3,7 +3,15 @@
  * past as the exact `run:` strings it replaced: a required real-database step
  * cannot be skipped, made non-blocking, or made to pass while its tests fail.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
@@ -12,8 +20,7 @@ import { describe, expect, it } from "vitest";
 import {
   expectRealstackStep,
   ONE_FILE_AT_A_TIME,
-  migrateJob,
-  migrateSteps,
+  migrationJobs,
   realstackStepProblems,
   stepTestPaths,
 } from "./realstack-step";
@@ -294,196 +301,54 @@ describe("realstackStepProblems (fixtures)", () => {
   });
 });
 
-/**
- * Every real-database test file, by name. Each skips without its database
- * URL, so dropping one from CI would pass silently.
- */
-const REAL_DATABASE_FILES = [
-  ...[
-    "issue-2067/reader-role.integration",
-    "issue-2250/tenant-guard.realstack",
-    "issue-2251/rls-posture.realstack",
-    "issue-2252/donor-spine-fk.realstack",
-    "issue-2253/rls-catalog-gate.realstack",
-    "issue-2254/identity.realstack",
-    "issue-2255/claim-tables.realstack",
-    "issue-2256/person-anchor.realstack",
-    "issue-2258/current-user-assignments.realstack",
-    "issue-2260/donor-feed-preferences.realstack",
-    "issue-2269/donations-embed.realstack",
-    "issue-2270/authz-execute-grants.realstack",
-    "issue-2312/public-reads.realstack",
-    "issue-2364/missionaries-reads.realstack",
-    "issue-2402/crm-table-preferences.realstack",
-    "issue-2406/profiles-storage.realstack",
-    "issue-2407/editor-images.realstack",
-    // #2714 (AL-2671 stage 1): run by the program step's glob.
-    "issue-2671/n4-1b-accept-on-name.realstack",
-    "issue-2671/n4-2a-protected-links.realstack",
-    "issue-2671/n4-2b-protected-links.realstack",
-    "issue-2671/n4-2c-protected-links.realstack",
-    "issue-2671/n4-sign-in-limits.realstack",
-    "issue-2671/n6-staff-session.realstack",
-    "issue-2672/role-change-command.realstack",
-    "issue-2672/staged-gift-allocations.realstack",
-    "issue-2674/catalog-gate.realstack",
-    "issue-2674/command-lane.realstack",
-    "issue-2674/privileges-manifest.realstack",
-    "issue-2675/capability-parity.realstack",
-    "issue-2675/eve-actor-membership.realstack",
-    "issue-2675/membership-core.realstack",
-    "issue-2675/membership-role-commands.realstack",
-    "issue-2675/missionary-handler-authority.realstack",
-    "issue-2675/no-super-admin-gate.realstack",
-    "issue-2675/no-super-admin-migration.realstack",
-    "issue-2675/no-super-admin.realstack",
-    "issue-2675/operator-reads.realstack",
-    "issue-2675/organization-names.realstack",
-    "issue-2675/platform-operator-script.realstack",
-    "issue-2675/platform-operators.realstack",
-    "issue-2675/post-comment-authors.realstack",
-    "issue-2675/request-scope-headers.realstack",
-    "issue-2675/request-tenant-order.realstack",
-    "issue-2675/revocation-next-request.realstack",
-    "issue-2675/tenant-policy-migration.realstack",
-    "issue-2675/web-studio-document-locks.realstack",
-    "issue-2675/web-studio-selection.realstack",
-    "issue-2676/caller-assignment-request-organization.realstack",
-    "issue-2676/claimed-names.realstack",
-    "issue-2676/command-request-organization.realstack",
-    "issue-2676/domain-onboarding-claims.realstack",
-    "issue-2676/domain-onboarding-races.realstack",
-    "issue-2676/giving-targets.realstack",
-    "issue-2676/home-name.realstack",
-    "issue-2676/membership-invitations-commands.realstack",
-    "issue-2676/membership-invitations-table.realstack",
-    "issue-2676/money-embeds.realstack",
-    "issue-2676/role-change-concurrency.realstack",
-    "issue-2676/site-commands.realstack",
-    "issue-2676/site-settings.realstack",
-    "issue-2676/tenant-provisioning.realstack",
-    "issue-2676/tenant-status-rollback.realstack",
-    "issue-2676/tenant-status.realstack",
-    "issue-2677/command-boundaries.realstack",
-    "issue-2677/command-log.realstack",
-    "issue-2677/crm-directory.realstack",
-    "issue-2677/crm-merge-candidates-drop.realstack",
-    "issue-2677/crm-note-command.realstack",
-    "issue-2677/crm-query-paths.realstack",
-    "issue-2677/crm-read-grants.realstack",
-    "issue-2677/demo-care-grant.realstack",
-    "issue-2677/export-audit.realstack",
-    "issue-2677/field-policy-reader.realstack",
-    "issue-2678/account-claims.realstack",
-    "issue-2678/add-partner-digest.realstack",
-    "issue-2678/add-partner.realstack",
-    "issue-2678/assignment-keys-migration.realstack",
-    "issue-2678/assignment-keys-race.realstack",
-    "issue-2678/assignment-keys.realstack",
-    "issue-2678/backfill.realstack",
-    "issue-2678/care-worker-names.realstack",
-    "issue-2678/crm-pages.realstack",
-    "issue-2678/donor-party-required.realstack",
-    "issue-2678/external-identifiers.realstack",
-    "issue-2678/identity-spine.realstack",
-    "issue-2678/own-row-policies.realstack",
-    "issue-2678/party-lock.realstack",
-    "issue-2678/party-writer.realstack",
-    "issue-2678/rest2-migrations.realstack",
-    "issue-2678/supporter-redaction.realstack",
-    "issue-2678/tenant-keys.realstack",
-    "issue-2678/worker-commands.realstack",
-    "issue-2678/worker-invitations.realstack",
-    "issue-2678/worker-names.realstack",
-    "issue-2678/worker-record.realstack",
-    "issue-2678/worker-safety.realstack",
-    "issue-2678/workspace-assignment.realstack",
-    "issue-2678/workspace-command-placement.realstack",
-    "issue-2677/member-care-commands.realstack",
-    "issue-2679/media-custody.realstack",
-    "issue-2679/cms-clean-baseline.realstack",
-    "issue-2679/cms-tenancy.realstack",
-    "issue-2679/site-presentations.realstack",
-    "issue-2680/cms-publish-restore.realstack",
-    "issue-2680/publish-endpoint.realstack",
-    "issue-2680/images.realstack",
-    "issue-2680/post-key-lock.realstack",
-    "issue-2680/profile.realstack",
-    "issue-2680/publish-migration.realstack",
-    "issue-2680/publish-races.realstack",
-    "issue-2680/publish.realstack",
-    "issue-2680/review-fixes.realstack",
-    "issue-2680/review-migration.realstack",
-    "issue-2680/review-races.realstack",
-    "issue-2680/review.realstack",
-    "issue-2680/save-revision.realstack",
-    "issue-2681/wp8a-part1.realstack",
-    "issue-2681/wp8a-p2-service-role.realstack",
-    "issue-2681/wp8a-p2r1a-intake.realstack",
-    "issue-2681/wp8a-p2r1a-legacy.realstack",
-    "issue-2681/wp8a-p2r1a-machine-claims.realstack",
-    "issue-2681/wp8a-p2r1a-machine-guards.realstack",
-    "issue-2681/wp8a-p2r1a-machine-reports.realstack",
-    "issue-2681/wp8a-p2r1a-machine-sessions.realstack",
-    "issue-2681/wp8a-p2r1a-record-checks.realstack",
-    "issue-2681/wp8a-p2r1a-record-fence.realstack",
-    "issue-2681/wp8a-p2r1a-record-params.realstack",
-    "issue-2681/wp8a-p2r1b-worker.realstack",
-    "issue-2681/wp8a-p2r2a-apply-match.realstack",
-    "issue-2681/wp8a-p2r2a-apply-order.realstack",
-    "issue-2681/wp8a-p2r2a-enqueue.realstack",
-    "issue-2681/wp8a-p2r2a-fences.realstack",
-    "issue-2681/wp8a-p2r2a-live.realstack",
-    "issue-2681/wp8a-p2r2a-schema.realstack",
-    "issue-2681/wp8a-p2r2a-sessions.realstack",
-    "issue-2681/wp8a-p2r2a-staging.realstack",
-    "issue-2681/wp8a-rest1-identity.realstack",
-    "issue-2681/wp8a-rest1-holds.realstack",
-    "issue-2681/wp8a-rest1-item-zero.realstack",
-    "issue-2681/wp8a-rest1-review.realstack",
-    "issue-2681/wp8a-rest1-sessions.realstack",
-    "issue-2681/wp8a-rest1-unpaid.realstack",
-    "issue-2681/wp8a-rest2a-admission.realstack",
-    "issue-2681/wp8a-rest2a-guest.realstack",
-    "issue-2681/wp8a-rest2a-intake.realstack",
-    "issue-2681/wp8a-rest2a-integrated.realstack",
-    "issue-2681/wp8a-rest2a-item-zero.realstack",
-    "issue-2681/wp8a-rest2a-schedule.realstack",
-    "issue-2681/wp8a-rest2a-sessions.realstack",
-    "issue-2681/wp8a-rest2a-tenant-gate.realstack",
-    "issue-2681/wp8a-rest2b-item-zero.realstack",
-    "issue-2681/wp8a-rest2b-limit.realstack",
-    "issue-2681/wp8a-rest2c0-item-zero.realstack",
-    "issue-2681/wp8b-contract.realstack",
-    "issue-2681/wp8b-effective-view.realstack",
-    "issue-2681/wp8b-posting-commands.realstack",
-    "issue-2681/wp8b-posting-races.realstack",
-    "issue-2681/wp8d-1-org-funds-migration.realstack",
-    "issue-2681/wp8d-1-org-funds-commands.realstack",
-    "issue-2681/wp8d-1-org-funds-checkout-and-posting.realstack",
-    "issue-2681/wp8d-1-org-funds-races.realstack",
-    "issue-2681/wp8d-1-allocation-writers.realstack",
-    "issue-2681/wp8b-posting-schema.realstack",
-    "issue-2681/wp8c1-comparison.realstack",
-    "issue-2681/wp8c1-fourth-decline.realstack",
-    "issue-2681/repeat-gift.realstack",
-  ].map((f) => `${A}/${f}.acceptance.test.ts`),
-  // #2714: the release job's database suites and Payload's CMS roles.
-  "tests/unit/cms/cms-database-roles.realstack.test.ts",
-  "tests/unit/scripts/release/release-database.realstack.test.ts",
-  "tests/unit/scripts/release/schema-fingerprint.realstack.test.ts",
-];
+const MINIMUM_REAL_DATABASE_FILES = 168;
 
 /** A real-database test by its name: `*.realstack.*` or `*.integration.acceptance.*`. */
 const REAL_DATABASE_NAME =
   /\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
 
 /** Real-database test files on disk, so a new one cannot go unwired. */
-const discovered = (): string[] =>
-  readdirSync("tests/unit", { recursive: true, encoding: "utf8" })
+const discovered = (directory = "tests/unit"): string[] =>
+  readdirSync(directory, { recursive: true, encoding: "utf8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
     .filter((f) => REAL_DATABASE_NAME.test(f))
     .sort();
+
+function requiredDatabaseFiles(files = discovered()): string[] {
+  if (files.length < MINIMUM_REAL_DATABASE_FILES)
+    throw new Error(
+      `found ${files.length} real-database files; expected at least ${MINIMUM_REAL_DATABASE_FILES}`,
+    );
+  return files;
+}
+
+it("rejects an incomplete discovery instead of silently dropping its per-file checks", () => {
+  expect(() => requiredDatabaseFiles([])).toThrow(
+    /found 0 real-database files/,
+  );
+  expect(() =>
+    requiredDatabaseFiles(
+      discovered().slice(0, MINIMUM_REAL_DATABASE_FILES - 1),
+    ),
+  ).toThrow(/real-database files/);
+});
+
+it("includes a new real-database file on disk even when no step claims it", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "realstack-discovery-"));
+  try {
+    writeFileSync(path.join(directory, "new-unwired.realstack.test.ts"), "");
+    const [orphan] = discovered(directory);
+    expect(orphan).toBe("tests/unit/new-unwired.realstack.test.ts");
+    expect(requiredDatabaseFiles([...discovered(), orphan!])).toContain(orphan);
+    expect(
+      migrationJobs()
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => stepTestPaths(step).includes(orphan!)),
+    ).toHaveLength(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 /** Read relative test modules, including harness re-exports, once per suite. */
 const withLocalImports = (
@@ -595,17 +460,24 @@ describe("database URL inputs", () => {
 });
 
 describe("every real-database test file runs in a blocking migrate step (#2706)", () => {
-  it("the named files are exactly the real-database files on disk", () => {
-    expect(discovered()).toEqual([...REAL_DATABASE_FILES].sort());
-  });
-
-  it.each(REAL_DATABASE_FILES)("%s", (file) => {
-    const steps = migrateSteps();
-    const running = steps.filter((s) => stepTestPaths(s).includes(file));
+  const scheduled = migrationJobs().flatMap((job) =>
+    (job.steps ?? []).flatMap((step) => {
+      const paths = stepTestPaths(step);
+      return paths.map((file) => ({
+        file,
+        job,
+        step,
+        serial: paths.length > 1,
+      }));
+    }),
+  );
+  it.each(requiredDatabaseFiles())("%s", (file) => {
+    const matches = scheduled.filter((proof) => proof.file === file);
     expect(
-      running.map((s) => s.name),
-      "migrate steps that run it",
+      matches.map(({ step }) => step.name),
+      "database steps that run it",
     ).toHaveLength(1);
+    const { job, step, serial } = matches[0]!;
     const variables = databaseUrlVariables(file);
     expect(variables, "the database URL variables it reads").not.toHaveLength(
       0,
@@ -618,9 +490,11 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
         .map((variable) => [variable, "${{ env.DATABASE_URL }}"]),
     );
     expect(
-      realstackStepProblems(steps, running[0]!.name!, [file], env),
+      realstackStepProblems(job.steps!, step.name!, [file], env, {
+        oneFileAtATime: serial,
+      }),
     ).toEqual([]);
-    const jobEnv = migrateJob()?.env as Record<string, unknown> | undefined;
+    const jobEnv = job.env as Record<string, unknown> | undefined;
     expect(jobEnv?.DATABASE_URL, "migrate job sets DATABASE_URL").toEqual(
       expect.stringMatching(/\S/),
     );
@@ -667,18 +541,27 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = "${{ env.DATABASE_URL }}";
-  it("the program step runs every issue-2670..2689 real-stack suite, one file at a time", () => {
-    expectRealstackStep(
-      "Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-      REAL_DATABASE_FILES.filter((f) => /\/issue-26[78]\d\//.test(f)),
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
-      { oneFileAtATime: true },
-    );
-  });
+  it.each([
+    ["2670-2674", /\/issue-267[0-4]\//],
+    ["2675-2679", /\/issue-267[5-9]\//],
+    ["2680-2689", /\/issue-268[0-9]\//],
+  ] as const)(
+    "issues %s run exactly their files, one at a time",
+    (range, pattern) => {
+      const files = requiredDatabaseFiles().filter((f) => pattern.test(f));
+      const step = expectRealstackStep(
+        `Verify AL-2671 program suites, issues ${range} (real stack)`,
+        files,
+        { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
+        { oneFileAtATime: true },
+      );
+      expect(stepTestPaths(step).sort()).toEqual(files.sort());
+    },
+  );
   it("the release step runs the release database and CMS role suites", () => {
     expectRealstackStep(
       "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-      REAL_DATABASE_FILES.filter((f) => !f.startsWith(`${A}/`)),
+      requiredDatabaseFiles().filter((f) => !f.startsWith(`${A}/`)),
       {
         RELEASE_IT_ADMIN_DATABASE_URL: MIGRATED,
         TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED,

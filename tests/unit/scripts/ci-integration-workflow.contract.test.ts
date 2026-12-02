@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import * as W from "../helpers/workflow-yaml";
 
 const WORKFLOW_PATH = ".github/workflows/ci-integration.yml";
@@ -174,7 +175,9 @@ describe("ci-integration workflow contract", () => {
     );
     expect(integrationGate).not.toContain("test-e2e");
 
-    expect(e2eSmokeGate).toContain("needs: [migrate, smoke, test-e2e-smoke]");
+    expect(
+      W.needsList(W.loadWorkflowJobs(WORKFLOW_PATH)["e2e-smoke-gate"]!),
+    ).toEqual(SMOKE_GATE_NEEDS);
     expect(e2eSmokeGate).toContain('!= "success"');
 
     expect(e2eGate).toContain("needs: [test-e2e, instant-nav]");

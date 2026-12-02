@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2905,
+  "reasons": [
+    "AL-2681 WP8b PR 2a: the posting commands detect legacy-format staged gifts through private.staged_gift_is_legacy and resolve restricted worker public receipt labels through private.worker_public_name_in_tenant, two postgres-owned definers only the guard may execute"
+  ],
+  "entries": [
+    "private.staged_gift_is_legacy(uuid,uuid) EXECUTE",
+    "private.worker_public_name_in_tenant(uuid,uuid) EXECUTE"
+  ]
+}

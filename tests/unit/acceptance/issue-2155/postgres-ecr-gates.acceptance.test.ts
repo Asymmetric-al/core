@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { MIGRATION_JOBS, SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
 import * as W from "../issue-2158/workflow-yaml";
 
 type Scenario = W.EventScenario;
@@ -22,7 +23,7 @@ const docs = readFileSync("docs/ci.md", "utf8");
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
 const IMAGE = `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@${DIGEST}`;
-const SERVICE_JOBS = ["migrate", "smoke", "test-e2e-smoke", "test-e2e"];
+const SERVICE_JOBS = [...MIGRATION_JOBS, "smoke", "test-e2e-smoke", "test-e2e"];
 const RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
 /** §1.2 own-condition wording; used only by the rootCauses self-check (#2234). */
 const OWN_SKIP =
@@ -69,7 +70,10 @@ const rootCauses = (stdout: string) =>
  * succeeded; otherwise the root cause is the first non-success in this order,
  * for every combination (including ones GitHub cannot produce). null = pass.
  */
-const SMOKE_NEEDS = ["migrate", "smoke", "test-e2e-smoke"];
+const SMOKE_NEEDS = SMOKE_GATE_NEEDS;
+const shardSuccess = Object.fromEntries(
+  MIGRATION_JOBS.slice(1).map((id) => [id, "success"]),
+);
 const ORDER = ["migrate", "smoke", "e2e-smoke-gate"];
 const firstCause = (order: string[], r: Record<string, string>) => {
   const id = order.find((n) => r[n] !== "success");
@@ -93,14 +97,14 @@ describe("#2234 oracle self-check: rootCauses counts every Root cause line", () 
 });
 
 describe("#2155 criterion 1, amended by AL-2671 (ruling D-16): every postgres image comes from the organization's mirror, pinned", () => {
-  it("exactly the four service jobs pull the one pinned mirrored image", () => {
+  it("exactly the database service jobs pull the one pinned mirrored image", () => {
     const images = Object.entries(containers()).map(([k, c]) => [k, c.image]);
     expect(images).toEqual(SERVICE_JOBS.map((id) => [`${id}/postgres`, IMAGE]));
   });
   it("every raw image: line is byte-identical (no anchors, expressions or Docker Hub)", () => {
     const lines = raw.split("\n").filter((l) => /^\s*image\s*:/.test(l));
     expect(lines.map((l) => l.trim())).toEqual(
-      Array(4).fill(`image: ${IMAGE}`),
+      Array(SERVICE_JOBS.length).fill(`image: ${IMAGE}`),
     );
     expect(raw).not.toMatch(/docker\.io|registry-1\.docker|[\s"']postgres:\S/);
     expect(raw).not.toMatch(/[&*][A-Za-z0-9_-]+\s*$/m);
@@ -118,7 +122,7 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
       expect(JSON.stringify(c)).not.toMatch(/secrets/);
     },
   );
-  it.each(["migrate", "smoke"])(
+  it.each([...MIGRATION_JOBS, "smoke"])(
     "%s still passes the #2158 fork model",
     (id) => {
       expect(W.forkRejectProblems(jobs[id]!)).toEqual([]);
@@ -146,8 +150,8 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
   const gate = jobs["e2e-smoke-gate"]!;
-  it("needs migrate, smoke, test-e2e-smoke; stays always() on ubuntu-slim", () => {
-    expect(W.needsList(gate)).toEqual(["migrate", "smoke", "test-e2e-smoke"]);
+  it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
+    expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
     expect(W.isAlwaysExpression(W.ifExpression(gate))).toBe(true);
     expect(gate["runs-on"]).toBe("ubuntu-slim");
     expect(W.allSteps(gate).map((s) => s.name)).toEqual([
@@ -156,7 +160,24 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
   });
   for (const s of SCENARIOS) {
     it(`${s.label}: passes only on all-success; exact first-non-success Root cause`, () => {
-      for (const r of combos(SMOKE_NEEDS)) {
+      for (const r of [
+        ...combos(["migrate", "smoke", "test-e2e-smoke"]).map((results) => ({
+          ...shardSuccess,
+          ...results,
+        })),
+        ...MIGRATION_JOBS.slice(1).flatMap((id, i, shards) =>
+          RESULTS.flatMap((result) => [
+            W.buildNeedResultsForGateJob(gate, { [id]: result }),
+            W.buildNeedResultsForGateJob(gate, {
+              ...Object.fromEntries(
+                shards.slice(i + 1).map((later) => [later, "cancelled"]),
+              ),
+              [id]: result,
+              smoke: "failure",
+            }),
+          ]),
+        ),
+      ]) {
         const ex = run("e2e-smoke-gate", r, s);
         const want = firstCause(SMOKE_NEEDS, r);
         const tag = JSON.stringify(r);
@@ -174,7 +195,12 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
   it("an empty/unknown result fails and blames test-e2e-smoke", () => {
     const ex = run(
       "e2e-smoke-gate",
-      { migrate: "success", smoke: "success", "test-e2e-smoke": "" },
+      {
+        ...shardSuccess,
+        migrate: "success",
+        smoke: "success",
+        "test-e2e-smoke": "",
+      },
       MG,
     );
     expect(ex.status).not.toBe(0);
@@ -182,8 +208,9 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       "Root cause: test-e2e-smoke ()",
     ]);
   });
-  it("logs all three need results", () => {
+  it("logs every need result", () => {
     const r = {
+      ...shardSuccess,
       migrate: "cancelled",
       smoke: "failure",
       "test-e2e-smoke": "skipped",
@@ -223,6 +250,7 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
 
 describe("#2155 criterion 6: fork PRs stay red end to end", () => {
   const fork = {
+    ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "failure"])),
     migrate: "failure",
     smoke: "failure",
     "test-e2e-smoke": "skipped",

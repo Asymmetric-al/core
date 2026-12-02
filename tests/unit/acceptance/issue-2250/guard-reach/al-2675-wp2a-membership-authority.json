@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2720,
+  "reasons": [
+    "PR #2720: test(AL-2675): real-stack proofs of the membership core."
+  ],
+  "entries": [
+    "authz.assignment_capabilities(uuid) EXECUTE",
+    "tenant_guard.begin_human_command(uuid,text) EXECUTE"
+  ]
+}

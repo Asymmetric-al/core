@@ -1,0 +1,10 @@
+{
+  "pullRequest": null,
+  "reasons": [
+    "The human command owner can read the staff session deadlines and the organization's fresh proof without writing activity or receiving access to either private ledger."
+  ],
+  "entries": [
+    "private.staff_proof_is_fresh(uuid,uuid,uuid) EXECUTE",
+    "private.staff_session_is_current(uuid,uuid) EXECUTE"
+  ]
+}

@@ -38,6 +38,28 @@ describe("e2e flake guards", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("waits for the worker dialog to finish opening before its scoped axe reading", () => {
+    const source = readFileSync(
+      path.join(E2E_ROOT, "auth-worker-record.spec.ts"),
+      "utf8",
+    );
+    const dialogReads = [
+      ...source.matchAll(
+        /await expectAccessible\(page, '\[role="dialog"\]'\)/g,
+      ),
+    ];
+    expect(dialogReads.length).toBeGreaterThan(0);
+    const earlyReads = dialogReads.filter(
+      ({ index }) =>
+        !/await waitForOverlayOpen\(page\.getByRole\("dialog"\)\);\s*$/.test(
+          source.slice(0, index),
+        ),
+    );
+    expect(
+      earlyReads.map(({ index }) => source.slice(0, index).split("\n").length),
+    ).toEqual([]);
+  });
+
   it("keeps CI Playwright retries enabled for transient navigation flakes", () => {
     const config = readFileSync(
       path.join(process.cwd(), "playwright.config.ts"),

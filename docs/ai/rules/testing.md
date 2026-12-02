@@ -91,10 +91,10 @@ breaks, never because a file's bytes changed. The owner retired byte pins on
 - Do not assert that a merged change touched nothing else. Diff scope
   (`git diff`, `git merge-base`, declared-edit lists) is checked in review of
   the pull request, not in a permanent test.
-- Assert the meaning instead. For a CI step: it exists in the required job, is
-  not `continue-on-error` or conditional, and runs the named command or files
+- Assert the meaning instead. For a CI step: it exists in the required job, blocks on failure,
+  and runs the named command or files
   (`tests/unit/acceptance/shared/realstack-step.ts`). For a document: the
-  section exists and says what the criterion requires.
+  section exists and says what the criterion requires. Verification steps run unconditionally except for database proofs after the seed. Their one condition is `${{ !cancelled() && steps.seed.outcome == 'success' }}`.
 - A hash is fine when the hash is the behavior under test, for example a
   provenance chain or an applied migration that must never change.
 

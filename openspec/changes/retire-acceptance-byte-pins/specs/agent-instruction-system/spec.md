@@ -28,8 +28,8 @@ is checked in review.
 #### Scenario: An acceptance author needs to protect a CI step
 
 - **WHEN** an acceptance criterion requires a CI verification step
-- **THEN** the test asserts that the step exists in the right job, is not
-  `continue-on-error` or conditional, and runs the named command or files
+- **THEN** the test asserts that the step exists in the right job, blocks on failure, and runs the named command or files
+- **AND** verification is unconditional except for post-seed database proofs, which use only `${{ !cancelled() && steps.seed.outcome == 'success' }}`
 - **AND** the step's run line is one line holding nothing but that command
   and its plain file arguments, so nothing on it can swallow a failure
 - **AND** the step sets nothing that changes how that line runs, such as a
@@ -80,7 +80,7 @@ be asserted directly by acceptance tests.
 #### Scenario: A real-database acceptance test is dropped from CI
 
 - **WHEN** a real-database acceptance file is not run by exactly one blocking
-  `migrate` step, or that step does not give it the database URL it reads
+  step of the five database jobs, or that step does not give it the database URL it reads
 - **THEN** an acceptance test that names the file fails
 
 #### Scenario: A gate stops gating
@@ -89,10 +89,10 @@ be asserted directly by acceptance tests.
   `ci.yml` job it gates, which is every job except one that is explicitly
   advisory or runs after `ci-gate`
 - **OR** `e2e-smoke-gate` does not need, or does not read the result of,
-  `migrate`, `smoke` or `test-e2e-smoke`
+  any of the five database jobs, `smoke` or `test-e2e-smoke`
 - **OR** `e2e-smoke-gate`'s script passes when one of those jobs failed, was
   cancelled or was skipped
-- **OR** `e2e-smoke-gate`'s script fails when all three of those jobs
+- **OR** `e2e-smoke-gate`'s script fails when all of those jobs
   succeeded
 - **OR** a gate job can be skipped because its condition is not `always()`
 - **THEN** the structural test fails and names the gate and the job

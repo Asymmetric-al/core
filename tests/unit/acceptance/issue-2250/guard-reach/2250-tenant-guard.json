@@ -1,0 +1,12 @@
+{
+  "pullRequest": 2383,
+  "reasons": [
+    "PR #2383: test(acceptance): #2250 acceptance tests from spec r1."
+  ],
+  "entries": [
+    "schema public USAGE",
+    "schema tenant_guard USAGE",
+    "tenant_guard.current_tenant_id() EXECUTE",
+    "tenant_guard.enter(uuid) EXECUTE"
+  ]
+}
