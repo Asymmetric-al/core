@@ -312,7 +312,39 @@ bun run release:production
 
 The release command checks deployment discipline, full local CI preflight, and that
 `HEAD` is already reachable from fetched `develop`, then summarizes deployment
-impact before pushing to `origin/production`. The push starts the Release
+impact before pushing to `origin/production`.
+
+**The push is the commit the gates ran on (AL-2671).** The command reads the
+commit once, at its start. It computes the deployment impact for that commit
+and pushes it as `<commit>^{commit}:refs/heads/production`, never `HEAD`. That
+form can only be the commit object: a branch or a tag that carries the same
+hexadecimal name cannot stand in for it. After its gates, right before its
+last read of the release blockers and the push, it checks that `HEAD` is still
+that commit and that no tracked file or index entry differs from it, and
+refuses otherwise.
+
+**Two full runs, as before.** The command runs
+`bun run ci:preflight -- --full` itself, and the pre-push hook runs the full
+profile again at the push: the second run is the check that the tree being
+pushed is the tree that was tested. `scripts/git/pre-push.mjs` and
+`scripts/git/pre-push-guard.mjs` are unchanged. GitHub's protection of
+`production` requires the six checks (`ci-gate`, `e2e-gate`,
+`e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke`) on the commit
+at the push. The command reads none of them: `docs/ops/release-job.md`, step
+4, says how to wait for them.
+
+**Release blockers.** The command reads them at its start and again right
+before the push. Each read is made against github.com, whatever host the
+environment names, and a label answer or an issue row it cannot read is a
+refusal.
+
+What stays open: between the command's last check and the hook's run the
+checkout could be moved by hand; the hook then tests what is checked out while
+the commit the command named is pushed. The release checkout is the releasing
+person's alone for the length of the release. A blocker labelled after the
+last read is not seen, and GitHub does not enforce the label.
+
+The push starts the Release
 workflow, which is the only thing that deploys production; Vercel's Git
 integration deploys no branch (`apps/*/vercel.json`).
 Emergency bypasses require an explicit reason:
