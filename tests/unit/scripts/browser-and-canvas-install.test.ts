@@ -122,8 +122,8 @@ it.each([
   ["workflow", "jobs:", "defaults:\n  run:\n    shell: bash {0}\njobs:"],
   [
     "job",
-    "  migrate:",
-    "  migrate:\n    defaults:\n      run:\n        shell: bash {0}",
+    "  smoke:",
+    "  smoke:\n    defaults:\n      run:\n        shell: bash {0}",
   ],
   [
     "step",
@@ -139,7 +139,7 @@ it.each([
     );
     const changed = original.replace(anchor, replacement);
     expect(changed).not.toBe(original);
-    const steps = workflowJobs(parseWorkflowSource(changed)).migrate!.steps!;
+    const steps = workflowJobs(parseWorkflowSource(changed)).smoke!.steps!;
     const install = steps.find((step) => step.name === "Install dependencies")!;
     expect(() => expectInstallCommands([install])).toThrow(
       "combined install shell",
