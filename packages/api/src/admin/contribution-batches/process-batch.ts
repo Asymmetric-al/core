@@ -540,7 +540,7 @@ export async function processPersistedContributionBatch(input: {
   actorCapabilities?: ProcessContributionBatchInput["actorCapabilities"];
   assertActionPermission?: (
     actionType: ProcessContributionBatchInput["actionType"],
-  ) => void;
+  ) => void | Promise<void>;
   chunkSize?: number;
 }) {
   const { data: batchRow, error: batchError } = await input.supabaseAdmin
@@ -557,7 +557,7 @@ export async function processPersistedContributionBatch(input: {
   const actionType = String(
     batchRow.operation,
   ) as ProcessContributionBatchInput["actionType"];
-  input.assertActionPermission?.(actionType);
+  await input.assertActionPermission?.(actionType);
   assertBatchProcessOwner({
     batchRow,
     actorProfileId: input.actorProfileId,

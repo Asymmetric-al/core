@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 import { NextResponse } from "next/server";
 import { expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -106,3 +109,47 @@ it.each(["create", "process"])(
     expect(proof).toHaveBeenCalledWith(request, auth);
   },
 );
+
+it("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate", () => {
+  const checked: string[] = [];
+  for (const file of readdirSync("packages/api/src", { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith("route.ts"))) {
+    const source = readFileSync(path.join("packages/api/src", file), "utf8");
+    if (
+      !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(
+        source,
+      )
+    )
+      continue;
+    const tree = ts.createSourceFile(
+      file,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    for (const statement of tree.statements) {
+      if (
+        !ts.isVariableStatement(statement) ||
+        !statement.modifiers?.some(
+          (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+        )
+      )
+        continue;
+      for (const decl of statement.declarationList.declarations) {
+        const body = decl.initializer?.getText(tree) ?? "";
+        if (
+          !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest)\s*\(/.test(
+            body,
+          )
+        )
+          continue;
+        expect(body, file + " " + decl.name.getText(tree)).toContain(
+          "requireRefundProof(",
+        );
+        checked.push(file + " " + decl.name.getText(tree));
+      }
+    }
+  }
+  expect(checked.length).toBeGreaterThanOrEqual(4);
+});
