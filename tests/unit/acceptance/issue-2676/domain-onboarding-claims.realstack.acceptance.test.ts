@@ -2515,8 +2515,11 @@ describe.skipIf(!ADMIN_URL)(
         const res = await db.query<{ row_key: string }>(
           `select record_type || ':' || field_key || ':' || surface || ':' || visible::text || ':' || editable::text || ':' || exportable::text || ':' || sensitivity_category::text as row_key
              from public.field_policies
-            where record_type in ('site_domain_verification_attempts', 'site_domain_proof_evidence')
-               or (record_type = 'site_domains' and field_key = 'claim_attempt_id')
+            where tenant_id is null
+              and (
+                record_type in ('site_domain_verification_attempts', 'site_domain_proof_evidence')
+                or (record_type = 'site_domains' and field_key = 'claim_attempt_id')
+              )
             order by 1`,
         );
         return res.rows.map((r) => r.row_key);
@@ -2532,6 +2535,7 @@ describe.skipIf(!ADMIN_URL)(
       let tornDown = false;
       const customReserved = `g2-down-${randomUUID().slice(0, 8)}.hope-missions.org`;
       const tempTenant = randomUUID();
+      const overrideTenant = randomUUID();
       const tempUser = randomUUID();
       const tempSite = randomUUID();
       const tempHost = `g2-att-${tempTenant.slice(0, 8)}.hope-missions.org`;
@@ -2657,6 +2661,18 @@ describe.skipIf(!ADMIN_URL)(
         );
         const beforePolicies = await readFieldPolicySet();
 
+        await db.query(
+          "insert into public.tenants (id, name, slug, status) values ($1, 'P4 Policy Org', $2, 'active')",
+          [overrideTenant, `p4-org-${overrideTenant.slice(0, 8)}`],
+        );
+        await db.query(
+          `insert into public.field_policies (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
+           values
+             ('site_domains', 'claim_attempt_id', 'mission_control', $1, false, false, false, 'internal'),
+             ('site_domain_verification_attempts', 'host', 'mission_control', $1, false, false, false, 'internal')`,
+          [overrideTenant],
+        );
+
         const reloadPayloads: string[] = [];
         const onPgrstNotify = (msg: { channel: string; payload?: string }) => {
           if (msg.channel === "pgrst" && msg.payload) {
@@ -2702,6 +2718,22 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard=X/tenant_guard",
         ]);
         expect(await readFieldPolicySet()).toEqual([]);
+        const survivingTenantOverrides = (
+          await db.query<{ key: string }>(
+            `select record_type || ':' || field_key || ':' || surface as key
+               from public.field_policies
+              where tenant_id = $1
+              order by 1`,
+            [overrideTenant],
+          )
+        ).rows.map((r) => r.key);
+        expect(
+          survivingTenantOverrides,
+          "P4: tenant-owned field_policies overrides must survive the Down",
+        ).toEqual([
+          "site_domain_verification_attempts:host:mission_control",
+          "site_domains:claim_attempt_id:mission_control",
+        ]);
 
         const remainingTables = (
           await db.query<{ present: boolean }>(
@@ -2817,6 +2849,16 @@ describe.skipIf(!ADMIN_URL)(
         );
         await recordCleanup("delete temp tenant", () =>
           db.query("delete from public.tenants where id = $1", [tempTenant]),
+        );
+        await recordCleanup("delete P4 tenant field_policies overrides", () =>
+          db.query("delete from public.field_policies where tenant_id = $1", [
+            overrideTenant,
+          ]),
+        );
+        await recordCleanup("delete P4 override tenant", () =>
+          db.query("delete from public.tenants where id = $1", [
+            overrideTenant,
+          ]),
         );
         await recordCleanup("delete temp user", () =>
           db.query("delete from auth.users where id = $1", [tempUser]),
