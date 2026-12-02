@@ -447,6 +447,10 @@ DOCS row):
   `openspec/contracts/platform-surfaces.md#contract-67d9597b2b51388a7591` —
   superseded on 2 December 2026 as to hosting the Donor Portal on a tenant's
   verified home domain or `give.ministry.org`.
+- `openspec/specs/platform-surfaces/spec.md:50` binding
+  `openspec/contracts/platform-surfaces.md#contract-6819f41eda9db4396a58` —
+  superseded on 2 December 2026 as to serving the signed-in missionary
+  workspace on an organization-owned name (`my.ministry.org`).
 - `openspec/changes/add-multi-site-management/specs/platform-surfaces/spec.md:9`
   binding `openspec/contracts/platform-surfaces.md#contract-3ed4631633d0038ce9ac`
   (and its `proposal.md`, `design.md`, `tasks.md`) — superseded on 2 December
@@ -458,7 +462,7 @@ DOCS row):
   places sign-in, session cookies or signed-in dashboards on tenant-owned names.
 - `openspec/changes/sitestacker-parity/specs/outbound-communications/spec.md:248`
   binding
-  `openspec/contracts/outbound-communications.md#contract-08be6f85c9a7f532b055`
+  `openspec/contracts/outbound-communications.md#contract-78d554f2502880083119`
   (and its `specs/platform-product-intent/spec.md`) — superseded on 2 December
   2026 as to serving protected-action sign-in/auth links on tenant-owned names.
 - `openspec/changes/add-statement-studio/specs/document-production/spec.md:544`
