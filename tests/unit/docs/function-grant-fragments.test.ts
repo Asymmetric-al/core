@@ -19,39 +19,117 @@ const cells = (line: string) =>
     .split("|")
     .map((cell) => cell.trim());
 
-function problems(name: string, text: string) {
+function prose(text: string) {
+  let marker = "";
+  return text.split(/\r?\n/).map((line) => {
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) {
+      if (fence?.startsWith(marker) && line.trim() === fence) marker = "";
+      return "";
+    }
+    if (fence) {
+      marker = fence;
+      return "";
+    }
+    return line;
+  });
+}
+
+function signature(cell: string) {
+  const match = /^\s*`?([\w".]+\s*\([^)]*\))`?(?:\s|$)/.exec(cell);
+  return match?.[1].replace(/\s*([(),])\s*/g, "$1");
+}
+
+function grants(cell: string) {
+  return cell
+    .replaceAll("`", "")
+    .replace(/\s*\(owner\)/gi, "")
+    .split(",")
+    .map((role) => role.trim())
+    .sort()
+    .join(",");
+}
+
+function standingRecords(text: string) {
+  const records = new Map<string, string>();
+  for (const line of prose(text)) {
+    if (!/^\s*\|.*\|\s*$/.test(line)) continue;
+    const [fn, security, roles] = cells(line);
+    const id = signature(fn ?? "");
+    if (id && roles && /^(DEFINER|INVOKER)$/.test(security))
+      records.set(id, security + ":" + grants(roles));
+  }
+  return records;
+}
+
+function problems(
+  name: string,
+  text: string,
+  ledger = new Map<string, string>(),
+) {
   const result: string[] = [];
-  if (!/^al-\d+-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(name))
+  const slug = /^(al-\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name);
+  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2]))
     result.push("use an issue and work-package slug");
-  if (!/^##\s+\S.*$/m.test(text)) result.push("missing section heading");
-  const lines = text.split(/\r?\n/);
+  const lines = prose(text);
   const table = lines.findIndex(
     (line) =>
-      /^\s*\|.*\|\s*$/.test(line) &&
-      JSON.stringify(cells(line)) === JSON.stringify(header),
+      /^\s*\|.*\|\s*$/.test(line) && cells(line).join("|") === header.join("|"),
   );
-  if (table < 0) return [...result, "missing three-column grants table"];
-  const separator = cells(lines[table + 1] ?? "");
+  const heading = lines
+    .slice(0, table < 0 ? undefined : table)
+    .find((line) => /^##\s+\S/.test(line));
   if (
-    separator.length !== 3 ||
-    !separator.every((cell) => /^:?-{3,}:?$/.test(cell))
+    !heading ||
+    (slug &&
+      (!heading.toLowerCase().includes(slug[1]) ||
+        !heading.toLowerCase().includes(slug[2].split("-")[0])))
   )
-    result.push("missing table delimiter");
-  let rows = 0;
-  for (const line of lines.slice(table + 2)) {
-    if (!line.trim().startsWith("|")) break;
-    rows++;
-    const [fn, security, grantees, ...extra] = cells(line);
+    result.push("missing section heading");
+  if (table < 0) return [...result, "missing three-column grants table"];
+  const delimiters = lines.filter((line) =>
+    /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line),
+  );
+  const divider = lines[table + 1] ?? "";
+  if (
+    delimiters.length !== 1 ||
+    !/^\s*\|.*\|\s*$/.test(divider) ||
+    cells(divider).length !== 3 ||
+    !cells(divider).every((c) => /^:?-{3,}:?$/.test(c))
+  )
+    result.push("expected one table with outer pipes and three columns");
+  let end = table + 2;
+  for (; end < lines.length && lines[end].trim().includes("|"); end++) {
+    const line = lines[end];
+    const [fn, mode, roles, ...extra] = cells(line);
+    const id = signature(fn ?? "");
     if (
-      !fn ||
       !/^\s*\|.*\|\s*$/.test(line) ||
       extra.length ||
-      !/^(DEFINER|INVOKER)$/.test(security ?? "") ||
-      !grantees
+      !id ||
+      !/^(DEFINER|INVOKER)$/.test(mode ?? "") ||
+      !roles ||
+      /^[\s`–—-]*$/.test(roles)
     )
       result.push("invalid function, security mode or grantees");
+    else if (ledger.has(id) && ledger.get(id) !== mode + ":" + grants(roles))
+      result.push(id + " disagrees with the ledger");
   }
-  if (!rows) result.push("missing function row");
+  if (end === table + 2) result.push("missing function row");
+  const paragraphs = lines
+    .slice(end)
+    .join("\n")
+    .split(/\n\s*\n/);
+  if (
+    !paragraphs.some(
+      (p) =>
+        /[\w.-]+\.sql\b/.test(p) &&
+        /[a-z]{2,}/i.test(
+          p.replace(/[`\w./-]+\.sql`?/g, "").replace(/\bmigrations?\b/gi, ""),
+        ),
+    )
+  )
+    result.push("explain the named migration below the table");
   return result;
 }
 
@@ -87,22 +165,32 @@ it.each([
 });
 
 function ledgerProblems(securityDir: string) {
-  const folder = path.join(securityDir, "function-execute-grants");
-  const entries = readdirSync(folder, { withFileTypes: true });
-  const failures = entries
-    .filter((entry) => entry.name !== "README.md")
-    .flatMap((entry) => {
-      const issues = entry.isFile()
-        ? problems(
-            entry.name,
-            readFileSync(path.join(folder, entry.name), "utf8"),
-          )
-        : ["expected a fragment file"];
-      return issues.map((issue) => entry.name + ": " + issue);
-    });
+  const directory = path.join(securityDir, "function-execute-grants");
+  const records = standingRecords(readFileSync(directory + ".md", "utf8"));
+  const failures: string[] = [];
+  function inspect(root: string) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      const file = path.join(root, entry.name);
+      if (root === directory) {
+        if (entry.name === "README.md" && entry.isFile()) continue;
+        const issues = entry.isFile()
+          ? problems(entry.name, readFileSync(file, "utf8"), records)
+          : ["expected a fragment file"];
+        failures.push(...issues.map((issue) => entry.name + ": " + issue));
+      } else if (entry.isDirectory()) inspect(file);
+      else if (
+        file !== directory + ".md" &&
+        entry.isFile() &&
+        entry.name.endsWith(".md") &&
+        (/^al-\d+-/.test(entry.name) ||
+          readFileSync(file, "utf8").includes("EXECUTE grantees (exact)"))
+      )
+        failures.push(file + ": place grant fragments in " + directory);
+    }
+  }
+  inspect(securityDir);
   return failures;
 }
-
 it("validates every ledger fragment on disk", () => {
   expect(ledgerProblems("docs/security")).toEqual([]);
   const entries = readdirSync(folder, { withFileTypes: true });
