@@ -323,6 +323,7 @@ const REAL_DATABASE_FILES = [
     "issue-2671/n4-2b-protected-links.realstack",
     "issue-2671/n4-2c-protected-links.realstack",
     "issue-2671/n4-sign-in-limits.realstack",
+    "issue-2671/n6-staff-session.realstack",
     "issue-2672/role-change-command.realstack",
     "issue-2672/staged-gift-allocations.realstack",
     "issue-2674/catalog-gate.realstack",
