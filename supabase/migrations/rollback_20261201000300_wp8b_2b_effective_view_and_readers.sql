@@ -17,7 +17,8 @@
 --
 -- It refuses (wp8b_2b_readers_down_refused, 55000) when a later migration is
 -- in the ledger, or when public.posted_gift_effective_lines is missing.
--- Otherwise, in one transaction, it drops all 13 functions and the view added
+-- Dropping recovery_context makes live attempts pre-release claims on reapplication.
+-- Otherwise, in one transaction, it drops the functions and the view added
 -- by 20261201000300, restores all 7 replaced functions with their pre-20261201000300
 -- definitions, owners, and EXECUTE privileges, and deletes 20261201000300 from
 -- supabase_migrations.schema_migrations in the same transaction, so the ledger

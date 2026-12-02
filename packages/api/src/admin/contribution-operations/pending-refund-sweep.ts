@@ -37,7 +37,6 @@ export async function sweepAgedPendingContributionRefunds(input: {
     });
   } catch {
     console.error("[refunds] pending_refund_scan_failed");
-    return { scanned: 0, outcomes: [] };
   }
 
   try {
