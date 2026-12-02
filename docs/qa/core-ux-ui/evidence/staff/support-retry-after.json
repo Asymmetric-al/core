@@ -1,0 +1,28 @@
+[
+  {
+    "fileDetails": true,
+    "width": 390,
+    "requestCount": 2,
+    "replayedOriginal": true,
+    "retained": true,
+    "notices": [
+      "Reply queued.",
+      "Mail service unavailable."
+    ],
+    "errors": [],
+    "overflow": 0
+  },
+  {
+    "fileDetails": true,
+    "width": 1280,
+    "requestCount": 2,
+    "replayedOriginal": true,
+    "retained": true,
+    "notices": [
+      "Reply queued.",
+      "Mail service unavailable."
+    ],
+    "errors": [],
+    "overflow": 0
+  }
+]

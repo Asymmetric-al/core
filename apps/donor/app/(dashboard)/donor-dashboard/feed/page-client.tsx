@@ -89,24 +89,21 @@ function categoryLabel(category: string) {
 
 function PostPhoto({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <div className="h-32 overflow-hidden rounded-xl border border-border">
-        <MinistryUpdateMediaUnavailable className="size-full" />
-      </div>
-    );
-  }
   return (
     <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-muted">
-      <Image
-        src={src}
-        unoptimized
-        alt={alt}
-        fill
-        className="object-cover"
-        sizes="(max-width: 768px) 100vw, 700px"
-        onError={() => setFailed(true)}
-      />
+      {failed ? (
+        <MinistryUpdateMediaUnavailable className="absolute inset-0" />
+      ) : (
+        <Image
+          src={src}
+          unoptimized
+          alt={alt}
+          fill
+          className="object-cover"
+          sizes="(max-width: 768px) 100vw, 700px"
+          onError={() => setFailed(true)}
+        />
+      )}
     </div>
   );
 }

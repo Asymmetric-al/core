@@ -1,0 +1,83 @@
+[
+  {
+    "label": "desktop",
+    "width": 1440,
+    "height": 900,
+    "recordHref": "/00000000-0000-0000-0000-000000000001/workers/00000000-0000-4000-8000-000000000aaa?review=unreviewed",
+    "backHref": "/00000000-0000-0000-0000-000000000001/workers?review=unreviewed",
+    "retainedFilter": true,
+    "current": "Unreviewed",
+    "directory": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Workers"
+      ],
+      "skipFocus": true
+    },
+    "record": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Mali Srisawat",
+        "Workers"
+      ]
+    },
+    "errors": [],
+    "a11y": []
+  },
+  {
+    "label": "phone",
+    "width": 390,
+    "height": 844,
+    "recordHref": "/00000000-0000-0000-0000-000000000001/workers/00000000-0000-4000-8000-000000000aaa?review=unreviewed",
+    "backHref": "/00000000-0000-0000-0000-000000000001/workers?review=unreviewed",
+    "retainedFilter": true,
+    "current": "Unreviewed",
+    "directory": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Workers"
+      ],
+      "skipFocus": true
+    },
+    "record": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Mali Srisawat",
+        "Workers"
+      ]
+    },
+    "errors": [],
+    "a11y": []
+  },
+  {
+    "label": "reflow",
+    "width": 320,
+    "height": 800,
+    "recordHref": "/00000000-0000-0000-0000-000000000001/workers/00000000-0000-4000-8000-000000000aaa?review=unreviewed",
+    "backHref": "/00000000-0000-0000-0000-000000000001/workers?review=unreviewed",
+    "retainedFilter": true,
+    "current": "Unreviewed",
+    "directory": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Workers"
+      ],
+      "skipFocus": true
+    },
+    "record": {
+      "overflow": 0,
+      "scrollAreas": [],
+      "headings": [
+        "Mali Srisawat",
+        "Workers"
+      ]
+    },
+    "errors": [],
+    "a11y": []
+  }
+]

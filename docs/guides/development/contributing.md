@@ -96,8 +96,15 @@ and Git writes in your normal authenticated development environment.
 # Fix formatting (only when needed)
 bun run format
 
-# Canonical PR-readiness gate (full profile; git push runs -- --fast)
-bun run ci:preflight
+# Local checks sized by the change (docs/ai/rules/general.md, CI gate): the
+# tests that name a file you changed, then the fast profile, which git push
+# runs too. --run runs the test files of the root Vitest configuration and
+# prints the others as "not run here": run each of those with its own runner.
+# Required CI runs the whole suites on every push to a same-repository pull
+# request; the full profile (bun run ci:preflight) is for a machine you do not
+# share.
+node scripts/verify/tests-naming-changes.mjs --run
+bun run ci:preflight -- --fast
 
 # After font asset or loader changes, in Linux/WSL with Playwright Chromium
 bun run verify:fonts:offline
@@ -105,8 +112,11 @@ bun run verify:fonts:offline
 # React/Next.js cleanup audit, when relevant
 bun run react-doctor:first-party -- --full --offline --fail-on none
 
-# Optional (non-blocking in CI, but recommended for flow changes)
-bun run test:e2e
+# For a change to a screen or a route: the browser spec that drives it, by the
+# script its CI step runs (docs/ci.md, "Local checks before a handback"), for
+# example the production gate. The whole browser suite (bun run test:e2e) is
+# CI's.
+bun run test:e2e:production-gate
 ```
 
 ### PR Checks (Required)

@@ -44,7 +44,7 @@ import {
   PinOff,
   RotateCw,
 } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import {
@@ -54,37 +54,16 @@ import {
   updatePinnedDocument,
 } from "../preferences/pinned-documents";
 import { Link } from "../routing";
+import { DASHBOARD_DOCUMENTS_PAGE_SIZE } from "./dashboard-documents";
 
+import type {
+  DashboardDocument,
+  DashboardDocumentPages,
+  DashboardDocumentsPage,
+  DocumentsTab,
+} from "./dashboard-documents";
 import type { WebStudioCollectionSlug } from "../collections/config";
 
-/**
- * One row of Payload's `get-activity-widget-docs` server function, the
- * Activity widget's documents: Payload 4.0.0-beta.9's name for beta.3's
- * `get-dashboard-documents`, the same rows and checks, its `tab` argument now
- * `type` (AL-2675).
- */
-export type DashboardDocument = {
-  id: string | number;
-  collectionSlug: string;
-  title: string;
-  href: string;
-  typeLabel?: string;
-  dateLabel?: string;
-  dateTime?: string;
-  isChanged?: boolean;
-  isDraft?: boolean;
-  statusLabel?: string;
-};
-
-type DashboardDocumentsPage = {
-  items: DashboardDocument[];
-  page: number;
-  totalDocs: number;
-};
-
-type DocumentsTab = "pinned" | "recents";
-
-const PAGE_SIZE = 5;
 const QUERY_KEY = DASHBOARD_DOCUMENTS_QUERY_KEY;
 const SAVE_ERROR = "Pins couldn't be updated. Try again.";
 
@@ -129,16 +108,21 @@ function DocumentMeta({ document }: { document: DashboardDocument }) {
   );
 }
 
-function useDashboardDocuments(tab: DocumentsTab, page: number) {
+function useDashboardDocuments(
+  tab: DocumentsTab,
+  page: number,
+  initialData: () => DashboardDocumentsPage | undefined,
+) {
   const { serverFunction } = useServerFunctions();
   const { user } = useAuth();
   return useQuery({
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
+    initialData: page === 1 ? initialData : undefined,
     queryFn: async () =>
       (await serverFunction({
         name: "get-activity-widget-docs",
-        args: { limit: PAGE_SIZE, page, type: tab },
+        args: { limit: DASHBOARD_DOCUMENTS_PAGE_SIZE, page, type: tab },
       })) as DashboardDocumentsPage,
     // Keep this tab's last page on screen while the next one loads, so the
     // pager keeps focus and its live region; never another tab's documents.
@@ -199,7 +183,7 @@ function DocumentsError({
 
 /** The last page that has documents; 1 when there are none. */
 function lastPage(totalDocs: number) {
-  return Math.max(1, Math.ceil(totalDocs / PAGE_SIZE));
+  return Math.max(1, Math.ceil(totalDocs / DASHBOARD_DOCUMENTS_PAGE_SIZE));
 }
 
 function DocumentsPager({
@@ -447,7 +431,11 @@ function focusAfterRemoval(
  * in Payload's `pinned-documents` preference, shared with its stock widget.
  * Documents are pinned from their workspace header (`DocumentPinToggle`).
  */
-export function YourDocuments() {
+export function YourDocuments({
+  initialPages,
+}: {
+  initialPages?: DashboardDocumentPages;
+}) {
   const headingId = useId();
   const queryClient = useQueryClient();
   const {
@@ -462,10 +450,24 @@ export function YourDocuments() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const query = useDashboardDocuments(tab, pages[tab]);
+  const initialPagesRef = useRef(initialPages);
+  const query = useDashboardDocuments(
+    tab,
+    pages[tab],
+    () => initialPagesRef.current?.[tab],
+  );
   const shownPage = query.data?.page;
   const sectionRef = useRef<HTMLElement>(null);
   const focused = useRef<FocusedControl | null>(null);
+
+  useEffect(() => {
+    if (initialPagesRef.current?.[tab]) {
+      initialPagesRef.current = {
+        ...initialPagesRef.current,
+        [tab]: undefined,
+      };
+    }
+  }, [tab]);
 
   useLayoutEffect(() => {
     const lost = focused.current;
@@ -506,14 +508,14 @@ export function YourDocuments() {
     }
   };
 
-  const tabBody = (current: DocumentsTab) => (
+  const tabBody = (
     <TabBody
-      tab={current}
+      tab={tab}
       query={query}
       saving={saving}
       onUnpin={(document) => void unpin(document)}
       onPageChange={(page) =>
-        setPages((currentPages) => ({ ...currentPages, [current]: page }))
+        setPages((currentPages) => ({ ...currentPages, [tab]: page }))
       }
     />
   );
@@ -565,8 +567,9 @@ export function YourDocuments() {
               <TabsTrigger value="pinned">Pinned</TabsTrigger>
               <TabsTrigger value="recents">Recently viewed</TabsTrigger>
             </TabsList>
-            <TabsContent value="pinned">{tabBody("pinned")}</TabsContent>
-            <TabsContent value="recents">{tabBody("recents")}</TabsContent>
+            <TabsContent key={tab} value={tab}>
+              {tabBody}
+            </TabsContent>
           </Tabs>
           {saveError ? (
             <p role="alert" className="pt-3 text-sm text-destructive">

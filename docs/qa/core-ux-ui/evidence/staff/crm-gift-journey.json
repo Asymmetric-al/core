@@ -1,0 +1,27 @@
+{
+  "name": "finance",
+  "checks": {
+    "properties": true,
+    "crm": {
+      "route": "/00000000-0000-0000-0000-000000000001/crm",
+      "overflow": 0
+    },
+    "crmReturn": true,
+    "focusAfterCrm": [
+      "BUTTON",
+      null,
+      "MOMargaret Okonkwo-HaleRetired pediatrician"
+    ],
+    "canonical": true,
+    "gift": {
+      "route": "/00000000-0000-0000-0000-000000000001/contributions",
+      "overflow": 0
+    },
+    "canReviewRefund": true,
+    "refundText": "Refund gift\n\nNikhil Patel · Oct 16, 2026\n\nRefunds the donor through the payment provider. Refunds follow tenant approval policy.\n\nGift operation details\nCurrent amount\n$600.00\nOriginal charged amount\n$600.00\nRefunded so far\n$0.00\nRemaining refundable\n$600.00\nDesignation\n2 designations\nReceipt\nSent\nMoney moves back to the donor. This cannot be undone and may require ap",
+    "returned": true
+  },
+  "errors": [],
+  "pass": true,
+  "lastPath": "/00000000-0000-0000-0000-000000000001/contributions"
+}

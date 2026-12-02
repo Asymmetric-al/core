@@ -116,13 +116,16 @@ Use Bun and the scripts declared in the current root `package.json`.
 
 - Fresh checkout or worktree: `bun install --frozen-lockfile`; `README.md` has the credential-free setup.
 - Dev: `bun run dev:admin`, `bun run dev:donor`, `bun run dev:missionary`
-- Standard code gate: `bun run check`
+- Whole-suite code gate, which CI runs on every push to a same-repository pull request (locally only on a machine you do not share): `bun run check`
 - Individual gates: `bun run lint`, `bun run typecheck`, `bun run test:unit`, `bun run format:check`
 - Workspace contract: `bun run verify:workspace-contract`
 - Docs, skills and specs: `bun run skills:verify`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, then `bunx vitest run tests/unit/docs`
-- PR readiness: `bun run ci:preflight` (full profile); `git push` runs its fast profile, `bun run ci:preflight -- --fast`
+- Before a handback or a push: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, for a migration the replay and your own real-stack suites, then `bun run ci:preflight -- --fast` (`git push` runs it too). `docs/ai/rules/general.md` (CI gate) has the rule; `docs/ci.md` has the searches.
+- PR readiness: the required checks green on the exact head, read from GitHub. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The full local profile, `bun run ci:preflight`, is what a push to `production` and the factory's publish step run; it is not a step before a pull request.
 
-Run the smallest relevant checks while iterating, then the broader gate proportional to risk. Avoid repeating passed checks unless new edits, failures, unresolved risk, or required workflow gates justify it. Do not bypass hooks or claim checks that were not run. Secrets stay out of source, docs, commands, and logs.
+Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents: CI runs them on every push to a same-repository pull request, and they fail falsely under load. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
+
+Avoid repeating passed checks unless new edits, failures, unresolved risk, or required workflow gates justify it. Do not bypass hooks or claim checks that were not run. Secrets stay out of source, docs, commands, and logs.
 
 Complete the requested outcome, including relevant verification and fixes for failures caused by the change, within the authorized scope. Continue routine, reversible local work without asking for approval at each step. Stop at the user's requested review or planning boundary, when further action needs new authorization, or when a genuine blocker requires user input.
 

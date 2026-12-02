@@ -263,19 +263,21 @@ export default function DonorPledgesPage() {
         description="Gifts that repeat on a schedule."
       />
 
-      <p
-        role="status"
-        aria-atomic="true"
-        className={
-          wallet.data?.status === "unavailable"
-            ? "text-sm text-muted-foreground"
-            : "sr-only"
-        }
-      >
-        {wallet.data?.status === "unavailable"
-          ? BILLING_UNAVAILABLE_SENTENCE
-          : null}
-      </p>
+      <div className="grid text-sm text-muted-foreground">
+        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+          {BILLING_UNAVAILABLE_SENTENCE}
+        </span>
+        <p
+          role="status"
+          aria-label="Billing availability"
+          aria-atomic="true"
+          className="col-start-1 row-start-1"
+        >
+          {wallet.data?.status === "unavailable"
+            ? BILLING_UNAVAILABLE_SENTENCE
+            : null}
+        </p>
+      </div>
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}

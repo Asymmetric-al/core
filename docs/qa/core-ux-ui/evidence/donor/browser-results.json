@@ -1,0 +1,346 @@
+{
+  "baseRevision": "3bb6622aabe419d57e5c530ee967cde5c277bfa6",
+  "tested": "2026-12-01",
+  "target": "Local donor Next app, loopback auth and fixtures",
+  "publicAndKeyboard": [
+    {
+      "name": "unchanged-help-about-hydration",
+      "width": 390,
+      "responses": [
+        [
+          "/help/about",
+          200
+        ]
+      ],
+      "hydrationErrors": []
+    },
+    {
+      "name": "directory-1280",
+      "width": 1280,
+      "responses": [
+        [
+          "/workers",
+          200
+        ]
+      ],
+      "profileFunding": "/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001&amount=100&frequency=one-time"
+    },
+    {
+      "name": "sign-1280",
+      "width": 1280,
+      "responses": [
+        [
+          "/sign/fixture-preview",
+          200
+        ]
+      ]
+    },
+    {
+      "name": "history-1280",
+      "width": 1280,
+      "responses": [
+        [
+          "/donor-dashboard/history",
+          200
+        ]
+      ]
+    },
+    {
+      "name": "directory-320",
+      "width": 320,
+      "responses": [
+        [
+          "/workers",
+          200
+        ]
+      ],
+      "axe": [],
+      "profileFunding": "/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001&amount=100&frequency=one-time"
+    },
+    {
+      "name": "sign-320",
+      "width": 320,
+      "responses": [
+        [
+          "/sign/fixture-preview",
+          200
+        ]
+      ],
+      "dialogAxe": []
+    },
+    {
+      "name": "policies",
+      "width": 390,
+      "responses": [
+        [
+          "/privacy",
+          200
+        ]
+      ]
+    }
+  ],
+  "history": {
+    "name": "history-money",
+    "width": 320,
+    "displayedAmounts": [
+      "¥1,250JPY",
+      "$68.00USD",
+      "USD",
+      "$12.00 refunded"
+    ],
+    "switched": "JPY",
+    "incomplete": "Older gifts may be missing from the records shown for 2026.",
+    "retryFocusedHeading": true
+  },
+  "narrowHistory": {
+    "before": {
+      "viewport": 320,
+      "document": 390
+    },
+    "after": {
+      "document": 320,
+      "viewport": 320,
+      "cards": [
+        304,
+        304
+      ]
+    },
+    "receiptRight": 125.359375
+  },
+  "profile": {
+    "response": [
+      [
+        "/faq",
+        200
+      ],
+      [
+        "/workers/miss-001",
+        200
+      ]
+    ],
+    "faqJsonLdMatches": true,
+    "unsupportedClaims": 0
+  },
+  "map": [
+    {
+      "name": "map-search-390",
+      "width": 390,
+      "errors": [],
+      "responses": [
+        [
+          "/where-we-work",
+          200
+        ]
+      ],
+      "pass": true,
+      "http": 200,
+      "requests": 2,
+      "reflow": true
+    },
+    {
+      "name": "map-search-1280",
+      "width": 1280,
+      "errors": [],
+      "responses": [
+        [
+          "/where-we-work",
+          200
+        ]
+      ],
+      "pass": true,
+      "http": 200,
+      "requests": 2,
+      "reflow": true
+    }
+  ],
+  "portal": [
+    {
+      "url": "/donor-dashboard",
+      "reflow": true
+    },
+    {
+      "url": "/donor-dashboard/pledges",
+      "reflow": true
+    },
+    {
+      "url": "/donor-dashboard/wallet",
+      "reflow": true
+    },
+    {
+      "url": "/donor-dashboard/settings",
+      "reflow": true
+    },
+    {
+      "url": "/donor-dashboard/feed",
+      "reflow": true
+    }
+  ],
+  "checkout": [
+    {
+      "name": "checkout-guest",
+      "width": 390,
+      "responses": [
+        [
+          "/checkout",
+          307
+        ],
+        [
+          "/login",
+          200
+        ]
+      ],
+      "next": "/checkout?amount=100&workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001",
+      "donateApiRequests": 0
+    },
+    {
+      "name": "checkout-disabled",
+      "width": 390,
+      "responses": [
+        [
+          "/checkout",
+          200
+        ]
+      ],
+      "donatePosts": 0,
+      "reflow": true
+    }
+  ],
+  "missingContent": [
+    {
+      "name": "unknown",
+      "status": 200,
+      "links": [
+        "Return home",
+        "Missionary directory"
+      ],
+      "mains": 1,
+      "keyboardReturnTo": "/workers"
+    },
+    {
+      "name": "missing-worker",
+      "status": 404,
+      "links": [
+        "Return home",
+        "Missionary directory"
+      ],
+      "mains": 1,
+      "keyboardReturnTo": "/workers"
+    }
+  ],
+  "mapRetry": {
+    "restFailureVisible": true,
+    "keyboardRetryReachedKnownEmpty": true,
+    "documents": [
+      [
+        "/where-we-work",
+        200
+      ],
+      [
+        "/where-we-work",
+        200
+      ]
+    ]
+  },
+  "dateOnly": {
+    "browserTimeZone": "America/Los_Angeles",
+    "knownEmpty": "You haven’t made a gift in 2026 yet.",
+    "monthlyTable": [
+      "January\t$50.00",
+      "February\t$30.00"
+    ],
+    "viewportWidth": 320,
+    "reflow": true
+  },
+  "mapLayout": [
+    {
+      "width": 390,
+      "mainBefore": 0,
+      "footerTopBefore": 0,
+      "mainHeight": 836,
+      "mainBottom": 836,
+      "footerTop": 836,
+      "footerAmongHeadingHitTargets": false,
+      "opensProject": true,
+      "reflow": true
+    },
+    {
+      "width": 1280,
+      "mainBefore": 0,
+      "footerTopBefore": 0,
+      "mainHeight": 842,
+      "mainBottom": 842,
+      "footerTop": 842,
+      "footerAmongHeadingHitTargets": false,
+      "opensProject": true,
+      "reflow": true
+    }
+  ],
+  "staticProfile": {
+    "http": 200,
+    "h1": "The Miller Family",
+    "visibleWithoutJavaScript": true,
+    "jsonLdScripts": 2
+  },
+  "discoverySearch": [
+    {
+      "width": 320,
+      "label": {
+        "width": 93,
+        "scrollWidth": 93
+      },
+      "categories": [
+        [
+          "Medical Mission",
+          "Dr. Sarah Smith"
+        ],
+        [
+          "Refugee Crisis Response",
+          "Michael Chen"
+        ],
+        [
+          "Arts Education",
+          "Olivia Martin"
+        ],
+        [
+          "Community Health Training",
+          "Jackson Lee"
+        ]
+      ],
+      "reflow": true,
+      "pass": true
+    },
+    {
+      "width": 1280,
+      "label": {
+        "width": 93,
+        "scrollWidth": 93
+      },
+      "categories": [
+        [
+          "Medical Mission",
+          "Dr. Sarah Smith"
+        ],
+        [
+          "Refugee Crisis Response",
+          "Michael Chen"
+        ],
+        [
+          "Arts Education",
+          "Olivia Martin"
+        ],
+        [
+          "Community Health Training",
+          "Jackson Lee"
+        ]
+      ],
+      "reflow": true,
+      "pass": true
+    }
+  ],
+  "committedBrowserChecks": {
+    "unique": 7,
+    "medicalFocusRegression": "passed",
+    "notFoundRecovery": "passed",
+    "mapLayout": "passed"
+  }
+}

@@ -20,11 +20,7 @@ import { useDeleteSupportBusinessHours } from "../../../hooks/use-support-mutati
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -94,7 +90,7 @@ export function BusinessHoursList() {
       <SettingsPanel
         title="Business hours"
         description="When donor care staff are on the clock."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState
           noun="business hours"
@@ -106,7 +102,6 @@ export function BusinessHoursList() {
               icon={<Clock className="size-4" />}
               title="No business hours yet"
               description="Create a schedule to use the business-hours report filter."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

@@ -1,0 +1,184 @@
+{
+  "login": {
+    "name": "login",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Sign in"
+      ],
+      "excerpt": "Sign in\n\nAccess is by invitation. Ask your Mission Control administrator for an account.\n\nEmail\nPassword\nForgot password?\nSign in\nor\nDemo access",
+      "links": [
+        "Forgot password?"
+      ],
+      "state": {
+        "route": "/login",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/login"
+  },
+  "register": {
+    "name": "register",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Registration unavailable"
+      ],
+      "excerpt": "Registration unavailable\n\nAdmin access is provisioned by invitation only.\n\nSelf-service registration is not available for this portal. Please contact your administrator for access.\n\nAlready have an account? Sign in",
+      "links": [
+        "Sign in"
+      ],
+      "state": {
+        "route": "/register",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/register"
+  },
+  "forgot": {
+    "name": "forgot",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Reset your password"
+      ],
+      "excerpt": "Reset your password\n\nEnter the email address you use for Mission Control. We’ll email you a link to choose a new password.\n\nEmail\nSend reset link\n\nBack to sign in",
+      "links": [
+        "Back to sign in"
+      ],
+      "state": {
+        "route": "/forgot-password",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/forgot-password"
+  },
+  "reset": {
+    "name": "reset",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "This link has expired"
+      ],
+      "excerpt": "This link has expired\n\nA reset link works once, for a limited time, and only in the browser that asked for it. This one has expired, was already used, or was opened in a different browser.\n\nSend a new link\nBack to sign in",
+      "links": [
+        "Send a new link",
+        "Back to sign in"
+      ],
+      "state": {
+        "route": "/forgot-password/reset",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/forgot-password/reset"
+  },
+  "invite": {
+    "name": "invite",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Accept organization invitation"
+      ],
+      "excerpt": "Accept organization invitation\n\nConfirm below to join Mission Control with your signed-in account.\n\nYou need an existing account with the invited email address. If you are not signed in yet, sign in first and reopen your full invitation link.\n\nThis invitation link is incomplete. Open the full link you received to accept it.\nAccept invitation\nNeed to sign in first?",
+      "links": [
+        "Need to sign in first?"
+      ],
+      "state": {
+        "route": "/invite/invalid-local-test-selector",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/invite/invalid-local-test-selector"
+  },
+  "noaccess": {
+    "name": "noaccess",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "No access"
+      ],
+      "excerpt": "No access\nYour account does not have permission to view this page. Sign in with a different account, or go to home if this account uses Mission Control.\nSwitch account\nGo to home",
+      "links": [
+        "Go to home"
+      ],
+      "state": {
+        "route": "/no-access",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/no-access"
+  },
+  "chooser": {
+    "name": "chooser",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Choose an organization",
+        "Organization 00000000…0001",
+        "Organization 00000000…0002"
+      ],
+      "excerpt": "Choose an organization\nYou belong to more than one organization. Each one opens at its own address, so you can keep them in separate tabs.\nOrganization 00000000…0001\nOrganization 00000000…0001:\nDevelopment\nOrganization 00000000…0002\nOrganization 00000000…0002:\nDevelopment",
+      "links": [
+        "Organization 00000000…0001: Development",
+        "Organization 00000000…0002: Development"
+      ],
+      "state": {
+        "route": "/choose-organization",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/choose-organization"
+  },
+  "operator": {
+    "name": "operator",
+    "checks": {
+      "http": 404,
+      "headings": [],
+      "excerpt": "",
+      "links": [],
+      "state": {
+        "route": "/operator",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/operator"
+  },
+  "boneyard": {
+    "name": "boneyard",
+    "checks": {
+      "http": 200,
+      "headings": [
+        "Contributions",
+        "Summary",
+        "Gifts"
+      ],
+      "excerpt": "Contributions\n\nTrack and manage all donations and contributions.\n\nFixture data for skeleton capture\nThis page renders sample contributions so loading skeletons can be captured. None of these gifts are real.\nJump to gifts\nSummary\n\nAll 2 gifts\n\nReceived\n$250.00\n\n1 completed\n\nPending\n$100.00\n\n1 gift pending or processing\n\nAverage gift\n$250.00\n\nPer completed gift\n\nRecurring\n1\n\nOf 2 gifts\n\nGifts\n\nStatu",
+      "links": [
+        "Jump to gifts"
+      ],
+      "state": {
+        "route": "/boneyard/contributions",
+        "overflow": 0
+      }
+    },
+    "errors": [],
+    "pass": true,
+    "lastPath": "/boneyard/contributions"
+  }
+}

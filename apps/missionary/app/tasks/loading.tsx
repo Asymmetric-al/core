@@ -1,5 +1,7 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
+import { TasksStatsGrid } from "./tasks-stats";
+
 export default function Loading() {
   return (
     <div className="flex flex-col gap-6 pb-20">
@@ -11,11 +13,7 @@ export default function Loading() {
         <Skeleton className="h-9 w-44 rounded-lg" />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <Skeleton className="h-22 rounded-xl" key={index} />
-        ))}
-      </div>
+      <TasksStatsGrid summary="loading" />
 
       <Skeleton className="h-9 w-full max-w-md rounded-lg" />
 

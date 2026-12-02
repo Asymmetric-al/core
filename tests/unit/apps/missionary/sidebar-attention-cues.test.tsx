@@ -69,6 +69,26 @@ function renderSidebar({ open = true }: { open?: boolean } = {}) {
   );
 }
 
+it.each([undefined, "/logo.png"])(
+  "names the organization home link when the sidebar is collapsed (logo %s)",
+  (tenantLogo) => {
+    render(
+      <SidebarProvider defaultOpen={false}>
+        <AppSidebar
+          role="missionary"
+          tenantName="Chiang Mai Sending Society"
+          tenantLogo={tenantLogo}
+        />
+      </SidebarProvider>,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Chiang Mai Sending Society home" })
+        .getAttribute("href"),
+    ).toBe("/");
+  },
+);
+
 describe("sidebar attention counts say what they count", () => {
   it("shows what the Updates count means in the expanded sidebar", () => {
     renderSidebar();

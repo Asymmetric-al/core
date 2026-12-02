@@ -49,6 +49,80 @@ async function ready(page: Page) {
   await expect(page.getByText("Live", { exact: true }).first()).toBeVisible();
 }
 
+test("snapshot decodes through the real HTTP server with gzip or identity", async ({
+  request,
+}) => {
+  const snapshot = "/api/console/snapshot";
+  const gzip = await request.get(snapshot, {
+    headers: { "accept-encoding": "gzip" },
+  });
+  const identity = await request.get(snapshot, {
+    headers: { "accept-encoding": "identity" },
+  });
+
+  expect(gzip.ok()).toBe(true);
+  expect(gzip.headers()["content-encoding"]).toBe("gzip");
+  expect(identity.ok()).toBe(true);
+  expect(identity.headers()["content-encoding"]).toBeUndefined();
+  expect(gzip.headers()["cache-control"]).toBe("no-store");
+  expect(identity.headers()["cache-control"]).toBe("no-store");
+  expect((await gzip.json()).identity).toEqual(
+    (await identity.json()).identity,
+  );
+});
+
+test("connection controls and tabs stay put as the first observation arrives", async ({
+  page,
+}) => {
+  const snapshot = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/console/snapshot?**",
+    async (route) => {
+      await snapshot.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await page.goto("/");
+    const connection = page.getByRole("region", { name: "Connection" });
+    const refresh = connection.getByRole("button", { name: "Refresh now" });
+    const overview = page.getByRole("tab", { name: "Overview", exact: true });
+    const factory = page.getByRole("heading", { name: "Factory", exact: true });
+    const positions = () =>
+      Promise.all([
+        refresh.boundingBox(),
+        overview.boundingBox(),
+        factory.boundingBox(),
+      ]);
+
+    await expect(
+      connection.getByText("Connecting", { exact: true }),
+    ).toBeVisible();
+    await expect(refresh).toBeVisible();
+    await expect(overview).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await positions();
+    snapshot.resolve();
+    await expect(connection.getByText("Live", { exact: true })).toBeVisible();
+    expect(await positions()).toEqual(before);
+
+    await connection
+      .getByRole("button", { name: "Pause live updates" })
+      .click();
+    await expect(connection.getByText("Paused", { exact: true })).toBeVisible();
+    expect(await positions()).toEqual(before);
+    await connection
+      .getByRole("button", { name: "Resume live updates" })
+      .click();
+    await expect(connection.getByText("Live", { exact: true })).toBeVisible();
+    expect(await positions()).toEqual(before);
+  } finally {
+    snapshot.resolve();
+  }
+});
+
 test("requires owner authentication on every read and same-origin writes", async ({
   playwright,
 }) => {
@@ -227,21 +301,59 @@ test("the live work map shows lanes from real node states and an equivalent list
 });
 
 test("issues table, issue detail and an issue control", async ({ page }) => {
-  await ready(page);
-  await open(page, "Phases & issues");
-  await expect(
-    page.getByRole("heading", { name: "Authorized scope" }),
-  ).toBeVisible();
+  const snapshot = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/console/snapshot?**",
+    async (route) => {
+      await snapshot.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.goto("/#issues");
+    const scope = page.getByRole("heading", { name: "Authorized scope" });
+    const issues = page.getByRole("heading", { name: "Issues", exact: true });
+    const assignment = page.getByRole("heading", { name: "Assign scope" });
+    await expect(scope).toBeVisible();
+    expect(await issues.count()).toBe(0);
+    expect(await assignment.count()).toBe(0);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await scope.boundingBox();
+    snapshot.resolve();
+    await expect(issues).toBeVisible();
+    await expect(assignment).toBeVisible();
+    expect(await scope.boundingBox()).toEqual(before);
+  } finally {
+    snapshot.resolve();
+  }
   await noSeriousAxe(page);
   const trigger = page
     .getByRole("button", { name: "#103", exact: true })
     .first();
-  await trigger.click();
+  const issueRead = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/console/issues/103",
+    async (route) => {
+      await issueRead.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   const sheet = page.getByRole("dialog");
-  await expect(
-    sheet.getByRole("heading", { name: "Issue #103" }),
-  ).toBeVisible();
-  await expect(sheet.getByText("Pull request #9103")).toBeVisible();
+  try {
+    await trigger.click();
+    await expect(
+      sheet.getByRole("heading", { name: "Issue #103" }),
+    ).toBeVisible();
+    const refresh = sheet.getByRole("button", { name: "Refresh issue #103" });
+    const before = await refresh.boundingBox();
+    issueRead.resolve();
+    await expect(sheet.getByText("Pull request #9103")).toBeVisible();
+    expect((await refresh.boundingBox())?.y).toBe(before?.y);
+  } finally {
+    issueRead.resolve();
+  }
   await expect(sheet.getByText("thread-1")).toBeVisible();
   await expect(sheet.getByText("Fixture evidence one")).toBeVisible();
   await expect(sheet.getByText("SECRET")).toHaveCount(0);
@@ -337,18 +449,27 @@ test("Samson chat: send, wait for the recorded reply, apply the proposal explici
 }) => {
   await ready(page);
   await open(page, "Samson");
-  await page
-    .getByLabel("Message to Samson")
-    .fill("Please hold #104 while I look at it");
-  await page.getByRole("button", { name: "Send to Samson" }).click();
+  const composer = page.getByLabel("Message to Samson");
+  const send = page.getByRole("button", { name: "Send to Samson" });
+  const composerPosition = () =>
+    composer.evaluate(
+      (element) => element.getBoundingClientRect().top + window.scrollY,
+    );
+  await composer.fill("Please hold #104 while I look at it");
+  await expect(send).toBeEnabled();
+  const before = await composerPosition();
+  await send.click();
   await expect(
     panel(page)
       .getByText("Waiting for Samson's recorded reply…", { exact: true })
       .first(),
   ).toBeVisible();
+  await composer.focus();
   await expect(
     panel(page).getByText("Synthetic Samson reply", { exact: false }),
   ).toBeVisible({ timeout: 20_000 });
+  expect(await composerPosition()).toBe(before);
+  await expect(composer).toBeFocused();
   const calls = await controlCalls(page);
   expect(calls.filter((call) => call[0] === "ask")).toHaveLength(1);
   expect(calls.some((call) => call[0] === "issue")).toBe(false);
@@ -396,10 +517,15 @@ test("disconnection and unavailable factory state disable controls without inven
   request,
 }) => {
   await ready(page);
+  const refresh = page.getByRole("button", { name: "Refresh now" });
+  const overview = page.getByRole("tab", { name: "Overview", exact: true });
+  const positions = () =>
+    Promise.all([refresh.boundingBox(), overview.boundingBox()]);
+  const before = await positions();
   await request.post(`${FIXTURE}/fixture/state-failure`, {
     data: { reason: "fixture outage" },
   });
-  await page.getByRole("button", { name: "Refresh now" }).click();
+  await refresh.click();
   await expect(
     panel(page)
       .getByText("Factory state read failed", { exact: false })
@@ -408,17 +534,19 @@ test("disconnection and unavailable factory state disable controls without inven
   await expect(
     page.getByRole("button", { name: "Pause intake", exact: true }),
   ).toHaveCount(0);
+  expect(await positions()).toEqual(before);
   await request.post(`${FIXTURE}/fixture/state-failure`, {
     data: { reason: null },
   });
   await page.route("**/api/console/snapshot*", (route) =>
     route.fulfill({ status: 503, json: { error: "Synthetic disconnect" } }),
   );
-  await page.getByRole("button", { name: "Refresh now" }).click();
+  await refresh.click();
   await expect(page.getByText("No current authority to act")).toBeVisible();
   await expect(
     page.getByText("Disconnected", { exact: true }).first(),
   ).toBeVisible();
+  expect(await positions()).toEqual(before);
 });
 
 test("paused observations go stale and stop authorizing controls", async ({
@@ -491,6 +619,21 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
   await expect(
     dialog.getByRole("button", { name: "Cancel this run", exact: true }),
   ).toBeDisabled();
+  const nodeStates = dialog.getByRole("table", { name: "Engine node states" });
+  await nodeStates.focus();
+  await expect(nodeStates).toBeFocused();
+  const scrolls = await nodeStates.evaluate((table) => {
+    const container = table.parentElement;
+    return container && container.scrollWidth > container.clientWidth;
+  });
+  if (scrolls) {
+    await nodeStates.press("ArrowRight");
+    await expect
+      .poll(() =>
+        nodeStates.evaluate((table) => table.parentElement?.scrollLeft ?? 0),
+      )
+      .toBeGreaterThan(0);
+  }
   await noHorizontalOverflow(page);
   await noSeriousAxe(page);
 });

@@ -55,6 +55,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { DomainOnboardingSection } from "./domain-onboarding-section";
 import {
   SITE_SETTINGS_QUERY_KEY,
   SiteSettingsError,
@@ -639,6 +640,10 @@ function SiteSettingsScreen() {
           onSettled={refresh}
         />
         <SitesSection sites={settings.data.sites} onSettled={refresh} />
+        <DomainOnboardingSection
+          sites={settings.data.sites}
+          onSettled={refresh}
+        />
       </div>
     );
   }

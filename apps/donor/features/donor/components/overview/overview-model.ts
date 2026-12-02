@@ -1,5 +1,3 @@
-import { formatCurrency } from "@asym/lib/utils";
-
 import type {
   DonorPortalGiftMissionary,
   DonorPortalSnapshot,
@@ -7,7 +5,13 @@ import type {
 } from "@asym/database/hooks";
 
 import { makeDisplayDate } from "@/lib/dates";
-import { isSettledGift } from "@/lib/gift-status";
+import {
+  formatGiftMoney,
+  giftCurrencyTotals,
+  isSettledGift,
+  originalGiftUnits,
+  settledGiftCents,
+} from "@/lib/gift-status";
 
 /** Something the donor should fix, with how to fix it. */
 export type OverviewAlert = {
@@ -77,7 +81,7 @@ export function overviewAlerts({
     alerts.push({
       id: `failed-${gift.id}`,
       title: "A gift didn’t go through",
-      detail: `Your ${formatCurrency(gift.amount)} gift to ${name} on ${SHORT_DAY.format(makeDisplayDate(gift.date))} didn’t go through. Check your card or choose another way to pay.`,
+      detail: `Your ${formatGiftMoney(originalGiftUnits(gift), gift.currency)} gift to ${name} on ${SHORT_DAY.format(makeDisplayDate(gift.date))} didn’t go through. Check your card or choose another way to pay.`,
       ...(wallet?.status === "linked" || wallet?.status === "not_linked"
         ? { href: "/donor-dashboard/wallet", action: "Update payment method" }
         : {}),
@@ -120,7 +124,7 @@ export function overviewAlerts({
 export function nextScheduledGift(
   snapshot: DonorPortalSnapshot | undefined,
   now = new Date(),
-): { amount: number; name: string; date: string } | null {
+) {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const upcoming = (snapshot?.recurringGifts ?? [])
     .filter(
@@ -133,7 +137,7 @@ export function nextScheduledGift(
   const next = upcoming[0];
   return next
     ? {
-        amount: next.amount,
+        amount: formatGiftMoney(originalGiftUnits(next), next.currency),
         name: recipientName(next),
         date: next.nextChargeAt!,
       }
@@ -173,18 +177,15 @@ export function givenThisYear(
     donations.some((gift) => makeDisplayDate(gift.date).getFullYear() < year);
   // A partly refunded gift stays Paid; count what the donor still gave, and
   // leave out a gift refunded in full.
-  const paid = inYear
-    .filter((gift) => isSettledGift(gift.status))
-    .map((gift) => Math.max(0, gift.amount - (gift.refundedAmount ?? 0)))
-    .filter((amount) => amount > 0);
   return {
-    paid: paid.reduce((sum, amount) => sum + amount, 0),
-    paidCount: paid.length,
-    processing: inYear
-      .filter((gift) => gift.status === "Processing")
-      .reduce((sum, gift) => sum + gift.amount, 0),
+    totals: giftCurrencyTotals(inYear),
+    paidCount: inYear.filter((gift) => settledGiftCents(gift) > 0).length,
     complete,
   };
+}
+
+export function statementSeasonYear(now = new Date()): number | null {
+  return now.getMonth() <= 3 ? now.getFullYear() - 1 : null;
 }
 
 /** Last year's statement, offered January to April (tax season). */
@@ -192,9 +193,10 @@ export function statementPromptYear(
   snapshot: DonorPortalSnapshot | undefined,
   now = new Date(),
 ): number | null {
-  if (now.getMonth() > 3) return null;
-  const year = now.getFullYear() - 1;
-  return snapshot?.summary.statementYears.includes(year) ? year : null;
+  const year = statementSeasonYear(now);
+  return year !== null && snapshot?.summary.statementYears.includes(year)
+    ? year
+    : null;
 }
 
 /** Checkout for a missionary account the donor gives to. */

@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   errors as playwrightErrors,
   test,
+  type APIResponse,
   type Locator,
   type Page,
   type Request,
@@ -668,6 +669,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
   const stamp = `wsten-${Date.now()}`;
   const created: Array<[string, "pages", string]> = [];
   const relabelled: Array<[string, string, string]> = [];
+  const failures: unknown[] = [];
 
   try {
     // No choice yet: Web Studio asks, and never picks the first.
@@ -773,16 +775,49 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       );
       auditReceived(await received.stop(), otherTitle, where);
     }
-  } finally {
-    for (const tenant of [DEMO, SECOND]) {
-      await switchOrganization(page, base, tenant);
-      for (const [owner, collection, id] of created) {
-        if (owner === tenant) await deleteDocument(page, base, collection, id);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  async function finishCleanup(request: Promise<APIResponse>) {
+    try {
+      const response = await request;
+      if (!response.ok()) {
+        throw new Error(
+          `Fixture cleanup returned HTTP ${response.status()} for ${new URL(response.url()).pathname}`,
+        );
       }
-      for (const [owner, id, alt] of relabelled) {
-        if (owner === tenant) await restoreMediaAlt(page, base, id, alt);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  for (const tenant of [DEMO, SECOND]) {
+    try {
+      await switchOrganization(page, base, tenant);
+    } catch (error) {
+      failures.push(error);
+      continue;
+    }
+    for (const [owner, collection, id] of created) {
+      if (owner === tenant) {
+        await finishCleanup(
+          deleteDocument(page, base, collection, id, { maxRetries: 1 }),
+        );
       }
     }
+    for (const [owner, id, alt] of relabelled) {
+      if (owner === tenant) {
+        await finishCleanup(restoreMediaAlt(page, base, id, alt));
+      }
+    }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(
+      failures,
+      "Web Studio tenant isolation or fixture cleanup failed",
+    );
   }
 });
 
@@ -1698,7 +1733,14 @@ test("@cms a server function from a page opened for one organization, after anot
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
-    // One page viewed in each organization, so each has a recently viewed list.
+    // Fill the first page of recents so the next page makes a fresh read.
+    for (let index = 1; index <= 5; index++) {
+      const recentTitle = `Recent ${index} ${stamp}`;
+      const id = await createDraftPage(page, base, recentTitle);
+      created.push([DEMO, id]);
+      await page.goto(`${base}/web-studio/collections/pages/${id}`);
+      await expect(title).toHaveValue(recentTitle);
+    }
     const alpha = await createDraftPage(page, base, `Alpha ${stamp}`);
     created.push([DEMO, alpha]);
     await page.goto(`${base}/web-studio/collections/pages/${alpha}`);
@@ -1719,6 +1761,12 @@ test("@cms a server function from a page opened for one organization, after anot
         .or(card.getByText("No pinned documents")),
     ).toBeVisible();
     await expect(recentLink(page, `Alpha ${stamp}`)).toBeVisible();
+    await card.getByRole("tab", { name: "Recently viewed" }).click();
+    const nextPage = card.getByRole("button", {
+      name: "Next page",
+      exact: true,
+    });
+    await expect(nextPage).toBeEnabled();
     // Tab two switches Web Studio to the second organization.
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
@@ -1729,7 +1777,7 @@ test("@cms a server function from a page opened for one organization, after anot
         new URL(response.url()).pathname === "/web-studio" &&
         Boolean(response.request().headers()["next-action"]),
     );
-    await card.getByRole("tab", { name: "Recently viewed" }).click();
+    await nextPage.click();
     const response = await call;
 
     await expect(staleNotice(page)).toBeVisible();

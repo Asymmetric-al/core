@@ -10,12 +10,19 @@ import {
 } from "@asym/ui/components/shadcn/data-table";
 import {
   Empty,
-  EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemTitle,
+} from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { ChevronRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { useMemo } from "react";
 
 import { CreateWorkerDialog } from "./worker-dialogs";
 import { WorkerBadges } from "./worker-display";
@@ -28,38 +35,92 @@ import {
 
 const PAGE_SIZE = 20;
 
-const WORKER_COLUMNS: ColumnDef<Worker>[] = [
-  {
-    id: "displayName",
-    accessorKey: "displayName",
-    header: "Name",
-    cell: ({ row }) => (
-      <div className="flex flex-col">
+function workerHref(worker: Worker, unreviewedOnly: boolean) {
+  const path = `/workers/${encodeURIComponent(worker.assignmentId)}`;
+  return unreviewedOnly ? `${path}?review=unreviewed` : path;
+}
+
+function workerColumns(unreviewedOnly: boolean): ColumnDef<Worker>[] {
+  return [
+    {
+      id: "displayName",
+      accessorKey: "displayName",
+      header: "Name",
+      cell: ({ row }) => (
+        <div className="flex flex-col">
+          <Link
+            href={workerHref(row.original, unreviewedOnly)}
+            className="font-medium underline-offset-4 hover:underline"
+          >
+            {row.original.displayName}
+          </Link>
+          {row.original.publicAlias ? (
+            <span className="text-xs text-muted-foreground">
+              Alias: {row.original.publicAlias}
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "security",
+      header: "Security",
+      cell: ({ row }) => <WorkerBadges worker={row.original} />,
+    },
+    {
+      id: "login",
+      header: "Login",
+      cell: ({ row }) => (row.original.hasLogin ? "Linked" : "None"),
+    },
+  ];
+}
+
+function WorkerCard({
+  worker,
+  unreviewedOnly,
+}: {
+  worker: Worker;
+  unreviewedOnly: boolean;
+}) {
+  const nameId = `worker-name-${worker.assignmentId}`;
+  const detailsId = `worker-details-${worker.assignmentId}`;
+  return (
+    <Item
+      size="sm"
+      variant="outline"
+      render={
         <Link
-          href={`/workers/${encodeURIComponent(row.original.assignmentId)}`}
-          className="font-medium underline-offset-4 hover:underline"
-        >
-          {row.original.displayName}
-        </Link>
-        {row.original.publicAlias ? (
+          href={workerHref(worker, unreviewedOnly)}
+          aria-labelledby={nameId}
+          aria-describedby={detailsId}
+        />
+      }
+    >
+      <ItemContent className="min-w-0 gap-2">
+        <ItemTitle id={nameId} className="max-w-full">
+          <span className="wrap-anywhere">{worker.displayName}</span>
+        </ItemTitle>
+        <div id={detailsId} className="flex flex-col gap-2">
+          {worker.publicAlias ? (
+            <span className="text-xs wrap-anywhere text-muted-foreground">
+              Alias: {worker.publicAlias}
+            </span>
+          ) : null}
+          <WorkerBadges worker={worker} />
           <span className="text-xs text-muted-foreground">
-            Alias: {row.original.publicAlias}
+            Login: {worker.hasLogin ? "Linked" : "None"}
           </span>
-        ) : null}
-      </div>
-    ),
-  },
-  {
-    id: "security",
-    header: "Security",
-    cell: ({ row }) => <WorkerBadges worker={row.original} />,
-  },
-  {
-    id: "login",
-    header: "Login",
-    cell: ({ row }) => (row.original.hasLogin ? "Linked" : "None"),
-  },
-];
+        </div>
+      </ItemContent>
+      <ItemActions>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-muted-foreground"
+        />
+      </ItemActions>
+    </Item>
+  );
+}
 
 export const WORKERS_TITLE = "Workers";
 export const WORKERS_DESCRIPTION =
@@ -111,6 +172,10 @@ function ReviewFilter({ unreviewedOnly }: { unreviewedOnly: boolean }) {
 
 export function WorkersDirectory() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
+  const columns = useMemo(
+    () => workerColumns(unreviewedOnly),
+    [unreviewedOnly],
+  );
   const workers = useWorkers();
   const { capabilities = [] } = useMC();
   const shown = (workers.data ?? []).filter(
@@ -157,17 +222,21 @@ export function WorkersDirectory() {
                   ? "No worker's security level is waiting for review."
                   : "No workers yet."}
               </EmptyTitle>
-              <EmptyDescription>{WORKERS_DESCRIPTION}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
           <DataTableResponsive
-            columns={WORKER_COLUMNS}
+            columns={columns}
             data={shown}
             label={unreviewedOnly ? "Unreviewed workers" : "Workers"}
             getRowId={(worker) => worker.assignmentId}
-            searchKey="displayName"
+            searchColumnId="displayName"
             searchPlaceholder="Search workers"
+            mobileCardConfig={{
+              renderCard: ({ original }) => (
+                <WorkerCard worker={original} unreviewedOnly={unreviewedOnly} />
+              ),
+            }}
             initialState={{ pagination: { pageIndex: 0, pageSize: PAGE_SIZE } }}
             config={{
               enableRowSelection: false,

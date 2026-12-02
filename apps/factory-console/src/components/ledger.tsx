@@ -184,25 +184,36 @@ function PageNav({
   const first = shown ? page.offset + 1 : 0;
   const last = page.offset + shown;
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-3">
+    <nav
+      aria-label={label}
+      className="grid grid-cols-2 items-center gap-3 sm:grid-cols-3"
+    >
       <Button
         size="sm"
         variant="outline"
+        className="col-start-1 row-start-1 justify-self-start"
         disabled={page.offset === 0 || fetching}
         onClick={() => setOffset(Math.max(0, page.offset - page.limit))}
       >
         <ChevronLeft aria-hidden="true" />
         Newer
       </Button>
-      <p className="text-sm">
+      <p
+        aria-live="polite"
+        className="col-span-full row-start-2 text-sm tabular-nums sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:text-center"
+      >
         {first}–{last} of {page.total}
-        {fetching ? (
-          <span className="text-muted-foreground"> · reading…</span>
-        ) : null}
+        <span
+          aria-hidden={!fetching || undefined}
+          className={fetching ? "text-muted-foreground" : "invisible"}
+        >
+          {" · reading…"}
+        </span>
       </p>
       <Button
         size="sm"
         variant="outline"
+        className="col-start-2 row-start-1 justify-self-end sm:col-start-3"
         disabled={page.offset + page.limit >= page.total || fetching}
         onClick={() => setOffset(page.offset + page.limit)}
       >
@@ -210,6 +221,49 @@ function PageNav({
         <ChevronRight aria-hidden="true" />
       </Button>
     </nav>
+  );
+}
+
+function PageCategories({ page }: { page: LedgerPage }) {
+  if (page.view === "history") {
+    return (
+      <ul
+        aria-label="Recorded history by kind"
+        className="flex flex-wrap gap-2 tabular-nums"
+      >
+        {HISTORY_KINDS.map((entry) => (
+          <li key={entry}>
+            <StatusBadge
+              value="outline"
+              label={`${KIND_TEXT[entry]}: ${page.counts[entry]}`}
+            />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <ul
+      aria-label="Evidence by kind"
+      className="flex flex-wrap gap-2 tabular-nums"
+    >
+      {EVIDENCE_CATEGORIES.map((entry) => (
+        <li key={entry}>
+          <StatusBadge
+            value="outline"
+            label={`${CATEGORY_TEXT[entry]}: ${page.counts[entry].current} current, ${page.counts[entry].superseded} superseded`}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RecordAge({ value, suffix }: { value: string; suffix?: string }) {
+  return (
+    <span className="inline-block w-20 truncate align-bottom tabular-nums">
+      (<Ago value={value} />){suffix}
+    </span>
   );
 }
 
@@ -226,7 +280,7 @@ function PageState({
   const { now } = useConsole();
   const page = query.data ?? null;
   const stale = Boolean(
-    page && now && now - query.dataUpdatedAt > 2 * STALE_AFTER_MS,
+    page && now && now - page.receivedAt > 2 * STALE_AFTER_MS,
   );
   return (
     <>
@@ -255,10 +309,10 @@ function PageState({
       ) : null}
       {page ? (
         <>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             Read from the factory&apos;s state documents{" "}
-            <When value={page.observedAt} /> (<Ago value={page.observedAt} />
-            ).
+            <When value={page.observedAt} />{" "}
+            <RecordAge value={page.observedAt} suffix="." />
             {stale ? " This page is stale; refresh before relying on it." : ""}
           </p>
           {page.malformed.length ? (
@@ -277,8 +331,20 @@ function PageState({
               </ul>
             </ErrorNote>
           ) : null}
-          {children(page)}
+          <PageCategories page={page} />
         </>
+      ) : null}
+      <p
+        role="status"
+        aria-live="polite"
+        className="min-h-5 text-sm text-muted-foreground tabular-nums"
+      >
+        {page
+          ? `${page.total} matching ${page.total === 1 ? "record" : "records"}.`
+          : null}
+      </p>
+      {page ? (
+        children(page)
       ) : query.isPending && query.fetchStatus !== "idle" ? (
         <LoadingRows label={`Loading ${label}…`} rows={5} />
       ) : !query.isError ? (
@@ -338,26 +404,12 @@ export function HistoryView({ active }: { active: boolean }) {
         {(page) =>
           page.view === "history" ? (
             <>
-              <ul
-                aria-label="Recorded history by kind"
-                className="flex flex-wrap gap-2"
-              >
-                {HISTORY_KINDS.map((entry) => (
-                  <li key={entry}>
-                    <StatusBadge
-                      value="outline"
-                      label={`${KIND_TEXT[entry]}: ${page.counts[entry]}`}
-                    />
-                  </li>
-                ))}
-              </ul>
-              <p
-                role="status"
-                aria-live="polite"
-                className="text-sm text-muted-foreground"
-              >
-                {page.total} matching {page.total === 1 ? "record" : "records"}.
-              </p>
+              <PageNav
+                label="History pages"
+                page={page}
+                fetching={read.isFetching}
+                setOffset={setOffset}
+              />
               {page.events.length ? (
                 <ItemGroup aria-label="History records" className="gap-3">
                   {page.events.map((event) => (
@@ -371,12 +423,6 @@ export function HistoryView({ active }: { active: boolean }) {
                     : "Nothing is recorded yet: no selection, assignment, round or direction."}
                 </EmptyNote>
               )}
-              <PageNav
-                label="History pages"
-                page={page}
-                fetching={read.isFetching}
-                setOffset={setOffset}
-              />
               <p className="text-xs text-muted-foreground">
                 The pack keeps the last 40 rounds and 20 requests per document,
                 so older entries are not recorded here. Attention items record
@@ -410,7 +456,7 @@ function HistoryItem({ event }: { event: HistoryEvent }) {
         ) : null}
         <Meta>
           <span>
-            <When value={event.at} /> (<Ago value={event.at} />)
+            <When value={event.at} /> <RecordAge value={event.at} />
           </span>
           {event.actor ? (
             <span className="break-all">By {event.actor}</span>
@@ -501,26 +547,12 @@ export function EvidenceView({ active }: { active: boolean }) {
         {(page) =>
           page.view === "evidence" ? (
             <>
-              <ul
-                aria-label="Evidence by kind"
-                className="flex flex-wrap gap-2"
-              >
-                {EVIDENCE_CATEGORIES.map((entry) => (
-                  <li key={entry}>
-                    <StatusBadge
-                      value="outline"
-                      label={`${CATEGORY_TEXT[entry]}: ${page.counts[entry].current} current, ${page.counts[entry].superseded} superseded`}
-                    />
-                  </li>
-                ))}
-              </ul>
-              <p
-                role="status"
-                aria-live="polite"
-                className="text-sm text-muted-foreground"
-              >
-                {page.total} matching {page.total === 1 ? "record" : "records"}.
-              </p>
+              <PageNav
+                label="Checks and reviews pages"
+                page={page}
+                fetching={read.isFetching}
+                setOffset={setOffset}
+              />
               {page.rows.length ? (
                 <ItemGroup aria-label="Checks and reviews" className="gap-3">
                   {page.rows.map((row) => (
@@ -534,12 +566,6 @@ export function EvidenceView({ active }: { active: boolean }) {
                     : "No review, check, repair or failure is recorded yet."}
                 </EmptyNote>
               )}
-              <PageNav
-                label="Checks and reviews pages"
-                page={page}
-                fetching={read.isFetching}
-                setOffset={setOffset}
-              />
               <Unavailable title="Not recorded by the factory">
                 <p>
                   GitHub check runs appear here only when Samson disposed of
@@ -579,11 +605,7 @@ function EvidenceItem({ row }: { row: EvidenceRow }) {
           <IssueButton issue={row.issue} />
           <span>
             <When value={row.at} />{" "}
-            {row.at ? (
-              <>
-                (<Ago value={row.at} />)
-              </>
-            ) : null}
+            {row.at ? <RecordAge value={row.at} /> : null}
           </span>
           {row.candidate ? (
             <span>

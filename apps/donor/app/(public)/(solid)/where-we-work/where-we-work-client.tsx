@@ -8,7 +8,7 @@ const WhereWeWorkMap = dynamic(
     ssr: false,
     loading: () => (
       <div
-        className="w-full h-[100dvh] bg-background flex items-center justify-center"
+        className="w-full h-[calc(100svh-9rem)] min-h-96 bg-background flex items-center justify-center"
         role="status"
         aria-busy="true"
       >

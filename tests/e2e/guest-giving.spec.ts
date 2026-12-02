@@ -88,7 +88,7 @@ function proofAccounts(): GivingAccounts {
   };
 }
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: LEVEL_2 ? "serial" : "default" });
 
 test.beforeAll(async () => {
   test.skip(
@@ -622,15 +622,63 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [DECLINED] });
     const posts = donatePosts(page);
-    await page.goto(
-      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=26`),
-    );
-    await typeGuest(page, `second-card-${Date.now()}@example.test`);
-    await waitForChallenge(page);
-    await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.declined)).toBeVisible();
-    await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.received)).toBeVisible();
+    const config = Promise.withResolvers<void>();
+    const stripeScript = Promise.withResolvers<void>();
+    await page.route("**/api/checkout/config", async (route) => {
+      await config.promise;
+      await route.fallback();
+    });
+    await page.route("https://js.stripe.com/**/stripe.js", async (route) => {
+      await stripeScript.promise;
+      await route.fallback();
+    });
+
+    const top = (control: Locator) =>
+      control.evaluate(
+        (element) => element.getBoundingClientRect().top + scrollY,
+      );
+    const amount = page.getByRole("textbox", { name: "Amount (USD)" });
+    const cover = page.getByRole("checkbox", { name: /^Add the card fee/ });
+    const give = page.getByRole("button", { name: /^Give \$/ });
+    const pending = page.getByRole("status", { name: "Loading gift details" });
+    const heading = page.getByRole("heading", { name: "Give", exact: true });
+
+    try {
+      await page.goto(
+        checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=26`),
+        { waitUntil: "domcontentloaded" },
+      );
+      await expect(pending).toBeVisible();
+      await expect(amount).toHaveCount(0);
+      await expect(cover).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready);
+      const headingTop = await top(heading);
+      config.resolve();
+      await expect(give).toBeVisible();
+      expect.soft(await top(heading)).toBeCloseTo(headingTop, 0);
+      const amountTop = await top(amount);
+      const coverTop = await top(cover);
+
+      const giveTop = await top(give);
+      stripeScript.resolve();
+      await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
+      expect.soft(await top(amount)).toBeCloseTo(amountTop, 0);
+      expect.soft(await top(cover)).toBeCloseTo(coverTop, 0);
+      expect.soft(await top(give)).toBeCloseTo(giveTop, 0);
+
+      await typeGuest(page, `second-card-${Date.now()}@example.test`);
+      await waitForChallenge(page);
+      await give.click();
+      await expect(page.getByText(WORDS.declined)).toBeVisible();
+      expect.soft(await top(amount)).toBeCloseTo(amountTop, 0);
+      expect.soft(await top(cover)).toBeCloseTo(coverTop, 0);
+      expect.soft(await top(give)).toBeCloseTo(giveTop, 0);
+      await give.click();
+      await expect(page.getByText(WORDS.received)).toBeVisible();
+    } finally {
+      config.resolve();
+      stripeScript.resolve();
+    }
     expect(posts).toHaveLength(1);
     const log = await stubLog(page);
     expect(log.confirms.map((c) => c.clientSecret)).toEqual([

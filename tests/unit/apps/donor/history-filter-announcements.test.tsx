@@ -119,6 +119,24 @@ it.each([
   expect(announced()).toEqual([said]);
 });
 
+it("clears a combined search and status filter and returns focus to search", async () => {
+  render(<DonorHistoryPage />);
+  const search = screen.getByRole("textbox", { name: "Search giving history" });
+  fireEvent.change(search, { target: { value: "missing" } });
+  fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Failed" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  const clear = await screen.findByRole("button", { name: "Clear filters" });
+  fireEvent.click(clear);
+  expect((search as HTMLInputElement).value).toBe("");
+  expect(
+    screen.getByRole("button", { name: "Status: All statuses" }),
+  ).toBeTruthy();
+  expect(document.activeElement).toBe(search);
+  expect(screen.queryByText("No gifts match", { exact: true })).toBeNull();
+  expect(announced()).toEqual([]);
+});
+
 it("names the filters, so two choices that leave the same count each get it said", async () => {
   render(<DonorHistoryPage />);
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));

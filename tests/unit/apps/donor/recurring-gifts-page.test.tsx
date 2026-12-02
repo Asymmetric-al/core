@@ -141,10 +141,10 @@ describe("Recurring gifts", () => {
     render(<RecurringGiftsPage />);
 
     expect(
-      screen.getByText(
-        "Saved payment methods and billing settings aren't available here yet.",
-      ),
-    ).toBeTruthy();
+      screen.getByRole("status", { name: "Billing availability" }).textContent,
+    ).toBe(
+      "Saved payment methods and billing settings aren't available here yet.",
+    );
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryByText(/change the amount, card or date/)).toBeNull();
     const jordan = screen.getByRole("listitem", { name: "Jordan Hale" });
@@ -157,13 +157,13 @@ describe("Recurring gifts", () => {
     const regionsBefore = screen.getAllByRole("status");
     state.wallet = { status: "unavailable", methods: [] };
     view.rerender(<RecurringGiftsPage />);
-    const sentence = screen.getAllByText(
-      "Saved payment methods and billing settings aren't available here yet.",
-    );
-    expect(sentence).toHaveLength(1);
-    const region = sentence[0]!.closest('[role="status"]');
-    expect(region).not.toBeNull();
-    expect(regionsBefore).toContain(region);
+    const sentence =
+      "Saved payment methods and billing settings aren't available here yet.";
+    const regionsWithNotice = screen
+      .getAllByRole("status")
+      .filter((region) => region.textContent === sentence);
+    expect(regionsWithNotice).toHaveLength(1);
+    expect(regionsBefore).toContain(regionsWithNotice[0]);
   });
 
   it.each([

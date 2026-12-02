@@ -28,6 +28,7 @@ export function AttachmentChips({
   disabled,
 }: AttachmentChipsProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const detailsHintId = React.useId();
   const attachRef = React.useRef<HTMLButtonElement>(null);
   const chipsRef = React.useRef<HTMLDivElement>(null);
 
@@ -67,10 +68,11 @@ export function AttachmentChips({
         variant="outline"
         size="sm"
         disabled={disabled}
+        aria-describedby={detailsHintId}
         onClick={() => inputRef.current?.click()}
       >
         <Paperclip aria-hidden="true" />
-        Attach
+        Add file details
       </Button>
       <input
         ref={inputRef}
@@ -108,6 +110,16 @@ export function AttachmentChips({
           </button>
         </span>
       ))}
+      <p
+        id={detailsHintId}
+        className={
+          attachments.length
+            ? "basis-full text-xs text-muted-foreground"
+            : "sr-only"
+        }
+      >
+        Only file details are saved. Recipients won’t receive these files.
+      </p>
     </div>
   );
 }

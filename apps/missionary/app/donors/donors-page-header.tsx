@@ -56,6 +56,12 @@ export function DonorsPageHeader() {
   const exportLabel = hasMore
     ? `Export the ${filtered.length} loaded`
     : "Export CSV";
+  const addPartnerTrigger = (
+    <Button size="sm" disabled={!profile?.id}>
+      <Plus data-icon="inline-start" aria-hidden />
+      Add partner
+    </Button>
+  );
 
   return (
     <PageHeader
@@ -71,19 +77,16 @@ export function DonorsPageHeader() {
         <Download data-icon="inline-start" aria-hidden />
         {exportLabel}
       </Button>
-      {profile?.id && (
+      {profile?.id ? (
         <AddPartnerDialog
           onSuccess={refreshDonors}
           onNotSetUp={view.status.refusedNotSetUp}
           open={addOpen && !view.status.notSetUp}
           onOpenChange={setAddOpen}
-          trigger={
-            <Button size="sm">
-              <Plus data-icon="inline-start" aria-hidden />
-              Add partner
-            </Button>
-          }
+          trigger={addPartnerTrigger}
         />
+      ) : (
+        <span className="invisible inline-flex">{addPartnerTrigger}</span>
       )}
       <React.Suspense fallback={null}>
         <OpenAddPartnerFromLink

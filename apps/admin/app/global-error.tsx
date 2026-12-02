@@ -31,8 +31,7 @@ export default function GlobalError({
               Something went wrong
             </h1>
             <p className="m-0 text-sm text-muted-foreground">
-              The admin app could not render this page. Try again, or return to
-              the dashboard if the problem continues.
+              Mission Control couldn’t load this page. Try again.
             </p>
             {error.digest ? (
               <p className="mt-5 text-xs text-muted-foreground">

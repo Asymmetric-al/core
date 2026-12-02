@@ -83,7 +83,7 @@ export function AccountMenu({
               <AvatarFallback>{initialsFor(name)}</AvatarFallback>
             </Avatar>
             {showName ? (
-              <span className="hidden max-w-40 truncate text-sm font-medium lg:inline">
+              <span className="hidden min-w-0 max-w-40 flex-1 truncate text-left text-sm font-medium lg:inline">
                 {name}
               </span>
             ) : null}

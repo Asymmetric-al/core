@@ -20,11 +20,7 @@ import { useDeleteSupportAutomationRule } from "../../../hooks/use-support-mutat
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -92,7 +88,7 @@ export function AutomationRuleList() {
       <SettingsPanel
         title="Inbox rules"
         description="Each rule names a trigger, the conditions to check and the actions to take."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState
           noun="inbox rules"
@@ -104,7 +100,6 @@ export function AutomationRuleList() {
               icon={<Zap className="size-4" />}
               title="No inbox rules yet"
               description="Draft a rule that would label, assign or snooze donor conversations, then test it with a dry run."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

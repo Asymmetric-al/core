@@ -147,14 +147,20 @@ export function DonorsPageRoster() {
     >
       <Card className="overflow-hidden h-full flex flex-col">
         <CardHeader className="flex flex-col gap-4 shrink-0">
-          <div className="flex items-center justify-between">
+          <div className="flex w-full items-center justify-between gap-2">
             <CardTitle role="heading" aria-level={2}>
               All partners{" "}
-              {hasActiveFilters && (
-                <span className="text-primary">({filteredDonors.length})</span>
-              )}
+              <span
+                aria-hidden={!hasActiveFilters}
+                className={cn(
+                  "text-primary tabular-nums",
+                  !hasActiveFilters && "invisible",
+                )}
+              >
+                ({filteredDonors.length})
+              </span>
             </CardTitle>
-            <div className="flex gap-1">
+            <div className="flex shrink-0 gap-1">
               <DonorRosterSorting
                 sortBy={sortBy}
                 setSortBy={setSortBy}
@@ -178,17 +184,19 @@ export function DonorsPageRoster() {
             setSearchTerm={setSearchTerm}
             inputRef={searchInputRef}
           />
-          <DonorRosterActiveFilters
-            searchInputRef={searchInputRef}
-            hasActiveFilters={hasActiveFilters}
-            statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}
-            pledgeFilter={pledgeFilter}
-            setPledgeFilter={setPledgeFilter}
-            tagFilter={tagFilter}
-            removeFilterTag={removeFilterTag}
-            clearAllFilters={clearAllFilters}
-          />
+          <div className="relative min-h-8 w-full pointer-coarse:min-h-11">
+            <DonorRosterActiveFilters
+              searchInputRef={searchInputRef}
+              hasActiveFilters={hasActiveFilters}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              pledgeFilter={pledgeFilter}
+              setPledgeFilter={setPledgeFilter}
+              tagFilter={tagFilter}
+              removeFilterTag={removeFilterTag}
+              clearAllFilters={clearAllFilters}
+            />
+          </div>
         </CardHeader>
 
         <RosterOpenPartnerContext.Provider value={rosterOpenPartner}>

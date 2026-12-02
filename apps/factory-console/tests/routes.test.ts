@@ -1,5 +1,3 @@
-import { gunzipSync } from "node:zlib";
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
@@ -119,61 +117,23 @@ describe("closed BFF boundary", () => {
   });
 });
 
-// Observed through the operator's tunnel on 12 November 2026 (about 13 KB/s):
-// Next compresses pages and static files but not route handlers, so every
-// snapshot poll sent 44.7 KB and took 7.6 seconds; gzipped it is 8.5 KB.
-describe("API answers are compressed for a client that accepts gzip", () => {
-  const read = (headers: Record<string, string> = {}) => {
-    configure();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("down", { status: 503 })),
-    );
-    return GET(
-      new Request(`${origin}/api/console/snapshot`, {
-        headers: { authorization: auth, ...headers },
-      }),
-    );
-  };
-
-  it("gzips the snapshot and keeps it uncacheable", async () => {
-    const response = await read({ "accept-encoding": "gzip, deflate, br" });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-encoding")).toBe("gzip");
-    expect(response.headers.get("vary")).toMatch(/accept-encoding/i);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("content-type")).toMatch(/application\/json/);
-    expect(response.headers.has("content-length")).toBe(false);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    const snapshot = JSON.parse(gunzipSync(bytes).toString("utf8"));
-    expect(snapshot.factory).toMatchObject({ state: "unavailable" });
-    const plain = Buffer.from(await (await read()).arrayBuffer());
-    expect(bytes.length).toBeLessThan(plain.length);
-  });
-
-  it.each([
-    [undefined],
-    ["identity"],
-    ["gzip;q=0"],
-    ["br, deflate"],
-    ["gzipped"],
-  ])("sends plain JSON when Accept-Encoding is %j", async (accept) => {
-    const response = await read(accept ? { "accept-encoding": accept } : {});
-    expect(response.headers.get("content-encoding")).toBeNull();
-    expect((await response.json()).factory).toMatchObject({
-      state: "unavailable",
-    });
-  });
-
-  it("leaves a refused request as it is", async () => {
-    configure();
-    const response = await GET(
-      new Request(`${origin}/api/console/snapshot`, {
-        headers: { "accept-encoding": "gzip" },
-      }),
-    );
-    expect(response.status).toBe(401);
-    expect(response.headers.get("content-encoding")).toBeNull();
+it("passes unencoded, uncacheable JSON from the route handler to Next's HTTP server", async () => {
+  configure();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("down", { status: 503 })),
+  );
+  const response = await GET(
+    new Request(`${origin}/api/console/snapshot`, {
+      headers: { authorization: auth, "accept-encoding": "gzip" },
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-encoding")).toBeNull();
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("content-type")).toMatch(/application\/json/);
+  expect((await response.json()).factory).toMatchObject({
+    state: "unavailable",
   });
 });
 

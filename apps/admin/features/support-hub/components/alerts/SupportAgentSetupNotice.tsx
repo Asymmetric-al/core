@@ -10,20 +10,18 @@ import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { X } from "lucide-react";
 import { useState } from "react";
 
-import { useSupportAgents } from "../../hooks/use-support-agents";
-import { useSupportSavedViews } from "../../hooks/use-support-saved-views";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
-import { useCurrentSupportAgentId } from "../../lib/current-agent";
 
-export function SupportAgentSetupNotice() {
-  const currentAgentId = useCurrentSupportAgentId();
-  const agents = useSupportAgents();
-  // Reuse the inbox's server-provided settings permissions, rather than
-  // inferring administrative access from whether an agent record exists.
-  const { access, isReady } = useSupportSavedViews();
+export function SupportAgentSetupNotice({
+  visible,
+  canManageAll,
+}: {
+  visible: boolean;
+  canManageAll: boolean;
+}) {
   const [dismissed, setDismissed] = useState(false);
 
-  if (dismissed || currentAgentId || !agents.isReady || !isReady) return null;
+  if (dismissed || !visible) return null;
 
   return (
     <Alert role="status">
@@ -41,11 +39,11 @@ export function SupportAgentSetupNotice() {
       </div>
       <AlertDescription>
         <p>
-          {access.canManageAll
+          {canManageAll
             ? "You’re not set up as a support agent yet. Review the collaborator list in agent settings. Adding agents isn’t available in Support Hub yet."
             : SUPPORT_AGENT_SETUP_MESSAGE}
         </p>
-        {access.canManageAll ? (
+        {canManageAll ? (
           <Link
             href="/support/settings/collaborators"
             className={buttonVariants({ variant: "link" })}

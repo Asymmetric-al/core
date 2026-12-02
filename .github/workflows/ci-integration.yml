@@ -372,6 +372,7 @@ jobs:
       - name: Seed CMS fixtures (loopback)
         run: bun run cms:fixtures
       - name: Install Playwright Chromium
+        id: chromium
         run: bunx playwright install --with-deps chromium
       - name: Start donor app
         run: bash scripts/github/e2e-dev-server.sh donor start 3005
@@ -383,12 +384,20 @@ jobs:
       - name: Wait for admin health endpoint
         id: admin-ready
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
+      # Every browser step of this job runs after an earlier one failed, so one
+      # run reports every failure (AL-2671), but only when the servers it
+      # drives answered their health checks; the job stays red. Every step
+      # after the browser install is listed by name with its condition in
+      # tests/unit/workflows/full-browser-job-every-failure.test.ts: a new
+      # step fails that pin until it is listed.
       - name: Demo auth preflight
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/auth-preflight"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
         run: bun run test:e2e:auth-preflight
       - name: Run Playwright production gate
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 10
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/production-gate"
@@ -396,6 +405,7 @@ jobs:
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
         run: bun run test:e2e:production-gate
       - name: Boneyard smoke (admin app)
+        if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
         timeout-minutes: 5
         env:
           CI: "1"
@@ -424,22 +434,36 @@ jobs:
         env:
           CI: "1"
         run: bun run test:e2e:request-scope:admin
-      # Started after an earlier failure too, so the missionary steps below
-      # never meet a cold or missing server (JB5).
+      # Started after an earlier browser step failed too, so the missionary
+      # steps below never meet a cold or missing server (JB5), but only when
+      # the common setup passed: the browser install is its last step and is
+      # skipped when a step before it failed. The wait runs only for an app
+      # that started.
       - name: Start missionary app
-        if: ${{ !cancelled() }}
+        id: missionary-start
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         run: bash scripts/github/e2e-dev-server.sh missionary start 4000
       - name: Wait for missionary health endpoint
         id: missionary-ready
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.missionary-start.outcome == 'success' }}
         run: bash scripts/github/e2e-dev-server.sh missionary wait 4000
       - name: Boneyard smoke (missionary app)
+        if: ${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}
         timeout-minutes: 5
         env:
           CI: "1"
           PLAYWRIGHT_BONEYARD_TARGET: "missionary"
           PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
         run: bun run test:e2e:boneyard:missionary
+      - name: Donor and missionary layout stability
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.missionary-ready.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          CI: "1"
+          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
+          PLAYWRIGHT_REPORT_DIR: "playwright-report/layout-stability"
+        run: bun run test:e2e:ui-sdk-real-apps --grep "@layout-stability"
       - name: Tenant address (missionary app)
         if: ${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}
         timeout-minutes: 5

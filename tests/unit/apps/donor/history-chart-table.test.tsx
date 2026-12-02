@@ -2,7 +2,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import React from "react";
 import {
   afterAll,
@@ -14,7 +20,10 @@ import {
   vi,
 } from "vitest";
 
-import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
+// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
+import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
+
+import type { DonorHistoryTransaction as Transaction } from "@asym/database/hooks";
 
 const year = new Date().getFullYear();
 
@@ -62,9 +71,6 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
-import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 beforeAll(() => {
   process.env.TZ = "America/Los_Angeles";
@@ -124,16 +130,51 @@ const MONTHS = [
   "December",
 ];
 
-it("gives the monthly chart a visually hidden table with every month's exact paid amount", () => {
+it("uses the retained amount after a partial refund and qualifies an incomplete year", () => {
+  fixture.data = [
+    gift({ amount: 80, refundedAmount: 12.25, olderGiftsOmitted: true }),
+  ];
+  render(<DonorHistoryPage />);
+  expect(screen.getByText(/older gifts may be missing/i)).toBeTruthy();
+  expect(screen.getByText("$67.75")).toBeTruthy();
+  expect(
+    screen.queryByRole("table", { name: `Paid gifts by month in ${year}` }),
+  ).toBeNull();
+});
+
+it("keeps amounts from different currencies separate", () => {
+  fixture.data = [
+    gift({ id: "us", amount: 50, currency: "USD" }),
+    gift({ id: "ca", amount: 45, currency: "CAD" }),
+  ];
+  render(<DonorHistoryPage />);
+  expect(screen.queryByText("$95.00")).toBeNull();
+  expect(screen.getAllByText("CA$45.00").length).toBeGreaterThan(0);
+});
+
+it("offers the export for its eligible gifts and does not promise a download for an excluded gift", () => {
+  fixture.data = [gift({ receiptUrl: null, statementYear: null })];
+  const view = render(<DonorHistoryPage />);
+  expect(
+    screen.queryByRole("button", { name: `Download ${year} giving activity` }),
+  ).toBeNull();
+  fixture.data = [gift({ statementYear: year })];
+  view.rerender(<DonorHistoryPage />);
+  expect(
+    screen.getByRole("button", { name: `Download ${year} giving activity` }),
+  ).toBeTruthy();
+});
+
+it("lets donors open every month’s exact paid amount from the chart", () => {
   render(<DonorHistoryPage />);
 
+  const trigger = screen.getByRole("button", { name: "Monthly amounts" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger);
   const table = screen.getByRole("table", {
     name: `Paid gifts by month in ${year}`,
   });
-  // A table grows to fit its content whatever its width, so sr-only on the
-  // table itself can widen the page on phones. A hidden wrapper clips it.
-  expect(table.classList.contains("sr-only")).toBe(false);
-  expect(table.parentElement?.classList.contains("sr-only")).toBe(true);
+  expect(table.closest(".sr-only")).toBeNull();
   expect(
     within(table)
       .getAllByRole("columnheader")
@@ -191,6 +232,7 @@ it("counts date-only New Year's gifts in the selected year", () => {
   render(<DonorHistoryPage />);
 
   expect(screen.getAllByText("$10.00").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: "Monthly amounts" }));
   const table = screen.getByRole("table", {
     name: `Paid gifts by month in ${year}`,
   });
@@ -213,10 +255,8 @@ it("keeps the year summary short on phones so the records start sooner", () => {
 });
 
 it("says so in the table when a year has no months to list", async () => {
-  const { MonthlyGivingTable } = await import(
-    // eslint-disable-next-line no-restricted-imports -- AL-1931: The real hidden chart table at its app boundary.
-    "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-table"
-  );
+  const { MonthlyGivingTable } =
+    await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-table");
   render(
     <MonthlyGivingTable
       caption="Paid gifts by month in 2026"
@@ -224,6 +264,7 @@ it("says so in the table when a year has no months to list", async () => {
       data={[]}
     />,
   );
+  fireEvent.click(screen.getByRole("button", { name: "Monthly amounts" }));
   const table = screen.getByRole("table", {
     name: "Paid gifts by month in 2026",
   });

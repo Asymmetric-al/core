@@ -39,7 +39,6 @@ export {
   postCommentsCollection,
   postLikesCollection,
   postPrayersCollection,
-  donationsCollection,
   fundsCollection,
   followsCollection,
   locationsCollection,
