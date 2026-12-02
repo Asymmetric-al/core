@@ -3772,5 +3772,187 @@ describe.skipIf(!ADMIN_URL)(
         await tx.end().catch(() => undefined);
       }
     });
+
+    it("N1: a one-word name from any source is never matched alone at publish or on restriction", async () => {
+      const siteN1 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'N1 Site', false, 'active')",
+        [siteN1, id.TA],
+      );
+
+      const graceUser = randomUUID();
+      const graceParty = randomUUID();
+      const graceWorker = randomUUID();
+      const graceFund = randomUUID();
+      await db.query("insert into auth.users (id, email) values ($1, $2)", [
+        graceUser,
+        `grace-${graceUser.slice(0, 8)}@example.test`,
+      ]);
+      await db.query(
+        `insert into public.profiles (id, email, display_name, full_name, role, tenant_id)
+         values ($1, $2, 'Hope', 'Grace', 'missionary', $3)
+         on conflict (id) do update
+           set display_name = excluded.display_name,
+               full_name = excluded.full_name,
+               tenant_id = excluded.tenant_id`,
+        [graceUser, `grace-${graceUser.slice(0, 8)}@example.test`, id.TA],
+      );
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Grace', 'Cedar Valley', 'standard', 'manual', false)`,
+        [graceParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, $4, $2)`,
+        [graceWorker, id.TA, graceParty, graceUser],
+      );
+      await db.query(
+        `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, story, display_name, review_state)
+         values ($1, $2, $3, 'Story', 'Faith', 'withdrawn')`,
+        [id.TA, graceWorker, graceUser],
+      );
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose)
+         values ($1, $2, $2, 'Mercy', 'Support', true, $3, null)`,
+        [graceFund, id.TA, graceWorker],
+      );
+
+      const dnpParty = randomUUID();
+      const dnpWorker = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Samuel Mercer', 'Christian', 'restricted', 'manual', true)`,
+        [dnpParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [dnpWorker, id.TA, dnpParty],
+      );
+
+      const liveDoc = randomUUID();
+      const liveVer = randomUUID();
+      const liveSlug = `n1-welcome-${liveDoc.slice(0, 8)}`;
+      const liveBody = {
+        schemaVersion: 1,
+        family: "standard",
+        title: "Grace and Hope",
+        slug: liveSlug,
+        path: `/${liveSlug}`,
+        summary: "Faith, Mercy, and Christian fellowship across our work.",
+        blocks: [],
+      };
+      const reqLive = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN1,
+          pageDoc: liveDoc,
+          pageVersion: liveVer,
+          pageSlug: liveSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqLive.ok, reqLive.message).toBe(true);
+      const fulLive = await runService(
+        fulfilPublishSql({
+          intentId: (reqLive.row!.res as { intent_id: string }).intent_id,
+          pageDoc: liveDoc,
+          pageVersion: liveVer,
+          pageSlug: liveSlug,
+          pageBody: liveBody,
+          digest: sha256(`n1-live-${liveDoc}`),
+        }),
+      );
+      expect(fulLive.ok, fulLive.message).toBe(true);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+        [id.TA, graceParty],
+      );
+      const afterRestrict = await scalar<string>(
+        "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, liveDoc],
+      );
+      expect(afterRestrict?.status).toBe("live");
+
+      const nextDoc = randomUUID();
+      const nextVer = randomUUID();
+      const nextSlug = `n1-next-${nextDoc.slice(0, 8)}`;
+      const nextBody = {
+        schemaVersion: 1,
+        family: "standard",
+        title: "Living in Grace and Christian Mercy",
+        slug: nextSlug,
+        path: `/${nextSlug}`,
+        summary: "Stories of Hope and Faith.",
+        blocks: [],
+      };
+      const reqNext = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN1,
+          pageDoc: nextDoc,
+          pageVersion: nextVer,
+          pageSlug: nextSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqNext.ok, reqNext.message).toBe(true);
+      const fulNext = await runService(
+        fulfilPublishSql({
+          intentId: (reqNext.row!.res as { intent_id: string }).intent_id,
+          pageDoc: nextDoc,
+          pageVersion: nextVer,
+          pageSlug: nextSlug,
+          pageBody: nextBody,
+          digest: sha256(`n1-next-${nextDoc}`),
+        }),
+      );
+      expect(fulNext.ok, fulNext.message).toBe(true);
+
+      const twoWordDoc = randomUUID();
+      const twoWordVer = randomUUID();
+      const twoWordSlug = `n1-two-word-${twoWordDoc.slice(0, 8)}`;
+      const twoWordBody = {
+        schemaVersion: 1,
+        family: "standard",
+        title: "Letter from Samuel Mercer",
+        slug: twoWordSlug,
+        path: `/${twoWordSlug}`,
+        blocks: [],
+      };
+      const reqTwoWord = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN1,
+          pageDoc: twoWordDoc,
+          pageVersion: twoWordVer,
+          pageSlug: twoWordSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqTwoWord.ok, reqTwoWord.message).toBe(true);
+      const fulTwoWord = await runService(
+        fulfilPublishSql({
+          intentId: (reqTwoWord.row!.res as { intent_id: string }).intent_id,
+          pageDoc: twoWordDoc,
+          pageVersion: twoWordVer,
+          pageSlug: twoWordSlug,
+          pageBody: twoWordBody,
+          digest: sha256(`n1-two-word-${twoWordDoc}`),
+        }),
+      );
+      expect(fulTwoWord.ok).toBe(false);
+      expect(fulTwoWord.code).toBe("42501");
+      expect(fulTwoWord.message).toMatch(/page title/i);
+      expect(fulTwoWord.message).not.toMatch(/samuel|mercer/i);
+    });
   },
 );
