@@ -328,4 +328,36 @@ describe("Mission Control destinations by role", () => {
     expect(sitesHrefs("admin")).toEqual([]);
     expect(sitesHrefs("finance", ["admin.dashboard.access"])).toEqual([]);
   });
+
+  it("finds Funds under Administration, offered only with contributions.manage_settings (AL-2681)", () => {
+    expect(findNavDestination("/settings/funds")).toMatchObject({
+      item: { id: "admin" },
+      sub: { id: "admin-funds", title: "Funds" },
+    });
+    const fundsHrefs = (
+      role: Parameters<typeof getNavItemsByRole>[0],
+      capabilities?: readonly string[],
+    ) =>
+      getNavItemsByRole(role, capabilities)
+        .flatMap((item) => item.items ?? [])
+        .filter((sub) => sub.href === "/settings/funds");
+    expect(
+      fundsHrefs("admin", [
+        "admin.dashboard.access",
+        "contributions.manage_settings",
+      ]),
+    ).toHaveLength(1);
+    expect(
+      fundsHrefs("finance", [
+        "admin.dashboard.access",
+        "admin.reports.view",
+        "admin.gifts.manage",
+      ]),
+    ).toEqual([]);
+    expect(fundsHrefs("admin")).toEqual([]);
+    const titles = navigation.flatMap((item) =>
+      (item.items ?? []).map((sub) => sub.title),
+    );
+    expect(titles.filter((title) => /General Fund/.test(title))).toEqual([]);
+  });
 });
