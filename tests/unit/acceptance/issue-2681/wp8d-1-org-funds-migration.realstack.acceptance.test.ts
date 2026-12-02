@@ -1836,6 +1836,7 @@ describe.skipIf(!ADMIN_URL)(
       let stdout = "";
       let stderr = "";
       let closed = false;
+      let startError: Error | null = null;
       const killByPid = () => {
         if (closed) return;
         const pid = child.pid;
@@ -1870,6 +1871,7 @@ describe.skipIf(!ADMIN_URL)(
         }, timeoutMs);
         child.on("error", (err) => {
           closed = true;
+          startError = err;
           clearTimeout(timer);
           reject(err);
         });
@@ -1879,10 +1881,12 @@ describe.skipIf(!ADMIN_URL)(
           resolve({ code, stdout, stderr });
         });
       });
+      done.catch(() => {});
       return {
         child,
         done,
         getStderr: () => stderr,
+        getStartError: () => startError,
         isClosed: () => closed,
         terminate: async () => {
           if (closed) return;
@@ -1903,6 +1907,10 @@ describe.skipIf(!ADMIN_URL)(
       const start = Date.now();
       while (Date.now() - start < deadlineMs) {
         if (proc.isClosed()) {
+          const startError = proc.getStartError();
+          if (startError) {
+            throw startError;
+          }
           throw new Error(
             `${label}: psql child (${appName}) exited before contention was observed; stderr=${proc.getStderr()}`,
           );
