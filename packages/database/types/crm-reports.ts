@@ -1,10 +1,13 @@
 export type CrmReportSlice =
   "funds" | "missionaries" | "donors" | "sync-failures";
 
+export type CrmReportFundKind = "organization";
+
 export interface CrmReportFilters {
   dateFrom: string | null;
   dateTo: string | null;
   search: string | null;
+  fundKind?: CrmReportFundKind | null;
 }
 
 export interface CrmReportRow {

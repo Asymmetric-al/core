@@ -65,9 +65,18 @@ export type {
   AdminCrmReportCompleteness,
   AdminCrmReportResponse,
   CrmReportFilters,
+  CrmReportFundKind,
   CrmReportRow,
   CrmReportSlice,
 } from "./crm-reports";
+export { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "./organization-funds";
+export type {
+  OrganizationFundRecord,
+  OrganizationFundRestrictionClass,
+  OrganizationFundSummary,
+  OrganizationFundsSummaryResponse,
+  OrganizationFundVisibility,
+} from "./organization-funds";
 export type {
   ContributionAdjustment,
   ContributionApprovalNotification,
