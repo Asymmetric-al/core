@@ -40,16 +40,18 @@
 
 ## 2. CI reports every failure in one run
 
-- [ ] 2.1 Local Supabase Stack job and full browser job: every test step
+- [x] 2.1 Local Supabase Stack job and full browser job: every test step
       runs after an earlier test failed and never after the setup it needs
       failed, the job stays red, a stack or server that did not start skips
-      its steps.
-- [ ] 2.2 Guest-giving journeys: no serial mode for the run CI makes.
+      its steps (pull request 2936).
+- [x] 2.2 Guest-giving journeys: no serial mode for the run CI makes (pull
+      request 2937).
 - [ ] 2.3 The `migrate` job's test steps, when that job is split in two.
 
 ## 3. Faster rounds
 
-- [ ] 3.1 The full browser job starts after the browser smoke.
+- [x] 3.1 The full browser job starts after the browser smoke (pull request
+      2935).
 - [ ] 3.2 `migrate` in two jobs under the same required check name.
 - [ ] 3.3 The e-mail sign-in journeys in a job of their own.
 - [ ] 3.4 The browser install retried on the image's mirror and canvas from
