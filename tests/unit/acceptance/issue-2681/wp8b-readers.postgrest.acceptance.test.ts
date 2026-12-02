@@ -508,7 +508,12 @@ describe.skipIf(!ready)(
           const outcome = async () =>
             (
               await db.query(
-                "SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction, c.status, c.audit_event_id AS audit FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3",
+                `SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction,
+                        a.provider_outcome = c.provider_outcome AS outcomes_match, c.provider_outcome->>'referenceId' AS reference,
+                        c.id, c.status, c.audit_event_id AS audit, c.failed_at, c.applied_at,
+                        (SELECT count(*)::int FROM public.contribution_corrections WHERE tenant_id=$1 AND donation_id=$2) AS corrections
+                   FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id
+                  WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3`,
                 [fx.A.tenant, donationId, firstReference],
               )
             ).rows[0];
@@ -546,7 +551,13 @@ describe.skipIf(!ready)(
             attempt: "local_update_failed",
             correction: "local_update_failed",
             status: "failed",
-            audit: expect.any(String),
+            audit: first.executionRecord!.auditEventId,
+            outcomes_match: true,
+            reference: firstReference,
+            id: correctionId,
+            failed_at: expect.any(Date),
+            applied_at: null,
+            corrections: 1,
           });
           const events = async () =>
             (
@@ -556,10 +567,12 @@ describe.skipIf(!ready)(
               )
             ).rows;
           const recorded = await events();
-          expect(recorded).toContainEqual({
-            id: first.executionRecord!.auditEventId,
-            status: initialStatus,
-          });
+          expect(recorded).toEqual([
+            {
+              id: first.executionRecord!.auditEventId,
+              status: initialStatus,
+            },
+          ]);
           await age();
           expect(
             (await sweep()).outcomes.some(
