@@ -241,9 +241,7 @@ function guardLiveSiteHeadAfterDelete(
     try {
       await assertDeleteAllowed(docKind, id, req);
     } catch (error) {
-      if (!req.payload?.db?.bulkOperationsSingleTransaction) {
-        liveHeadDeleteAborts.set(req, error);
-      }
+      liveHeadDeleteAborts.set(req, error);
       throw error;
     }
     return doc;
