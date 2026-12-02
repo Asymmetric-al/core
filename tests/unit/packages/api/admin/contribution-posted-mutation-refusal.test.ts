@@ -234,6 +234,33 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+      if (name === "finalize_contribution_refund_attempt_locked") {
+        return {
+          data: [
+            {
+              id: "attempt-r1-1",
+              tenant_id: args.p_tenant_id,
+              donation_id: DONATION_ID,
+              idempotency_key: args.p_idempotency_key,
+              requested_amount: 5000,
+              state: "finalized",
+              provider_outcome: args.p_provider_outcome,
+              provider_reference_id: args.p_provider_reference_id ?? null,
+              correction_id: null,
+              claimed_at: "2026-12-01T00:10:00.000Z",
+              finalized_at: "2026-12-01T00:10:01.000Z",
+              created_at: "2026-12-01T00:10:00.000Z",
+              updated_at: "2026-12-01T00:10:01.000Z",
+              applied: true,
+              reason: "finalized",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (name === "release_contribution_refund_claim_locked") {
+        return { data: true, error: null };
+      }
       return { data: null, error: null };
     }),
     from: vi.fn((table: string) => {

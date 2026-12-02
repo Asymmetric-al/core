@@ -58,7 +58,8 @@ export async function executeRefund<TContribution>(
   const providerOutcome = sanitizeProviderOutcome(rawOutcome);
   const decisionRecorded = rawOutcome.decisionRecorded === true;
   const pendingReferenceId =
-    providerOutcome.status === "pending"
+    providerOutcome.status === "pending" ||
+    providerOutcome.status === "requires_action"
       ? normalizedToken(providerOutcome.referenceId)
       : null;
   if (providerOutcome.status === "pending" && !pendingReferenceId) {

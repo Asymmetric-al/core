@@ -244,64 +244,172 @@ function createSupabaseStub(options: SupabaseStubOptions): {
     donation_crm_links: [],
   };
 
+  let claimTick = 0;
+  const nextIso = () =>
+    new Date(
+      Date.parse("2026-07-10T17:00:00.000Z") + ++claimTick * 1000,
+    ).toISOString();
+
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
-      if (name !== "claim_contribution_refund_attempt_locked") {
-        return { data: null, error: null };
-      }
-      const existing = refundAttempts.find(
-        (row) =>
-          row.tenant_id === args.p_tenant_id &&
-          row.idempotency_key === args.p_idempotency_key,
-      );
-      if (existing) {
-        if (
-          existing.donation_id !== args.p_donation_id ||
-          existing.requested_amount !== args.p_requested_amount
-        ) {
+      if (name === "claim_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key,
+        );
+        if (existing) {
+          if (
+            existing.donation_id !== args.p_donation_id ||
+            existing.requested_amount !== args.p_requested_amount
+          ) {
+            return {
+              data: null,
+              error: { code: "23505", message: "refund_attempt_conflict" },
+            };
+          }
+          if (existing.state === "claimed") {
+            existing.updated_at = nextIso();
+          }
           return {
-            data: null,
-            error: { code: "23505", message: "refund_attempt_conflict" },
+            data: [
+              {
+                ...existing,
+                reused: true,
+                decision_recorded: Boolean(args.p_correction_request_id),
+              },
+            ],
+            error: null,
           };
         }
+        const now = nextIso();
+        const inserted = {
+          id: `refund-attempt-${refundAttempts.length + 1}`,
+          tenant_id: args.p_tenant_id,
+          donation_id: args.p_donation_id,
+          idempotency_key: args.p_idempotency_key,
+          requested_amount: args.p_requested_amount,
+          state: "claimed",
+          provider_outcome: null,
+          provider_reference_id: null,
+          correction_id: null,
+          claimed_at: now,
+          finalized_at: null,
+          created_at: now,
+          updated_at: now,
+        };
+        refundAttempts.push(inserted);
         return {
           data: [
             {
-              ...existing,
-              reused: true,
+              ...inserted,
+              reused: false,
               decision_recorded: Boolean(args.p_correction_request_id),
             },
           ],
           error: null,
         };
       }
-      const now = new Date().toISOString();
-      const inserted = {
-        id: `refund-attempt-${refundAttempts.length + 1}`,
-        tenant_id: args.p_tenant_id,
-        donation_id: args.p_donation_id,
-        idempotency_key: args.p_idempotency_key,
-        requested_amount: args.p_requested_amount,
-        state: "claimed",
-        provider_outcome: null,
-        provider_reference_id: null,
-        correction_id: null,
-        claimed_at: now,
-        finalized_at: null,
-        created_at: now,
-        updated_at: now,
-      };
-      refundAttempts.push(inserted);
-      return {
-        data: [
-          {
-            ...inserted,
-            reused: false,
-            decision_recorded: Boolean(args.p_correction_request_id),
-          },
-        ],
-        error: null,
-      };
+      if (name === "finalize_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key,
+        );
+        if (!existing) {
+          return {
+            data: null,
+            error: {
+              code: "P0002",
+              message: "contribution_refund_attempt_not_found",
+            },
+          };
+        }
+        if (existing.state === "finalized") {
+          return {
+            data: [
+              { ...existing, applied: false, reason: "already_finalized" },
+            ],
+            error: null,
+          };
+        }
+        if (
+          args.p_provider_reference_id == null &&
+          existing.updated_at !== args.p_expected_updated_at
+        ) {
+          return {
+            data: [{ ...existing, applied: false, reason: "claim_superseded" }],
+            error: null,
+          };
+        }
+        const now = nextIso();
+        existing.state = "finalized";
+        existing.provider_outcome = args.p_provider_outcome;
+        existing.provider_reference_id = args.p_provider_reference_id ?? null;
+        existing.finalized_at = now;
+        existing.updated_at = now;
+        return {
+          data: [{ ...existing, applied: true, reason: "finalized" }],
+          error: null,
+        };
+      }
+      if (name === "release_contribution_refund_claim_locked") {
+        const idx = refundAttempts.findIndex(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key &&
+            row.state === "claimed" &&
+            row.updated_at === args.p_expected_updated_at,
+        );
+        if (idx >= 0) {
+          refundAttempts.splice(idx, 1);
+          return { data: true, error: null };
+        }
+        return { data: false, error: null };
+      }
+      if (name === "converge_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.id === args.p_attempt_id &&
+            row.state === "finalized",
+        );
+        const currentStatus = (
+          existing?.provider_outcome as { status?: string } | null
+        )?.status;
+        const nextOutcome = args.p_provider_outcome as { status?: string };
+        if (
+          !existing ||
+          (currentStatus !== "pending" && currentStatus !== "requires_action")
+        ) {
+          return { data: false, error: null };
+        }
+        const corrId = args.p_correction_id ?? existing.correction_id;
+        if (
+          corrId &&
+          (nextOutcome.status === "succeeded" ||
+            nextOutcome.status === "failed" ||
+            nextOutcome.status === "canceled")
+        ) {
+          const corr = corrections.find(
+            (c) => c.id === corrId && c.tenant_id === args.p_tenant_id,
+          );
+          const corrStatus =
+            nextOutcome.status === "succeeded" ? "applied" : "failed";
+          if (corr && corr.status === "pending") {
+            const now = nextIso();
+            corr.status = corrStatus;
+            corr.provider_outcome = nextOutcome;
+            corr.applied_at = corrStatus === "applied" ? now : null;
+            corr.failed_at = corrStatus === "failed" ? now : null;
+            corr.updated_at = now;
+          }
+        }
+        existing.provider_outcome = nextOutcome;
+        existing.updated_at = nextIso();
+        return { data: true, error: null };
+      }
+      return { data: null, error: null };
     },
     from(table: string) {
       const rows = tables[table];

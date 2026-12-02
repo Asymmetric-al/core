@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyRefundedChargeToDonation,
+  reconcileAgedClaimedContributionRefundAttempt,
   reconcileStripeRefundLifecycle,
 } from "../../../../packages/api/src/stripe/refunds";
 
 const h = vi.hoisted(() => ({
   markStagedGiftRefunded: vi.fn(),
   converge: vi.fn(),
+  finalizeAttempt: vi.fn(),
   loadAttempt: vi.fn(),
   resolveTenantStripe: vi.fn(),
 }));
@@ -20,6 +22,7 @@ vi.mock(
   "../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
     convergePendingContributionRefundWorkflow: h.converge,
+    finalizeContributionRefundAttempt: h.finalizeAttempt,
     loadContributionRefundAttemptByProviderReference: h.loadAttempt,
   }),
 );
@@ -417,5 +420,94 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       donationId: "don_b",
       providerRefundId: "re_action_1",
     });
+  });
+
+  it("K2: aged claimed attempt sweep expires as failed only when Stripe confirms no refund exists for the attempt, and records the provider refund when one exists", async () => {
+    const db = donationsDb();
+    const attempt = {
+      id: "attempt-aged-1",
+      tenantId: TENANT_A,
+      donationId: "don_a",
+      idempotencyKey: "key-aged-1",
+      requestedAmount: 5000,
+      state: "claimed" as const,
+      providerOutcome: null,
+      providerReferenceId: null,
+      correctionId: null,
+      claimedAt: "2026-12-01T00:00:00.000Z",
+      finalizedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+
+    h.finalizeAttempt.mockResolvedValueOnce({
+      attempt: { ...attempt, state: "finalized" },
+      applied: true,
+      reason: "finalized",
+    });
+    const noRefundOutcome = await reconcileAgedClaimedContributionRefundAttempt(
+      {
+        supabaseAdmin: db.client,
+        attempt,
+        stripe: {
+          refunds: {
+            retrieve: vi.fn(),
+            list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
+          },
+          charges: { retrieve: vi.fn() },
+        },
+      },
+    );
+    expect(noRefundOutcome.action).toBe("refund_claim_expired_uncreated");
+    expect(h.finalizeAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt,
+        providerOutcome: expect.objectContaining({
+          status: "failed",
+          errorCode: "refund_claim_expired_uncreated",
+        }),
+      }),
+    );
+
+    h.finalizeAttempt.mockResolvedValueOnce({
+      attempt: { ...attempt, state: "finalized" },
+      applied: true,
+      reason: "finalized",
+    });
+    const foundRefundOutcome =
+      await reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt,
+        stripe: {
+          refunds: {
+            retrieve: vi.fn(),
+            list: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: "re_found_1",
+                  object: "refund",
+                  status: "pending",
+                  metadata: { refund_attempt_id: attempt.id },
+                },
+              ],
+              has_more: false,
+            }),
+          },
+          charges: { retrieve: vi.fn() },
+        },
+      });
+    expect(foundRefundOutcome).toMatchObject({
+      action: "refund_pending",
+      providerRefundId: "re_found_1",
+    });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attempt,
+        providerOutcome: expect.objectContaining({
+          status: "pending",
+          referenceId: "re_found_1",
+        }),
+      }),
+    );
   });
 });

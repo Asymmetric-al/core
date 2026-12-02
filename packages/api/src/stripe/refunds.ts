@@ -1,7 +1,9 @@
 import { resolveTenantStripe } from "./tenant-client";
 import {
   convergePendingContributionRefundWorkflow,
+  finalizeContributionRefundAttempt,
   loadContributionRefundAttemptByProviderReference,
+  type ContributionRefundAttempt,
 } from "../admin/contribution-operations/store";
 import { markStagedGiftRefunded } from "../giving/staged-gifts";
 
@@ -201,11 +203,19 @@ interface StripeRefundReconciliationApi {
       id: string,
       params?: Stripe.RefundRetrieveParams,
     ): Promise<Stripe.Refund>;
+    list?: (
+      params?: Stripe.RefundListParams,
+    ) => Promise<Stripe.ApiList<Stripe.Refund>>;
   };
   charges: {
     retrieve(id: string): Promise<Stripe.Charge>;
   };
 }
+
+const IN_PROGRESS_REFUND_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "requires_action",
+]);
 
 async function createTenantStripeRefundClient(params: {
   supabaseAdmin: AdminSupabaseClient;
@@ -244,7 +254,10 @@ export async function reconcileStripeRefundLifecycle(params: {
     };
   }
 
-  if (attempt.providerOutcome && attempt.providerOutcome.status !== "pending") {
+  if (
+    attempt.providerOutcome &&
+    !IN_PROGRESS_REFUND_STATUSES.has(attempt.providerOutcome.status)
+  ) {
     return {
       action: "refund_already_reconciled",
       donationId: attempt.donationId,
@@ -254,6 +267,20 @@ export async function reconcileStripeRefundLifecycle(params: {
   }
 
   if (refund.status === "pending" || refund.status === "requires_action") {
+    if (
+      attempt.providerOutcome?.status === "pending" &&
+      refund.status === "requires_action"
+    ) {
+      await convergePendingContributionRefundWorkflow({
+        supabaseAdmin,
+        attempt,
+        providerOutcome: {
+          provider: "stripe",
+          status: "requires_action",
+          referenceId: refund.id,
+        },
+      });
+    }
     return {
       action: "refund_pending",
       donationId: attempt.donationId,
@@ -263,19 +290,21 @@ export async function reconcileStripeRefundLifecycle(params: {
   }
 
   if (refund.status !== "succeeded") {
+    const terminalStatus = refund.status === "canceled" ? "canceled" : "failed";
     await convergePendingContributionRefundWorkflow({
       supabaseAdmin,
       attempt,
       providerOutcome: {
         provider: "stripe",
-        status: "failed",
+        status: terminalStatus,
         referenceId: refund.id,
         errorCode: refund.failure_reason ?? refund.status ?? "refund_failed",
         errorMessage: `Stripe reported refund status ${refund.status ?? "failed"}.`,
       },
     });
     return {
-      action: "refund_failed",
+      action:
+        terminalStatus === "canceled" ? "refund_canceled" : "refund_failed",
       donationId: attempt.donationId,
       handled: true,
       providerRefundId: refund.id,
@@ -335,6 +364,185 @@ export async function reconcileStripeRefundByProviderId(params: {
     expand: ["charge"],
   });
   return reconcileStripeRefundLifecycle({ ...params, refund, stripe });
+}
+
+async function findProviderRefundForClaimedAttempt(params: {
+  stripe: StripeRefundReconciliationApi;
+  paymentIntentId: string | null;
+  chargeId: string | null;
+  attempt: ContributionRefundAttempt;
+}): Promise<Stripe.Refund | null> {
+  if (!params.stripe.refunds.list) {
+    throw new Error("Stripe client cannot list refunds for claim recovery.");
+  }
+  const target: Pick<Stripe.RefundListParams, "payment_intent" | "charge"> =
+    params.paymentIntentId
+      ? { payment_intent: params.paymentIntentId }
+      : { charge: params.chargeId ?? undefined };
+
+  let startingAfter: string | undefined;
+  for (;;) {
+    const page = await params.stripe.refunds.list({
+      ...target,
+      limit: 100,
+      expand: ["data.charge"],
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+    });
+    for (const refund of page.data ?? []) {
+      const meta = refund.metadata ?? {};
+      if (
+        meta.refund_attempt_id === params.attempt.id ||
+        meta.refund_idempotency_key === params.attempt.idempotencyKey
+      ) {
+        return refund;
+      }
+    }
+    if (!page.has_more || !page.data?.length) {
+      return null;
+    }
+    startingAfter = page.data[page.data.length - 1]!.id;
+  }
+}
+
+export async function reconcileAgedClaimedContributionRefundAttempt(params: {
+  supabaseAdmin: AdminSupabaseClient;
+  attempt: ContributionRefundAttempt;
+  stripe?: StripeRefundReconciliationApi;
+}): Promise<StripeRefundOutcome> {
+  const { supabaseAdmin, attempt } = params;
+  const { data: donationRow, error: donationError } = await supabaseAdmin
+    .from("donations")
+    .select("stripe_payment_intent_id, stripe_charge_id")
+    .eq("tenant_id", attempt.tenantId)
+    .eq("id", attempt.donationId)
+    .maybeSingle();
+
+  if (donationError) {
+    throw new Error(donationError.message);
+  }
+
+  const donation = donationRow as {
+    stripe_payment_intent_id?: string | null;
+    stripe_charge_id?: string | null;
+  } | null;
+  const paymentIntentId = donation?.stripe_payment_intent_id ?? null;
+  const chargeId = donation?.stripe_charge_id ?? null;
+
+  let matchedRefund: Stripe.Refund | null = null;
+  if (paymentIntentId || chargeId) {
+    const stripe =
+      params.stripe ??
+      (await createTenantStripeRefundClient({
+        supabaseAdmin,
+        tenantId: attempt.tenantId,
+      }));
+    matchedRefund = await findProviderRefundForClaimedAttempt({
+      stripe,
+      paymentIntentId,
+      chargeId,
+      attempt,
+    });
+  }
+
+  if (!matchedRefund) {
+    const finalized = await finalizeContributionRefundAttempt({
+      supabaseAdmin,
+      attempt,
+      providerOutcome: {
+        provider: "stripe",
+        status: "failed",
+        errorCode: "refund_claim_expired_uncreated",
+        errorMessage:
+          "No provider refund was created before the reservation expired.",
+      },
+    });
+    return {
+      action: finalized.applied
+        ? "refund_claim_expired_uncreated"
+        : "refund_claim_already_resolved",
+      donationId: attempt.donationId,
+      handled: true,
+      tenantId: attempt.tenantId,
+    };
+  }
+
+  const providerStatus = matchedRefund.status ?? "pending";
+  if (providerStatus === "succeeded") {
+    let outcomeStatus: "succeeded" | "local_update_failed" = "succeeded";
+    let errorCode: string | null = null;
+    let errorMessage: string | null = null;
+    const charge =
+      typeof matchedRefund.charge === "object" && matchedRefund.charge !== null
+        ? matchedRefund.charge
+        : null;
+    if (charge) {
+      const localOutcome = await applyRefundedChargeToDonation(
+        supabaseAdmin,
+        charge,
+        { tenantId: attempt.tenantId, knownRefundIds: [matchedRefund.id] },
+      );
+      if (
+        localOutcome.action === "charge_refund_missing_payment_intent" ||
+        localOutcome.action === "charge_refund_not_matched"
+      ) {
+        outcomeStatus = "local_update_failed";
+        errorCode = "local_update_failed";
+        errorMessage =
+          "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
+      }
+    } else {
+      outcomeStatus = "local_update_failed";
+      errorCode = "local_update_failed";
+      errorMessage =
+        "The Stripe refund succeeded without an expanded charge during recovery.";
+    }
+    await finalizeContributionRefundAttempt({
+      supabaseAdmin,
+      attempt,
+      providerOutcome: {
+        provider: "stripe",
+        status: outcomeStatus,
+        referenceId: matchedRefund.id,
+        ...(errorCode ? { errorCode } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
+      },
+    });
+    return {
+      action:
+        outcomeStatus === "succeeded"
+          ? "refund_succeeded"
+          : "refund_local_update_failed",
+      donationId: attempt.donationId,
+      handled: true,
+      providerRefundId: matchedRefund.id,
+      tenantId: attempt.tenantId,
+    };
+  }
+
+  await finalizeContributionRefundAttempt({
+    supabaseAdmin,
+    attempt,
+    providerOutcome: {
+      provider: "stripe",
+      status: providerStatus,
+      referenceId: matchedRefund.id,
+      ...(matchedRefund.failure_reason
+        ? { errorCode: matchedRefund.failure_reason }
+        : {}),
+    },
+  });
+  return {
+    action:
+      providerStatus === "canceled"
+        ? "refund_canceled"
+        : providerStatus === "failed"
+          ? "refund_failed"
+          : "refund_pending",
+    donationId: attempt.donationId,
+    handled: true,
+    providerRefundId: matchedRefund.id,
+    tenantId: attempt.tenantId,
+  };
 }
 
 /**

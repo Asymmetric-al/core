@@ -1050,6 +1050,9 @@ grantees unchanged; it also removes expired pause rows.
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                            | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.claim_contribution_refund_attempt_locked(uuid, uuid, bigint, text, uuid, uuid, text)`                          | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.finalize_contribution_refund_attempt_locked(uuid, text, timestamptz, jsonb, text)`                             | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.release_contribution_refund_claim_locked(uuid, text, timestamptz, uuid)`                                       | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.converge_contribution_refund_attempt_locked(uuid, uuid, jsonb, uuid)`                                          | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.apply_contribution_adjustment_locked(uuid, uuid, text, jsonb, text, uuid, text, text, text, uuid, uuid, text)` | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`                                       | DEFINER                                          | `tenant_guard` (owner), `authenticated`       |
 
@@ -1063,6 +1066,9 @@ gated by `authz.current_tenant_id()` and `authz.staff_read()`, and server servic
 through `public.posted_gift_effective_lines_for_tenant` (`service_role` only).
 `public.claim_correction_receipt_snapshot`, `public.check_correction_receipt_claim_current`,
 `public.claim_contribution_refund_attempt_locked`,
+`public.finalize_contribution_refund_attempt_locked`,
+`public.release_contribution_refund_claim_locked`,
+`public.converge_contribution_refund_attempt_locked`,
 and `public.apply_contribution_adjustment_locked` are `SECURITY DEFINER` (`service_role` only)
 so they can lock `public.contribution_correction_requests`, `public.donations`, and
 `public.staged_gifts` identically on plain Postgres and hosted Supabase without widening

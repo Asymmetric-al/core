@@ -4,6 +4,7 @@ import {
   claimContributionRefundAttempt,
   finalizeContributionRefundAttempt,
   loadContributionRefundAttempt,
+  releaseContributionRefundClaim,
 } from "./store";
 import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
@@ -129,7 +130,7 @@ export async function refundContributionThroughStripe(
     return refundAttempt.providerOutcome;
   }
 
-  const isReplayableAttempt = refundAttempt?.state === "claimed";
+  let isReplayableAttempt = refundAttempt?.state === "claimed";
   const detail = await loadContributionDetailFromSupabase({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -192,51 +193,72 @@ export async function refundContributionThroughStripe(
     tenantId: input.tenantId,
   });
 
-  let decisionRecorded = false;
-  if (!refundAttempt || input.correctionRequestApproval) {
-    const claimed = await claimContributionRefundAttempt({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      donationId: input.contributionId,
-      requestedAmount: input.amount,
-      idempotencyKey: input.idempotencyKey,
-      correctionRequestApproval: input.correctionRequestApproval ?? null,
-    });
-    refundAttempt = claimed.attempt;
-    decisionRecorded = claimed.decisionRecorded;
+  const claimed = await claimContributionRefundAttempt({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    donationId: input.contributionId,
+    requestedAmount: input.amount,
+    idempotencyKey: input.idempotencyKey,
+    correctionRequestApproval: input.correctionRequestApproval ?? null,
+  });
+  refundAttempt = claimed.attempt;
+  const decisionRecorded = claimed.decisionRecorded;
+  if (claimed.reused) {
+    isReplayableAttempt = true;
+  }
 
-    if (refundAttempt.state === "finalized") {
-      if (!refundAttempt.providerOutcome) {
-        throw new Error(
-          "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
-        );
-      }
-      return {
-        ...refundAttempt.providerOutcome,
-        ...(decisionRecorded ? { decisionRecorded: true } : {}),
-      };
+  if (refundAttempt.state === "finalized") {
+    if (!refundAttempt.providerOutcome) {
+      throw new Error(
+        "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
+      );
     }
+    return {
+      ...refundAttempt.providerOutcome,
+      ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    };
   }
 
-  if (!refundAttempt) {
-    throw new Error(
-      "contribution_refund_attempt_claim_failed: claimed row was not returned",
-    );
-  }
   const activeRefundAttempt = refundAttempt;
 
   const finalizeAttempt = async (
     providerOutcome: ContributionProviderOutcome,
   ): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> => {
-    await finalizeContributionRefundAttempt({
+    const finalized = await finalizeContributionRefundAttempt({
       supabaseAdmin: input.supabaseAdmin,
       attempt: activeRefundAttempt,
       providerOutcome,
     });
+    if (!finalized.applied) {
+      if (
+        finalized.reason === "already_finalized" &&
+        finalized.attempt.providerOutcome
+      ) {
+        return {
+          ...finalized.attempt.providerOutcome,
+          ...(decisionRecorded ? { decisionRecorded: true } : {}),
+        };
+      }
+      throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
+    }
     return {
       ...providerOutcome,
       ...(decisionRecorded ? { decisionRecorded: true } : {}),
     };
+  };
+
+  const releaseUnaskedClaim = async () => {
+    try {
+      await releaseContributionRefundClaim({
+        supabaseAdmin: input.supabaseAdmin,
+        attempt: activeRefundAttempt,
+        correctionRequestId: decisionRecorded
+          ? (input.correctionRequestApproval?.requestId ?? null)
+          : null,
+      });
+    } catch {
+      return;
+    }
   };
 
   const buildStripeClient = input.createStripe ?? createStripeClient;
@@ -258,10 +280,12 @@ export async function refundContributionThroughStripe(
     } catch (error) {
       const described = describeStripeRefundError(error);
       if (!described) {
+        await releaseUnaskedClaim();
         throw error;
       }
       if (described.ambiguous) {
         // Nothing was created yet, so a same-key retry is doubly safe.
+        await releaseUnaskedClaim();
         throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
       }
       return finalizeAttempt({
@@ -301,6 +325,11 @@ export async function refundContributionThroughStripe(
         tenant_id: input.tenantId,
         donation_id: input.contributionId,
         reason: input.reason.slice(0, STRIPE_METADATA_VALUE_LIMIT),
+        refund_attempt_id: activeRefundAttempt.id,
+        refund_idempotency_key: input.idempotencyKey.slice(
+          0,
+          STRIPE_METADATA_VALUE_LIMIT,
+        ),
       },
     });
   } catch (error) {

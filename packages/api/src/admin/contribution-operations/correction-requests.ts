@@ -11,6 +11,7 @@ import {
   resolveConfirmedReceiptDelivery,
   type ReceiptDeliverySelection,
 } from "./receipt-delivery";
+import { loadContributionRefundAttempt } from "./store";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
@@ -314,27 +315,50 @@ export async function decideContributionCorrectionRequest(
 ): Promise<DecideCorrectionRequestOutcome> {
   const request = await loadContributionCorrectionRequest(input);
 
+  let resumingApprovedRefundClaim = false;
   if (request.status !== "pending") {
     const sameOutcome =
       (request.status === "approved" && input.decision === "approve") ||
       (request.status === "rejected" && input.decision === "reject");
     if (sameOutcome) {
-      const replayDecision =
-        request.status === "approved" ? "approved" : "rejected";
-      await recordCorrectionDecisionOutcome({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.tenantId,
-        request,
-        decision: replayDecision,
-        decisionReason: request.decisionReason,
-        recordOutcome: input.recordOutcome,
-      });
-      return { request, idempotentReplay: true };
+      if (
+        request.status === "approved" &&
+        input.decision === "approve" &&
+        request.actionType === "refund"
+      ) {
+        const refundAmount = Number(request.payload.amount);
+        if (Number.isSafeInteger(refundAmount) && refundAmount > 0) {
+          const attempt = await loadContributionRefundAttempt({
+            supabaseAdmin: input.supabaseAdmin,
+            tenantId: input.tenantId,
+            idempotencyKey: `correction-request-apply/${input.tenantId}/${request.id}`,
+            donationId: request.donationId,
+            requestedAmount: refundAmount,
+          });
+          if (attempt?.state === "claimed") {
+            resumingApprovedRefundClaim = true;
+          }
+        }
+      }
+      if (!resumingApprovedRefundClaim) {
+        const replayDecision =
+          request.status === "approved" ? "approved" : "rejected";
+        await recordCorrectionDecisionOutcome({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          request,
+          decision: replayDecision,
+          decisionReason: request.decisionReason,
+          recordOutcome: input.recordOutcome,
+        });
+        return { request, idempotentReplay: true };
+      }
+    } else {
+      throw new ApiHttpError(
+        409,
+        `This correction request was already ${request.status}.`,
+      );
     }
-    throw new ApiHttpError(
-      409,
-      `This correction request was already ${request.status}.`,
-    );
   }
 
   const policy =

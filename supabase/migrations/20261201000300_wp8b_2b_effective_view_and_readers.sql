@@ -7,7 +7,10 @@
 --   public.crm_donor_posted_summaries, public.crm_donors_list,
 --   public.claim_correction_receipt_snapshot,
 --   public.check_correction_receipt_claim_current,
---   public.claim_contribution_refund_attempt_locked, and
+--   public.claim_contribution_refund_attempt_locked,
+--   public.finalize_contribution_refund_attempt_locked,
+--   public.release_contribution_refund_claim_locked,
+--   public.converge_contribution_refund_attempt_locked, and
 --   public.apply_contribution_adjustment_locked;
 --   CREATE OR REPLACE FUNCTION public.line_based_gift_lines,
 --   public.donor_portal_login_lifetime, public.admin_contributions_summary,
@@ -28,6 +31,9 @@
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
+--     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
+--     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
+--     AND to_regprocedure('public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)') IS NOT NULL
 --   ) AS applied;
 --   Then follow docs/ops/release-job.md ("If the migration committed but its
@@ -37,6 +43,9 @@
 -- SET LOCAL lock_timeout = '5s';
 --
 -- DROP FUNCTION IF EXISTS public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT);
+-- DROP FUNCTION IF EXISTS public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID);
+-- DROP FUNCTION IF EXISTS public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID);
+-- DROP FUNCTION IF EXISTS public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT);
 -- DROP FUNCTION IF EXISTS public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT);
 -- DROP FUNCTION IF EXISTS public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID);
 -- DROP FUNCTION IF EXISTS public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER);
@@ -2292,7 +2301,10 @@ BEGIN
        AND r.donation_id = v_donation.id
        AND (
          r.state = 'claimed'
-         OR (r.state = 'finalized' AND COALESCE(r.provider_outcome ->> 'status', '') = 'pending')
+         OR (
+           r.state = 'finalized'
+           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+         )
        )
   ) THEN
     RAISE EXCEPTION 'staged_gift_refund_reserved'
@@ -2305,7 +2317,7 @@ BEGIN
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.donation_id = v_donation.id
        AND r.state = 'finalized'
-       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending')
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
   ) THEN
     RAISE EXCEPTION 'staged_gift_refunded_or_closed'
       USING ERRCODE = '23514';
@@ -2710,7 +2722,7 @@ BEGIN
        OR v_req.action_type IS DISTINCT FROM 'refund' THEN
       RAISE EXCEPTION 'correction_request_mismatch' USING ERRCODE = '23514';
     END IF;
-    IF v_req.status IS DISTINCT FROM 'pending' THEN
+    IF v_req.status NOT IN ('pending', 'approved') THEN
       RAISE EXCEPTION 'correction_request_already_decided' USING ERRCODE = '40001';
     END IF;
   END IF;
@@ -2737,7 +2749,8 @@ BEGIN
     INTO v_attempt
     FROM public.contribution_refund_attempts AS a
    WHERE a.tenant_id = p_tenant_id
-     AND a.idempotency_key = p_idempotency_key;
+     AND a.idempotency_key = p_idempotency_key
+   FOR UPDATE;
 
   IF FOUND THEN
     IF v_attempt.donation_id IS DISTINCT FROM p_donation_id
@@ -2745,18 +2758,33 @@ BEGIN
       RAISE EXCEPTION 'refund_attempt_conflict' USING ERRCODE = '23505';
     END IF;
 
+    IF v_attempt.state = 'claimed' THEN
+      v_now := GREATEST(
+        pg_catalog.clock_timestamp(),
+        v_attempt.updated_at + interval '1 microsecond'
+      );
+      UPDATE public.contribution_refund_attempts AS a
+         SET updated_at = v_now
+       WHERE a.id = v_attempt.id
+      RETURNING * INTO v_attempt;
+    END IF;
+
     IF p_correction_request_id IS NOT NULL THEN
-      v_now := pg_catalog.clock_timestamp();
-      UPDATE public.contribution_correction_requests AS r
-         SET status = 'approved',
-             decided_by_profile_id = p_decider_profile_id,
-             decided_at = v_now,
-             decision_reason = p_decision_reason,
-             updated_at = v_now
-       WHERE r.tenant_id = p_tenant_id
-         AND r.id = p_correction_request_id
-         AND r.status = 'pending';
-      v_decision_recorded := FOUND;
+      IF v_req.status = 'pending' THEN
+        v_now := pg_catalog.clock_timestamp();
+        UPDATE public.contribution_correction_requests AS r
+           SET status = 'approved',
+               decided_by_profile_id = p_decider_profile_id,
+               decided_at = v_now,
+               decision_reason = p_decision_reason,
+               updated_at = v_now
+         WHERE r.tenant_id = p_tenant_id
+           AND r.id = p_correction_request_id
+           AND r.status = 'pending';
+        v_decision_recorded := FOUND;
+      ELSE
+        v_decision_recorded := true;
+      END IF;
     END IF;
 
     RETURN QUERY SELECT
@@ -2776,6 +2804,12 @@ BEGIN
       true,
       v_decision_recorded;
     RETURN;
+  END IF;
+
+  IF p_correction_request_id IS NOT NULL THEN
+    IF v_req.status IS DISTINCT FROM 'pending' THEN
+      RAISE EXCEPTION 'correction_request_already_decided' USING ERRCODE = '40001';
+    END IF;
   END IF;
 
   IF v_donation.intake_format = 'line_based'
@@ -2845,6 +2879,335 @@ ALTER FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGIN
 REVOKE ALL ON FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT)
+  TO service_role;
+
+CREATE FUNCTION public.finalize_contribution_refund_attempt_locked(
+  p_tenant_id UUID,
+  p_idempotency_key TEXT,
+  p_expected_updated_at TIMESTAMPTZ,
+  p_provider_outcome JSONB,
+  p_provider_reference_id TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  tenant_id UUID,
+  donation_id UUID,
+  idempotency_key TEXT,
+  requested_amount BIGINT,
+  state TEXT,
+  provider_outcome JSONB,
+  provider_reference_id TEXT,
+  correction_id UUID,
+  claimed_at TIMESTAMPTZ,
+  finalized_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  applied BOOLEAN,
+  reason TEXT
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_attempt RECORD;
+  v_now TIMESTAMPTZ;
+BEGIN
+  SELECT a.*
+    INTO v_attempt
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.idempotency_key = p_idempotency_key
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'contribution_refund_attempt_not_found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_attempt.state = 'finalized' THEN
+    RETURN QUERY SELECT
+      v_attempt.id,
+      v_attempt.tenant_id,
+      v_attempt.donation_id,
+      v_attempt.idempotency_key,
+      v_attempt.requested_amount,
+      v_attempt.state,
+      v_attempt.provider_outcome,
+      v_attempt.provider_reference_id,
+      v_attempt.correction_id,
+      v_attempt.claimed_at,
+      v_attempt.finalized_at,
+      v_attempt.created_at,
+      v_attempt.updated_at,
+      false,
+      'already_finalized'::TEXT;
+    RETURN;
+  END IF;
+
+  IF p_provider_reference_id IS NULL
+     AND v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    RETURN QUERY SELECT
+      v_attempt.id,
+      v_attempt.tenant_id,
+      v_attempt.donation_id,
+      v_attempt.idempotency_key,
+      v_attempt.requested_amount,
+      v_attempt.state,
+      v_attempt.provider_outcome,
+      v_attempt.provider_reference_id,
+      v_attempt.correction_id,
+      v_attempt.claimed_at,
+      v_attempt.finalized_at,
+      v_attempt.created_at,
+      v_attempt.updated_at,
+      false,
+      'claim_superseded'::TEXT;
+    RETURN;
+  END IF;
+
+  v_now := GREATEST(
+    pg_catalog.clock_timestamp(),
+    v_attempt.updated_at + interval '1 microsecond'
+  );
+  UPDATE public.contribution_refund_attempts AS a
+     SET state = 'finalized',
+         provider_outcome = p_provider_outcome,
+         provider_reference_id = p_provider_reference_id,
+         finalized_at = v_now,
+         updated_at = v_now
+   WHERE a.id = v_attempt.id
+     AND a.state = 'claimed'
+  RETURNING * INTO v_attempt;
+
+  RETURN QUERY SELECT
+    v_attempt.id,
+    v_attempt.tenant_id,
+    v_attempt.donation_id,
+    v_attempt.idempotency_key,
+    v_attempt.requested_amount,
+    v_attempt.state,
+    v_attempt.provider_outcome,
+    v_attempt.provider_reference_id,
+    v_attempt.correction_id,
+    v_attempt.claimed_at,
+    v_attempt.finalized_at,
+    v_attempt.created_at,
+    v_attempt.updated_at,
+    true,
+    'finalized'::TEXT;
+END;
+$fn$;
+
+ALTER FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+  TO service_role;
+
+CREATE FUNCTION public.release_contribution_refund_claim_locked(
+  p_tenant_id UUID,
+  p_idempotency_key TEXT,
+  p_expected_updated_at TIMESTAMPTZ,
+  p_correction_request_id UUID DEFAULT NULL
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_donation_id UUID;
+  v_attempt RECORD;
+  v_now TIMESTAMPTZ;
+BEGIN
+  SELECT a.donation_id
+    INTO v_donation_id
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.idempotency_key = p_idempotency_key;
+
+  IF v_donation_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  IF p_correction_request_id IS NOT NULL THEN
+    PERFORM 1
+      FROM public.contribution_correction_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+     FOR UPDATE;
+  END IF;
+
+  PERFORM 1
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = v_donation_id
+   FOR NO KEY UPDATE;
+
+  PERFORM 1
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.donation_id = v_donation_id
+   FOR UPDATE;
+
+  SELECT a.*
+    INTO v_attempt
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.idempotency_key = p_idempotency_key
+   FOR UPDATE;
+
+  IF NOT FOUND
+     OR v_attempt.state IS DISTINCT FROM 'claimed'
+     OR v_attempt.provider_reference_id IS NOT NULL
+     OR v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    RETURN false;
+  END IF;
+
+  DELETE FROM public.contribution_refund_attempts AS a
+   WHERE a.id = v_attempt.id
+     AND a.state = 'claimed'
+     AND a.updated_at = p_expected_updated_at;
+
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  IF p_correction_request_id IS NOT NULL THEN
+    v_now := pg_catalog.clock_timestamp();
+    UPDATE public.contribution_correction_requests AS r
+       SET status = 'pending',
+           decided_by_profile_id = NULL,
+           decided_at = NULL,
+           decision_reason = NULL,
+           updated_at = v_now
+     WHERE r.tenant_id = p_tenant_id
+       AND r.id = p_correction_request_id
+       AND r.status = 'approved';
+  END IF;
+
+  RETURN true;
+END;
+$fn$;
+
+ALTER FUNCTION public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID)
+  TO service_role;
+
+CREATE FUNCTION public.converge_contribution_refund_attempt_locked(
+  p_tenant_id UUID,
+  p_attempt_id UUID,
+  p_provider_outcome JSONB,
+  p_correction_id UUID DEFAULT NULL
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_donation_id UUID;
+  v_attempt RECORD;
+  v_current_status TEXT;
+  v_next_status TEXT;
+  v_correction_id UUID;
+  v_corr_status TEXT;
+  v_now TIMESTAMPTZ;
+BEGIN
+  SELECT a.donation_id
+    INTO v_donation_id
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.id = p_attempt_id;
+
+  IF v_donation_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  PERFORM 1
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = v_donation_id
+   FOR NO KEY UPDATE;
+
+  PERFORM 1
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.donation_id = v_donation_id
+   FOR UPDATE;
+
+  SELECT a.*
+    INTO v_attempt
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.id = p_attempt_id
+   FOR UPDATE;
+
+  IF NOT FOUND OR v_attempt.state IS DISTINCT FROM 'finalized' THEN
+    RETURN false;
+  END IF;
+
+  v_current_status := COALESCE(v_attempt.provider_outcome ->> 'status', '');
+  v_next_status := COALESCE(p_provider_outcome ->> 'status', '');
+
+  IF v_current_status NOT IN ('pending', 'requires_action') THEN
+    RETURN false;
+  END IF;
+
+  IF v_next_status = 'requires_action' THEN
+    IF v_current_status <> 'pending' THEN
+      RETURN false;
+    END IF;
+  ELSIF v_next_status NOT IN ('succeeded', 'failed', 'canceled') THEN
+    RETURN false;
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+  v_correction_id := COALESCE(p_correction_id, v_attempt.correction_id);
+
+  IF v_correction_id IS NOT NULL AND v_next_status IN ('succeeded', 'failed', 'canceled') THEN
+    v_corr_status := CASE WHEN v_next_status = 'succeeded' THEN 'applied' ELSE 'failed' END;
+    UPDATE public.contribution_corrections AS c
+       SET status = v_corr_status,
+           provider_outcome = p_provider_outcome,
+           applied_at = CASE WHEN v_corr_status = 'applied' THEN v_now ELSE NULL END,
+           failed_at = CASE WHEN v_corr_status = 'failed' THEN v_now ELSE NULL END,
+           updated_at = v_now
+     WHERE c.id = v_correction_id
+       AND c.tenant_id = p_tenant_id
+       AND c.donation_id = v_attempt.donation_id
+       AND (
+         c.status = 'pending'
+         OR (
+           c.status = 'failed'
+           AND COALESCE(c.provider_outcome ->> 'status', '') = 'requires_action'
+         )
+       );
+  END IF;
+
+  UPDATE public.contribution_refund_attempts AS a
+     SET provider_outcome = p_provider_outcome,
+         updated_at = GREATEST(v_now, a.updated_at + interval '1 microsecond')
+   WHERE a.id = v_attempt.id
+     AND a.state = 'finalized'
+     AND COALESCE(a.provider_outcome ->> 'status', '') IN ('pending', 'requires_action');
+
+  RETURN FOUND;
+END;
+$fn$;
+
+ALTER FUNCTION public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID)
   TO service_role;
 
 CREATE FUNCTION public.apply_contribution_adjustment_locked(
