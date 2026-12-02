@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 import { aptFixture, runnerImageAptFiles } from "./support/github-apt-fixture";
 
 const scratch: string[] = [];
@@ -50,6 +51,47 @@ afterEach(() => {
   for (const path of scratch.splice(0))
     rmSync(path, { recursive: true, force: true });
 });
+
+it.each([
+  ["ci-integration", "migrate", false],
+  ["ci-integration", "smoke", false],
+  ["ci-integration", "test-e2e-smoke", true],
+  ["ci-integration", "test-e2e", true],
+  ["ci-integration", "instant-nav", true],
+  ["local-supabase", "local-supabase", true],
+] as const)(
+  "uses verified installers in %s / %s",
+  (workflow, name, browser) => {
+    const steps = loadWorkflowDocument(`.github/workflows/${workflow}.yml`)
+      .jobs![name]!.steps!;
+    const index = steps.findIndex(
+      (step) => step.run === "bun ci --no-cache --backend=copyfile",
+    );
+    const install = steps[index]!;
+    const stage = steps.find(
+      (step) => step.run === "bash scripts/github/canvas-prebuild.sh stage",
+    );
+    const verify = steps[index + 1];
+    expect(index).toBeGreaterThan(0);
+    expect(stage).toBeDefined();
+    expect(steps.indexOf(stage!)).toBeLessThan(index);
+    expect(verify?.run).toBe("bash scripts/github/canvas-prebuild.sh verify");
+    for (const step of [stage!, verify!]) {
+      expect(step.if).toBe(install.if);
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+    const chromium = steps.find(
+      (step) => step.name === "Install Playwright Chromium",
+    );
+    if (browser) {
+      expect(chromium?.run).toBe("bash scripts/github/install-chromium.sh");
+      expect(chromium?.["continue-on-error"]).toBeUndefined();
+    }
+    expect(steps.map((step) => step.run).join("\n")).not.toMatch(
+      /install-canvas-deps\.sh|bunx\s+playwright\s+install/,
+    );
+  },
+);
 
 describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
   it.each([
