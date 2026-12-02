@@ -234,12 +234,21 @@ function withoutSharedCaching<T extends NextResponse>(response: T): T {
   return response;
 }
 
-function apiUnauthorized(refresh: Refresh): NextResponse {
+function apiUnauthorized(pathname: string, refresh: Refresh): NextResponse {
+  const cacheControl = underRoot(
+    decodedPath(pathname),
+    `${OPERATOR_API_ROOT}/domains`,
+  )
+    ? AREA_CACHE_CONTROL
+    : SESSION_CACHE_CONTROL;
   return withoutSharedCaching(
     withRefresh(
       NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401, headers: { "Cache-Control": SESSION_CACHE_CONTROL } },
+        {
+          error: "Operator authentication is required.",
+          code: "UNAUTHENTICATED",
+        },
+        { status: 401, headers: { "Cache-Control": cacheControl } },
       ),
       refresh,
     ),
@@ -302,7 +311,9 @@ export async function admitOperatorArea(
     } = await supabase.auth.getUser();
     if (!user) {
       await session.settle();
-      return api ? apiUnauthorized(refresh) : signInRedirect(request, refresh);
+      return api
+        ? apiUnauthorized(pathname, refresh)
+        : signInRedirect(request, refresh);
     }
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
     if (error || typeof data !== "boolean") {

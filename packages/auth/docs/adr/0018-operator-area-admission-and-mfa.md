@@ -57,21 +57,30 @@ path of the tenant flow, and no application code called
    escape, only the ASCII escapes are decoded, so a bad escape under
    `/operator/` still counts as the area.
 
-4. **The order, refusals first, then the session.**
+4. **The order, refusals first, then the session (amended in N5 PR 1, AL-2676, for `/api/operator/*`).**
    - Before any cookie is read or any Supabase client is built: a tenant
-     address whose inner path is the area answers `404`; a front header
-     answers `404`; a host that is not an operations address answers `404`,
-     or `403` (`frontRefusal()`) with `CORE_SERVE_UNDER_PATHS=1`; any method
-     other than `GET` and `HEAD` answers `404`. Each `404` is
-     `frontNotFound()`: empty, `cache-control: no-store`, nothing else.
+     address whose inner path is the area or `/api/operator/*` answers `404`;
+     a front header answers `404`; a host that is not an operations address
+     answers `404`, or `403` (`frontRefusal()`) with `CORE_SERVE_UNDER_PATHS=1`;
+     on `/operator` any method other than `GET` and `HEAD` answers `404`; on
+     `/api/operator/*` any method other than `GET`, `HEAD`, and `POST` answers
+     `404`, and `POST` must pass `admitApiMutation` (same-origin + JSON media
+     type). Each `404` is `frontNotFound()`: empty, `cache-control: no-store`,
+     nothing else.
    - Missing Supabase configuration answers `503`, empty and `no-store`, with
      one log line naming no value.
-   - The session, read as the middleware reads it. No user: the session
-     cookie module settles what it clears (a pre-release cookie, an orphaned
-     signal), then `307` to `<basePath>/login?next=%2Foperator` on the
-     request's own origin, marked with the module's
-     `private, no-cache, no-store, must-revalidate, max-age=0`. The
-     operations sign-in page (decision 13) settles the module the same way.
+   - The session is read as the middleware reads it. With no user, the
+     session-cookie module settles any clears for a pre-release cookie or
+     an orphaned signal. On `/operator` the response is a `307` to
+     `<basePath>/login?next=%2Foperator` on the request's own origin, marked
+     with the module's `private, no-cache, no-store, must-revalidate, max-age=0`.
+     The operations sign-in page (decision 13) settles the module the same way.
+     On `/api/operator/*` the response is JSON with status `401` and code
+     `UNAUTHENTICATED`, CDN and Vercel `no-store` headers and `no-referrer`.
+     Domain onboarding uses the area's `private, no-store, no-transform, max-age=0`
+     unless the response writes cookies, in which case the session-cookie
+     module supplies its cache header. The session endpoints use the module's
+     cache header for every signed-out response.
    - `caller_is_platform_operator()` on that session: `false` answers the same
      `404`; an error, a non-boolean or a thrown read answers `503` (the code
      only is logged); `true` admits.
@@ -126,7 +135,7 @@ path of the tenant flow, and no application code called
    state), `/api/operator/mfa/enrol`, `/api/operator/mfa/verify`,
    `/api/operator/mfa/remove` and `/api/operator/history` (decision 14)
    through `operator-mfa-client.ts`. `admitOperatorArea` admits these paths
-   by decision 4's rules, with three differences: `POST` is accepted and
+   by decision 4's API rules: `POST` is accepted and
    passes `admitApiMutation` first; a signed-out request answers `401` marked
    with the session-cookie module's
    `private, no-cache, no-store, must-revalidate, max-age=0`, with
@@ -240,11 +249,16 @@ path of the tenant flow, and no application code called
     (`tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts`, T5
     row 5).
 
-13. **With `CORE_SERVE_UNDER_PATHS=1` (ruling Q2; N3 rest, pull request 2),**
-    the area's rule holds: a stamped request to `/operator` (the front's
-    `/admin/operator` on an organization's name) answers `404`, and an
-    unstamped request on an unlisted host answers `403`. On an operations
-    address an operator signs in unstamped. `admitOperationsSignIn`
+13. **With `CORE_SERVE_UNDER_PATHS=1` (ruling Q2; N3 rest, pull request 2; amended in N5 PR 1, AL-2676),**
+    the area's rule holds: a stamped request to `/operator` or `/api/operator/*`
+    (the front's `/admin/operator` or `/admin/api/operator/*` on an
+    organization's name) answers `404`, and an unstamped request on an unlisted
+    host answers `403`. On an operations address an operator signs in unstamped
+    and calls `/api/operator/*` unstamped through `admitOperatorArea`. The
+    domain-onboarding routes independently check `isOperationsAddress`, pass
+    `null` tenant scope through `withOperatorOperation`, and verify AAL2
+    via `platform_operator_session()`. The MFA and history routes apply
+    decisions 9–11 and 14. `admitOperationsSignIn`
     (`operator-area.ts`), which the admin proxy runs after `admitOperatorArea`
     and before the front's admission, passes `GET` and `HEAD` `/login`, `GET`
     and `HEAD` `/auth/callback`, and `POST /api/auth/signout` (through
@@ -262,14 +276,19 @@ path of the tenant flow, and no application code called
     use today, and sign-in there keeps its `next`. The assistant runtime's
     operator actions are unchanged by this decision.
 
-14. **The history with no organization (WP2c rest, AL-2675; amended by N6
-    pull request 1).** In the area's confirmed state only, the page reads
-    `/api/operator/history`, which `admitOperatorArea` admits as decision 9
+14. **The history with no organization (WP2c rest, AL-2675; amended by N5
+    PR 1, AL-2676, and N6 PR 1).** In the area's confirmed state only, the page
+    reads `/api/operator/history`, which `admitOperatorArea` admits as decision 9
     says. Its handler answers `refused` below `aal2` without reading, and
     otherwise reads `public.platform_eve_history` through
-    `readPlatformHistory` on the request's own session. A refusal (`42501`)
-    shows as refused and any other failure as failed, never as an empty
-    history, and a row that carries an organization fails the whole read.
+    `readPlatformHistory` on the request's own session. Domain onboarding
+    actions under `/api/operator/domains/*` share the `OPERATOR_API_ROOT`
+    admission, operations-address check, mutation admission, stripped
+    `x-asym-*` headers and `no-store`/`no-referrer` headers. Their
+    `withOperatorOperation` handlers require AAL2 and run without tenant
+    scope. A refusal (`42501`) on history shows as refused and any other
+    failure as failed, never as an empty history, and a row that carries an
+    organization fails the whole read.
 
 ## Proofs
 

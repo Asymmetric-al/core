@@ -35,6 +35,7 @@
     "./web-studio": "./web-studio.ts",
     "./front": "./front.ts",
     "./front-stamp": "./front-stamp.ts",
+    "./domain-probe": "./domain-probe.ts",
     "./verified-name": "./verified-name.ts",
     "./home-name": "./home-name.ts",
     "./legacy-redirects": "./legacy-redirects.ts",

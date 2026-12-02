@@ -5,7 +5,9 @@ import { NextRequest } from "next/server";
 import {
   admitOperatorArea,
   isOperationsAddress,
+  isOperatorApiPath,
   isOperatorAreaPath,
+  OPERATOR_API_ROOT,
   OPERATOR_AREA_ROOT,
   operationsNamesFromEnv,
   resetOperatorAreaLogForTests,
@@ -288,6 +290,53 @@ describe("the operator area refuses every front header alike (fix round R9)", ()
     async (header) => {
       const response = await admitOperatorArea(
         new NextRequest("http://ops.example.test/operator", {
+          headers: { host: "ops.example.test", [header]: "x" },
+        }),
+        { OPERATIONS_NAMES: "ops.example.test" },
+      );
+      expect(response?.status).toBe(404);
+    },
+  );
+});
+
+describe("N5 PR 1 operator API paths (ADR 0018 amendment)", () => {
+  it("roots the operator API at /api/operator", () => {
+    expect(OPERATOR_API_ROOT).toBe("/api/operator");
+  });
+
+  it.each([
+    "/api/operator",
+    "/api/operator/",
+    "/api/operator/domains",
+    "/api/operator/domains/attach",
+    "/%61pi/operator/domains",
+    "/api/%6Fperator/domains",
+    "/api/operator%2Fdomains",
+    "/api/operator/%E0%A4%A",
+  ])("treats %s as an operator API path, raw or decoded once", (pathname) => {
+    expect(isOperatorApiPath(pathname)).toBe(true);
+  });
+
+  it.each([
+    "/api/admin/domains",
+    "/api/operators",
+    "/api/operator-x",
+    "/api/Operator/domains",
+    "/operator",
+    "/admin/api/operator/domains",
+  ])("does not treat %s as an operator API path", (pathname) => {
+    expect(isOperatorApiPath(pathname)).toBe(false);
+  });
+
+  it.each([
+    "x-asym-front-stamp",
+    "x-asym-front-origin",
+    "x-asym-front-visitor",
+  ])(
+    "refuses an operator API request carrying %s with 404 before any session read",
+    async (header) => {
+      const response = await admitOperatorArea(
+        new NextRequest("http://ops.example.test/api/operator/domains", {
           headers: { host: "ops.example.test", [header]: "x" },
         }),
         { OPERATIONS_NAMES: "ops.example.test" },

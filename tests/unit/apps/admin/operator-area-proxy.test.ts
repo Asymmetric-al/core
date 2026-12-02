@@ -477,6 +477,107 @@ describe.each(MODES)(
         expect(response.headers.get("referrer-policy")).toBeNull();
       },
     );
+
+    it("refuses /api/operator/domains inside a tenant address, with front headers, or on an unlisted host before any session read", async () => {
+      await expectSameAs(
+        await proxy(request(mode, `/${TENANT}/api/operator/domains`)),
+        frontNotFound(),
+      );
+      const origin = "https://one.example.test";
+      const stamp = await signFrontStamp(origin, "/admin", stampKey);
+      await expectSameAs(
+        await proxy(
+          request(mode, "/api/operator/domains", {
+            headers: {
+              "x-asym-front-origin": origin,
+              "x-asym-front-stamp": stamp,
+            },
+          }),
+        ),
+        frontNotFound(),
+      );
+      await expectSameAs(
+        await proxy(
+          request(mode, "/api/operator/domains", { host: "unlisted.example" }),
+        ),
+        mode.name === "on" ? frontRefusal() : frontNotFound(),
+      );
+      expectNoSessionRead();
+    });
+
+    it("refuses cross-origin POST and non-GET/HEAD/POST methods on /api/operator/domains before any session read", async () => {
+      state.user = { id: USER };
+      for (const method of ["PUT", "PATCH", "DELETE"]) {
+        await expectSameAs(
+          await proxy(request(mode, "/api/operator/domains", { method })),
+          frontNotFound(),
+        );
+      }
+      const crossOrigin = await proxy(
+        request(mode, "/api/operator/domains", {
+          method: "POST",
+          headers: {
+            origin: "https://evil.example",
+            "content-type": "application/json",
+          },
+        }),
+      );
+      expect(crossOrigin.status).toBe(403);
+      expect(crossOrigin.headers.get("cache-control")).toBe("no-store");
+      expectNoSessionRead();
+    });
+
+    it("answers 401 JSON no-store for an unauthenticated /api/operator/domains request, 404 for a non-operator, and admits an operator GET and same-origin POST stripped", async () => {
+      const anonRes = await proxy(request(mode, "/api/operator/domains"));
+      expect(anonRes.status).toBe(401);
+      expect(anonRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(anonRes.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(await anonRes.json()).toEqual({
+        error: "Operator authentication is required.",
+        code: "UNAUTHENTICATED",
+      });
+
+      state.user = { id: USER };
+      state.listAnswer = { data: false, error: null };
+      await expectSameAs(
+        await proxy(request(mode, "/api/operator/domains")),
+        frontNotFound(),
+      );
+
+      state.listAnswer = { data: true, error: null };
+      const getRes = await proxy(
+        request(mode, "/api/operator/domains", {
+          headers: {
+            "x-asym-tenant": TENANT,
+            "x-asym-assignment": USER,
+          },
+        }),
+      );
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers.get("x-middleware-next")).toBe("1");
+      expect(getRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(getRes.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(
+        [...getRes.headers.keys()].filter((name) =>
+          name.startsWith("x-middleware-request-x-asym-"),
+        ),
+      ).toEqual([]);
+
+      const postRes = await proxy(
+        request(mode, "/api/operator/domains/attach", {
+          method: "POST",
+          headers: {
+            origin: `http://${OPS}`,
+            "content-type": "application/json",
+            "x-asym-tenant": TENANT,
+          },
+        }),
+      );
+      expect(postRes.status).toBe(200);
+      expect(postRes.headers.get("x-middleware-next")).toBe("1");
+      expect(postRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+      expect(postRes.headers.get("referrer-policy")).toBe("no-referrer");
+    });
   },
 );
 
