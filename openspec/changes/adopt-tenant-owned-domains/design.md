@@ -201,11 +201,11 @@ address only.
 | N5  | Onboarding: challenge, proofs, activation, monitoring                         | Large  | N1, the WP3a part 1 amendment                                                            |
 | N6  | Hardening: cookie, policy, headers, content gaps, data path, staff sessions   | Large  | N1's cost figure (ruling 7); its headers start beside N1; the cookie work after N2 to N5 |
 | N7  | Replacement and loss: fencing, ending sessions, recovery                      | Medium | N6                                                                                       |
-| N8  | Release checks through a test tenant domain                                   | Small  | Lands with N3 or N2                                                                      |
+| N8  | Release checks through a test tenant domain                                   | Small  | N5 part 2 (amended 2026-12-02, item 61)                                                  |
 
 **Sequence.** N0 first, then N1. Beside N1: the WP3a part 1 amendment, WP3b's
 re-scope and N6's headers. Then N2, N3, N4 and N5; then N6's cookie work; then
-N7. N8 lands with N3 or N2. Controls 1 to 7 are live before WP11.
+N7. N8 waits for N5 part 2 (amended 2026-12-02, item 61). Controls 1 to 7 are live before WP11.
 
 **Effect on the program.** WP7 waits for the reserved paths. WP8's signed-in
 giving runs on home. WP9 runs on a test tenant domain. WP11, the first real
@@ -278,32 +278,110 @@ The following accepted ADRs reconcile downstream product surfaces with Rulings 1
 **Decision and public record.** On 2 December 2026 the owner decided item 61 of
 issue #2877
 (https://github.com/Asymmetric-al/core/issues/2877#issuecomment-7348110177):
-sign-in happens only on names Core controls. A name an organization owns carries
-the public website; to sign in, the visitor is handed off to Core's own name and
-returns afterwards to an allowed page of the same organization, with the return
-address checked against the organization's own active names so the hand-off
-cannot be used as an open redirect. No sign-in form, no callback and no session
-cookie of any kind is ever served on a name Core does not control. The second
-option of item 61 (a session of Core's own bound to the organization's name) is
-not built. Gate 17 becomes a standing rule rather than a gate awaiting an
-answer.
+"sign-in always happens on our own domain; the organization's domain shows the
+public website and hands off to ours. Nothing new to build." A name an
+organization owns carries the public website; to sign in, the visitor is handed
+off to Core's own name, and any return link goes only to a public page on one of
+the organization's own active names (checked against them so the hand-off cannot
+be used as an open redirect). Signed-in donor surfaces and signed-in or
+repeat-gift checkout stay on Core's own name; guest giving on the public website
+is unchanged. No sign-in form, no callback and no session cookie of any kind is
+ever served on a name Core does not control. The second option of item 61 (a
+session of Core's own bound to the organization's name) is not built. Gate 17
+becomes a standing rule rather than a gate awaiting an answer.
 
 **Reason.** On a name an organization owns, the cookie is the auth provider's
 session for the whole project; if HTTPS service of that name passes back to the
 domain's owner, a returning browser would hand that cookie to the new server.
 
-**Consequence for signed-in surfaces.** Because Core's session cookie is
-host-only (`__Host-`), a cookie issued on Core's own name never accompanies a
-request to an organization-owned name, and onboarding refuses names under Core's
-own domains so an organization's verified home name is always
-organization-owned. No signed-in surface (donor account, Mission Control,
-missionary workspace or Web Studio) therefore lives on an organization-owned
-name; signed-in work stays on Core's own names, which is how the product runs
-with `CORE_SERVE_UNDER_PATHS` unset.
+**Consequence for signed-in surfaces and present code state.** Because Core's
+session cookie is host-only (`__Host-`), a cookie issued on Core's own name
+never accompanies a request to an organization-owned name, and onboarding
+refuses names under Core's own domains so an organization's verified home name
+is always organization-owned. No signed-in surface (donor account, Mission
+Control, missionary workspace or Web Studio) therefore lives on an
+organization-owned name; signed-in work stays on Core's own names, so serving
+under paths has no signed-in use.
 
-**What this supersedes, by section.** Earlier sections remain in this file as
-dated 21/24 November 2026 provenance; wherever they conflict with this decision,
-this section governs:
+Present code fact: with `CORE_SERVE_UNDER_PATHS` unset, once an
+organization-owned name reaches `state = 'active'`, `refuseInactiveCustomHost`
+(`packages/auth/verified-name.ts:385`) lets it fall through to ordinary auth
+(`apps/donor/proxy.ts:41,58,94-99`): `/login` renders, `/auth/callback`
+exchanges a code (`packages/api/src/auth/callback.ts:111`), `/api/auth/sign-in`
+sets session cookies (`packages/api/src/auth/sign-in.ts:100`), `/donor-dashboard`
+answers for an authorized donor, and public-page middleware can refresh session
+cookies (`packages/auth/middleware.ts:488-503,538`). No organization-owned name
+is active in production (the implementation record counted zero active
+production tenant names on 2 December 2026,
+`docs/audits/core-crm-cms-database-implementation-record.md`, Gate 17). Before
+any organization-owned name is activated, N5 part 2 must put tested refusals in
+place for all five classes on every organization-owned host (see `tasks.md`
+task 7.3).
+
+**Protections by origin (controls 1 to 7).** Every control that protects a page
+a visitor reads without signing in holds wherever that page is served — on an
+organization-owned name and on Core's own names — because published CMS content
+still renders on the organization's name
+(`apps/donor/app/(public)/(solid)/[...cmsSlug]/page.tsx:58`). Only session
+controls belong to Core's names alone:
+
+1. **Session cookie (`__Host-`, `HttpOnly`, `Secure`):** Core's own names only;
+   no session cookie of any kind is set or refreshed on an organization-owned
+   name.
+2. **Content security policy and security headers:** both organization-owned
+   names and Core's own names, on every page.
+3. **Third-party scripts only on giving pages** (and ruling 7's map-tile browser
+   exception with no provider script on map pages, plus the first-party data
+   path): both organization-owned names and Core's own names, wherever those
+   pages are served.
+4. **The four content gaps** (the rich-text cleaner, a mail-image upload's
+   extension, receipts' no-sniffing header, and service workers refused): both
+   organization-owned names and Core's own names, wherever published content,
+   uploads, receipts or pages are served.
+5. **Exact-address write checks by a signed-in person:** Core's own names only
+   (public website forms and guest giving retain their own origin and bot
+   checks).
+6. **Framing and browser storage:** framing restrictions hold wherever they
+   apply on both organization-owned names and Core's own names; dashboard
+   anti-framing and keeping nothing sensitive in browser storage apply on Core's
+   own names.
+7. **Staff session limits and fresh proof (ruling 9: 12 hours, 60 minutes idle,
+   10-minute fresh proof):** Core's own names only (no staff session exists on
+   an organization-owned name).
+
+**Activation evidence coupling (N5 part 2).** The sign-in onboarding probe,
+activation command and table constraints are live and coupled today: activation
+runs the admin probe (`packages/api/src/domains/onboarding-service.ts:565,609`),
+`activate_site_domain` refuses without `sign_in_ready` evidence
+(`supabase/migrations/20261201040100_n5_1_domain_onboarding_commands.sql:1006-1018`),
+and `public.site_domains` forbids activation before `sign_in_ready_at`
+(`supabase/migrations/20261125010000_wp3a1b_claimed_names.sql:91-92`); home
+designation (`packages/api/src/domains/admin-routes.ts:503`), `reviewUrl`
+(`packages/api/src/domains/contract.ts:304`) and the onboarding checklist
+(`apps/admin/app/(app)/settings/sites/domain-onboarding-section.tsx:123`) also
+run with paths off. Dropping the fifth proof alone would strand a claimed domain
+between HTTPS and activation and break a release website check after its
+database step. Defining what proves an organization-owned website ready without
+sign-in and changing the probe, the activation command and the table constraints
+must therefore land together in one N5 part 2 pull request (`tasks.md` task
+7.4); until that pull request merges, all three stay as they are.
+
+**Signed-in checkout on Core's name (N5 part 2).** Without a `site_domains` row,
+`apps/donor/app/(public)/(solid)/checkout/page.tsx:47-61,100-107` currently
+classifies a Core host as a website (`isHome: false`) and skips
+`signedInEmail()`. In N5 part 2, signed-in and repeat-gift checkout hand off to
+Core's donor `/checkout` route carrying the listed checkout query parameters
+(designation `fund_id` or `missionary_id`, `amount`, `frequency`, `coverFees`,
+`sourceSiteId` for entry-Site attribution, and any validated public return URL).
+On Core's donor host, checkout recognizes the Core donor-account host directly,
+reads the signed-in donor session, binds the organization from the signed-in
+donor's authorized membership, and validates that `sourceSiteId` and the
+designation belong to that organization. Guest giving on the organization's
+public website is unchanged.
+
+**What this supersedes in this file, by section.** Earlier sections remain in
+this file as dated 21/24 November 2026 provenance; wherever they conflict with
+this decision, this section governs:
 
 - **Status And Authority:** supplemented by this 2 December 2026 owner decision.
 - **The Target:** items 2, 4, 5 (for sign-in and dashboards), 6, 7 (as to Asym
@@ -327,40 +405,82 @@ this section governs:
     default on tenant websites), ruling 4 (operator console on Core's operations
     address only, refused on tenant domains), ruling 5 (nothing of a tenant's
     public website is served until verified; an operator may start the first
-    challenge), ruling 7 (no provider hosts from the browser on tenant websites;
-    first-party data path and map-tile exception on Core's names), ruling 9
-    (staff session limits of 12 hours and 60 minutes idle plus 10-minute fresh
-    proof, built and enforced on Core's own names with no staff session on an
-    organization-owned name) and ruling 12 (no holding page on a real domain
-    during a website's move).
+    challenge), ruling 7 (no provider hosts from the browser; first-party data
+    path and map-tile exception on both organization-owned and Core names),
+    ruling 9 (staff session limits of 12 hours and 60 minutes idle plus
+    10-minute fresh proof, built and enforced on Core's own names with no staff
+    session on an organization-owned name) and ruling 12 (no holding page on a
+    real domain during a website's move).
 - **How It Works Under A:** superseded for one-front dashboard path rewrites
-  (`/admin`, `/missionary`), the signed front stamp, proof 5 (`sign-in ready`),
-  staff admission on ready tenant names, first-party sign-in and protected mail
-  links on tenant home domains, same-domain website-and-dashboard session
-  sharing, and ending sessions or resetting passwords on lost tenant domains.
-  Public website onboarding retains control, attachment, routing, HTTPS and
-  administrator activation, and every sign-in, callback, session-setting and
-  signed-in route is refused on organization-owned hosts.
-- **The Order Of Work** and **Not Verified, And What Settles Each:** remaining
-  packages N5 part 2, N6 parts 2 and 3, N7 and N8 follow `tasks.md` sections 7
-  to 10; unverified items tied to tenant-domain dashboard routing, front stamps,
-  tenant-domain sign-in or doorway links, or home-domain session loss no longer
-  apply to tenant-owned names.
+  (`/admin`, `/missionary`), the signed front stamp, proof 5 (`sign-in ready`
+  once replaced atomically in N5 part 2 task 7.4), staff admission on ready
+  tenant names, first-party sign-in and protected mail links on tenant home
+  domains, same-domain website-and-dashboard session sharing, and ending
+  sessions or resetting passwords on lost tenant domains. Public-page
+  protections (controls 2, 3, 4 and applicable framing) still apply on both
+  organization-owned names and Core's own names.
+- **The Order Of Work** and **Not Verified, And What Settles Each:** superseded
+  for WP3b home redirects to a tenant home domain (`design.md:187-189`), WP8
+  signed-in giving on a tenant home domain (`design.md:210-211`), the
+  closed-tenant export download assumption on a tenant home domain
+  (`design.md:245`, `ADR-0245`), and unverified items tied to tenant-domain
+  dashboard routing, front stamps, tenant-domain sign-in or doorway links, or
+  home-domain session loss. Remaining packages N5 part 2, N6 parts 2 and 3, N7
+  and N8 follow `tasks.md` sections 7 to 10; N8 waits for N5 part 2.
 - **Data Ownership, Security, Compatibility And Rollback:** `public.site_domains`
-  carries verified public `website` bindings for organization-owned names;
-  signed-in `surfaces`, `sign_in_ready_at` and home-domain sign-in are unused on
-  organization-owned names; controls 1 to 7 and ruling 9 harden Core's own names
-  rather than a shared tenant-owned origin.
-- **Amendments (2026-11-30 Founder Rulings):** reconciliation of `ADR-0240`
-  (browser OAuth sign-in/consent vs tenant-domain API/MCP endpoints) and
-  `ADR-0243` (Web Studio and themed dashboards under ruling 1) remains open for
-  owner and coordinator follow-up and is not resolved here.
+  carries verified public `website` bindings for organization-owned names; the
+  coupled `sign_in_ready_at` / probe / constraint model changes only atomically
+  in N5 part 2 (task 7.4); controls 1 to 7 split between public-page protections
+  (every origin) and session controls (Core's own names) as listed above.
+- **Amendments (2026-11-30 Founder Rulings):** under item 61, every browser
+  sign-in or consent screen (including OAuth 2.1 browser sign-in/consent and Web
+  Studio) lives on a name Core controls. Where token-authenticated Platform API
+  and Remote MCP endpoints answer (`ADR-0240`) is not decided by item 61 and
+  remains an open question owned by the owner, to be asked when that package is
+  groomed. Neither `ADR-0240` nor `ADR-0243` is changed now.
 
-**Unused built machinery.** Nothing is in production yet. Built code that this
-decision leaves unused behind `CORE_SERVE_UNDER_PATHS` — N3 serving-under-paths
-and front-stamp routing, N2 signed-in verified-name routing, WP3b home-redirect,
-signed-in onboarding fields and probes, and (subject to coordinator ruling on
-whether to retire it or adapt it to Core's own names) the N4 doorway — may be
-removed in a dedicated cleanup package rather than maintained behind an off
-switch. This amendment does not remove that code or schedule the cleanup
-package.
+**Other accepted places superseded in this point on 2 December 2026** (their own
+texts are not rewritten here; each is reconciled when next touched or in the
+DOCS row):
+
+- `openspec/specs/platform-surfaces/spec.md:34` binding
+  `openspec/contracts/platform-surfaces.md#contract-67d9597b2b51388a7591` —
+  superseded on 2 December 2026 as to hosting the Donor Portal on a tenant's
+  verified home domain or `give.ministry.org`.
+- `openspec/changes/add-multi-site-management/specs/platform-surfaces/spec.md:9`
+  binding `openspec/contracts/platform-surfaces.md#contract-3ed4631633d0038ce9ac`
+  (and its `proposal.md`, `design.md`, `tasks.md`) — superseded on 2 December
+  2026 as to serving the authenticated Donor Portal on a tenant-owned home
+  domain.
+- `openspec/changes/build-crm-cms-database-foundation/specs/identity-and-access/spec.md:9`
+  binding `openspec/contracts/identity-and-access.md#contract-32ed29fc05d46209d189`
+  (and its `design.md`, `tasks.md`) — superseded on 2 December 2026 wherever it
+  places sign-in, session cookies or signed-in dashboards on tenant-owned names.
+- `openspec/changes/sitestacker-parity/specs/outbound-communications/spec.md:248`
+  binding
+  `openspec/contracts/outbound-communications.md#contract-08be6f85c9a7f532b055`
+  (and its `specs/platform-product-intent/spec.md`) — superseded on 2 December
+  2026 as to serving protected-action sign-in/auth links on tenant-owned names.
+- `openspec/changes/add-statement-studio/specs/document-production/spec.md:544`
+  binding
+  `openspec/contracts/document-production.md#contract-efdd8befd00d95272426` (and
+  its `design.md`) — superseded on 2 December 2026 as to serving authenticated
+  document-access links on tenant-owned names.
+- `openspec/changes/add-donor-dashboard-depth/` — superseded on 2 December 2026
+  wherever a scenario names a tenant-owned home domain for donor dashboard
+  access.
+- `docs/audits/core-crm-cms-database-target-architecture.md` (sections 5, 6.6,
+  8, 9, WP2, WP3, WP7, WP8, WP12, 13, 15) — superseded on 2 December 2026
+  wherever it places sign-in, callbacks, session cookies or signed-in surfaces
+  on tenant-owned names.
+- Decision records touched by N0 (`ADR-0025`, `ADR-0037`, `ADR-0174`,
+  `ADR-0185`, `ADR-0193` to `ADR-0199`, `ADR-0224`, `ADR-0227`, `ADR-0236`) and
+  the Phase 2, 4, 5, 12, 17, 24, 25 and 26 requirement documents,
+  enterprise-identity specification, and environment, release and architecture
+  guides touched by N0 — superseded on 2 December 2026 in this same point.
+
+**Built machinery behind `CORE_SERVE_UNDER_PATHS`.** No signed-in surface is
+served on an organization's own name, so serving under paths has no signed-in
+use. Disposition of built code behind `CORE_SERVE_UNDER_PATHS` (including
+serving-under-paths routing and the N4 doorway) is not decided by this amendment
+and schedules no work.

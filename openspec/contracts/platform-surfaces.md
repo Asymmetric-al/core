@@ -295,42 +295,6 @@ revealed.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-3d8fb928e68f9b1f0d37"></a>
-
-## Donor Portal As The Donor Self-Service Surface
-
-<!-- BEGIN CONTRACT {"id":"3d8fb928e68f9b1f0d37","name":"Donor Portal As The Donor Self-Service Surface"} -->
-
-The donor portal SHALL be the donor self-service surface. It MUST let donors
-control their giving, recurring gifts, payment methods, receipts, statements,
-and related self-service actions without exposing staff-style complexity.
-
-The donor portal SHALL feel calm, clear, confidence-building, and easy to use.
-It MUST highlight the most common donor actions clearly and MUST NOT bury them
-inside staff workflows, internal terminology, or operational detours.
-
-The Donor Portal MUST NOT be modeled as a Site. Donor accounts and authorized
-giving history SHALL remain Tenant-wide across all Sites. Per Phase 24 D57/D58,
-as amended on 2026-12-02 by the owner's decision on item 61 (superseding the
-2026-11-24 home-domain clause for signed-in surfaces), sign-in, callbacks,
-session cookies, and the Donor Portal SHALL be served only on names Core
-controls, with one stable Tenant Donor Account Brand. A Tenant-owned public
-Site MAY hand off to Core's name for sign-in and return to an allowed active
-name of the same Tenant, and MUST NOT serve any sign-in form, callback, or
-session cookie. Neither the Default Site nor the entry Site SHALL fragment or
-reskin that account experience; source-Site attribution MAY remain visible on
-authorized gift records.
-
-The donor portal MUST NOT become a staff operations surface. It SHALL present
-only the depth needed for a donor to manage their relationship to giving with
-clarity and confidence.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
 <a id="contract-3ed4631633d0038ce9ac"></a>
 
 ## Multi-Site Management Lives In Staff Surfaces While Donor Accounts Stay Tenant-Wide
@@ -596,6 +560,24 @@ Publishing, scheduling, generation, batch review, correction, access, and repair
 MUST meet WCAG 2.2 AA and the documented keyboard, focus, status-announcement,
 touch-target, zoom/reflow, forced-color, long-locale, RTL, and supported
 screen-reader proof.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-8eb68b4a0070260de3aa"></a>
+
+## Donor Portal As The Donor Self-Service Surface
+
+<!-- BEGIN CONTRACT {"id":"8eb68b4a0070260de3aa","name":"Donor Portal As The Donor Self-Service Surface"} -->
+
+The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`). It MUST let supporters manage giving, recurring gifts, payment methods, receipts, and statements alongside context-gated tabs that appear only when relevant to that person: **Ministry Updates & Prayer** (financial donors and approved non-donor prayer partners with zero financial-donor prerequisite), **My Campaigns** (Phase 36 P2P/trip fundraising), **My Trips & Events** (Phase 37 registrations and trip dashboards), and **My Journey / Application** (Phase 41 mobilization applications). People graduate to the Missionary Workspace only upon actual missionary appointment.
+
+The portal SHALL feel calm, clear, confidence-building, and easy to use, styled with the organization's bounded, WCAG-AA-enforced, data-only **Unified Tenant Brand Version** (`ADR-0243` — zero custom CSS, zero-FOUC SSR CSS tokens, Core structure/layout/status colors locked). It MUST highlight the most common donor actions clearly and MUST NOT bury them inside staff workflows, internal terminology, or operational detours.
+
+It MUST NOT be modeled as a Site or become a staff operations surface; accounts and authorized history SHALL remain Tenant-wide across all Sites. Per Phase 24 D57/D58, as amended on 2026-12-02 by the owner's decision on item 61 (superseding the 2026-11-24 home-domain hosting clause and the 2026-12-01 `give.ministry.org` hosting clause), sign-in, callbacks, session cookies, and the Donor Portal SHALL be served only on names Core controls, with one stable Tenant Donor Account Brand. A Tenant-owned public Site MAY hand off to Core's name for sign-in and return to an allowed public page on an active name of the same Tenant, and MUST NOT serve any sign-in form, callback, session cookie, or cookie refresh. Neither the Default Site nor the entry Site SHALL fragment or reskin that account experience; source-Site attribution MAY remain visible on authorized gift records.
 
 <!-- END CONTRACT -->
 
