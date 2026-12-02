@@ -32,7 +32,7 @@ The official status entering this closure pass was
 
 ## New Human-Provided Context Applied
 
-- Resend proof may use the approved safe recipient `will@risencode.org`.
+- Resend proof may use the approved safe recipient `tester@example.org`.
 - Twenty Cloud is accepted for Phase 3.
 - Gift-post/link proof remains in Phase 3 completion scope.
 - The owner declined Twenty webhook secret rotation for Phase 3; this is
@@ -196,14 +196,14 @@ Completed proof:
   `email.bounced`, `email.clicked`, `email.complained`, `email.delivered`,
   `email.delivery_delayed`, `email.failed`, `email.opened`, `email.received`,
   `email.scheduled`, `email.sent`, `email.suppressed`.
-- Safe app-authenticated test-send to `will@risencode.org` returned HTTP 200.
+- Safe app-authenticated test-send to `tester@example.org` returned HTTP 200.
 - `email_send_logs` row `0080f9a2-26fe-4567-b73a-4cddb9ef27a6` was created.
 - Signed Resend webhooks persisted `email.sent` and `email.delivered` rows
   `e2605eeb-6ed1-4cc1-8bfe-6123d21cf852` and
   `f0087842-f4d1-4d8f-8c06-3f5c03d6fc25`.
-- Delivery status ingestion persisted for recipient `will@risencode.org`.
+- Delivery status ingestion persisted for recipient `tester@example.org`.
 - Temporary proof user
-  `phase3-proof-admin+20260513165953@risencode.org` was deleted after proof.
+  `proof-admin@example.org` was deleted after proof.
 
 Remaining Resend blocker: none.
 
