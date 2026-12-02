@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { expect, it } from "vitest";
 
@@ -198,7 +199,9 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
       path.join(root, "scripts/supabase-cli.mjs"),
       "process.stdout.write(process.env.FIXTURE_STATUS);",
     );
-    const loader = path.resolve("tests/fixtures/load-local-stack-suite.mjs");
+    const loader = pathToFileURL(
+      path.resolve("tests/fixtures/load-local-stack-suite.mjs"),
+    ).href;
     const probe =
       "if (process.env.FIELD_POLICY_IT_ANON_KEY !== 'fixture-anon' || process.env.APP_HEALTH_IT_ANON_KEY !== 'fixture-anon' || process.env.CRM_READ_IT_AUDIT_KEY) process.exit(3)";
     const check = (api: string) =>
