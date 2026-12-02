@@ -221,7 +221,7 @@ describe("production release large diff handling", () => {
       "- missionary: skip - changed files do not affect this Vercel app",
     );
     expect(result.stdout).toMatch(
-      /==> dry run: git push origin [0-9a-f]{40}:refs\/heads\/production/,
+      /==> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });
@@ -241,7 +241,7 @@ describe("production release large diff handling", () => {
       `- donor: build - changed app file: ${nonAsciiPath} (${nonAsciiPath})`,
     );
     expect(result.stdout).toMatch(
-      /==> dry run: git push origin [0-9a-f]{40}:refs\/heads\/production/,
+      /==> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });

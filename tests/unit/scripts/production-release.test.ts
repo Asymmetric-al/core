@@ -34,8 +34,22 @@ describe("production release: the push is the commit the gates ran on (AL-2671, 
       expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
       expect(box.gitCalls()).toContainEqual(impactOf(box.head));
       expect(pushes(box.gitCalls())).toEqual([
-        ["push", "origin", `${box.head}:refs/heads/production`],
+        ["push", "origin", `${box.head}^{commit}:refs/heads/production`],
       ]);
+      expect(box.production()).toBe(box.head);
+    },
+  );
+
+  it.skipIf(!linux)(
+    "pushes the commit object: a local branch that carries the commit's full id as its name and points elsewhere does not stand in for it",
+    () => {
+      const box = createReleaseSandbox({ branchNamedAsTheCommit: true });
+      expect(box.elsewhere).toMatch(/^[0-9a-f]{40}$/);
+      expect(box.elsewhere).not.toBe(box.head);
+      const result = box.release();
+      expect(result.status, result.output).toBe(0);
+      expect(box.gitCalls()).toContainEqual(impactOf(box.head));
+      expect(box.production()).not.toBe(box.elsewhere);
       expect(box.production()).toBe(box.head);
     },
   );
@@ -100,7 +114,7 @@ describe("production release: the push is the commit the gates ran on (AL-2671, 
       expect(result.status, result.output).toBe(0);
       expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
       expect(result.output).toContain(
-        `==> dry run: git push origin ${box.head}:refs/heads/production`,
+        `==> dry run: git push origin ${box.head}^{commit}:refs/heads/production`,
       );
       expect(result.output).not.toContain("HEAD:production");
       expect(pushes(box.gitCalls())).toEqual([]);

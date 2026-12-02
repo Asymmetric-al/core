@@ -92,9 +92,11 @@ export function removeReleaseSandboxes() {
 export function createReleaseSandbox({
   failingScript = "",
   duringTheGate = "",
+  branchNamedAsTheCommit = false,
 }: {
   failingScript?: string;
   duringTheGate?: DuringTheGate;
+  branchNamedAsTheCommit?: boolean;
 } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "release-sandbox-"));
   roots.push(root);
@@ -144,6 +146,19 @@ export function createReleaseSandbox({
   installPrePushHook(work);
   const head = git(work, "rev-parse", "HEAD");
   const productionBefore = git(origin, "rev-parse", "production");
+  const elsewhere = branchNamedAsTheCommit
+    ? git(
+        work,
+        ...identity,
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        head,
+        "-m",
+        "3",
+      )
+    : "";
+  if (elsewhere) git(work, "update-ref", `refs/heads/${head}`, elsewhere);
   const lines = (file: string) =>
     existsSync(file)
       ? readFileSync(file, "utf8")
@@ -154,6 +169,7 @@ export function createReleaseSandbox({
   return {
     head,
     productionBefore,
+    elsewhere,
     release(args: string[] = []) {
       const result = spawnSync(process.execPath, [PRODUCTION_SCRIPT, ...args], {
         cwd: work,
