@@ -3,6 +3,8 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { z } from "zod";
+
 import { authMailEnvFromStatus } from "../e2e/run-auth-mail.mjs";
 
 const ROOT = "tests/unit/acceptance";
@@ -113,8 +115,14 @@ export function suiteEnvironment(profile, status) {
   );
 }
 
-const external = new Set([
-  // #2269's sign-off uses a separately provisioned PostgREST, and the operator proof has its own guarded launcher.
+const profileName = z.enum(Object.keys(profiles));
+const fixtureConfig = z.strictObject({
+  postgrest: profileName.optional(),
+  localstack: profileName.optional(),
+  files: z.record(z.string(), profileName).optional(),
+});
+
+const separatelyVerified = new Set([
   "issue-2269/donations-embed.postgrest.acceptance.test.ts",
   "issue-2675/operator-mfa.localstack.test.ts",
 ]);
@@ -126,13 +134,20 @@ export function discoverSuites(root = ROOT) {
     { cwd: root },
   )
     .map((f) => f.split(path.sep).join("/"))
-    .filter((f) => !external.has(f));
+    .filter((f) => !separatelyVerified.has(f));
   const configs = new Map();
   for (const configFile of globSync("**/local-stack.json", { cwd: root })) {
     const folder = path.dirname(configFile).split(path.sep).join("/");
-    const config = JSON.parse(
-      readFileSync(path.join(root, configFile), "utf8"),
-    );
+    let config;
+    try {
+      config = fixtureConfig.parse(
+        JSON.parse(readFileSync(path.join(root, configFile), "utf8")),
+      );
+    } catch (error) {
+      throw new Error(`Invalid suite fixture in ${configFile}`, {
+        cause: error,
+      });
+    }
     configs.set(folder, config);
     for (const file of Object.keys(config.files ?? {})) {
       if (
@@ -166,7 +181,6 @@ export function runSuites(suites, status, run) {
   let failed = false;
   const batches = new Map();
   for (const [file, profile] of suites) {
-    // The three sign-in files share one ten-minute bound. The operator files each have their own.
     const group = profile === "signIn" ? profile : file;
     if (!batches.has(group)) batches.set(group, { profile, files: [] });
     batches.get(group).files.push(file);
