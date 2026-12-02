@@ -160,9 +160,10 @@ function collectAddressRefs(
     fundIds.add(id);
     addSource(sources.funds, id, sourceLabel);
   }
-  if (candidate.internalPagePath && candidate.internalPagePath !== selfPath) {
-    referencedPagePaths.add(candidate.internalPagePath);
-    const linkedPageId = pageIdByPath.get(candidate.internalPagePath);
+  for (const pagePath of candidate.internalPagePaths) {
+    if (pagePath === selfPath) continue;
+    referencedPagePaths.add(pagePath);
+    const linkedPageId = pageIdByPath.get(pagePath);
     if (linkedPageId) {
       collectPageSubjectRefs(
         linkedPageId,

@@ -26,7 +26,11 @@ export type CoreAddressReferences = {
 
 export type CoreAddressCandidate = CoreAddressReferences & {
   host: string | null;
-  internalPagePath: string | null;
+  internalPagePaths: string[];
+};
+
+export type CoreLinkTargets = CoreAddressReferences & {
+  pagePaths: string[];
 };
 
 export type ExtractCoreAddressOptions = {
@@ -98,7 +102,8 @@ const NON_PAGE_FIRST_SEGMENTS = new Set([
   "web-studio",
   "workers",
 ]);
-const ABSOLUTE_OR_NETWORK_PATH_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const RELATIVE_BASE_HOST = "core-relative.invalid";
+const RELATIVE_BASE = `https://${RELATIVE_BASE_HOST}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -227,16 +232,24 @@ function collectPathSegmentRefsWithPrefixes(
   }
 }
 
-function extractInternalPagePath(segments: readonly string[]): string | null {
-  let active = segments.map((segment) => segment.toLowerCase());
+function extractInternalPagePaths(segments: readonly string[]): string[] {
+  const active = segments.map((segment) => segment.toLowerCase());
+  const paths = new Set<string>();
+  const asWritten = readInternalPagePath(active);
+  if (asWritten) paths.add(asWritten);
   if (active.length >= 1 && LOCALE_SEGMENT_RE.test(active[0] ?? "")) {
-    active = active.slice(1);
+    const withoutLanguage = readInternalPagePath(active.slice(1));
+    if (withoutLanguage) paths.add(withoutLanguage);
   }
+  return [...paths].sort();
+}
+
+function readInternalPagePath(active: readonly string[]): string | null {
   if (active.length === 0) return "/";
   if (active.length === 1 && active[0] === "home") return "/";
   if (active.length > 10) return null;
   const first = active[0] ?? "";
-  if (NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
+  if (first === "home" || NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
   if (first === "give" && active.length > 1) return null;
   for (const seg of active) {
     if (seg.length < 1 || seg.length > 80 || !SAFE_PAGE_SEGMENT_RE.test(seg)) {
@@ -250,22 +263,30 @@ function extractInternalPagePath(segments: readonly string[]): string | null {
 export function inspectCoreAddressCandidate(
   href: string | null | undefined,
 ): CoreAddressCandidate {
+  const empty: CoreAddressCandidate = {
+    host: null,
+    internalPagePaths: [],
+    workerIds: [],
+    fundIds: [],
+  };
   const trimmed = trimToNull(href);
   if (!trimmed || trimmed.startsWith("#")) {
-    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
+    return empty;
   }
-  const hasExplicitAuthority = ABSOLUTE_OR_NETWORK_PATH_RE.test(trimmed);
   let parsed: URL;
   try {
-    parsed = new URL(trimmed, "https://site.local");
+    parsed = new URL(trimmed, RELATIVE_BASE);
   } catch {
-    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
+    return empty;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { host: null, internalPagePath: null, workerIds: [], fundIds: [] };
+    return empty;
   }
 
-  const host = hasExplicitAuthority ? normalizeCoreHost(parsed.hostname) : null;
+  const host =
+    parsed.hostname === RELATIVE_BASE_HOST
+      ? null
+      : normalizeCoreHost(parsed.hostname);
   const workerIds = new Set<string>();
   const fundIds = new Set<string>();
 
@@ -307,13 +328,26 @@ export function inspectCoreAddressCandidate(
     .filter(Boolean)
     .map((segment) => safeDecodeSegment(segment).trim());
   collectPathSegmentRefsWithPrefixes(segments, workerIds, fundIds);
-  const internalPagePath = extractInternalPagePath(segments);
-
   return {
     host,
-    internalPagePath,
+    internalPagePaths: extractInternalPagePaths(segments),
     workerIds: [...workerIds].sort(),
     fundIds: [...fundIds].sort(),
+  };
+}
+
+export function readCoreLinkTargets(
+  href: string | null | undefined,
+  ownHosts: ReadonlySet<string>,
+): CoreLinkTargets {
+  const candidate = inspectCoreAddressCandidate(href);
+  if (candidate.host !== null && !ownHosts.has(candidate.host)) {
+    return { pagePaths: [], workerIds: [], fundIds: [] };
+  }
+  return {
+    pagePaths: candidate.internalPagePaths,
+    workerIds: candidate.workerIds,
+    fundIds: candidate.fundIds,
   };
 }
 
