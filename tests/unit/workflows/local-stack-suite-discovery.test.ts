@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   discoverSuites,
@@ -189,6 +189,31 @@ it("runs each discovered suite once and continues past a failed child with a fai
   );
   expect(result).toBe(1);
   expect(seen.sort()).toEqual([...suites.keys()].sort());
+});
+
+it("fails a zero-exit batch for the individual file with no passing case and still runs later suites", () => {
+  const first = "first.localstack.test.ts";
+  const skipped = "skipped.localstack.test.ts";
+  const later = "later.postgrest.acceptance.test.ts";
+  const suites = new Map([
+    [first, "signIn"],
+    [skipped, "signIn"],
+    [later, "identity"],
+  ]);
+  const calls: string[][] = [];
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const status = runSuites(suites, (_exe: string, args: string[]) => {
+      const files = args.filter((arg) => suites.has(arg));
+      calls.push(files);
+      return { status: 0, output: [null, null, null, path.resolve(files[0]!)] };
+    });
+    expect(calls).toEqual([[first, skipped], [later]]);
+    expect(status).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(skipped));
+  } finally {
+    error.mockRestore();
+  }
 });
 
 it("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
