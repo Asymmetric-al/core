@@ -1,4 +1,4 @@
--- Migration: 20261201000300_wp8b_2b_effective_view_and_readers.sql
+-- Migration: 20261202020000_wp8b_2b_effective_view_and_readers.sql
 -- Issue: AL-2681 (WP8b PR 2b — effective-amount view, reviewed readers, item 17, never line 6)
 -- Locks: CREATE VIEW public.posted_gift_effective_lines; CREATE FUNCTION
 --   public.posted_gift_effective_lines_for_staff,
@@ -19,7 +19,7 @@
 --   public.missionary_workspace_follower_requests, and
 --   tenant_guard.approve_and_post_staged_gift.
 --   ACCESS EXCLUSIVE on contribution_refund_attempts to add nullable recovery_context, without rewriting rows. SET LOCAL lock_timeout = '5s'.
--- Recovery check (ledger version 20261201000300; returns one boolean, false
+-- Recovery check (ledger version 20261202020000; returns one boolean, false
 --   before commit and true after; second-run replay stops at CREATE VIEW with
 --   ERROR: 42P07: relation "posted_gift_effective_lines" already exists):
 --   SELECT (
@@ -41,13 +41,13 @@
 --     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)') IS NOT NULL
 --   ) AS applied;
 --   Then follow docs/ops/release-job.md ("If the migration committed but its
---   ledger row is missing") with version 20261201000300.
+--   ledger row is missing") with version 20261202020000.
 -- Down, an operator's last resort: run
---   supabase/migrations/rollback_20261201000300_wp8b_2b_effective_view_and_readers.sql
--- as postgres only after reverting the release build, only while 20261201000300
+--   supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql
+-- as postgres only after reverting the release build, only while 20261202020000
 -- is the newest migration applied, and only when no release job or preview
 -- rebuild is running and none can start:
---   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201000300_wp8b_2b_effective_view_and_readers.sql
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -1,9 +1,9 @@
 \set ON_ERROR_STOP on
--- AL-2681 (WP8b pull request 2b): the Down of 20261201000300_wp8b_2b_effective_view_and_readers.sql.
+-- AL-2681 (WP8b pull request 2b): the Down of 20261202020000_wp8b_2b_effective_view_and_readers.sql.
 --
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this one is never applied by it. An operator's last resort, only after
--- the build of the release before is back, only while 20261201000300 is the
+-- the build of the release before is back, only while 20261202020000 is the
 -- newest migration applied, and only when no release job and no preview
 -- rebuild is running and none can start: the coordinator holds releases for
 -- its length. A release commits the Up and only then does its CLI write the
@@ -11,7 +11,7 @@
 -- CLI then records a version whose schema is gone, so the next release skips
 -- it. No lock on the ledger can see that interval. Run it as postgres by this
 -- command line, never pasted into an interactive session:
---   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201000300_wp8b_2b_effective_view_and_readers.sql
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql
 -- The file sets ON_ERROR_STOP itself too: a refusal or any error ends psql at
 -- once with a non-zero status, and nothing after it runs.
 --
@@ -19,8 +19,8 @@
 -- in the ledger, or when public.posted_gift_effective_lines is missing.
 -- Dropping recovery_context makes live attempts pre-release claims on reapplication.
 -- Otherwise, in one transaction, it drops the functions and the view added
--- by 20261201000300, restores all 7 replaced functions with their pre-20261201000300
--- definitions, owners, and EXECUTE privileges, and deletes 20261201000300 from
+-- by 20261202020000, restores all 7 replaced functions with their pre-20261202020000
+-- definitions, owners, and EXECUTE privileges, and deletes 20261202020000 from
 -- supabase_migrations.schema_migrations in the same transaction, so the ledger
 -- agrees with the schema and the next release counts the version as pending
 -- and applies it again.
@@ -74,15 +74,15 @@ BEGIN
   IF pg_catalog.to_regclass('public.posted_gift_effective_lines') IS NULL THEN
     RAISE EXCEPTION 'wp8b_2b_readers_down_refused'
       USING ERRCODE = '55000',
-            DETAIL = 'public.posted_gift_effective_lines is missing: 20261201000300 is not applied, or its Down has already run.';
+            DETAIL = 'public.posted_gift_effective_lines is missing: 20261202020000 is not applied, or its Down has already run.';
   END IF;
   IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE 'SELECT pg_catalog.max(version) FROM supabase_migrations.schema_migrations WHERE version > ''20261201000300'''
+    EXECUTE 'SELECT pg_catalog.max(version) FROM supabase_migrations.schema_migrations WHERE version > ''20261202020000'''
       INTO v_later;
     IF v_later IS NOT NULL THEN
       RAISE EXCEPTION 'wp8b_2b_readers_down_refused'
         USING ERRCODE = '55000',
-              DETAIL = pg_catalog.format('A later migration is applied (%s); this Down is only for 20261201000300 as the newest.', v_later);
+              DETAIL = pg_catalog.format('A later migration is applied (%s); this Down is only for 20261202020000 as the newest.', v_later);
     END IF;
   END IF;
 END;
@@ -940,7 +940,7 @@ DROP VIEW IF EXISTS public.posted_gift_effective_lines;
 DO $ledger$
 BEGIN
   IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version = ''20261201000300''';
+    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version = ''20261202020000''';
   END IF;
 END
 $ledger$;

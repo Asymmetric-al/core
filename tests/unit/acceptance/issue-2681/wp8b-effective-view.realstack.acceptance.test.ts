@@ -3874,11 +3874,11 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2b Addendum 2 (K6): rollback file guards newest version, locks without waiting, syncs ledger, and fails plain psql on refusal (real stack)",
   () => {
-    const MIGRATION_VERSION = "20261201000300";
+    const MIGRATION_VERSION = "20261202020000";
     const MIGRATION_FILE =
-      "supabase/migrations/20261201000300_wp8b_2b_effective_view_and_readers.sql";
+      "supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const DOWN_FILE =
-      "supabase/migrations/rollback_20261201000300_wp8b_2b_effective_view_and_readers.sql";
+      "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
     const upBody = () => {

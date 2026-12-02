@@ -1137,7 +1137,7 @@ column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 | `public.apply_contribution_adjustment_locked(uuid, uuid, text, jsonb, text, uuid, text, text, text, uuid, uuid, text, jsonb)` | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`                                              | DEFINER                                          | `tenant_guard` (owner), `authenticated`       |
 
-Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
+Migration `20261202020000_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting.
 `public.posted_gift_effective_lines` is created without `security_invoker` (a
 definer-rights view owned by `postgres`), and direct `SELECT` on it is revoked from
