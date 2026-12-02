@@ -1280,7 +1280,7 @@ describe("contribution operations action executor", () => {
           provider: "stripe",
           status: "failed",
           errorCode: "charge_disputed",
-          recoveredRecord: {
+          executionRecord: {
             correctionId: "corr_recovered",
             auditEventId: "audit_recovered",
           },

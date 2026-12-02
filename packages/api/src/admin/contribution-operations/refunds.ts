@@ -22,6 +22,7 @@ import type { ContributionRefundAttempt } from "./store";
 import type {
   ContributionProviderOutcome,
   ContributionRefundExecution,
+  RefundRecordContext,
   CorrectionRequestApprovalContext,
 } from "./types";
 import type {
@@ -59,6 +60,7 @@ const NON_CONVERGING_LOCAL_UPDATE_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 export interface RefundContributionThroughStripeInput {
+  recordContext?: RefundRecordContext;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   contributionId: string;
@@ -107,16 +109,21 @@ export function refuseRefundWithoutConnectedAccount(): never {
 function finalizedOutcome(
   attempt: ContributionRefundAttempt,
   decisionRecorded = false,
+  createdByHolder = false,
 ): ContributionRefundExecution {
   if (!attempt.providerOutcome)
     throw new Error("Finalized refund has no provider outcome.");
-  const auditEventId = attempt.recoveryContext?.recoveredAuditId;
+  const auditEventId = attempt.recoveryContext?.executionAuditId;
   return {
     ...attempt.providerOutcome,
     ...(decisionRecorded ? { decisionRecorded: true } : {}),
     ...(attempt.correctionId && auditEventId
       ? {
-          recoveredRecord: { correctionId: attempt.correctionId, auditEventId },
+          executionRecord: {
+            correctionId: attempt.correctionId,
+            auditEventId,
+            ...(createdByHolder ? { createdByHolder: true as const } : {}),
+          },
         }
       : {}),
   };
@@ -217,6 +224,12 @@ export async function refundContributionThroughStripe(
     const finalized = await finalizeContributionRefundAttempt({
       supabaseAdmin: input.supabaseAdmin,
       attempt: activeRefundAttempt,
+      holderContext: {
+        ...input.recordContext,
+        sourceSurface: input.recordContext?.sourceSurface ?? "api",
+        actorProfileId: input.recordContext?.actorProfileId ?? null,
+        reason: input.reason,
+      },
       providerOutcome,
     });
     if (!finalized.applied) {
@@ -228,6 +241,8 @@ export async function refundContributionThroughStripe(
       }
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
+    if (finalized.attempt.recoveryContext?.executionAuditId)
+      return finalizedOutcome(finalized.attempt, decisionRecorded, true);
     return {
       ...providerOutcome,
       ...(decisionRecorded ? { decisionRecorded: true } : {}),

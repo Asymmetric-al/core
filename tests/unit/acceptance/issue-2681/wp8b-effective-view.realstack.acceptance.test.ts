@@ -4022,7 +4022,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.note_contribution_refund_recovery(uuid,uuid,timestamptz,text,boolean)",
           "public.contribution_refund_replay_current(uuid,uuid,timestamptz)",
           "public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb,jsonb)",
-          "public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text,boolean)",
+          "public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text,boolean,jsonb)",
           "public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)",
           "public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)",
           "public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)",

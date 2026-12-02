@@ -76,9 +76,18 @@ export interface ContributionOperationAuditEventInput {
   downstreamEffects?: Record<string, unknown>;
 }
 
+export type RefundRecordContext = Pick<
+  ContributionOperationAuditEventInput,
+  "actorProfileId" | "sourceSurface" | "stagedGiftId" | "reason"
+>;
+
 export type ContributionRefundExecution = ContributionProviderOutcome & {
   decisionRecorded?: boolean;
-  recoveredRecord?: { correctionId: string; auditEventId: string };
+  executionRecord?: {
+    correctionId: string;
+    auditEventId: string;
+    createdByHolder?: true;
+  };
 };
 
 export interface ContributionProviderOutcome {
@@ -254,6 +263,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     taskIds?: string[];
   }>;
   refundContribution?: (input: {
+    recordContext?: RefundRecordContext;
     tenantId: string;
     contributionId: string;
     amount: number;

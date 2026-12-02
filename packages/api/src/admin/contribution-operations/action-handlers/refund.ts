@@ -41,6 +41,11 @@ export async function executeRefund<TContribution>(
 
   const refund = requireDependency(input.dependencies, "refundContribution");
   const rawOutcome = await refund({
+    recordContext: {
+      actorProfileId: input.actorProfileId,
+      sourceSurface: input.sourceSurface,
+      stagedGiftId: input.stagedGiftId ?? null,
+    },
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     amount,
@@ -57,10 +62,12 @@ export async function executeRefund<TContribution>(
   });
   const providerOutcome = sanitizeProviderOutcome(rawOutcome);
   const decisionRecorded = rawOutcome.decisionRecorded === true;
-  if (rawOutcome.recoveredRecord) {
+  const record = rawOutcome.executionRecord;
+  if (record && !record.createdByHolder) {
     return {
       canonicalContribution: await loadCanonicalContribution(input),
-      ...rawOutcome.recoveredRecord,
+      correctionId: record.correctionId,
+      auditEventId: record.auditEventId,
       providerOutcome,
       decisionRecorded,
       idempotentReplay: true,
@@ -78,15 +85,17 @@ export async function executeRefund<TContribution>(
       "Pending refund outcome returned no reference.",
     );
   }
-  const correctionId = await createCorrectionRecord(
-    input,
-    correctionInput(input, {
-      correctionType: "refund",
-      status: correctionStatusForProviderOutcome(providerOutcome.status),
-      providerOutcome,
-      afterSummary: { refundAmount: amount },
-    }),
-  );
+  const correctionId =
+    record?.correctionId ??
+    (await createCorrectionRecord(
+      input,
+      correctionInput(input, {
+        correctionType: "refund",
+        status: correctionStatusForProviderOutcome(providerOutcome.status),
+        providerOutcome,
+        afterSummary: { refundAmount: amount },
+      }),
+    ));
   if (pendingReferenceId) {
     const linkAndReconcilePendingRefundAttempt = requireDependency(
       input.dependencies,
@@ -98,14 +107,16 @@ export async function executeRefund<TContribution>(
       correctionId,
     });
   }
-  const auditEventId = await appendAuditEvent(
-    input,
-    auditInput(input, {
-      correctionId,
-      providerOutcome,
-      afterSummary: { refundAmount: amount },
-    }),
-  );
+  const auditEventId =
+    record?.auditEventId ??
+    (await appendAuditEvent(
+      input,
+      auditInput(input, {
+        correctionId,
+        providerOutcome,
+        afterSummary: { refundAmount: amount },
+      }),
+    ));
   const notification = await sendCorrectionNotification(input, {
     auditEventId,
     correctionId,

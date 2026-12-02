@@ -642,7 +642,7 @@ describe.skipIf(!ready)(
             await expect(refund(key)).resolves.toMatchObject({
               status: "failed",
               errorCode: "charge_disputed",
-              recoveredRecord: {
+              executionRecord: {
                 correctionId,
                 auditEventId: expect.any(String),
               },
@@ -731,18 +731,16 @@ describe.skipIf(!ready)(
             create,
           },
           events: {
-            list: vi
-              .fn()
-              .mockResolvedValue({
-                data: [
-                  {
-                    type: "refund.created",
-                    request: { idempotency_key: key + ":refund" },
-                    data: { object: { id: ref } },
-                  },
-                ],
-                has_more: false,
-              }),
+            list: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  type: "refund.created",
+                  request: { idempotency_key: key + ":refund" },
+                  data: { object: { id: ref } },
+                },
+              ],
+              has_more: false,
+            }),
           },
           charges: { retrieve: vi.fn().mockResolvedValue(charge) },
           paymentIntents: {

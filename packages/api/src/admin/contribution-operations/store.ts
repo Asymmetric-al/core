@@ -11,6 +11,7 @@ import type {
   ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
   ContributionProviderOutcome,
+  RefundRecordContext,
   CorrectionRequestApprovalContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -33,7 +34,7 @@ const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 type RefundRecoveryContext = {
-  recoveredAuditId?: string;
+  executionAuditId?: string;
   legacy?: boolean;
   charge?: { id: string; amountRefunded: number } | null;
   needsPerson?: boolean;
@@ -479,6 +480,7 @@ export async function finalizeContributionRefundAttempt(input: {
   attempt: ContributionRefundAttempt;
   providerOutcome: ContributionProviderOutcome;
   recovered?: boolean;
+  holderContext?: RefundRecordContext;
 }): Promise<{
   attempt: ContributionRefundAttempt;
   applied: boolean;
@@ -493,6 +495,7 @@ export async function finalizeContributionRefundAttempt(input: {
     p_expected_updated_at: input.attempt.updatedAt,
     p_provider_outcome: providerOutcome,
     p_recovered: input.recovered ?? false,
+    p_holder_context: input.holderContext ?? null,
     p_provider_reference_id: providerOutcome.referenceId ?? null,
   });
 
@@ -571,6 +574,7 @@ export async function linkPendingContributionRefundAttemptToCorrection(input: {
   correctionId: string;
 }): Promise<ContributionRefundAttempt> {
   const attempt = await loadContributionRefundAttemptByProviderReference(input);
+  if (attempt?.correctionId === input.correctionId) return attempt;
   const outcomeStatus = attempt?.providerOutcome?.status;
   if (
     !attempt ||
@@ -580,9 +584,6 @@ export async function linkPendingContributionRefundAttemptToCorrection(input: {
     throw new Error("pending_contribution_refund_attempt_not_found");
   }
 
-  if (attempt.correctionId === input.correctionId) {
-    return attempt;
-  }
   if (attempt.correctionId) {
     throw new Error("contribution_refund_attempt_correction_conflict");
   }
