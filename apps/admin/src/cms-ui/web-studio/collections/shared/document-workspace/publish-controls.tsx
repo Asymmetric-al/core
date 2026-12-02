@@ -47,6 +47,7 @@ export type DocumentPublishControlsProps = {
   navigationUpdatedAt: string | null;
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
+  headAvailable: boolean;
   onChanged: () => void;
 };
 
@@ -80,6 +81,7 @@ export function DocumentPublishControls({
   navigationUpdatedAt,
   modified,
   headState,
+  headAvailable,
   onChanged,
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
@@ -418,7 +420,7 @@ export function DocumentPublishControls({
         </DialogContent>
       </Dialog>
 
-      {isLive || withdrawOpen ? (
+      {(isLive && headAvailable) || withdrawOpen ? (
         <Dialog
           open={withdrawOpen}
           onOpenChange={(next) => {
