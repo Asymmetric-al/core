@@ -76,6 +76,8 @@ on:
       - scripts/github/install-postgresql-client.sh
       - scripts/github/prepare-apt.sh
       - vitest.config.mts
+      - scripts/verify/failure-summary-reporter.cjs
+      - scripts/ci/*failure-summary.*
       - vitest.*.mts
       - tests/setup/**
       - tests/mocks/**
