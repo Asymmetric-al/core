@@ -49,6 +49,20 @@ const eslintConfig = defineConfig([
       }),
     },
   },
+  {
+    files: [
+      "apps/admin/src/cms/publish-endpoints.ts",
+      "tests/**",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": appRestrictedImports({
+        exclude: ["fulfilPublish"],
+        extraPaths: tableEngineImportRestriction,
+      }),
+    },
+  },
   // Page code calls the app's own API only through ownApiFetch (plan 5.2).
   // `bun run lint` runs it from each linted workspace's own config; this
   // block gives editors that use the root config the same answer, over the
@@ -98,20 +112,6 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": appRestrictedImports({
         exclude: ["motion"],
-        extraPaths: tableEngineImportRestriction,
-      }),
-    },
-  },
-  {
-    files: [
-      "apps/admin/src/cms/publish-endpoints.ts",
-      "tests/**",
-      "**/*.test.ts",
-      "**/*.test.tsx",
-    ],
-    rules: {
-      "no-restricted-imports": appRestrictedImports({
-        exclude: ["fulfilPublish"],
         extraPaths: tableEngineImportRestriction,
       }),
     },
