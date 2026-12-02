@@ -153,7 +153,10 @@ export function resolveNativeDocumentPrimaryState(
   }
 
   const publication = resolvePublicationDecision(input);
-  if (publication.kind === "unconfirmed") {
+  if (
+    publication.kind === "unconfirmed" ||
+    publication.kind === "unavailable"
+  ) {
     return publication.state;
   }
 
@@ -291,9 +294,21 @@ function resolvePublicationDecision(
   input: PublicationHeadInput,
 ):
   | { kind: "confirmed"; state: NativeDocumentPrimaryState }
+  | { kind: "direct"; state: NativeDocumentPrimaryState }
   | { kind: "loading"; state: NativeDocumentPrimaryState }
   | { kind: "unavailable"; state: NativeDocumentPrimaryState }
   | { kind: "unconfirmed"; state: NativeDocumentPrimaryState } {
+  if (!input.hasDrafts && input.coreHead === undefined) {
+    return {
+      kind: "direct",
+      state: {
+        description: "This collection saves without draft or publish versions.",
+        label: "Direct save",
+        tone: "muted",
+      },
+    };
+  }
+
   if (input.coreHeadStatus === "unavailable") {
     if (input.coreHead) {
       const lastConfirmed = resolveConfirmedPublicationState(input);
@@ -337,14 +352,6 @@ function resolvePublicationDecision(
 function resolvePublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
-  if (!input.hasDrafts && input.coreHead === undefined) {
-    return {
-      description: "This collection saves without draft or publish versions.",
-      label: "Direct save",
-      tone: "muted",
-    };
-  }
-
   return resolvePublicationDecision(input).state;
 }
 
