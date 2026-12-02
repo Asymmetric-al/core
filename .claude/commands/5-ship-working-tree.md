@@ -31,7 +31,7 @@
   - Parse CODEOWNERS patterns and choose owners relevant to the files changed.
   - Then **explicitly request reviews** in GitHub (CODEOWNERS alone does not always auto-request).
 - **Open the PR for review after local checks pass. Follow an explicit request for a draft.**
-  - When all checks pass, flip to “Ready for review.”
+  - When all checks pass, mark the pull request ready for review unless the user asked for a draft.
 - **After PR creation, the command must watch checks and report pass/fail.**
   - On failure: summarize failing checks and ask permission to troubleshoot.
   - On success: summarize the PR, requested reviewers, and checks status.

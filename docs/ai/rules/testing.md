@@ -241,8 +241,10 @@ already reachable from `develop`.
 
 ### Run the browser spec for a changed screen
 
+Use the lookup in [Local checks before a handback](../../ci.md#local-checks-before-a-handback) to find the spec and its owning CI step. For a Chromium smoke spec, substitute its path for `<spec>`.
+
 ```bash
-bun run test:e2e tests/e2e/usability-smoke.spec.ts --project=chromium
+node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test <spec> --project=chromium --workers=1
 ```
 
 ### Run affected unit tests

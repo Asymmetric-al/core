@@ -120,14 +120,12 @@ independent review.
 
 #### Scenario: A pull request changes only documents or CI scripts
 
-- **WHEN** a pull request changes documents and nothing under
-  `docs/security/**` and leaves the review-class rulebook untouched, or changes CI scripts and workflow files in no high-risk area
+- **WHEN** a pull request changes only documents outside `docs/security/**`, `docs/ai/rules/general.md`, and this “Review Depth Follows What The Diff Touches” requirement, or changes only CI scripts and workflow files in no high-risk area
 - **THEN** one independent review is enough
 
 #### Scenario: A pull request changes the rule that sizes reviews
 
-- **WHEN** a pull request changes `docs/ai/rules/general.md`, which defines
-  the review classes and their high-risk areas
+- **WHEN** a pull request changes `docs/ai/rules/general.md` or this “Review Depth Follows What The Diff Touches” requirement
 - **THEN** it gets the review of the high class, although it changes only a
   document
 

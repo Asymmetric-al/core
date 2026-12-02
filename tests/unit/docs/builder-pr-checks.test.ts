@@ -65,7 +65,8 @@ describe("local checks before a pull request", () => {
         (file) =>
           builderSurface.test(file) &&
           /\.(?:md|mdc|toml|ya?ml)$/.test(file) &&
-          !historical.test(file),
+          !historical.test(file) &&
+          existsSync(file),
       )
       .flatMap((file) =>
         violations(readFileSync(file, "utf8")).map((line) => `${file}:${line}`),
