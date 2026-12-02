@@ -10,7 +10,12 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 240_000,
   expect: { timeout: 30_000 },
-  reporter: [["list"]],
+  reporter: [
+    ["list"],
+    ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
+      ? [["./scripts/ci/playwright-failure-summary.mjs"] as [string]]
+      : []),
+  ],
   use: {
     baseURL: process.env.N2_ON_BASE_URL,
     trace: "retain-on-failure",
