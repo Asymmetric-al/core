@@ -920,6 +920,10 @@ describe("edit hook process", () => {
       );
       linked.push(path.join(root, relative));
     }
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ private: true }),
+    );
     // First edit of a two-step change: the import comes before its use.
     const unused = [
       'import { readFileSync } from "node:fs";',

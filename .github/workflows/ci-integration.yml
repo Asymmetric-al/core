@@ -60,28 +60,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage verified canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh stage
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Install dependencies
-        run: |
-          bun ci --no-cache --backend=copyfile
-          bash scripts/github/canvas-prebuild.sh verify
-      - name: Install PostgreSQL client
-        run: bash scripts/github/install-postgresql-client.sh
-      - name: Apply migrations
-        run: node scripts/verify/supabase-migrations.mjs
-      - name: Verify disposable Supabase Auth compatibility
-        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
-      - name: Apply Payload migrations
-        run: bun run cms:migrate
-      - name: Verify Payload migration status
-        run: bun run cms:migrate:status
+      - uses: ./.github/actions/setup-migration-database
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
@@ -169,28 +148,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage verified canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh stage
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Install dependencies
-        run: |
-          bun ci --no-cache --backend=copyfile
-          bash scripts/github/canvas-prebuild.sh verify
-      - name: Install PostgreSQL client
-        run: bash scripts/github/install-postgresql-client.sh
-      - name: Apply migrations
-        run: node scripts/verify/supabase-migrations.mjs
-      - name: Verify disposable Supabase Auth compatibility
-        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
-      - name: Apply Payload migrations
-        run: bun run cms:migrate
-      - name: Verify Payload migration status
-        run: bun run cms:migrate:status
+      - uses: ./.github/actions/setup-migration-database
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
@@ -245,28 +203,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage verified canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh stage
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Install dependencies
-        run: |
-          bun ci --no-cache --backend=copyfile
-          bash scripts/github/canvas-prebuild.sh verify
-      - name: Install PostgreSQL client
-        run: bash scripts/github/install-postgresql-client.sh
-      - name: Apply migrations
-        run: node scripts/verify/supabase-migrations.mjs
-      - name: Verify disposable Supabase Auth compatibility
-        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
-      - name: Apply Payload migrations
-        run: bun run cms:migrate
-      - name: Verify Payload migration status
-        run: bun run cms:migrate:status
+      - uses: ./.github/actions/setup-migration-database
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
@@ -315,28 +252,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage verified canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh stage
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Install dependencies
-        run: |
-          bun ci --no-cache --backend=copyfile
-          bash scripts/github/canvas-prebuild.sh verify
-      - name: Install PostgreSQL client
-        run: bash scripts/github/install-postgresql-client.sh
-      - name: Apply migrations
-        run: node scripts/verify/supabase-migrations.mjs
-      - name: Verify disposable Supabase Auth compatibility
-        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
-      - name: Apply Payload migrations
-        run: bun run cms:migrate
-      - name: Verify Payload migration status
-        run: bun run cms:migrate:status
+      - uses: ./.github/actions/setup-migration-database
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
@@ -385,28 +301,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage verified canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh stage
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - name: Install dependencies
-        run: |
-          bun ci --no-cache --backend=copyfile
-          bash scripts/github/canvas-prebuild.sh verify
-      - name: Install PostgreSQL client
-        run: bash scripts/github/install-postgresql-client.sh
-      - name: Apply migrations
-        run: node scripts/verify/supabase-migrations.mjs
-      - name: Verify disposable Supabase Auth compatibility
-        run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
-      - name: Apply Payload migrations
-        run: bun run cms:migrate
-      - name: Verify Payload migration status
-        run: bun run cms:migrate:status
+      - uses: ./.github/actions/setup-migration-database
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1

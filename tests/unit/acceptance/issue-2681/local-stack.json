@@ -1,0 +1,6 @@
+{
+  "postgrest": "contributions",
+  "files": {
+    "wp8a-part1.realstack.acceptance.test.ts": "database"
+  }
+}
