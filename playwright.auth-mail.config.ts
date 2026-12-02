@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
@@ -133,11 +134,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  // Each journey visits four or five routes, each compiled on first visit by
-  // a dev server; on a loaded machine one compile can take minutes.
-  timeout: 900_000,
+  timeout: 240_000,
   expect: { timeout: 120_000 },
-  reporter: [["list"]],
+  reporter: [
+    ["list"],
+    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+  ],
   use: {
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

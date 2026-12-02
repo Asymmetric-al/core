@@ -785,6 +785,7 @@ contracts.
   the seed, then Auth, PostgREST and Mailpit), then runs
   `bun run test:e2e:auth-mail` with Playwright's dev servers. A chain or seed
   the real image refuses fails the "Start the local Supabase stack" step.
+- _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - _Every failure in one run (AL-2671):_ after the replay's comparison, every
   test step (each PostgREST and local-stack suite, the browser install, the
   browser journeys and the second-factor proofs) carries
