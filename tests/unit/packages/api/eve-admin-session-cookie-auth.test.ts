@@ -47,14 +47,12 @@ const verifiedAdmin = {
 
 describe("Eve admin cookie authentication", () => {
   beforeEach(() => {
-    checkBearer
-      .mockReset()
-      .mockResolvedValue({
-        state: "active",
-        userId: "verified-user",
-        sessionId: "session",
-        proof: null,
-      });
+    checkBearer.mockReset().mockResolvedValue({
+      state: "active",
+      userId: "verified-user",
+      sessionId: "session",
+      proof: null,
+    });
     getAuthContextMock.mockReset();
     getSupabasePublicConfigMock.mockReset();
     getSupabasePublicConfigMock.mockReturnValue({

@@ -50,17 +50,15 @@ const cases = [
 ] as const;
 
 beforeEach(() => {
-  h.rpc
-    .mockReset()
-    .mockResolvedValue({
-      data: {
-        state: "active",
-        user_id: h.user,
-        session_id: h.user,
-        proof: null,
-      },
-      error: null,
-    });
+  h.rpc.mockReset().mockResolvedValue({
+    data: {
+      state: "active",
+      user_id: h.user,
+      session_id: h.user,
+      proof: null,
+    },
+    error: null,
+  });
   vi.stubGlobal("fetch", h.fetch);
 });
 afterEach(() => {

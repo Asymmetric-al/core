@@ -49,8 +49,6 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
   expect(withoutProof.status).toBe(403);
   expect(withoutProof.code).toBe("FRESH_PROOF_REQUIRED");
   expect(withoutProof.cache).toContain("no-store");
-  // Leave the live dashboard before aging its session so background refreshes
-  // cannot be the first request to observe expiration.
   await page.goto("/favicon.ico");
   const ownSession = `select id from auth.sessions where user_id = '${P_ID}' and created_at >= '${start}'::timestamptz`;
   expect(sql(`select count(*) from (${ownSession}) as created`)).toBe("1");
