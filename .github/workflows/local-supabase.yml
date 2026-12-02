@@ -386,6 +386,7 @@ jobs:
       # The release job's replay, made as it makes it, must fingerprint exactly
       # as the stack does, before the round trips write to the stack.
       - name: Install PostgreSQL client
+        id: psql
         run: bash scripts/github/install-postgresql-client.sh
       - name: Replay every migration on plain Postgres, as the release job does
         env:
@@ -398,7 +399,17 @@ jobs:
           node scripts/release/schema-fingerprint.mjs capture --database-url-env REPLAY_DATABASE_URL --out "$RUNNER_TEMP/replay-fingerprint.json"
           node scripts/release/schema-fingerprint.mjs capture --database-url-env STACK_DATABASE_URL --out "$RUNNER_TEMP/stack-fingerprint.json"
           node scripts/release/schema-fingerprint.mjs compare "$RUNNER_TEMP/replay-fingerprint.json" "$RUNNER_TEMP/stack-fingerprint.json"
+      # From here on every test step runs after an earlier TEST failed, so one
+      # run reports every failure (AL-2671), and never after the setup it
+      # needs failed: each carries the same condition, which skips it only
+      # when the stack did not start, the PostgreSQL client did not install
+      # or the job was cancelled, and the job is red in each case. No step may
+      # excuse its own failure. Every step after the stack start carries that
+      # line, whatever it runs, unless the pin lists it by name
+      # (tests/unit/helpers/local-supabase-steps.ts,
+      # tests/unit/workflows/local-supabase-every-failure.test.ts).
       - name: Verify missionary handler authority through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           MISSIONARY_IT_SUPABASE_URL: http://127.0.0.1:54321
@@ -408,6 +419,7 @@ jobs:
           MISSIONARY_IT_SERVICE_ROLE_KEY="$(bun run supabase -- status -o json | node -e 'const status = JSON.parse(require("node:fs").readFileSync(0)); if (!status.SERVICE_ROLE_KEY) process.exit(1); process.stdout.write(status.SERVICE_ROLE_KEY)')"
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts
       - name: Verify tenant records through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP3_TENANT_IT_URL: http://127.0.0.1:54321
@@ -419,6 +431,7 @@ jobs:
           export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts
       - name: Verify Sites, claimed names and the home record through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP3_TENANT_IT_URL: http://127.0.0.1:54321
@@ -430,6 +443,7 @@ jobs:
           export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts
       - name: Verify identity keys through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -441,6 +455,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts
       - name: Verify worker names through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -452,6 +467,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts
       - name: Verify supporter names through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -463,6 +479,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts
       - name: Verify assignment keys and the CRM's record owner through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -474,6 +491,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts
       - name: Verify the worker record through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -485,6 +503,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts
       - name: Verify an update under review through the routes on real tokens (AL-2680)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -496,6 +515,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts
       - name: Verify the missionary workspace by assignment through PostgREST (AL-2678)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -507,6 +527,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts
       - name: Verify a signed-in person's own donor through account link and Party
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -518,6 +539,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts
       - name: Verify the CRM's notes and relationships page exactly through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -529,6 +551,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts
       - name: Verify that a partner added by hand is named to its missionary alone through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -540,6 +563,7 @@ jobs:
           export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts
       - name: Verify that a gift stored for a worker's login is answered as stored through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
@@ -550,6 +574,7 @@ jobs:
           export WP5_IDENTITY_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts
       - name: Verify invitations, directory and role concurrency through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP3_TENANT_IT_URL: http://127.0.0.1:54321
@@ -561,6 +586,7 @@ jobs:
           export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts
       - name: Verify caller-token field policy reads and anonymous app health through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         env:
           FIELD_POLICY_IT_REQUIRED: "1"
           FIELD_POLICY_IT_SUPABASE_URL: http://127.0.0.1:54321
@@ -571,6 +597,7 @@ jobs:
           export APP_HEALTH_IT_ANON_KEY="$FIELD_POLICY_IT_ANON_KEY"
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts
       - name: Verify CRM reads through scoped PostgREST sessions
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         env:
           CRM_READ_IT_REQUIRED: "1"
           CRM_READ_IT_SUPABASE_URL: http://127.0.0.1:54321
@@ -582,6 +609,7 @@ jobs:
           CRM_READ_IT_ANON_KEY="$(bun run supabase -- status -o json | jq -er '.ANON_KEY')"
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts
       - name: Verify Member Care handlers and R11 projections through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           MEMBER_CARE_IT_REQUIRED: "1"
@@ -594,6 +622,7 @@ jobs:
           export MEMBER_CARE_IT_ANON_KEY MEMBER_CARE_IT_SERVICE_ROLE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts
       - name: Verify the demonstration Member Care person through PostgREST
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           DEMO_CARE_IT_REQUIRED: "1"
@@ -606,10 +635,12 @@ jobs:
           export DEMO_CARE_IT_ANON_KEY DEMO_CARE_IT_SERVICE_ROLE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts
       - name: Verify WP8a part 1 payment accounts and connected-account events (real stack)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts
       - name: Verify media custody, Storage refusal and signed-in delivery through PostgREST and Storage (AL-2679)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP6_MEDIA_IT_URL: http://127.0.0.1:54321
@@ -621,6 +652,7 @@ jobs:
           export WP6_MEDIA_IT_ANON_KEY WP6_MEDIA_IT_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts
       - name: Verify what a person reads of a line-based gift through the routes and PostgREST (AL-2681, WP8a part 2 rest)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP8A_REST_IT_URL: http://127.0.0.1:54321
@@ -643,6 +675,7 @@ jobs:
           export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
       - name: Verify that no super-admin branch admits a read, and no read is gained or lost, through PostgREST (AL-2675, WP2c rest B)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP2C_REST_IT_URL: http://127.0.0.1:54321
@@ -655,9 +688,10 @@ jobs:
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
       - name: Install Playwright Chromium
         id: chromium
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         run: bunx playwright install --with-deps chromium
       - name: Run the auth email round trips
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
         timeout-minutes: 40
         env:
           CI: "1"
@@ -665,11 +699,11 @@ jobs:
         run: bun run test:e2e:auth-mail
       # Fails, never skips, when the stack's values are missing.
       - name: Prove the platform operators' second factor (WP2c)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         timeout-minutes: 10
         run: node scripts/e2e/run-operator-mfa.mjs
       - name: Prove operator admin invitation second factor (WP3c)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
         env:
@@ -684,7 +718,7 @@ jobs:
           export OPERATOR_MFA_ANON_KEY OPERATOR_MFA_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts
       - name: Prove provisioning's second factor (WP3a part 2a)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
         env:
@@ -699,14 +733,14 @@ jobs:
           export OPERATOR_MFA_ANON_KEY OPERATOR_MFA_SERVICE_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts
       - name: Give as a guest with the switch on and Stripe.js stubbed at the network (AL-2681)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
         timeout-minutes: 30
         env:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: bun run test:e2e:guest-giving
       - name: Prove sign-in and registration through Core against the installed provider (AL-2671 N4)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         timeout-minutes: 10
         shell: bash
         env:
