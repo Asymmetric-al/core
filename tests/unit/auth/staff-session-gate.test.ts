@@ -23,7 +23,7 @@ const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
   protectedRoutePrefixes: ["/"],
-  webStudio: { readCookie: async () => ({ kind: "missing" }) },
+  webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
 beforeEach(() => {

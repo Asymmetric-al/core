@@ -1,4 +1,5 @@
 import {
+  isSessionCookieName,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
@@ -44,6 +45,7 @@ import {
   matchesListedRoute,
   matchesProtectedPrefix,
 } from "./route-matching";
+import { isCoreSessionHost, staffSessionRefusal } from "./staff-session";
 import {
   CHOOSER_PATH,
   isOutsideTenantSegment,
@@ -385,12 +387,23 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const inName = <Row extends { tenantId: string }>(rows: readonly Row[]) =>
       nameTenantId ? rows.filter((row) => row.tenantId === nameTenantId) : rows;
 
-    if (allowApi && pathname.startsWith("/api/")) {
+    const isApi = allowApi && pathname.startsWith("/api/");
+    const isStudioApi = webStudio && isWebStudioApiPath(pathname);
+    const hasCookies = Boolean(request.headers.get("cookie"));
+    const gatePolicy = hasCookies
+      ? sessionCookiePolicyForRequest(request)
+      : null;
+    const carriesSession =
+      gatePolicy !== null &&
+      request.cookies
+        .getAll()
+        .some(({ name }) => isSessionCookieName(gatePolicy, name));
+    if (isApi && !carriesSession) {
       if (address) return new NextResponse(null, { status: 404 });
       return withPathHeader(request, pathname, roleClass, name);
     }
 
-    if (webStudio && isWebStudioApiPath(pathname)) {
+    if (isStudioApi && !carriesSession) {
       if (address) return refusedAddress();
       return refreshWebStudioApiSession(request, pathname, roleClass, name);
     }
@@ -402,6 +415,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       );
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
+
+    if ((isApi || isStudioApi) && address) return refusedAddress();
 
     const config = getSupabasePublicConfig();
     const { url, key } = config;
@@ -454,7 +469,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request,
       addressPathname,
       roleClass,
-      false,
+      Boolean(isApi || isStudioApi),
       name,
     );
     let supabaseResponse = NextResponse.next({
@@ -485,7 +500,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           supabaseResponse.cookies.set(cookie);
         });
         cookiesToSet.forEach(({ name, value, options }) => {
-          supabaseResponse.cookies.set(name, value, options);
+          if (
+            !isApi ||
+            isCoreSessionHost(
+              request.headers.get("host") ?? request.nextUrl.host,
+            )
+          )
+            supabaseResponse.cookies.set(name, value, options);
         });
         Object.entries(cacheHeaders).forEach(([name, value]) => {
           refreshHeaders.set(name, value);
@@ -501,6 +522,17 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       data: { user },
     } = await supabase.auth.getUser();
     await session.settle();
+    if (user && carriesSession) {
+      const refusal = await staffSessionRefusal(request, supabase, {
+        api: Boolean(
+          isApi || isWebStudioPath(pathname) || pathname.startsWith("/eve/"),
+        ),
+        policy,
+        endSession: () => supabase.auth.signOut({ scope: "local" }),
+      });
+      if (refusal) return refusal;
+    }
+    if (isApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
 
