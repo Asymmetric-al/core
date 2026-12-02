@@ -681,97 +681,113 @@ function DefaultPublicationReachSection() {
         Applied when a publisher publishes without choosing a visibility reach.
         Restricted workers cannot be listed regardless of default.
       </p>
-      {reachQuery.isError ? (
-        <div className="max-w-xl">
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Could not load the organization default publication reach.
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void reachQuery.refetch()}
-                >
-                  Retry
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+      {reachQuery.isPending ? (
+        <div
+          role="status"
+          aria-busy="true"
+          className="flex max-w-xl flex-col gap-3"
+        >
+          <p className="sr-only">Loading default publication reach…</p>
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-9 w-full max-w-md" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-9 w-36" />
         </div>
-      ) : null}
-      <form
-        noValidate
-        onSubmit={(event) => void handleSubmit(event)}
-        className="flex max-w-xl flex-col gap-4"
-      >
-        <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm font-medium">Reach option</legend>
-          <RadioGroup
-            value={effectiveReach}
-            onValueChange={(value) => {
-              if (value === "listed" || value === "link_only") {
-                setSelected(value);
-                setSubmitError(null);
-              }
-            }}
-          >
-            <div className="flex items-start gap-2">
-              <RadioGroupItem
-                id={listedId}
-                value="listed"
-                disabled={formDisabled}
-              />
-              <Label htmlFor={listedId}>
-                Listed — visible on the site and search
-              </Label>
+      ) : (
+        <>
+          {reachQuery.isError ? (
+            <div className="max-w-xl">
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Could not load the organization default publication reach.
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void reachQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
             </div>
-            <div className="flex items-start gap-2">
-              <RadioGroupItem
-                id={linkOnlyId}
-                value="link_only"
-                disabled={formDisabled}
-              />
-              <Label htmlFor={linkOnlyId}>
-                Link only — accessible only by direct link
-              </Label>
-            </div>
-          </RadioGroup>
-        </fieldset>
-        <Field data-invalid={reasonError ? true : undefined}>
-          <FieldLabel htmlFor={reasonId}>Reason</FieldLabel>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            maxLength={500}
-            disabled={formDisabled}
-            aria-invalid={reasonError ? true : undefined}
-            aria-describedby={reasonError ? reasonErrorId : undefined}
-            onChange={(event) => {
-              setReason(event.target.value);
-              if (reasonError) setReasonError(null);
-            }}
-          />
-          <FieldDescription>
-            Recorded in the organization audit log. Up to 500 characters.
-          </FieldDescription>
-          {reasonError ? (
-            <FieldError id={reasonErrorId}>{reasonError}</FieldError>
           ) : null}
-        </Field>
-        {submitError ? (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{submitError}</AlertDescription>
-          </Alert>
-        ) : null}
-        <div>
-          <Button type="submit" disabled={formDisabled || !effectiveReach}>
-            Set default reach
-          </Button>
-        </div>
-      </form>
+          <form
+            noValidate
+            onSubmit={(event) => void handleSubmit(event)}
+            className="flex max-w-xl flex-col gap-4"
+          >
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium">Reach option</legend>
+              <RadioGroup
+                value={effectiveReach}
+                onValueChange={(value) => {
+                  if (value === "listed" || value === "link_only") {
+                    setSelected(value);
+                    setSubmitError(null);
+                  }
+                }}
+              >
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem
+                    id={listedId}
+                    value="listed"
+                    disabled={formDisabled}
+                  />
+                  <Label htmlFor={listedId}>
+                    Listed — visible on the site and search
+                  </Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem
+                    id={linkOnlyId}
+                    value="link_only"
+                    disabled={formDisabled}
+                  />
+                  <Label htmlFor={linkOnlyId}>
+                    Link only — accessible only by direct link
+                  </Label>
+                </div>
+              </RadioGroup>
+            </fieldset>
+            <Field data-invalid={reasonError ? true : undefined}>
+              <FieldLabel htmlFor={reasonId}>Reason</FieldLabel>
+              <Textarea
+                id={reasonId}
+                value={reason}
+                maxLength={500}
+                disabled={formDisabled}
+                aria-invalid={reasonError ? true : undefined}
+                aria-describedby={reasonError ? reasonErrorId : undefined}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  if (reasonError) setReasonError(null);
+                }}
+              />
+              <FieldDescription>
+                Recorded in the organization audit log. Up to 500 characters.
+              </FieldDescription>
+              {reasonError ? (
+                <FieldError id={reasonErrorId}>{reasonError}</FieldError>
+              ) : null}
+            </Field>
+            {submitError ? (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{submitError}</AlertDescription>
+              </Alert>
+            ) : null}
+            <div>
+              <Button type="submit" disabled={formDisabled || !effectiveReach}>
+                Set default reach
+              </Button>
+            </div>
+          </form>
+        </>
+      )}
     </section>
   );
 }
