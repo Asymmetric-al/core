@@ -3113,6 +3113,45 @@ describe.skipIf(!ADMIN_URL)(
         ));
     }
 
+    it("F2: competing decisions for one gift serialize before a second key is admitted", () =>
+      withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
+        const claim = (client: pg.Client, key: string) =>
+          runQueryCatching(
+            client,
+            "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+            [fx.A.tenant, donationId, key],
+          );
+        const key = randomUUID();
+        const pid = await pidOf(s2);
+        await beginServiceTx(s1);
+        const first = await claim(s1, key);
+        await beginServiceTx(s2);
+        const competing = claim(s2, randomUUID());
+        const waited = await blockedBy(db, pid);
+        await s1.query("COMMIT");
+        const result = await competing;
+        await s2.query("ROLLBACK");
+        expect(waited).toBe(true);
+        expect(result).toMatchObject({
+          ok: false,
+          message: "gift_refund_still_unresolved",
+        });
+        expect(first.ok).toBe(true);
+        if (!first.ok) throw new Error("Fixture claim failed.");
+        const { id, token } = first.rows[0]!;
+        const standing = () =>
+          db.query(
+            "SELECT public.contribution_refund_replay_current($1,$2,$3) AS current",
+            [fx.A.tenant, id, token],
+          );
+        expect((await standing()).rows[0]!.current).toBe(true);
+        await db.query(
+          "INSERT INTO public.contribution_correction_requests(tenant_id,donation_id,action_type,payload,reason,status,decided_at,source_surface) VALUES ($1,$2,'refund','{}','Superseding decision','approved',clock_timestamp(),'contribution_hub')",
+          [fx.A.tenant, donationId],
+        );
+        expect((await standing()).rows[0]!.current).toBe(false);
+      }));
+
     it("F4: a claim needing a person bars posting, records one reason and leaves the aged pass", () =>
       withTwoSessionsLineGift(
         async ({

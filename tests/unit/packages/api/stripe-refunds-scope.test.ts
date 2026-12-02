@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
   audit: vi.fn(),
   note: vi.fn(),
+  standing: vi.fn(),
   loadAttempt: vi.fn(),
   resolveTenantStripe: vi.fn(),
 }));
@@ -35,6 +36,7 @@ vi.mock(
     releaseContributionRefundClaim: h.release,
     appendContributionOperationAuditEvent: h.audit,
     noteContributionRefundRecovery: h.note,
+    isContributionRefundReplayCurrent: h.standing,
     loadContributionRefundAttemptByProviderReference: h.loadAttempt,
   }),
 );
@@ -505,6 +507,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       refunds: { list, create, retrieve: vi.fn() },
       charges: { retrieve: vi.fn() },
     };
+    h.standing.mockResolvedValue(true);
+    stripe.charges.retrieve.mockResolvedValue({
+      id: "ch_frozen",
+      amount_refunded: 1000,
+    });
     const unsubmitted = {
       ...attempt,
       recoveryContext: { approvalId: "approval" },
@@ -527,7 +534,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       ...attempt,
       claimedAt: now,
       updatedAt: now,
-      recoveryContext: { approvalId: null, parameters },
+      recoveryContext: {
+        approvalId: null,
+        parameters,
+        charge: { id: "ch_frozen", amountRefunded: 1000 },
+      },
     };
     await reconcileAgedClaimedContributionRefundAttempt({
       supabaseAdmin: db.client,
@@ -551,6 +562,32 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({ needsPerson: false }),
     );
+    stripe.charges.retrieve.mockResolvedValueOnce({
+      id: "ch_frozen",
+      amount_refunded: 2000,
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_claim_needs_review",
+      reason: expect.stringMatching(/refunded amount/i),
+    });
+    h.standing.mockResolvedValueOnce(false);
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_claim_needs_review",
+      reason: expect.stringMatching(/decision/i),
+    });
+    expect(create).toHaveBeenCalledTimes(1);
     const expired = {
       ...submitted,
       claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),
