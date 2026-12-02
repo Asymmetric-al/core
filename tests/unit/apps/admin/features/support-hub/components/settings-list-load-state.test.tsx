@@ -286,13 +286,18 @@ describe("Support settings lists while loading or after a failed load", () => {
   );
 
   it.each(LISTS.filter((list) => list.createButton !== null))(
-    "$name: offers create once, from the empty state, when there is nothing yet",
+    "$name: keeps one create button in place through an empty first load",
     ({ Component, hook, createButton }) => {
+      setHook(hook, { isLoading: true });
+      const { rerender } = render(<Component />);
+      const pendingButton = screen.getByRole("button", { name: createButton! });
+      expect(pendingButton).toHaveProperty("disabled", true);
       setHook(hook, {});
-      render(<Component />);
-      const buttons = screen.getAllByRole("button", { name: createButton! });
-      expect(buttons).toHaveLength(1);
-      expect(buttons[0]).toHaveProperty("disabled", false);
+      rerender(<Component />);
+      expect(screen.getByRole("button", { name: createButton! })).toBe(
+        pendingButton,
+      );
+      expect(pendingButton).toHaveProperty("disabled", false);
     },
   );
 

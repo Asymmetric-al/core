@@ -1,42 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test for the setup notice.
 import { SupportAgentSetupNotice } from "../../../../../../../apps/admin/features/support-hub/components/alerts/SupportAgentSetupNotice";
 
-const state = vi.hoisted(() => ({
-  agentId: null as string | null,
-  ready: true,
-  canManageAll: true,
-}));
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({
-    useCurrentSupportAgentId: () => state.agentId,
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ isReady: state.ready }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      isReady: state.ready,
-      access: { canManageAll: state.canManageAll },
-    }),
-  }),
-);
-afterEach(() => {
-  cleanup();
-  Object.assign(state, { agentId: null, ready: true, canManageAll: true });
-});
+afterEach(cleanup);
 
 it("directs an admin to collaborators without asking them to find another admin, and can be dismissed", () => {
-  render(<SupportAgentSetupNotice />);
+  render(<SupportAgentSetupNotice visible canManageAll />);
   expect(
     screen
       .getByRole("link", { name: "Review agent settings" })
@@ -50,20 +22,14 @@ it("directs an admin to collaborators without asking them to find another admin,
 });
 
 it("gives non-admins the support-admin handoff without offering administrative setup", () => {
-  state.canManageAll = false;
-  render(<SupportAgentSetupNotice />);
+  render(<SupportAgentSetupNotice visible canManageAll={false} />);
   expect(screen.getByText(/Ask a support admin/)).toBeTruthy();
   expect(
     screen.queryByRole("link", { name: "Review agent settings" }),
   ).toBeNull();
 });
 
-it("waits for identity and permission data and stays hidden for agents", () => {
-  state.ready = false;
-  const { rerender } = render(<SupportAgentSetupNotice />);
-  expect(screen.queryByText("Support agent setup")).toBeNull();
-  state.ready = true;
-  state.agentId = "agent-1";
-  rerender(<SupportAgentSetupNotice />);
+it("renders no setup prompt when it does not apply", () => {
+  render(<SupportAgentSetupNotice visible={false} canManageAll />);
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });

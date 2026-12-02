@@ -133,6 +133,36 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();
   });
 
+  it("keeps Sign out before the authenticator controls and the history that loads below it", async () => {
+    const answer = {
+      kind: "rows",
+      rows: [
+        historyRow("h1", "model_policy.global.update", "2026-11-26T10:00:00Z"),
+      ],
+    };
+    const history = Promise.withResolvers<typeof answer>();
+    mfa.readPlatformHistory.mockReturnValue(history.promise);
+    await showAreaWithHistory();
+
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    const addAuthenticator = screen.getByRole("button", {
+      name: "Add another authenticator",
+    });
+    const panel = screen.getByRole("region", { name: HISTORY_TITLE });
+    expect(signOut.compareDocumentPosition(addAuthenticator)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(signOut.compareDocumentPosition(panel)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    await act(async () => history.resolve(answer));
+    expect(
+      await screen.findByRole("list", { name: HISTORY_TITLE }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBe(signOut);
+  });
+
   it("says so when nothing has been recorded with no organization", async () => {
     await showAreaWithHistory();
     expect(await screen.findByText(HISTORY_EMPTY)).toBeTruthy();

@@ -65,18 +65,6 @@ export function isSettingsListPending(state: {
   return state.itemCount === 0 && (state.isLoading || state.isError);
 }
 
-/**
- * A panel header's create button. An empty list offers create from its empty
- * state instead, so the header shows it beside rows, or disabled while the
- * first load is pending.
- */
-export function settingsHeaderAction(
-  state: { isLoading: boolean; isError: boolean; itemCount: number },
-  action: React.ReactNode,
-): React.ReactNode {
-  return state.itemCount > 0 || isSettingsListPending(state) ? action : null;
-}
-
 function SettingsLoadError({
   noun,
   onRetry,

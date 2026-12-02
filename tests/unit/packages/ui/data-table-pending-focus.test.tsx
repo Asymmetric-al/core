@@ -66,6 +66,7 @@ const columns = [{ accessorKey: "name", header: "Name" }];
 function Harness({
   kind = "pagination",
   search = false,
+  facets = true,
   transition = true,
   delayPending = false,
   delayedRefresh = false,
@@ -73,6 +74,7 @@ function Harness({
 }: {
   kind?: "pagination" | "standard" | "responsive";
   search?: boolean;
+  facets?: boolean;
   transition?: boolean;
   delayPending?: boolean;
   delayedRefresh?: boolean;
@@ -138,6 +140,19 @@ function Harness({
         ) : (
           <DataTableToolbarResponsive
             table={table}
+            searchKey={search ? "name" : undefined}
+            searchPlaceholder="Search partners"
+            filterFields={
+              facets
+                ? [
+                    {
+                      id: "name",
+                      label: "Names",
+                      options: [{ value: "Ada", label: "Ada" }],
+                    },
+                  ]
+                : []
+            }
             urlStatePending={pending}
             isLoading={loading}
             onRefresh={() => {
@@ -175,6 +190,90 @@ function click(name: string) {
 }
 
 describe("table chrome pending focus ownership", () => {
+  it.each([
+    ["mobile search", "Reset", false, false],
+    ["mobile trigger", "Reset", true, false],
+    ["desktop search", "Clear search", false, false],
+    ["mobile search", "Clear search", true, false],
+    ["desktop search", "Reset", true, true],
+  ] as const)(
+    "returns %s focus after %s (URL transition %s, facets %s)",
+    async (layout, action, transition, facets) => {
+      vi.useFakeTimers();
+      const onAction = vi.fn();
+      render(
+        <Harness
+          kind="responsive"
+          search
+          facets={facets}
+          transition={transition}
+          delayPending
+          onAction={onAction}
+        />,
+      );
+      if (layout === "mobile search") click("Open search");
+      const inputs = screen.getAllByRole("textbox", {
+        name: "Search partners",
+      });
+      const target =
+        layout === "mobile trigger"
+          ? screen.getByRole("button", { name: "Open search" })
+          : layout === "desktop search"
+            ? inputs[0]
+            : inputs[1];
+      vi.spyOn(target, "offsetWidth", "get").mockReturnValue(200);
+      const controls = screen.getAllByRole("button", {
+        name: action,
+        exact: true,
+      });
+      const control =
+        layout === "mobile search" ? controls.at(-1)! : controls[0];
+      control.focus();
+      fireEvent.click(control);
+      if (transition) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(document.activeElement).toBe(control);
+        expect(control.getAttribute("aria-disabled")).toBe("true");
+        fireEvent.click(control);
+        expect(onAction).toHaveBeenCalledOnce();
+        click("Finish");
+      } else {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+      }
+      expect(control.isConnected).toBe(false);
+      expect(document.activeElement).toBe(target);
+      expect(
+        inputs.every((input) => (input as HTMLInputElement).value === ""),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["Reset", "Clear search"])(
+    "respects focus deliberately moved away from %s during a URL update",
+    (action) => {
+      render(<Harness kind="responsive" search facets={false} />);
+      const control = screen.getByRole("button", { name: action, exact: true });
+      control.focus();
+      fireEvent.click(control);
+      expect(document.activeElement).toBe(control);
+      const other = screen.getByRole("button", { name: "Background load" });
+      act(() => other.focus());
+      click("Finish");
+      expect(document.activeElement).toBe(other);
+    },
+  );
+
+  it("omits the mobile filter drawer on a table without filter controls and keeps reset available", () => {
+    render(<Harness kind="responsive" facets={false} />);
+    expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
+    click("Reset");
+    expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
+  });
+
   it("keeps only the pagination initiator focusable even when it reaches the page boundary", () => {
     const onAction = vi.fn();
     render(<Harness onAction={onAction} />);

@@ -43,7 +43,9 @@ describe("date-only gift dates west of UTC", () => {
       } as never,
       new Date(2026, 5, 15),
     );
-    expect(total.paid).toBe(50);
+    expect(total.totals).toEqual([
+      { currency: "USD", paidUnits: 5000, processingUnits: 0 },
+    ]);
   });
 
   it("lists a missionary whose only gift this year was on 1 January", () => {

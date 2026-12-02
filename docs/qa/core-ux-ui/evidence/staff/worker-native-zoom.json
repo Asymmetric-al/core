@@ -1,0 +1,28 @@
+[
+  {
+    "scenario": {
+      "width": 1280,
+      "height": 920,
+      "dark": false,
+      "zoom": 2
+    },
+    "beforeZoom": {
+      "width": 1248,
+      "dpr": 1
+    },
+    "afterZoom": {
+      "width": 624,
+      "dpr": 2
+    },
+    "nativeZoom": 2,
+    "directoryOverflow": {
+      "scrollWidth": 624,
+      "innerWidth": 624,
+      "visualViewport": 624
+    },
+    "directoryAxe": [],
+    "retryToEmpty": true,
+    "returnToQueue": true,
+    "keyboard": true
+  }
+]

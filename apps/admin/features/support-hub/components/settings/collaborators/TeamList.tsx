@@ -20,11 +20,7 @@ import { useDeleteSupportTeam } from "../../../hooks/use-support-mutations";
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -89,7 +85,7 @@ export function TeamList() {
       <SettingsPanel
         title="Teams"
         description="Groups of collaborators, such as receipts or major gifts."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState noun="teams" {...listState} onRetry={teams.refetch}>
           {rows.length === 0 ? (
@@ -97,7 +93,6 @@ export function TeamList() {
               icon={<Users className="size-4" />}
               title="No teams yet"
               description="Create a team to group collaborators by the work they do."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

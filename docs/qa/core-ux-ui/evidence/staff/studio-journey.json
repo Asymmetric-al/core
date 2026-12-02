@@ -1,0 +1,37 @@
+{
+  "name": "studio",
+  "checks": {
+    "chooser": {
+      "route": "/web-studio/organization",
+      "overflow": 0
+    },
+    "choice": "Open Organization 00000000…0001",
+    "pagesHTTP": 200,
+    "count": 2,
+    "title": "Local CMS Draft Preview",
+    "list": {
+      "route": "/web-studio/collections/pages",
+      "overflow": 0
+    },
+    "editorTitle": true,
+    "edit": {
+      "route": "/web-studio/collections/pages/4c3a37bc-0a81-4b0a-a95c-b46653191b8e",
+      "overflow": 0
+    },
+    "preview": {
+      "route": "/web-studio/preview/pages/4c3a37bc-0a81-4b0a-a95c-b46653191b8e",
+      "overflow": 0
+    },
+    "account": {
+      "route": "/web-studio/account",
+      "overflow": 0
+    },
+    "accountHeadings": [
+      "Account",
+      "Web Studio preferences"
+    ]
+  },
+  "errors": [],
+  "pass": true,
+  "lastPath": "/web-studio/account"
+}

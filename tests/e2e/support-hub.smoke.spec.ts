@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../packages/api/src/admin/support-hub/adapter/fixtures";
+import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 
 /** Required setup is broken: fail under CI (the smoke gate), skip locally. */
 function requireDemoSetup(reason: string) {
@@ -68,10 +70,35 @@ test.describe("Support Hub smoke", () => {
     page,
   }) => {
     await ensureAdminDemo(page);
+    const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
+    if (!conversation)
+      throw new Error("Support Hub needs a conversation fixture.");
+
+    const access = { agentId: null, canManageAll: true };
+    const reads = {
+      agents: { agents: [] },
+      "saved-views": { savedViews: [], access },
+      conversations: {
+        conversations: [{ ...conversation, tenantId: DEMO_TENANT_ID }],
+      },
+      labels: { labels: [] },
+      macros: { macros: [] },
+      "canned-responses": { cannedResponses: [] },
+      "notification-preferences": { preferences: [], access },
+    };
+    for (const [resource, json] of Object.entries(reads)) {
+      await page.route(adminPath(`/api/admin/support/${resource}`), (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json })
+          : route.abort("blockedbyclient"),
+      );
+    }
+
     await page.goto(adminPath("/support?layout=board"));
-    await page.waitForLoadState("domcontentloaded");
     const boardRegion = page.getByRole("region", { name: /board view/i });
-    await expect(boardRegion).toBeVisible();
+    await expect(
+      boardRegion.getByText(conversation.subject, { exact: true }),
+    ).toBeVisible();
 
     const layout = page.getByRole("group", { name: "Inbox layout" });
     await layout.getByRole("button", { name: "Table" }).click();
@@ -87,13 +114,8 @@ test.describe("Support Hub smoke", () => {
     await expect(boardRegion).toHaveCount(0);
     await expect(
       page
-        .getByRole("table")
-        .or(page.getByText("No conversations match your filters"))
-        .or(
-          page
-            .getByRole("alert")
-            .filter({ hasText: "The inbox could not load" }),
-        ),
+        .getByRole("region", { name: "Conversations", exact: true })
+        .getByText(conversation.subject, { exact: true }),
     ).toBeVisible();
   });
 

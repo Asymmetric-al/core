@@ -300,7 +300,7 @@ for (const viewport of [
       page.getByRole("button", { name: "All Questions", exact: true }),
     ).toHaveAttribute("aria-pressed", "false");
     await expect(first).toHaveCount(0);
-    await search.fill("January 31st");
+    await search.fill("yearly activity download");
     await expect(
       page.getByRole("button", {
         name: "Where can I find my year-end tax statement?",

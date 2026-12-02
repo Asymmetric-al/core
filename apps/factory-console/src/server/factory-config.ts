@@ -81,6 +81,16 @@ function integer(key: string, value: string, minimum: number, maximum: number) {
   return parsed;
 }
 
+export function factoryFixtureLabel(
+  env: Record<string, string | undefined> = process.env,
+) {
+  return (
+    env.FACTORY_FIXTURE_LABEL?.replace(/[\u0000-\u001f\u007f]/g, " ")
+      .trim()
+      .slice(0, 160) || null
+  );
+}
+
 export function factoryConfiguration(
   env: Record<string, string | undefined> = process.env,
 ) {
@@ -97,12 +107,8 @@ export function factoryConfiguration(
   if (!safe(searchPath)) throw new FactoryConfigurationError("FACTORY_PATH");
   // TEST-ONLY: set by the Playwright fixture run so every view says the data
   // is synthetic. Production never sets it.
-  const fixtureLabel =
-    env.FACTORY_FIXTURE_LABEL?.replace(/[\u0000-\u001f\u007f]/g, " ")
-      .trim()
-      .slice(0, 160) || null;
   return {
-    fixtureLabel,
+    fixtureLabel: factoryFixtureLabel(env),
     archonCommand: command(
       "FACTORY_ARCHON_CLI",
       pick(env, "FACTORY_ARCHON_CLI"),

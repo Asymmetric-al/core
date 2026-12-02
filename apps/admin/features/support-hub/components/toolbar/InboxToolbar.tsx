@@ -58,6 +58,13 @@ export function InboxToolbar({
     return () => window.clearTimeout(handle);
   }, [searchDraft, setState, state.q]);
 
+  const hasActiveFilters = Boolean(
+    searchDraft ||
+    state.status !== "all" ||
+    state.labelSlugs.length > 0 ||
+    state.assignee,
+  );
+
   return (
     // One wrapping row: search grows, filters keep together on the right.
     // On phones search shares its row with the layout toggle and the three
@@ -114,14 +121,15 @@ export function InboxToolbar({
           />
         </div>
       </div>
-      {(searchDraft ||
-        state.status !== "all" ||
-        state.labelSlugs.length > 0 ||
-        state.assignee) && (
+      <div
+        className={hasActiveFilters ? "flex" : "hidden lg:flex lg:invisible"}
+      >
         <Button
           type="button"
           variant="ghost"
           size="sm"
+          aria-hidden={!hasActiveFilters || undefined}
+          disabled={!hasActiveFilters}
           onClick={() => {
             searchRef.current?.focus();
             setSearchDraft("");
@@ -131,7 +139,7 @@ export function InboxToolbar({
         >
           Reset filters
         </Button>
-      )}
+      </div>
       <LayoutToggle
         value={state.layout}
         onValueChange={(next) => setState({ layout: next })}

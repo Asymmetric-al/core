@@ -95,14 +95,15 @@ export function Issues({ loading }: { loading: boolean }) {
     <div className="flex min-w-0 flex-col gap-6">
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
         <ScopePanel factory={factory} loading={loading} />
-        <AssignPanel
-          factory={factory}
-          loading={loading}
-          owners={snapshot?.settings.owners ?? null}
-          ownersReason={snapshot?.settings.configReason ?? null}
-        />
+        {loading ? null : (
+          <AssignPanel
+            factory={factory}
+            owners={snapshot?.settings.owners ?? null}
+            ownersReason={snapshot?.settings.configReason ?? null}
+          />
+        )}
       </div>
-      <IssuesPanel factory={factory} loading={loading} />
+      {loading ? null : <IssuesPanel factory={factory} />}
     </div>
   );
 }
@@ -240,12 +241,10 @@ function StatusCounts({ issues }: { issues: IssueSummary[] }) {
 
 function AssignPanel({
   factory,
-  loading,
   owners,
   ownersReason,
 }: {
   factory: FactoryValue;
-  loading: boolean;
   /** core-factory.json owner aliases; null when they could not be read. */
   owners: string[] | null;
   ownersReason: string | null;
@@ -257,7 +256,7 @@ function AssignPanel({
       title="Assign scope"
       description="Assigning replaces the authorized issue list. Issues already admitted keep their work items; the selector admits from the new scope at its next pass."
     >
-      <Section value={factory} loading={loading} label="factory state">
+      <Section value={factory} loading={false} label="factory state">
         {(state) =>
           owners?.length ? (
             <AssignScopeForm
@@ -569,13 +568,7 @@ function ScopeChange({
 // Issues table
 // ---------------------------------------------------------------------------
 
-function IssuesPanel({
-  factory,
-  loading,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-}) {
+function IssuesPanel({ factory }: { factory: FactoryValue }) {
   const id = useId();
   return (
     <Panel
@@ -588,7 +581,7 @@ function IssuesPanel({
         </>
       }
     >
-      <Section value={factory} loading={loading} label="factory state">
+      <Section value={factory} loading={false} label="factory state">
         {(state) => (
           <>
             {state.issues.length ? (

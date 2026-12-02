@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   Table,
   TableBody,
@@ -155,14 +156,34 @@ export function Runs({
         title="Active agents"
         description="Every node the engine reports running, with the role it runs as and the model the run reports. Times are the engine's own timestamps."
       >
-        <Section value={engine} loading={loading} label="engine state">
-          {(data, observedAt) => (
-            <ActiveAgents engine={data} observedAt={observedAt} />
+        <div
+          aria-label="Active agent observation"
+          role="region"
+          tabIndex={0}
+          className="flex h-68 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-56"
+        >
+          {!engine && loading ? (
+            <div role="status" className="flex flex-col gap-4">
+              <span className="sr-only">Loading engine state…</span>
+              <Skeleton className="h-12 w-2/3 sm:h-4" />
+              <div className="grid gap-2">
+                <Skeleton className="h-10" />
+                <Skeleton className="h-14" />
+                <Skeleton className="h-14" />
+              </div>
+              <Skeleton className="mx-auto h-5 w-1/2" />
+            </div>
+          ) : (
+            <Section value={engine} loading={loading} label="engine state">
+              {(data, observedAt) => (
+                <ActiveAgents engine={data} observedAt={observedAt} />
+              )}
+            </Section>
           )}
-        </Section>
-        {engine?.state === "unavailable" ? (
-          <ReadAgain label="Read the engine again" />
-        ) : null}
+          {engine?.state === "unavailable" ? (
+            <ReadAgain label="Read the engine again" />
+          ) : null}
+        </div>
       </Panel>
       <Panel
         title="Runs"
@@ -303,22 +324,30 @@ function ActiveAgents({
                   />
                 </TableCell>
                 <TableCell>
-                  <RunButton run={row.runId} />
+                  <div className="w-72">
+                    <RunButton run={row.runId} />
+                  </div>
                 </TableCell>
                 <TableCell>
-                  <Mono>{row.node}</Mono>
+                  <div className="w-28 whitespace-normal">
+                    <Mono>{row.node}</Mono>
+                  </div>
                 </TableCell>
                 <TableCell>{row.model}</TableCell>
                 <TableCell>
-                  <When value={row.nodeStartedAt} />
-                  {row.nodeStartedAt && now ? (
-                    <span className="block text-xs text-muted-foreground">
-                      {duration(elapsed(row.nodeStartedAt, null, now))} so far
+                  <div className="w-40 whitespace-normal tabular-nums">
+                    <When value={row.nodeStartedAt} />
+                    <span className="block min-h-4 text-xs text-muted-foreground">
+                      {row.nodeStartedAt && now
+                        ? `${duration(elapsed(row.nodeStartedAt, null, now))} so far`
+                        : null}
                     </span>
-                  ) : null}
+                  </div>
                 </TableCell>
                 <TableCell>
-                  <When value={row.runStartedAt} />
+                  <div className="w-40 whitespace-normal tabular-nums">
+                    <When value={row.runStartedAt} />
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

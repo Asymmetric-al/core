@@ -15,9 +15,10 @@ Inter and Syne preload Latin only. Geist Mono never preloads. The calls share a
 family name and public variable within each font. Next's internal `GeistMono`
 identifier names the unchanged Geist Mono bytes, not a replacement typeface.
 
-`fallbacks.css` retains the previous Google loader's three Arial fallback
-metrics. Automatic local-font fallback calculation is disabled because it uses
-a different metric algorithm. Missing font files still fail compilation.
+`fallbacks.css` retains the previous Arial metrics for Inter and Syne. Geist
+Mono uses Courier New or Liberation Mono, adjusted to match its 0.6 em character
+advance and vertical metrics. Automatic fallback calculation stays disabled.
+Missing font files still fail compilation.
 
 ## Verification
 

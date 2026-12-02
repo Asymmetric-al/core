@@ -69,7 +69,17 @@ interface Options {
   initialMode?: ComposerMode;
 }
 
-const EMPTY_DRAFT: Record<ComposerMode, string> = { reply: "", note: "" };
+interface ComposerDraft {
+  value: string;
+  attachments: SupportAttachmentDraft[];
+  appendSignature: boolean;
+}
+
+const EMPTY_DRAFT: ComposerDraft = {
+  value: "",
+  attachments: [],
+  appendSignature: true,
+};
 
 export function useConversationComposer({
   conversationId,
@@ -85,12 +95,12 @@ export function useConversationComposer({
     (agent?.id === authorAgentId ? agent : null);
 
   const [modeState, setModeState] = React.useState<ComposerMode>(initialMode);
-  const [drafts, setDrafts] =
-    React.useState<Record<ComposerMode, string>>(EMPTY_DRAFT);
-  const [attachmentsByMode, setAttachmentsByMode] = React.useState<
-    Record<ComposerMode, SupportAttachmentDraft[]>
-  >({ reply: [], note: [] });
-  const [appendSignature, setAppendSignature] = React.useState(true);
+  const [drafts, setDrafts] = React.useState<
+    Record<ComposerMode, ComposerDraft>
+  >({
+    reply: EMPTY_DRAFT,
+    note: EMPTY_DRAFT,
+  });
 
   const conversationQuery = useSupportConversation(conversationId);
   const conversation = conversationQuery.data ?? null;
@@ -117,11 +127,22 @@ export function useConversationComposer({
   // by conversation id, so this hook remounts (and its state resets) when the
   // agent switches threads.
 
-  const value = drafts[modeState];
-  const attachments = attachmentsByMode[modeState];
+  const draft = drafts[modeState];
+  const { value, attachments, appendSignature } = draft;
+
+  const updateDraft = (update: (current: ComposerDraft) => ComposerDraft) => {
+    setDrafts((current) => {
+      const next = update(current[modeState]);
+      return next === current[modeState]
+        ? current
+        : { ...current, [modeState]: next };
+    });
+  };
 
   const setValue = (next: string) => {
-    setDrafts((prev) => ({ ...prev, [modeState]: next }));
+    updateDraft((current) =>
+      current.value === next ? current : { ...current, value: next },
+    );
   };
 
   const setMode = (next: ComposerMode) => {
@@ -129,22 +150,31 @@ export function useConversationComposer({
   };
 
   const addAttachment = (attachment: SupportAttachmentDraft) => {
-    setAttachmentsByMode((prev) => ({
-      ...prev,
-      [modeState]: [...prev[modeState], attachment],
+    updateDraft((current) => ({
+      ...current,
+      attachments: [...current.attachments, attachment],
     }));
   };
 
   const removeAttachment = (index: number) => {
-    setAttachmentsByMode((prev) => ({
-      ...prev,
-      [modeState]: prev[modeState].filter((_, i) => i !== index),
+    updateDraft((current) => ({
+      ...current,
+      attachments: current.attachments.filter((_, i) => i !== index),
     }));
   };
 
+  const setAppendSignature = (next: boolean) => {
+    updateDraft((current) =>
+      current.appendSignature === next
+        ? current
+        : { ...current, appendSignature: next },
+    );
+  };
+
   const reset = () => {
-    setDrafts((prev) => ({ ...prev, [modeState]: "" }));
-    setAttachmentsByMode((prev) => ({ ...prev, [modeState]: [] }));
+    updateDraft((current) =>
+      current === draft ? { ...EMPTY_DRAFT, appendSignature } : current,
+    );
   };
 
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
@@ -214,13 +244,17 @@ export function useConversationComposer({
       mergeContext,
     });
     const performSend = async () => {
-      await sendReply.mutateAsync({
+      const message = await sendReply.mutateAsync({
         conversationId,
         authorAgentId,
         payload,
         mode: "send",
       });
-      toast.success("Reply sent.");
+      toast.success(
+        message.deliveryState === "queued"
+          ? "Reply queued."
+          : "Reply recorded.",
+      );
       failure.clear();
       reset();
     };

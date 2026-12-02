@@ -37,7 +37,7 @@ export const AuthButton = React.forwardRef<
     {
       className,
       variant,
-      loading = false,
+      loading,
       disabled,
       children,
       type = "button",
@@ -66,8 +66,11 @@ export const AuthButton = React.forwardRef<
         aria-labelledby={ariaLabelledBy ?? (ariaLabel ? undefined : labelId)}
         {...props}
       >
-        {loading ? (
-          <Loader2 aria-hidden="true" className="animate-spin" />
+        {loading !== undefined ? (
+          <Loader2
+            aria-hidden="true"
+            className={loading ? "animate-spin" : "invisible"}
+          />
         ) : null}
         <span id={labelId}>{children}</span>
       </Button>
@@ -135,7 +138,7 @@ export function AuthCardHeader({
 export function AuthCardTitle({
   className,
   ...props
-}: React.HTMLAttributes<HTMLHeadingElement>) {
+}: React.ComponentProps<"h1">) {
   return (
     <h1
       className={cn("text-xl font-semibold tracking-tight", className)}
@@ -159,7 +162,10 @@ export function AuthCardContent({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("relative z-10 flex flex-col gap-4 px-6 pb-4", className)}
+      className={cn(
+        "relative z-10 flex flex-col gap-4 px-6 pb-4 wrap-anywhere",
+        className,
+      )}
       {...props}
     />
   );

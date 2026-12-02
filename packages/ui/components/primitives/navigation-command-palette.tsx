@@ -3,7 +3,9 @@
 import { Search } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
-import { ShortcutHint, useShortcut, useShortcutHint } from "./shortcut";
+import { cn } from "@asym/ui/lib/utils";
+
+import { useShortcut, useShortcutHint } from "./shortcut";
 import { Button } from "../shadcn/button";
 import {
   CommandDialog,
@@ -13,6 +15,7 @@ import {
   CommandItem,
   CommandList,
 } from "../shadcn/command";
+import { Kbd } from "../shadcn/kbd";
 
 export interface NavigationCommandItem {
   label: string;
@@ -69,8 +72,15 @@ export function NavigationCommandPalette({
           {/* The accessible name comes from aria-label; the visible word yields
               its width to page context on narrow screens. */}
           <span className="max-sm:hidden">Search</span>
-          <span className="hidden md:inline-flex">
-            <ShortcutHint keys={SEARCH_SHORTCUT} />
+          <span
+            className={cn(
+              "hidden w-10 shrink-0 md:inline-flex",
+              !shortcut.platformKnown && "invisible",
+            )}
+          >
+            <Kbd aria-hidden="true" className="w-full">
+              {shortcut.platformKnown && shortcut.text}
+            </Kbd>
           </span>
         </Button>
       </span>

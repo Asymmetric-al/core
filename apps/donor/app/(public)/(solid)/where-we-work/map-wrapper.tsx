@@ -49,9 +49,7 @@ import {
   Search as SearchIcon,
   X as XIcon,
   ChevronRight as ChevronRightIcon,
-  ChevronDown,
   Globe as GlobeIcon,
-  ArrowLeft as ArrowLeftIcon,
   Heart as HeartIcon,
   ExternalLink as ExternalLinkIcon,
   MapPin as MapPinIcon,
@@ -492,11 +490,7 @@ function DetailDialog({
                   <HeartIcon className="size-4" />
                 </Link>
               </>
-            ) : (
-              <Button variant="secondary" className="w-full">
-                Learn More
-              </Button>
-            )}
+            ) : null}
           </div>
         </div>
       </DialogContent>
@@ -591,11 +585,7 @@ function MobileDetailSheet({
                     <HeartIcon className="size-4" />
                   </Link>
                 </>
-              ) : (
-                <Button variant="secondary" className="w-full">
-                  Learn More
-                </Button>
-              )}
+              ) : null}
               <SheetClose
                 render={
                   <Button variant="outline" size="icon" className="shrink-0" />
@@ -613,83 +603,53 @@ function MobileDetailSheet({
 }
 
 function MapHeaderControls({
-  missionaryCount,
+  locations,
   onOpenSearch,
   searchOpen,
-  projectCount,
+  loading,
+  failed,
 }: {
-  missionaryCount: number;
+  locations: Location[];
   onOpenSearch: () => void;
   searchOpen: boolean;
-  projectCount: number;
+  loading: boolean;
+  failed: boolean;
 }) {
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
+  const count = locations.length;
+
   return (
-    <>
-      <div className="absolute top-20 left-4 z-30 flex items-center gap-3">
-        <Link
-          href="/"
-          aria-label="Back"
-          className={cn(
-            buttonVariants({ variant: "outline", size: "sm" }),
-            "h-10 rounded-xl bg-card/95 backdrop-blur-md border-border/50 shadow-lg hover:bg-card gap-2",
-          )}
+    <div className="container-responsive flex flex-wrap items-center justify-between gap-3 pb-4">
+      <p role="status" className="text-sm text-muted-foreground">
+        {failed
+          ? "Locations couldn’t be loaded."
+          : loading
+            ? "Loading published locations…"
+            : count === 0
+              ? "No published locations yet."
+              : `${count} published ${count === 1 ? "location" : "locations"}`}
+      </p>
+      {failed ? (
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          Try again
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          aria-haspopup="dialog"
+          aria-expanded={searchOpen}
+          aria-keyshortcuts={shortcut.ariaKeyshortcuts}
+          disabled={loading || count === 0}
+          onClick={onOpenSearch}
         >
-          <ArrowLeftIcon className="size-4" />
-          <span className="font-medium hidden sm:inline">Back</span>
-        </Link>
-      </div>
-
-      <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30">
-        <motion.div
-          initial={{ y: -20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.2 }}
-          className="bg-card/95 backdrop-blur-xl border border-border/50 shadow-md rounded-2xl overflow-hidden"
-        >
-          <Button
-            variant="ghost"
-            size="lg"
-            aria-haspopup="dialog"
-            aria-expanded={searchOpen}
-            aria-keyshortcuts={shortcut.ariaKeyshortcuts}
-            onClick={onOpenSearch}
-            className="w-full"
-          >
-            <SearchIcon className="size-4 text-muted-foreground" />
-            <span className="text-sm text-muted-foreground font-medium">
-              Search locations…
-            </span>
-            <span className="ml-auto hidden sm:inline-flex">
-              <ShortcutHint keys={SEARCH_SHORTCUT} />
-            </span>
-          </Button>
-        </motion.div>
-      </div>
-
-      <div className="absolute top-20 right-4 z-30 flex items-center gap-2">
-        <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ delay: 0.3 }}
-          className="hidden sm:flex items-center gap-2 bg-card/95 backdrop-blur-xl border border-border/50 shadow-lg rounded-xl px-3 py-2"
-        >
-          <div className="flex items-center gap-1.5">
-            <div className="size-2 rounded-full bg-success" />
-            <span className="text-xs font-semibold text-foreground">
-              {missionaryCount}
-            </span>
-          </div>
-          <div className="w-px h-4 bg-border" />
-          <div className="flex items-center gap-1.5">
-            <div className="size-2 rounded-full bg-chart-3" />
-            <span className="text-xs font-semibold text-foreground">
-              {projectCount}
-            </span>
-          </div>
-        </motion.div>
-      </div>
-    </>
+          <SearchIcon data-icon="inline-start" aria-hidden />
+          Search locations…
+          <span className="hidden sm:inline-flex">
+            <ShortcutHint keys={SEARCH_SHORTCUT} />
+          </span>
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -733,29 +693,8 @@ function SelectedLocationPill({
   );
 }
 
-function MapScrollHint() {
-  return (
-    <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-20">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.5 }}
-        className="flex items-center gap-2 text-xs text-muted-foreground/60 font-medium"
-      >
-        <span>Scroll down for more</span>
-        <motion.div
-          animate={{ y: [0, 4, 0] }}
-          transition={{ duration: 1.5, repeat: Infinity }}
-        >
-          <ChevronDown className="size-3" aria-hidden="true" />
-        </motion.div>
-      </motion.div>
-    </div>
-  );
-}
-
 export function WhereWeWorkMap() {
-  const { data: locations } = usePublicLocations();
+  const { data: locations, isLoading, isError } = usePublicLocations();
   const [selectionState, setSelectionState] = useState<{
     hoveredId: string | null;
     mapCenter: [number, number] | undefined;
@@ -794,7 +733,10 @@ export function WhereWeWorkMap() {
   // detail dialog or sheet pauses them.
   useShortcut(
     SEARCH_SHORTCUT,
-    () => setUiState((prev) => ({ ...prev, searchOpen: !prev.searchOpen })),
+    () => {
+      if (locations?.length && !isError && !isLoading)
+        setUiState((prev) => ({ ...prev, searchOpen: !prev.searchOpen }));
+    },
     { description: "Search locations", overlay: searchInputRef },
   );
 
@@ -804,15 +746,6 @@ export function WhereWeWorkMap() {
       locations.find((loc) => loc.id === selectionState.selectedId) || null
     );
   }, [selectionState.selectedId, locations]);
-
-  const stats = useMemo(() => {
-    if (!locations) return { total: 0, missionaries: 0, projects: 0 };
-    return {
-      total: locations.length,
-      missionaries: locations.filter((l) => l.type === "missionary").length,
-      projects: locations.filter((l) => l.type === "project").length,
-    };
-  }, [locations]);
 
   const handleSelectLocation = useCallback(
     (loc: Location) => {
@@ -880,8 +813,17 @@ export function WhereWeWorkMap() {
   );
 
   return (
-    <div className="relative w-full min-h-[100dvh] bg-background">
-      <div className="relative w-full h-[100dvh] overflow-hidden">
+    <div className="w-full bg-background">
+      <MapHeaderControls
+        locations={locations ?? []}
+        loading={isLoading}
+        failed={isError}
+        searchOpen={uiState.searchOpen}
+        onOpenSearch={() =>
+          setUiState((prev) => ({ ...prev, searchOpen: true }))
+        }
+      />
+      <div className="relative isolate h-[calc(100svh-12rem)] min-h-96 w-full overflow-hidden">
         <Map
           center={selectionState.mapCenter}
           zoom={selectionState.mapZoom}
@@ -923,14 +865,6 @@ export function WhereWeWorkMap() {
             />
           ))}
         </Map>
-        <MapHeaderControls
-          searchOpen={uiState.searchOpen}
-          missionaryCount={stats.missionaries}
-          onOpenSearch={() =>
-            setUiState((prev) => ({ ...prev, searchOpen: true }))
-          }
-          projectCount={stats.projects}
-        />
         <SelectedLocationPill
           selectedLocation={selectedLocation}
           visible={!uiState.detailDialogOpen && !uiState.showMobileSheet}
@@ -940,7 +874,6 @@ export function WhereWeWorkMap() {
               : setUiState((prev) => ({ ...prev, detailDialogOpen: true }))
           }
         />
-        <MapScrollHint />
       </div>
 
       {locations && (

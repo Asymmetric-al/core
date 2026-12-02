@@ -6,16 +6,17 @@ import {
   getOwnedStatementDonations,
   resolveDonorPortalContext,
 } from "./service";
+import { formatMoney, isSupportedCurrency } from "../money";
 import { ApiHttpError } from "../shared/http-errors";
 
 const MIN_STATEMENT_YEAR = 2000;
 const MAX_STATEMENT_YEAR_OFFSET = 1;
 
-function formatCurrency(cents: number, currency: string): string {
-  return new Intl.NumberFormat("en-US", {
-    currency,
-    style: "currency",
-  }).format(cents / 100);
+function displayAmount(minorUnits: number, currency: string): string {
+  if (!Number.isSafeInteger(minorUnits) || !isSupportedCurrency(currency)) {
+    return "Amount unavailable";
+  }
+  return formatMoney(minorUnits, currency, "en-US");
 }
 
 function parseStatementYear(value: string): number {
@@ -53,32 +54,47 @@ export async function GET(
       pledges: [],
       feedPreferences: null,
     });
-    const totalCents = portal.donations.reduce(
-      (sum, donation) => sum + donation.amountCents,
-      0,
-    );
-    const currency = portal.donations[0]?.currency ?? "USD";
-    const giftLines = portal.donations.map((donation) =>
-      [
-        new Date(donation.date).toLocaleDateString("en-US"),
+    const totals = new Map<string, { gross: number; refunded: number }>();
+    const giftLines = portal.donations.map((donation) => {
+      const currency = donation.currency;
+      const total = totals.get(currency) ?? { gross: 0, refunded: 0 };
+      total.gross += donation.amountCents;
+      total.refunded += donation.refundedAmountCents;
+      totals.set(currency, total);
+      return [
+        new Date(donation.date).toLocaleDateString("en-US", {
+          timeZone: "UTC",
+        }),
         donation.id,
         donation.designation.name,
-        formatCurrency(donation.amountCents, donation.currency),
-      ].join("\t"),
-    );
+        currency,
+        displayAmount(donation.amountCents, currency),
+        displayAmount(donation.refundedAmountCents, currency),
+      ].join("\t");
+    });
+    const totalsLines = [...totals.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, total]) =>
+        [
+          currency,
+          displayAmount(total.gross, currency),
+          displayAmount(total.refunded, currency),
+        ].join("\t"),
+      );
 
     const text = [
-      `${year} Giving Statement`,
+      `${year} Giving activity`,
+      "Personal activity export of the settled gifts listed below.",
       "",
       `Donor: ${portal.profile.displayName}`,
       portal.profile.email ? `Email: ${portal.profile.email}` : null,
-      `Total: ${formatCurrency(totalCents, currency)}`,
       `Gift count: ${portal.donations.length}`,
       "",
-      "Date\tReceipt ID\tDesignation\tAmount",
-      ...giftLines,
+      "Currency\tOriginal gifts\tConfirmed refunds",
+      ...totalsLines,
       "",
-      "This statement includes only settled gifts owned by the signed-in donor account.",
+      "Gift date\tGift ID\tDesignation\tCurrency\tOriginal amount\tConfirmed refund",
+      ...giftLines,
     ]
       .filter((line): line is string => line !== null)
       .join("\n");

@@ -8,9 +8,9 @@ import vitestConfig from "../../../vitest.config.mts";
 const repoRoot = process.cwd();
 
 const DONOR_UNIT_SMOKE_FILES = [
-  "tests/unit/apps/donor/donor-dashboard-bootstrap.test.ts",
   "tests/unit/apps/donor/donor-history-tanstack.test.ts",
   "tests/unit/apps/donor/next-config-images.test.ts",
+  "tests/unit/apps/donor/overview-summary-retry.test.tsx",
 ] as const;
 
 const MISSIONARY_UNIT_SMOKE_FILES = [

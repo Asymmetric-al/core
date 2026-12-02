@@ -49,7 +49,7 @@ describe("AL-2681 issue 2857 item 16: every donor view counts a settled gift ali
       gift("Failed", { id: "d-failed" }),
     ]);
     expect(givenThisYear(portal, NOW)).toMatchObject({
-      paid: 50,
+      totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
     });
     expect(lastSupported(portal)).toEqual(jordan);

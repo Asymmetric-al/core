@@ -7,7 +7,7 @@ import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
 import { createBrowserClient } from "@asym/database/supabase";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { KeyRound } from "lucide-react";
+import { KeyRound, Mail } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -56,11 +56,27 @@ export function ForgotPasswordScreen({
   // after navigating here, and a repeated id would label its field instead.
   const emailId = React.useId();
   const errorId = React.useId();
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const submitRef = React.useRef<HTMLButtonElement>(null);
+  const previousReceipt = React.useRef<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (sentTo && document.activeElement === document.body) {
+      headingRef.current?.focus();
+    } else if (!sentTo && previousReceipt.current) {
+      inputRef.current?.focus();
+    }
+    previousReceipt.current = sentTo;
+  }, [sentTo]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submissionInFlight.current) return;
     submissionInFlight.current = true;
+    if (document.activeElement === submitRef.current) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
     setIsSubmitting(true);
     setError(null);
     setSentTo(null);
@@ -113,48 +129,66 @@ export function ForgotPasswordScreen({
     <AuthShell>
       <AuthCard>
         <AuthCardHeader>
-          <AuthMark icon={<KeyRound />} />
-          <AuthCardTitle>{title}</AuthCardTitle>
-          <AuthCardDescription>{subtitle}</AuthCardDescription>
+          <AuthMark icon={sentTo ? <Mail /> : <KeyRound />} />
+          <AuthCardTitle
+            ref={headingRef}
+            tabIndex={sentTo ? -1 : undefined}
+            className="max-w-full self-center rounded-sm"
+          >
+            {sentTo ? "Check your email" : title}
+          </AuthCardTitle>
+          {sentTo ? null : (
+            <AuthCardDescription>{subtitle}</AuthCardDescription>
+          )}
         </AuthCardHeader>
         <AuthCardContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-2">
-              <AuthLabel htmlFor={emailId}>Email</AuthLabel>
-              <AuthInput
-                id={emailId}
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
-                required
-              />
-            </div>
-
-            {error ? (
-              <AuthMessage id={errorId} tone="error">
-                {error}
-              </AuthMessage>
-            ) : null}
-
-            <AuthButton type="submit" loading={isSubmitting}>
-              Send reset link
-            </AuthButton>
-          </form>
-
           {sentTo ? (
-            <AuthMessage tone="success">
-              If an account uses {sentTo}, we’ve sent it a link to reset the
-              password.{" "}
-              {isServeUnderPathsEnabled()
-                ? "It works once, in whichever browser you open it in."
-                : "Open the link in this browser. It works once."}{" "}
-              If nothing arrives, ask for a new link in a few minutes.
-            </AuthMessage>
-          ) : null}
+            <>
+              <AuthMessage tone="success">
+                <p>
+                  If an account uses {sentTo}, we’ve sent it a link to reset the
+                  password.
+                </p>
+                <p>
+                  {isServeUnderPathsEnabled()
+                    ? "It works once, in whichever browser you open it in."
+                    : "Open the link in this browser. It works once."}{" "}
+                  If nothing arrives, ask for a new link in a few minutes.
+                </p>
+              </AuthMessage>
+              <AuthButton variant="secondary" onClick={() => setSentTo(null)}>
+                Request another link
+              </AuthButton>
+            </>
+          ) : (
+            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+              <div className="flex flex-col gap-2">
+                <AuthLabel htmlFor={emailId}>Email</AuthLabel>
+                <AuthInput
+                  ref={inputRef}
+                  id={emailId}
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  readOnly={isSubmitting}
+                  aria-describedby={error ? errorId : undefined}
+                  required
+                />
+              </div>
+
+              {error ? (
+                <AuthMessage id={errorId} tone="error">
+                  {error}
+                </AuthMessage>
+              ) : null}
+
+              <AuthButton ref={submitRef} type="submit" loading={isSubmitting}>
+                Send reset link
+              </AuthButton>
+            </form>
+          )}
 
           <p className="text-center text-sm text-muted-foreground">
             <Link

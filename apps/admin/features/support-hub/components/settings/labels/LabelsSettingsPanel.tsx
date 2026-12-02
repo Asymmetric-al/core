@@ -28,11 +28,7 @@ import { LabelForm } from "../../labels/LabelForm";
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsDiscardConfirmation } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
 import { useSettingsEditor } from "../use-settings-editor";
@@ -92,7 +88,7 @@ export function LabelsSettingsPanel() {
       <SettingsPanel
         title="Labels"
         description="Tag donor conversations across the inbox, board, and reports."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState noun="labels" {...listState} onRetry={query.refetch}>
           {labels.length === 0 ? (
@@ -100,7 +96,6 @@ export function LabelsSettingsPanel() {
               icon={<Tag className="size-4" />}
               title="No labels yet"
               description="Create a label to sort donor conversations, such as receipts."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">

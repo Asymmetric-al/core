@@ -58,7 +58,7 @@ export function DataTableCardView<TData extends RowData>({
   }
 
   return (
-    <div className={cn("grid gap-3", className)}>
+    <div className={cn("grid grid-cols-1 gap-3", className)}>
       {rows.map((row) => {
         if (renderCard) {
           return (

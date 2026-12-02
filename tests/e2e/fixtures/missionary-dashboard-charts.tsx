@@ -1,13 +1,28 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+import YearOverYearChart from "../../../apps/missionary/app/analytics/analytics-charts";
 import { GivingBreakdownChart } from "../../../packages/missionary/components/giving-breakdown-chart";
 import { MetricTiles } from "../../../packages/missionary/components/metric-tiles";
 createRoot(document.getElementById("root")!).render(
   <main className="p-4 bg-background text-foreground">
-    <MetricTiles missionaryId="local-chart-fixture" />
-    <div data-testid="breakdown">
-      <GivingBreakdownChart missionaryId="local-chart-fixture" />
-    </div>
+    {document.body.dataset.comparisonCurrency ? (
+      <div className="h-72">
+        <YearOverYearChart
+          currency={document.body.dataset.comparisonCurrency}
+          data={[
+            { label: "Nov", thisYear: 74123, lastYear: 12000 },
+            { label: "Dec", thisYear: 0, lastYear: 0 },
+          ]}
+        />
+      </div>
+    ) : (
+      <>
+        <MetricTiles missionaryId="local-chart-fixture" />
+        <div data-testid="breakdown">
+          <GivingBreakdownChart missionaryId="local-chart-fixture" />
+        </div>
+      </>
+    )}
   </main>,
 );
