@@ -417,7 +417,7 @@ export function createPaymentAccountsHandlers(
         );
       }
     },
-    { capability: "payments.manage_account" },
+    { freshProof: true, capability: "payments.manage_account" },
   );
 
   return { GET, POST };

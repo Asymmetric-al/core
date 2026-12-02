@@ -13,6 +13,7 @@
     "./client-session": "./client-session.ts",
     "./session-profile": "./session-profile.ts",
     "./client-signout": "./client-signout.ts",
+    "./staff-session": "./staff-session.ts",
     "./middleware": "./middleware.ts",
     "./resolve-user-role": "./resolve-user-role.ts",
     "./e2e-auth": "./e2e-auth.ts",

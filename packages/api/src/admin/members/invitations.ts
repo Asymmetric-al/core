@@ -250,5 +250,5 @@ export const POST = withOperation(
       { status: 201, headers: INVITATION_RESPONSE_HEADERS },
     );
   },
-  { capability: "people.manage_members" },
+  { freshProof: true, capability: "people.manage_members" },
 );

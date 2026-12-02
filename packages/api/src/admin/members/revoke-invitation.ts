@@ -98,5 +98,5 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },
-  { capability: "people.manage_members" },
+  { freshProof: true, capability: "people.manage_members" },
 );

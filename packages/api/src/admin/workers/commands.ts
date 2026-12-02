@@ -372,5 +372,6 @@ export const POST_INVITE = withWorkersWrite(
         { status: 201, headers: INVITATION_HEADERS },
       );
     },
+    { freshProof: true },
   ),
 );

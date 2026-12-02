@@ -305,7 +305,7 @@ export function createAdminDomainRouteHandlers(options?: {
         if (error) return mapCommandError(error, requestId);
         return NextResponse.json(data, { status: 201 });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 
@@ -455,7 +455,7 @@ export function createAdminDomainRouteHandlers(options?: {
           status: outcome.ok ? 200 : outcome.status,
         });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 
@@ -507,7 +507,7 @@ export function createAdminDomainRouteHandlers(options?: {
         if (error) return mapCommandError(error, requestId);
         return NextResponse.json(data, { status: 200 });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 
@@ -534,7 +534,7 @@ export function createAdminDomainRouteHandlers(options?: {
           requestId,
         });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 

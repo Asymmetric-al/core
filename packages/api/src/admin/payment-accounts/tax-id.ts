@@ -96,5 +96,5 @@ export const PATCH = withOperation(
       );
     }
   },
-  { capability: "payments.manage_account" },
+  { freshProof: true, capability: "payments.manage_account" },
 );
