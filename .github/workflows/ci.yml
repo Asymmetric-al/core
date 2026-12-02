@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   compilation-plan:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       requested: ${{ steps.plan.outputs.requested }}
@@ -42,6 +43,7 @@ jobs:
         run: node scripts/verify/ci-build-policy.mjs
 
   format:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -70,6 +72,7 @@ jobs:
       - run: bun run format:check
 
   integrity:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,6 +185,7 @@ jobs:
       - run: bun run verify:shadcn-config
 
   typecheck:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -343,6 +347,7 @@ jobs:
         run: bun run test:acceptance
 
   ci-gate:
+    timeout-minutes: 5
     if: always()
     needs:
       [
