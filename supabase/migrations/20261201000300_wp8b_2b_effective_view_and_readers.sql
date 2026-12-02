@@ -1898,7 +1898,7 @@ AS $fn$
         SELECT FROM public.contribution_refund_attempts other
         WHERE other.tenant_id = a.tenant_id AND other.donation_id = a.donation_id AND other.id <> a.id
           AND (other.created_at >= a.created_at OR other.state = 'claimed'
-               OR other.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))))
+               OR other.provider_outcome->>'status' IN ('pending','requires_action'))))
 $fn$;
 ALTER FUNCTION public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
@@ -2068,7 +2068,7 @@ BEGIN
   IF EXISTS (
     SELECT FROM public.contribution_refund_attempts a
      WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
-       AND (a.state = 'claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))
+       AND (a.state = 'claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action'))
   ) THEN
     RAISE EXCEPTION 'gift_refund_still_unresolved' USING ERRCODE = '40001';
   END IF;
