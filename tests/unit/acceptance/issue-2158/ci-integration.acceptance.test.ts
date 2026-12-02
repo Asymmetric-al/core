@@ -111,6 +111,18 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(c) timeout-minutes on moved jobs only (spec rev 3 §3 / line 358)", () => {
+    it.each(MIGRATION_JOBS)(
+      "%s rejects a different database job deadline",
+      (id) => {
+        expect(() =>
+          assertMovedJobTimeoutMinutes(
+            id,
+            { ...jobs[id], "timeout-minutes": 6 },
+            MOVED_JOB_EXACT_TIMEOUT_MINUTES,
+          ),
+        ).toThrow(/must be 50/);
+      },
+    );
     for (const jobId of MOVED_JOBS) {
       it(`${jobId} has timeout-minutes per moved-job rules`, () => {
         expect(() =>
