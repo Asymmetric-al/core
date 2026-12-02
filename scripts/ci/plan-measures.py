@@ -52,9 +52,6 @@ def gate_measure(since):
             break
         if run["status"] != "completed":
             continue
-        if run["conclusion"] == "success" and run["run_attempt"] == 1:
-            counts["success"] += 1
-            continue
         jobs = pages(f"actions/runs/{run['id']}/attempts/1/jobs", "jobs")
         gate = next((j for j in jobs if j["name"] == "ci-gate"), {})
         outcome = gate.get("conclusion")

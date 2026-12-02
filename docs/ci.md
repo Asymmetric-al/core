@@ -93,6 +93,10 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
 
+### Measure the verification workflow
+
+Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a current checkout with Git and an authenticated GitHub CLI. It reads first-attempt PR gate results, opening-to-merge time, job start delays, completed browser rounds and catch-up merges. `--runs` sizes the job sample. Supply `--evidence-dir PATH` to also count builder handoffs in `handoffs/*.md` and recorded push waits in `tmp/push-logs/`, `tmp/pr*/` or `logs/`. Missing observations are reported separately. Git catch-up replays use temporary objects; only counts are printed.
+
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
