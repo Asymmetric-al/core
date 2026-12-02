@@ -8,8 +8,8 @@
 -- rolling back the application code, only while 20261203010100 (or 20261203010000
 -- if M2 did not apply) is the newest migration in the ledger, and only while no
 -- organization-level fund has been created, edited, hidden, pinned, closed, or
--- referenced by money or audit rows (including tenant_provisioned starter_fund_id).
--- Once used, the way back is a forward fix.
+-- referenced by money or audit rows (including tenant_provisioned starter_fund_id)
+-- or by a publish intent or site release. Once used, the way back is a forward fix.
 --
 -- Run as written, in one psql session, as postgres:
 --   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261203010100_wp8d_1_org_funds.sql
@@ -51,6 +51,34 @@
 --   this script deletes that fund without checking cms. Execute this script
 --   only when the query returns no rows.
 --
+-- Publish references (P1):
+--   A site can name an untouched starter fund without any gift or fund
+--   command: a page or navigation link to /funds/<id> is stored in
+--   public.publish_intents.referenced_fund_ids or
+--   navigation_referenced_fund_ids, then in
+--   public.site_releases.referenced_fund_ids and the release's body and
+--   screened_text; a project page stores it in fund_id. Unlike the drafts
+--   above, these are checked here: when any of them names an
+--   organization-level fund, the operator sees
+--     ERROR:  55000: Down refused: N publish intent or site release row(s) name an organization-level fund; use a forward fix instead.
+--   and nothing has changed. That fund was requested or published on a site,
+--   so it is no longer untouched and the way back is a forward fix. Do not
+--   delete or edit Publish rows to get past the refusal: they are the site's
+--   publication record. This read-only query lists the rows:
+--
+--     SELECT 'publish_intents' AS source, pi.tenant_id, pi.id AS row_id, pi.status, f.id AS fund_id
+--       FROM public.publish_intents AS pi
+--       JOIN public.funds AS f
+--         ON f.id = pi.fund_id OR f.id = ANY (pi.referenced_fund_ids) OR f.id = ANY (pi.navigation_referenced_fund_ids)
+--      WHERE f.fund_kind = 'organization'
+--     UNION ALL
+--     SELECT 'site_releases' AS source, sr.tenant_id, sr.id AS row_id, sr.doc_kind AS status, f.id AS fund_id
+--       FROM public.site_releases AS sr
+--       JOIN public.funds AS f
+--         ON f.id = sr.fund_id OR f.id = ANY (sr.referenced_fund_ids)
+--         OR strpos(lower(sr.body::TEXT || ' ' || sr.screened_text), f.id::TEXT) > 0
+--      WHERE f.fund_kind = 'organization';
+--
 -- Locks (D1 + D2). Rule: this file never waits for a lock while it holds one,
 -- so no live guest checkout, review, or staff transaction is ever the victim
 -- of a deadlock with it. It acquires every lock it needs in one step, each
@@ -63,6 +91,9 @@
 --   and supabase_migrations.schema_migrations (when present);
 --   ACCESS EXCLUSIVE on public.funds, public.contribution_adjustments (its
 --   trigger is dropped), and private.wp8d_1_org_funds_down (when present);
+--   SHARE on public.publish_intents and public.site_releases (no Publish row
+--   is written or changed between the publish-reference check and COMMIT;
+--   reads go on);
 --   ACCESS SHARE on public.site_domains, public.sites,
 --   public.donor_portal_hosts, public.missionaries,
 --   public.payment_account_bindings (validated when restoring SQL function
@@ -100,6 +131,8 @@ BEGIN
       LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.audit_logs IN EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.field_policies IN EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.publish_intents IN SHARE MODE NOWAIT;
+      LOCK TABLE public.site_releases IN SHARE MODE NOWAIT;
       LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
       LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
       LOCK TABLE public.donor_portal_hosts IN ACCESS SHARE MODE NOWAIT;
@@ -131,6 +164,7 @@ DO $refuse$
 DECLARE
   v_later TEXT;
   v_money_refs BIGINT;
+  v_publish_refs BIGINT;
   v_audit_refs BIGINT;
   v_provisioned_starter_refs BIGINT;
   v_hidden_non_starter BIGINT;
@@ -193,6 +227,37 @@ BEGIN
   ) INTO v_money_refs;
   IF v_money_refs > 0 THEN
     RAISE EXCEPTION 'Down refused: % money row(s) reference an organization-level fund; use a forward fix instead.', v_money_refs
+      USING ERRCODE = '55000';
+  END IF;
+
+  SELECT (
+    (SELECT pg_catalog.count(*)
+       FROM public.publish_intents AS pi
+      WHERE EXISTS (
+        SELECT 1
+          FROM public.funds AS f
+         WHERE f.fund_kind = 'organization'
+           AND (
+             f.id = pi.fund_id
+             OR f.id = ANY (pi.referenced_fund_ids)
+             OR f.id = ANY (pi.navigation_referenced_fund_ids)
+           )
+      )) +
+    (SELECT pg_catalog.count(*)
+       FROM public.site_releases AS sr
+      WHERE EXISTS (
+        SELECT 1
+          FROM public.funds AS f
+         WHERE f.fund_kind = 'organization'
+           AND (
+             f.id = sr.fund_id
+             OR f.id = ANY (sr.referenced_fund_ids)
+             OR pg_catalog.strpos(pg_catalog.lower(sr.body::TEXT || ' ' || sr.screened_text), f.id::TEXT) > 0
+           )
+      ))
+  ) INTO v_publish_refs;
+  IF v_publish_refs > 0 THEN
+    RAISE EXCEPTION 'Down refused: % publish intent or site release row(s) name an organization-level fund; use a forward fix instead.', v_publish_refs
       USING ERRCODE = '55000';
   END IF;
 
