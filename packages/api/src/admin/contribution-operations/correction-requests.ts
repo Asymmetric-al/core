@@ -11,7 +11,7 @@ import {
   resolveConfirmedReceiptDelivery,
   type ReceiptDeliverySelection,
 } from "./receipt-delivery";
-import { loadContributionRefundAttempt } from "./store";
+import { loadContributionRefundAttempt, refundInProgress } from "./store";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
@@ -375,7 +375,6 @@ export async function decideContributionCorrectionRequest(
     );
   }
 
-  let resumingApprovedRefundClaim = false;
   let resumingApprovedAdjustmentReceipt = false;
   if (request.status !== "pending") {
     const sameOutcome =
@@ -397,7 +396,7 @@ export async function decideContributionCorrectionRequest(
             requestedAmount: refundAmount,
           });
           if (attempt?.state === "claimed") {
-            resumingApprovedRefundClaim = true;
+            throw refundInProgress();
           }
         }
       } else if (
@@ -418,7 +417,7 @@ export async function decideContributionCorrectionRequest(
             });
         }
       }
-      if (!resumingApprovedRefundClaim && !resumingApprovedAdjustmentReceipt) {
+      if (!resumingApprovedAdjustmentReceipt) {
         const replayDecision =
           request.status === "approved" ? "approved" : "rejected";
         await recordCorrectionDecisionOutcome({
@@ -594,11 +593,7 @@ export async function decideContributionCorrectionRequest(
     },
   });
 
-  if (
-    !result.decisionRecorded &&
-    !resumingApprovedRefundClaim &&
-    !resumingApprovedAdjustmentReceipt
-  ) {
+  if (!result.decisionRecorded && !resumingApprovedAdjustmentReceipt) {
     const updated = await recordDecision({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,

@@ -448,11 +448,9 @@ describe.skipIf(!ready)(
             .mockResolvedValue({ amount: 7210, amount_refunded: 0 }),
         },
         paymentIntents: {
-          retrieve: vi
-            .fn()
-            .mockResolvedValue({
-              latest_charge: { amount: 7210, amount_refunded: 0 },
-            }),
+          retrieve: vi.fn().mockResolvedValue({
+            latest_charge: { amount: 7210, amount_refunded: 0 },
+          }),
         },
       };
       const holder = new pg.Client({ connectionString: database });

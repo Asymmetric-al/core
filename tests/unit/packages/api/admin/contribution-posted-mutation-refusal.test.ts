@@ -234,6 +234,29 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+      if (name === "advance_contribution_refund_attempt") {
+        const now = new Date().toISOString();
+        return {
+          data: [
+            {
+              id: args.p_attempt_id,
+              tenant_id: args.p_tenant_id,
+              donation_id: DONATION_ID,
+              idempotency_key: "refund-unposted-r1",
+              requested_amount: 4000,
+              state: "claimed",
+              claimed_at: now,
+              created_at: now,
+              updated_at: now,
+              recovery_context: {
+                approvalId: null,
+                parameters: args.p_parameters,
+              },
+            },
+          ],
+          error: null,
+        };
+      }
       if (name === "finalize_contribution_refund_attempt_locked") {
         return {
           data: [

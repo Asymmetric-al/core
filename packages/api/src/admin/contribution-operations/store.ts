@@ -231,6 +231,13 @@ type LockedRefundRpcClient = {
   }>;
 };
 
+export function refundInProgress() {
+  return new ApiHttpError(
+    409,
+    "This refund is in progress. Its provider outcome will be checked automatically.",
+  );
+}
+
 export async function claimContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -294,6 +301,8 @@ export async function claimContributionRefundAttempt(input: {
       "contribution_refund_attempt_claim_failed: claimed row was not returned",
     );
   }
+
+  if (row.reused && row.state === "claimed") throw refundInProgress();
 
   return {
     attempt: mapContributionRefundAttempt(row),

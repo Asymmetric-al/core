@@ -6,6 +6,7 @@ import {
   finalizeContributionRefundAttempt,
   loadContributionRefundAttempt,
   releaseContributionRefundClaim,
+  refundInProgress,
 } from "./store";
 import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
@@ -101,13 +102,6 @@ export function refuseRefundWithoutConnectedAccount(): never {
   );
 }
 
-function refundInProgress() {
-  return new ApiHttpError(
-    409,
-    "This refund is in progress. Its provider outcome will be checked automatically.",
-  );
-}
-
 export async function refundContributionThroughStripe(
   input: RefundContributionThroughStripeInput,
 ): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> {
@@ -191,8 +185,6 @@ export async function refundContributionThroughStripe(
   });
   const refundAttempt = claimed.attempt;
   const decisionRecorded = claimed.decisionRecorded;
-  if (claimed.reused && refundAttempt.state === "claimed")
-    throw refundInProgress();
 
   if (refundAttempt.state === "finalized") {
     if (!refundAttempt.providerOutcome) {
