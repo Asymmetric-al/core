@@ -239,5 +239,250 @@ describe.skipIf(!ADMIN_URL)(
         await ownReplay.close();
       }
     }, 600_000);
+
+    it("M1: T and C take every required table lock NOWAIT in one retry loop at start, stop with 55P03 when busy, never escalate locks after $locks$, and never deadlock a live writer", async () => {
+      expect(tablesSql).toContain("DO $locks$");
+      expect(tablesSql).toContain("wp7_3_publish_tables_busy");
+      expect(tablesSql).toContain("NOWAIT");
+      expect(commandsSql).toContain("DO $locks$");
+      expect(commandsSql).toContain("wp7_3_publish_commands_busy");
+      expect(commandsSql).toContain("NOWAIT");
+
+      const tablesFile = migration("_wp7_3_publish_tables");
+      const version = /(\d{14})_/.exec(tablesFile)![1]!;
+
+      const lockRank: Record<string, number> = {
+        AccessShareLock: 1,
+        RowShareLock: 2,
+        RowExclusiveLock: 3,
+        ShareUpdateExclusiveLock: 4,
+        ShareLock: 5,
+        ShareRowExclusiveLock: 6,
+        ExclusiveLock: 7,
+        AccessExclusiveLock: 8,
+      };
+
+      const readHeldLocks = async (client: pg.Client) => {
+        const res = await client.query<{ rel: string; mode: string }>(
+          `SELECT n.nspname || '.' || c.relname AS rel, l.mode
+             FROM pg_catalog.pg_locks AS l
+             JOIN pg_catalog.pg_class AS c ON c.oid = l.relation
+             JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE l.pid = pg_catalog.pg_backend_pid()
+              AND l.locktype = 'relation'
+              AND l.granted
+              AND c.relkind IN ('r', 'p')
+              AND n.nspname IN ('public', 'private', 'authz', 'auth')`,
+        );
+        const map = new Map<string, number>();
+        for (const row of res.rows) {
+          const rank = lockRank[row.mode] ?? 0;
+          if (rank > (map.get(row.rel) ?? 0)) map.set(row.rel, rank);
+        }
+        return map;
+      };
+
+      const extractLocksAndRest = (sql: string) => {
+        const start = sql.indexOf("DO $locks$");
+        const end = sql.indexOf("$locks$;", start) + "$locks$;".length;
+        const locksBlock = sql.slice(start, end);
+        const rest = sql
+          .slice(end)
+          .replace(/\s*COMMIT;\s*(SELECT\s+pg_notify\([^)]*\);\s*)?$/i, "")
+          .trim();
+        return { locksBlock, rest };
+      };
+
+      const waitForSleepOrBlock = async (
+        observer: pg.Client,
+        pid: number,
+        deadlineMs: number,
+      ) => {
+        const start = Date.now();
+        while (Date.now() - start < deadlineMs) {
+          const r = (
+            await observer.query<{
+              wait_event: string | null;
+              blockers: number;
+            }>(
+              "SELECT wait_event, cardinality(pg_catalog.pg_blocking_pids(pid)) AS blockers FROM pg_catalog.pg_stat_activity WHERE pid = $1",
+              [pid],
+            )
+          ).rows[0];
+          if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return false;
+      };
+
+      const own = new Replay(ADMIN_URL!, false);
+      try {
+        await own.build((file) => file >= version);
+        const observer = await own.db();
+
+        const checkNoEscalation = async (label: string, sql: string) => {
+          const existingBefore = new Set(
+            (
+              await observer.query<{ rel: string }>(
+                `SELECT n.nspname || '.' || c.relname AS rel
+                   FROM pg_catalog.pg_class AS c
+                   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                  WHERE c.relkind IN ('r', 'p')
+                    AND n.nspname IN ('public', 'private', 'authz', 'auth')`,
+              )
+            ).rows.map((r) => r.rel),
+          );
+          const { locksBlock, rest } = extractLocksAndRest(sql);
+          const tx = new pg.Client({ connectionString: own.url });
+          await tx.connect();
+          try {
+            await tx.query("BEGIN");
+            await tx.query("SET LOCAL lock_timeout = '5s'");
+            await tx.query(locksBlock);
+            const afterLocks = await readHeldLocks(tx);
+            await tx.query(rest);
+            const afterRest = await readHeldLocks(tx);
+            const escalations: string[] = [];
+            for (const [rel, rank] of afterRest.entries()) {
+              if (!existingBefore.has(rel)) continue;
+              const beforeRank = afterLocks.get(rel) ?? 0;
+              if (rank > beforeRank) {
+                escalations.push(`${rel}: ${beforeRank} -> ${rank}`);
+              }
+            }
+            expect(
+              escalations,
+              `${label} escalated locks after $locks$`,
+            ).toEqual([]);
+            await tx.query("ROLLBACK");
+          } finally {
+            await tx.end().catch(() => undefined);
+          }
+        };
+
+        await checkNoEscalation("T", tablesSql);
+
+        const s1 = new pg.Client({ connectionString: own.url });
+        const s2 = new pg.Client({ connectionString: own.url });
+        await s1.connect();
+        await s2.connect();
+        try {
+          await s1.query("BEGIN");
+          await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
+          const s2Pid = (
+            await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+          ).rows[0]!.pid;
+          const migratingT = s2.query(tablesSql).then(
+            () => ({
+              ok: true as const,
+              code: null as string | null,
+              message: "",
+            }),
+            (err: { code?: string; message?: string }) => ({
+              ok: false as const,
+              code: err.code ?? null,
+              message: err.message ?? String(err),
+            }),
+          );
+          const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
+          expect(observedT).toBe(true);
+          await s1.query(
+            "LOCK TABLE public.tenants IN ROW EXCLUSIVE MODE NOWAIT",
+          );
+          await s1.query("COMMIT");
+          const resT = await migratingT;
+          expect(resT.ok, `${resT.code} ${resT.message}`).toBe(true);
+        } finally {
+          await s1.query("ROLLBACK").catch(() => undefined);
+          await s2.query("ROLLBACK").catch(() => undefined);
+          await s1.end().catch(() => undefined);
+          await s2.end().catch(() => undefined);
+        }
+
+        await checkNoEscalation("C", commandsSql);
+
+        const c1 = new pg.Client({ connectionString: own.url });
+        const c2 = new pg.Client({ connectionString: own.url });
+        await c1.connect();
+        await c2.connect();
+        try {
+          await c1.query("BEGIN");
+          await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
+          const c2Pid = (
+            await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+          ).rows[0]!.pid;
+          const migratingC = c2.query(commandsSql).then(
+            () => ({
+              ok: true as const,
+              code: null as string | null,
+              message: "",
+            }),
+            (err: { code?: string; message?: string }) => ({
+              ok: false as const,
+              code: err.code ?? null,
+              message: err.message ?? String(err),
+            }),
+          );
+          const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
+          expect(observedC).toBe(true);
+          await c1.query(
+            "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE NOWAIT",
+          );
+          await c1.query("COMMIT");
+          const resC = await migratingC;
+          expect(resC.ok, `${resC.code} ${resC.message}`).toBe(true);
+        } finally {
+          await c1.query("ROLLBACK").catch(() => undefined);
+          await c2.query("ROLLBACK").catch(() => undefined);
+          await c1.end().catch(() => undefined);
+          await c2.end().catch(() => undefined);
+        }
+
+        const busyHolder = new pg.Client({ connectionString: own.url });
+        const busyRunner = new pg.Client({ connectionString: own.url });
+        await busyHolder.connect();
+        await busyRunner.connect();
+        try {
+          await busyHolder.query("BEGIN");
+          await busyHolder.query(
+            "LOCK TABLE public.media_uses IN ACCESS SHARE MODE",
+          );
+          const { locksBlock: tLocks } = extractLocksAndRest(tablesSql);
+          await expect(
+            busyRunner.query(
+              `BEGIN; SET LOCAL lock_timeout = '5s'; ${tLocks} ROLLBACK;`,
+            ),
+          ).rejects.toMatchObject({
+            code: "55P03",
+            message: "wp7_3_publish_tables_busy",
+          });
+          await busyRunner.query("ROLLBACK").catch(() => undefined);
+          await busyHolder.query("ROLLBACK");
+
+          await busyHolder.query("BEGIN");
+          await busyHolder.query(
+            "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE",
+          );
+          const { locksBlock: cLocks } = extractLocksAndRest(commandsSql);
+          await expect(
+            busyRunner.query(
+              `BEGIN; SET LOCAL lock_timeout = '5s'; ${cLocks} ROLLBACK;`,
+            ),
+          ).rejects.toMatchObject({
+            code: "55P03",
+            message: "wp7_3_publish_commands_busy",
+          });
+          await busyRunner.query("ROLLBACK").catch(() => undefined);
+          await busyHolder.query("ROLLBACK");
+        } finally {
+          await busyHolder.query("ROLLBACK").catch(() => undefined);
+          await busyRunner.query("ROLLBACK").catch(() => undefined);
+          await busyHolder.end().catch(() => undefined);
+          await busyRunner.end().catch(() => undefined);
+        }
+      } finally {
+        await own.close();
+      }
+    }, 600_000);
   },
 );
