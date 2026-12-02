@@ -24,7 +24,7 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   mkdirSync(path.join(root, "tests/unit"), { recursive: true });
   mkdirSync(path.join(root, "tests/setup"), { recursive: true });
   writeFileSync(path.join(root, "tests/setup/unit-env.ts"), "");
-  const sample = path.join(root, "tests/unit/sample.test.ts");
+  const sample = path.join(root, "tests/unit/sample.realstack.test.ts");
   const broken = path.join(root, "tests/unit/collection.test.ts");
   writeFileSync(
     sample,
@@ -32,7 +32,12 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   );
   writeFileSync(broken, 'throw new Error("private diagnostic");');
   const summary = path.join(root, "summary.md");
-  const env = { ...process.env, GITHUB_STEP_SUMMARY: summary };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    GITHUB_STEP_SUMMARY: summary,
+    TENANT_GUARD_IT_ADMIN_DATABASE_URL: "fixture-value-never-display",
+  };
   delete env.VITEST_WORKER_ID;
   const run = () =>
     spawnSync(
@@ -48,10 +53,16 @@ it("reports each failed test and collection failure, with its file rerun, and pr
       ],
       { encoding: "utf8", env },
     );
-  expect(run().status).toBe(1);
+  const failure = run();
+  expect(failure.status).toBe(1);
+  expect.soft(failure.stdout + failure.stderr).toContain("::error");
   const result = readFileSync(summary, "utf8");
   expect(result).toContain("a &lt; b");
-  expect(result).toContain("bunx vitest run './tests/unit/sample.test.ts'");
+  expect(result).toContain("TENANT_GUARD_IT_ADMIN_DATABASE_URL");
+  expect(result).not.toContain("fixture-value-never-display");
+  expect(result).toContain(
+    "bunx vitest run './tests/unit/sample.realstack.test.ts'",
+  );
   expect(result).toContain("bunx vitest run './tests/unit/collection.test.ts'");
   expect(result).not.toContain("private diagnostic");
   expect(result).not.toContain("it works");
