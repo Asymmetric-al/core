@@ -16,8 +16,9 @@
 --    worker answers held and writes nothing. A gift whose worker (named on a
 --    line, or owning a line's fund) is no longer standard or sensitive, or
 --    whose amount reaches the threshold, gets the hold intake would have
---    recorded, is marked held and is not posted. A gift that only waits (a payment not final, an open refund
---    reservation, an open dispute or a deferred event) gets no hold.
+--    recorded, is marked held and is not posted. A gift that only waits (a
+--    payment not final, an open refund reservation, an open dispute or a
+--    deferred event) gets no hold.
 -- 2. public.auto_post_staged_gift(staged gift), the worker wrapper: one
 --    read of the gift's organization, unknown_anchor when there is none.
 -- 3. public.money_due_work gains a fifth list, 'auto_post': the oldest clean
