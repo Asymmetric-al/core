@@ -152,10 +152,11 @@ independent review, and after a named last round only a blocking finding
 holds a merge.
 
 The advisory classifier reads the [protected paths and terms](review-risk.json)
-from the target revision. It checks every path against them and derives workflow
+from the `develop` base revision for pull requests targeting `develop`. It checks every path against them and derives workflow
 dependencies from that revision's workflows and package scripts. Every workflow
-edit and every change it cannot classify receives High. Reviewers can raise its
-recommendation when applying the behavior-based rule above.
+edit, unclassified change, and pull request targeting another branch receives High.
+The classifier never recommends a lower class than the rule. The rule above
+decides the review class, which may be lower than the recommendation.
 
 ### File hygiene
 

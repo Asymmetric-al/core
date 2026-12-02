@@ -508,9 +508,9 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 
 ### Review class on a pull request
 
-Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. The first line gives the class. The following lines identify the deciding paths, including deletions. The classifier reads policy and workflow dependencies from the base revision. Only simple guide prose and recognized product illustrations qualify automatically for Light and Standard. Unknown paths, protected behavior and workflow changes receive High.
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. This runs the working tree’s classifier, so a branch that edits it judges itself locally. CI runs the base commit’s classifier for pull requests into `develop`. The first line gives the class. The following lines identify the deciding paths, including deletions. The classifier reads policy and workflow dependencies from the base revision. Only simple guide prose and recognized product illustrations qualify automatically for Light and Standard. Unknown paths, protected behavior and workflow changes receive High.
 
-Record the review class and reason in the pull request body. Same-repository pull requests also show the class in the advisory Shadscan report job's annotation and summary. It runs the base classifier and displays High if history, policy or the classifier is unavailable. The review rule in `docs/ai/rules/general.md` governs the final class.
+Record the review class and reason in the pull request body. Same-repository pull requests also show the class in the advisory Shadscan report job's annotation and summary. The step displays High for any other base and if history, policy or the classifier is unavailable. The classifier never recommends a lower class than the rule. The review rule in `docs/ai/rules/general.md` decides the class and may assign a lower one.
 
 ### Unit feedback report
 
