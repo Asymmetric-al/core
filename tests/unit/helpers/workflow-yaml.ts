@@ -299,7 +299,7 @@ export const MODELLED_JOB_KEYS: Record<ModelledRole, readonly string[]> = {
     "steps",
     "timeout-minutes",
   ],
-  gate: ["if", "needs", "runs-on", "steps"],
+  gate: ["if", "needs", "runs-on", "steps", "timeout-minutes"],
 };
 export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
   reject: ["if", "name", "run", "uses", "with"],
