@@ -839,6 +839,7 @@ export function describeStripeRefundError(
   const uncertain =
     status === 408 ||
     status === 409 ||
+    status === 424 ||
     status === 425 ||
     status === 429 ||
     [
