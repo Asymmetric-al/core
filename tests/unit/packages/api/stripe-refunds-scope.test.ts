@@ -447,6 +447,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     ["StripeIdempotencyError", 409, "idempotency_key_in_use", true],
     ["StripeIdempotencyError", 400, "idempotency_error", true],
     ["StripeConnectionError", undefined, "connection", true],
+    ["StripeAPIError", 424, "external_dependency_failed", true],
     ["StripeAPIError", 503, "unavailable", true],
   ] as const)(
     "classifies %s %s (%s) when create responds",
