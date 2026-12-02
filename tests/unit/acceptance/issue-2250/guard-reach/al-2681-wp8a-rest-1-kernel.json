@@ -1,0 +1,14 @@
+{
+  "pullRequest": 2853,
+  "reasons": [
+    "D-18, AL-2681 WP8a part 2 rest PR 1: the core decides who gave and the holds through four postgres-owned invokers in private (private.money_norm, private.money_entered_name, private.money_duplicate_donors, private.money_large_gift_hold) and grants a linked giver's donor membership through private.grant_linked_donor_membership, a postgres-owned definer that refuses without the link, and writes a new giver's donor with their email through private.insert_giver_donor, a postgres-owned definer, so the guard itself still holds no email column of donors"
+  ],
+  "entries": [
+    "private.grant_linked_donor_membership(uuid,uuid,uuid) EXECUTE",
+    "private.insert_giver_donor(uuid,uuid,text,text,jsonb) EXECUTE",
+    "private.money_duplicate_donors(uuid,text,text,jsonb,uuid) EXECUTE",
+    "private.money_entered_name(text,text) EXECUTE",
+    "private.money_large_gift_hold(bigint,text,bigint) EXECUTE",
+    "private.money_norm(text) EXECUTE"
+  ]
+}

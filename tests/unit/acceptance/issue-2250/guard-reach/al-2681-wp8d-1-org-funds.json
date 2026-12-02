@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2928,
+  "reasons": [
+    "PR #2928: feat(AL-2681): add governed org-fund commands, public projection, and checkout/intake/posting rules."
+  ],
+  "entries": [
+    "private.fund_has_money_history(uuid,uuid) EXECUTE",
+    "private.normalize_fund_text(text) EXECUTE"
+  ]
+}

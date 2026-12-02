@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2863,
+  "reasons": [
+    "AL-2680 WP7 pull request 1: the review commands lock the caller's live assignment, find their own ministry and decide a review through three postgres-owned invokers only the guard may execute, tenant_guard.lock_live_assignment, tenant_guard.own_ministry and tenant_guard.review_ministry_update"
+  ],
+  "entries": [
+    "tenant_guard.lock_live_assignment(tenant_guard.command_context,text) EXECUTE",
+    "tenant_guard.own_ministry(tenant_guard.command_context) EXECUTE",
+    "tenant_guard.review_ministry_update(tenant_guard.command_context,uuid,text,integer,text) EXECUTE"
+  ]
+}

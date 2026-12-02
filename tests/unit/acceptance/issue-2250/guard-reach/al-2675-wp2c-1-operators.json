@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2741,
+  "reasons": [
+    "PR #2741: fix(AL-2675): keep the operator and membership helpers out of authz."
+  ],
+  "entries": [
+    "private.is_platform_operator(uuid) EXECUTE",
+    "schema private USAGE"
+  ]
+}
