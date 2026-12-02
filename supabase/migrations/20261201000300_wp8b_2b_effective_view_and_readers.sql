@@ -7,6 +7,7 @@
 --   public.crm_donor_posted_summaries, public.crm_donors_list,
 --   public.claim_correction_receipt_snapshot,
 --   public.check_correction_receipt_claim_current,
+--   public.release_unstarted_receipt_snapshot_claim,
 --   public.claim_contribution_refund_attempt_locked,
 --   public.finalize_contribution_refund_attempt_locked,
 --   public.release_contribution_refund_claim_locked,
@@ -30,6 +31,7 @@
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
+--     AND to_regprocedure('public.release_unstarted_receipt_snapshot_claim(uuid,uuid,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
 --     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
 --     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
@@ -47,6 +49,7 @@
 -- DROP FUNCTION IF EXISTS public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID);
 -- DROP FUNCTION IF EXISTS public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT);
 -- DROP FUNCTION IF EXISTS public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT);
+-- DROP FUNCTION IF EXISTS public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID);
 -- DROP FUNCTION IF EXISTS public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID);
 -- DROP FUNCTION IF EXISTS public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER);
 -- DROP FUNCTION IF EXISTS public.posted_gift_anonymity_for_staff(UUID[]);
@@ -2047,6 +2050,54 @@ ALTER FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, U
 REVOKE ALL ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
+  TO service_role;
+
+CREATE FUNCTION public.release_unstarted_receipt_snapshot_claim(
+  p_tenant_id UUID,
+  p_donation_id UUID,
+  p_snapshot_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_locked UUID;
+BEGIN
+  SELECT d.id
+    INTO v_locked
+    FROM public.donations AS d
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donation_id
+   FOR UPDATE;
+
+  IF v_locked IS NULL THEN
+    RETURN false;
+  END IF;
+
+  DELETE FROM public.contribution_receipt_snapshots AS s
+   WHERE s.tenant_id = p_tenant_id
+     AND s.donation_id = p_donation_id
+     AND s.id = p_snapshot_id
+     AND s.kind = 'email'
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.email_send_logs AS l
+        WHERE l.tenant_id = p_tenant_id
+          AND l.metadata->>'receiptSnapshotId' = p_snapshot_id::TEXT
+     );
+
+  RETURN FOUND;
+END;
+$fn$;
+
+ALTER FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
   TO service_role;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;

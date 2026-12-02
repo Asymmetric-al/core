@@ -543,7 +543,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
   });
 
-  it("requires a caller session and calls relink_staged_gift_donor when approving a pending donor_relink decision", async () => {
+  it("K4: refuses approving a pending donor_relink decision with 501 before invoking relink_staged_gift_donor", async () => {
     const pendingRequest = {
       id: REQUEST_ID,
       tenant_id: TENANT_ID,
@@ -567,9 +567,9 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     };
     const { client: admin } = makeAdminStub({ pendingRequest });
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(false);
+    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
 
-    const noSessionRes = await POST_CORRECTION_REQUEST_DECISION(
+    const refusedRes = await POST_CORRECTION_REQUEST_DECISION(
       new NextRequest(
         `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
         {
@@ -583,6 +583,6 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       ),
       { params: Promise.resolve({ requestId: REQUEST_ID }) },
     );
-    expect(noSessionRes.status).toBe(401);
+    expect(refusedRes.status).toBe(501);
   });
 });

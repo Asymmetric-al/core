@@ -516,7 +516,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(relinkSpy).not.toHaveBeenCalled();
   });
 
-  it("forwards caller expectedRevision and expectedStagedGiftUpdatedAt through POST_CORRECTION_REQUEST_DECISION to relink_staged_gift_donor", async () => {
+  it("K4: refuses approving a donor_relink request through POST_CORRECTION_REQUEST_DECISION with 501 and never calls relink_staged_gift_donor", async () => {
     const pendingRequest = {
       id: REQUEST_ID,
       tenant_id: TENANT_ID,
@@ -568,17 +568,10 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       { params: Promise.resolve({ requestId: REQUEST_ID }) },
     );
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(501);
     const body = (await response.json()) as { error?: string };
-    expect(body.error).toMatch(/another person changed this gift/i);
-    expect(body.error).not.toContain("staged_gift_stale_revision");
-    expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_donor_id: NEW_DONOR_ID,
-      p_expected_updated_at: PAGE_UPDATED_AT,
-      p_reason: "Merged duplicate donor",
-    });
+    expect(body.error).toMatch(/not supported/i);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5)", async () => {

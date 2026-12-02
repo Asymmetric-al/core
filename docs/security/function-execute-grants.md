@@ -1049,6 +1049,7 @@ grantees unchanged; it also removes expired pause rows.
 | `public.missionary_workspace_follower_requests(uuid, uuid)`                                                            | INVOKER                                          | `postgres` (owner), `service_role`            |
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                            | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.release_unstarted_receipt_snapshot_claim(uuid, uuid, uuid)`                                                    | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.claim_contribution_refund_attempt_locked(uuid, uuid, bigint, text, uuid, uuid, text)`                          | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.finalize_contribution_refund_attempt_locked(uuid, text, timestamptz, jsonb, text)`                             | DEFINER                                          | `postgres` (owner), `service_role`            |
 | `public.release_contribution_refund_claim_locked(uuid, text, timestamptz, uuid)`                                       | DEFINER                                          | `postgres` (owner), `service_role`            |
@@ -1065,6 +1066,7 @@ and `public.posted_gift_anonymity_for_staff`
 gated by `authz.current_tenant_id()` and `authz.staff_read()`, and server services read
 through `public.posted_gift_effective_lines_for_tenant` (`service_role` only).
 `public.claim_correction_receipt_snapshot`, `public.check_correction_receipt_claim_current`,
+`public.release_unstarted_receipt_snapshot_claim`,
 `public.claim_contribution_refund_attempt_locked`,
 `public.finalize_contribution_refund_attempt_locked`,
 `public.release_contribution_refund_claim_locked`,

@@ -6,6 +6,7 @@ import { executeContributionAction } from "./actions";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import { parseContributionCommand } from "./command";
 import {
+  DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
   decideContributionCorrectionRequest,
   loadContributionCorrectionRequest,
   loadCorrectionApprovalPolicy,
@@ -41,6 +42,7 @@ import {
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
+  ApiOperatorRefusal,
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
@@ -331,6 +333,12 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           requestId: correctionRequestId,
         });
         assertContributionRouteActionSupported(correctionRequest.actionType);
+        if (correctionRequest.actionType === "donor_relink") {
+          throw new ApiOperatorRefusal(
+            501,
+            DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
+          );
+        }
         const callerSession = await resolveCallerSessionForAction({
           actionType: correctionRequest.actionType,
           request,

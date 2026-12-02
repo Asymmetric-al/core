@@ -12,7 +12,7 @@ import {
   type ReceiptDeliverySelection,
 } from "./receipt-delivery";
 import { loadContributionRefundAttempt } from "./store";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
 import type {
@@ -302,6 +302,59 @@ async function recordCorrectionDecisionOutcome(input: {
   });
 }
 
+const TERMINAL_RECEIPT_LOG_STATUSES = new Set([
+  "sent",
+  "suppressed",
+  "bounced",
+  "complained",
+]);
+
+export const DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE =
+  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+
+async function isApprovedAdjustmentReceiptIncomplete(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  adjustmentId: string;
+  choice: "email" | "pdf";
+}): Promise<boolean> {
+  const snapRes = await input.supabaseAdmin
+    .from("contribution_receipt_snapshots")
+    .select("id")
+    .eq("tenant_id", input.tenantId)
+    .eq("adjustment_id", input.adjustmentId)
+    .eq("kind", input.choice)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (snapRes.error) {
+    throw new Error(snapRes.error.message);
+  }
+  const snapshotId = isRecord(snapRes.data) ? asString(snapRes.data.id) : null;
+  if (!snapshotId) {
+    return true;
+  }
+  if (input.choice === "pdf") {
+    return false;
+  }
+
+  const logRes = await input.supabaseAdmin
+    .from("email_send_logs")
+    .select("status")
+    .eq("tenant_id", input.tenantId)
+    .eq("metadata->>receiptSnapshotId", snapshotId)
+    .order("requested_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (logRes.error) {
+    throw new Error(logRes.error.message);
+  }
+  const status = isRecord(logRes.data) ? asString(logRes.data.status) : null;
+  return !status || !TERMINAL_RECEIPT_LOG_STATUSES.has(status);
+}
+
 /**
  * Approves or rejects a pending correction request (ADR-CD-027).
  *
@@ -315,7 +368,15 @@ export async function decideContributionCorrectionRequest(
 ): Promise<DecideCorrectionRequestOutcome> {
   const request = await loadContributionCorrectionRequest(input);
 
+  if (input.decision === "approve" && request.actionType === "donor_relink") {
+    throw new ApiOperatorRefusal(
+      501,
+      DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
+    );
+  }
+
   let resumingApprovedRefundClaim = false;
+  let resumingApprovedAdjustmentReceipt = false;
   if (request.status !== "pending") {
     const sameOutcome =
       (request.status === "approved" && input.decision === "approve") ||
@@ -339,8 +400,29 @@ export async function decideContributionCorrectionRequest(
             resumingApprovedRefundClaim = true;
           }
         }
+      } else if (
+        request.status === "approved" &&
+        input.decision === "approve" &&
+        request.appliedAdjustmentId
+      ) {
+        const proposedDelivery = resolveConfirmedReceiptDelivery({
+          proposal: parseReceiptDeliverySelection(
+            request.receiptDeliveryProposal,
+          ),
+          approverSelection: input.receiptDelivery ?? null,
+        });
+        const choice = proposedDelivery.confirmed?.choice;
+        if (choice === "email" || choice === "pdf") {
+          resumingApprovedAdjustmentReceipt =
+            await isApprovedAdjustmentReceiptIncomplete({
+              supabaseAdmin: input.supabaseAdmin,
+              tenantId: input.tenantId,
+              adjustmentId: request.appliedAdjustmentId,
+              choice,
+            });
+        }
       }
-      if (!resumingApprovedRefundClaim) {
+      if (!resumingApprovedRefundClaim && !resumingApprovedAdjustmentReceipt) {
         const replayDecision =
           request.status === "approved" ? "approved" : "rejected";
         await recordCorrectionDecisionOutcome({
@@ -475,11 +557,13 @@ export async function decideContributionCorrectionRequest(
     actorCapabilities: input.deciderCapabilities,
     approvalPolicy: policy,
     approvedRequestId: request.id,
-    correctionRequestApproval: {
-      requestId: request.id,
-      deciderProfileId: input.deciderProfileId,
-      decisionReason,
-    },
+    correctionRequestApproval: resumingApprovedAdjustmentReceipt
+      ? null
+      : {
+          requestId: request.id,
+          deciderProfileId: input.deciderProfileId,
+          decisionReason,
+        },
     sourceSurface: request.sourceSurface,
     contributionId: request.donationId,
     command: parseContributionCommand(request.actionType, applicationPayload),
@@ -512,7 +596,11 @@ export async function decideContributionCorrectionRequest(
     },
   });
 
-  if (!result.decisionRecorded) {
+  if (
+    !result.decisionRecorded &&
+    !resumingApprovedRefundClaim &&
+    !resumingApprovedAdjustmentReceipt
+  ) {
     const updated = await recordDecision({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
