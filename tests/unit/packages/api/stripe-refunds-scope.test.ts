@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyRefundedChargeToDonation,
+  describeStripeRefundError,
   reconcileAgedClaimedContributionRefundAttempt,
   reconcileStripeRefundLifecycle,
 } from "../../../../packages/api/src/stripe/refunds";
@@ -431,6 +432,26 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     });
   });
 
+  it.each([
+    ["StripeInvalidRequestError", 400, "charge_disputed", false],
+    ["StripeInvalidRequestError", 404, "resource_missing", false],
+    ["StripeAuthenticationError", 401, "invalid_api_key", false],
+    ["StripePermissionError", 403, "permission_denied", false],
+    ["StripeRateLimitError", 429, "rate_limit", true],
+    ["StripeInvalidRequestError", 408, "request_timeout", true],
+    ["StripeIdempotencyError", 409, "idempotency_key_in_use", true],
+    ["StripeIdempotencyError", 400, "idempotency_error", true],
+    ["StripeConnectionError", undefined, "connection", true],
+    ["StripeAPIError", 503, "unavailable", true],
+  ] as const)(
+    "classifies %s %s (%s) when create responds",
+    (type, statusCode, code, ambiguous) => {
+      expect(
+        describeStripeRefundError({ type, statusCode, code }),
+      ).toMatchObject({ errorCode: code, ambiguous });
+    },
+  );
+
   it("K2: recovery releases unsubmitted claims, replays submitted keys only inside retention, and preserves uncertain legacy claims", async () => {
     const db = donationsDb();
     const attempt = {
@@ -543,7 +564,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       type: "StripeCardError",
       code: "expired_or_canceled_card",
       statusCode: 402,
-      headers: { "idempotent-replayed": "true" },
+      headers: {},
     });
     await expect(
       reconcileAgedClaimedContributionRefundAttempt({
