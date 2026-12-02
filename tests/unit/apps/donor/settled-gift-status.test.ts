@@ -83,7 +83,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
         "2026",
         "2026",
       ),
-    ).toBe("You haven’t made a gift in 2026 yet.");
+    ).toBe("No paid gifts in 2026.");
   });
 });
 
