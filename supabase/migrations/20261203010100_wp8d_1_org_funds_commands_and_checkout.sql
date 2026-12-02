@@ -219,6 +219,24 @@ BEGIN
       FROM public.giving_target_entity_locks AS lk
      WHERE lk.tenant_id = p_tenant_id
        AND lk.fund_id = p_fund_id
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.contribution_adjustments AS ca
+     WHERE ca.tenant_id = p_tenant_id
+       AND (
+         pg_catalog.lower(ca.effective_values ->> 'fundId') = p_fund_id::TEXT
+         OR EXISTS (
+           SELECT 1
+             FROM pg_catalog.jsonb_array_elements(
+                    CASE
+                      WHEN pg_catalog.jsonb_typeof(ca.effective_values -> 'designationLines') = 'array'
+                        THEN ca.effective_values -> 'designationLines'
+                      ELSE '[]'::JSONB
+                    END
+                  ) AS line(value)
+            WHERE pg_catalog.lower(line.value ->> 'fundId') = p_fund_id::TEXT
+         )
+       )
   );
 END;
 $$;
