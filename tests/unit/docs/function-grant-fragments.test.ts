@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -206,14 +207,16 @@ const oldLedger =
 function planted(name: string, contents: string) {
   const root = mkdtempSync(path.join(tmpdir(), "grant-fragment-"));
   try {
-    mkdirSync(path.join(root, "function-execute-grants"));
-    writeFileSync(path.join(root, "function-execute-grants.md"), oldLedger);
-    writeFileSync(
-      path.join(root, "function-execute-grants/README.md"),
-      "Fragment guide",
-    );
-    writeFileSync(path.join(root, "function-execute-grants", name), contents);
-    return ledgerProblems(root);
+    execFileSync("git", ["init", "-q", root]);
+    const directory = path.join(root, folder);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(directory + ".md", oldLedger);
+    writeFileSync(path.join(directory, "README.md"), "Fragment guide");
+    const target = path.join(directory, name);
+    if (path.relative(root, target).startsWith(".."))
+      throw new Error("outside fixture");
+    writeFileSync(target, contents);
+    return ledgerProblems(path.dirname(directory));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -233,6 +236,8 @@ it.each([
   [goodName, example.replace("owner |", "--- |")],
   [goodName, example + "\n\n| Other | Table |\n| --- | --- |\n| a | b |"],
   ["../" + goodName, example],
+  ["../../../" + goodName, example],
+  [goodName, example + "\n\n| stray | INVOKER | owner |"],
   [goodName, example.replace("INVOKER", "DEFINER")],
   [goodName, example.replace("owner |", "owner, anonymous |")],
 ])(
