@@ -1,8 +1,10 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import { parseOperationsNames } from "@asym/env/operations-names";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 import type { SiteFunctions } from "@asym/database/types";
+import type { NextRequest } from "next/server";
 
 type VerifiedHostRow =
   SiteFunctions["resolve_verified_host"]["Returns"][number];
@@ -156,13 +158,14 @@ async function askWithin(
   }
 }
 
-export async function lookUpVerifiedNameSurfaces<
-  const S extends VerifiedNameSurface,
->(
+async function resolveVerifiedHostRow(
   host: string,
-  surfaces: readonly S[],
   client?: VerifiedNameClient,
-): Promise<VerifiedNameSurfacesLookup<S>> {
+): Promise<
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "empty" }
+  | { readonly kind: "row"; readonly row: WellFormedRow }
+> {
   let answer: LookupAnswer | null;
   try {
     const lookupClient = client ?? createVerifiedNameClient();
@@ -175,6 +178,24 @@ export async function lookUpVerifiedNameSurfaces<
     return UNAVAILABLE;
   }
   if (answer.data.length === 0) {
+    return { kind: "empty" };
+  }
+  if (answer.data.length > 1) return UNAVAILABLE;
+  const row = wellFormed(answer.data[0]);
+  if (!row) return UNAVAILABLE;
+  return { kind: "row", row };
+}
+
+export async function lookUpVerifiedNameSurfaces<
+  const S extends VerifiedNameSurface,
+>(
+  host: string,
+  surfaces: readonly S[],
+  client?: VerifiedNameClient,
+): Promise<VerifiedNameSurfacesLookup<S>> {
+  const resolved = await resolveVerifiedHostRow(host, client);
+  if (resolved.kind === "unavailable") return UNAVAILABLE;
+  if (resolved.kind === "empty") {
     const decisions = Object.fromEntries(
       surfaces.map((surface) => [
         surface,
@@ -183,11 +204,8 @@ export async function lookUpVerifiedNameSurfaces<
     ) as Record<S, VerifiedNameDecision>;
     return { kind: "resolved", decisions };
   }
-  if (answer.data.length > 1) return UNAVAILABLE;
-  const row = wellFormed(answer.data[0]);
-  if (!row) return UNAVAILABLE;
   const decisions = Object.fromEntries(
-    surfaces.map((surface) => [surface, decide(row, surface)]),
+    surfaces.map((surface) => [surface, decide(resolved.row, surface)]),
   ) as Record<S, VerifiedNameDecision>;
   return { kind: "resolved", decisions };
 }
@@ -201,6 +219,176 @@ export async function lookUpVerifiedName(
   return result.kind === "unavailable"
     ? UNAVAILABLE
     : result.decisions[surface];
+}
+
+export const LEGACY_PLATFORM_SUFFIXES = [
+  "localhost",
+  "asymmetric.al",
+  "asymmetrical.org",
+  "vercel.app",
+  "test",
+  "example",
+  "invalid",
+  "local",
+  "internal",
+  "arpa",
+] as const;
+
+function stripPortKeepingDot(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]");
+    if (end <= 1) return "";
+    const rest = trimmed.slice(end + 1);
+    if (rest.length > 0 && !/^:\d+$/.test(rest)) return "";
+    return trimmed.slice(1, end);
+  }
+  const firstColon = trimmed.indexOf(":");
+  const lastColon = trimmed.lastIndexOf(":");
+  if (firstColon !== -1 && firstColon === lastColon) {
+    return trimmed.replace(/:\d+$/, "");
+  }
+  return trimmed;
+}
+
+function stripHostPort(raw: string): string {
+  const withoutPort = stripPortKeepingDot(raw);
+  if (!withoutPort) return "";
+  return withoutPort.endsWith(".") ? withoutPort.slice(0, -1) : withoutPort;
+}
+
+function parseIpv4Octets(
+  host: string,
+): readonly [number, number, number, number] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return null;
+    const value = Number(part);
+    if (value < 0 || value > 255) return null;
+    octets.push(value);
+  }
+  return [octets[0]!, octets[1]!, octets[2]!, octets[3]!];
+}
+
+function isIpv6LoopbackAddress(host: string): boolean {
+  if (!host.includes(":")) return false;
+  const halves = host.split("::");
+  if (halves.length > 2) return false;
+  const parseSide = (side: string): number[] | null => {
+    if (side === "") return [];
+    const groups = side.split(":");
+    const values: number[] = [];
+    for (const group of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+      values.push(parseInt(group, 16));
+    }
+    return values;
+  };
+  const left = parseSide(halves[0]!);
+  if (!left) return false;
+  if (halves.length === 1) {
+    if (left.length !== 8) return false;
+    return left.slice(0, 7).every((group) => group === 0) && left[7] === 1;
+  }
+  const right = parseSide(halves[1]!);
+  if (!right) return false;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return false;
+  const full = [...left, ...Array<number>(missing).fill(0), ...right];
+  return full.slice(0, 7).every((group) => group === 0) && full[7] === 1;
+}
+
+function isLoopbackOrUnspecifiedAddress(host: string): boolean {
+  const ipv4 = parseIpv4Octets(host);
+  if (ipv4) {
+    return (
+      ipv4[0] === 127 ||
+      (ipv4[0] === 0 && ipv4[1] === 0 && ipv4[2] === 0 && ipv4[3] === 0)
+    );
+  }
+  return isIpv6LoopbackAddress(host);
+}
+
+function normalizeEnvHost(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withoutScheme =
+    trimmed.replace(/^https?:\/\//i, "").split("/")[0] ?? "";
+  const host = stripHostPort(withoutScheme);
+  return host || null;
+}
+
+export function isLegacyPlatformHost(
+  rawHost: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const host = stripHostPort(rawHost);
+  if (!host) return false;
+  if (isLoopbackOrUnspecifiedAddress(host)) {
+    return true;
+  }
+  for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
+    if (host === suffix || host.endsWith(`.${suffix}`)) {
+      return true;
+    }
+  }
+  for (const opsEntry of parseOperationsNames(env.OPERATIONS_NAMES).names) {
+    const opsHost = stripHostPort(opsEntry);
+    if (opsHost && host === opsHost) {
+      return true;
+    }
+  }
+  for (const candidate of [
+    env.VERCEL_URL,
+    env.VERCEL_BRANCH_URL,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]) {
+    const envHost = normalizeEnvHost(candidate);
+    if (envHost && host === envHost) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function refuseInactiveCustomHost(
+  request: NextRequest,
+  env: Record<string, string | undefined> = process.env,
+  client?: VerifiedNameClient,
+): Promise<NextResponse | null> {
+  const rawHost =
+    request.headers.get("host")?.trim() || request.nextUrl.host?.trim() || "";
+  if (!rawHost) {
+    return new NextResponse(null, {
+      status: 404,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  if (isLegacyPlatformHost(rawHost, env)) {
+    return null;
+  }
+  const bareHost = stripHostPort(rawHost);
+  if (!bareHost) {
+    return new NextResponse(null, {
+      status: 404,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  const resolved = await resolveVerifiedHostRow(bareHost, client);
+  if (resolved.kind === "unavailable") {
+    return verifiedNameUnavailable();
+  }
+  if (resolved.kind === "row" && resolved.row.state === "active") {
+    return null;
+  }
+  return new NextResponse(null, {
+    status: 404,
+    headers: { "cache-control": "no-store" },
+  });
 }
 
 export function verifiedNameUnavailable(): NextResponse {
