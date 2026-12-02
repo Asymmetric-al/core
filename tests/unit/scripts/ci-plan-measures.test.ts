@@ -84,3 +84,42 @@ it("counts a cancelled gate with GitHub's job deadline annotation as a failed fi
   expect(result.stdout).toContain("1 of 1 (100.0%)");
   expect(result.stdout).toContain("1 missing/cancelled");
 });
+
+it("reports the oldest date covered when the gate query hits GitHub's cap", () => {
+  const fixture = [
+    "import runpy,sys",
+    "from datetime import date",
+    "f=runpy.run_path(sys.argv[1])['gate_measure']",
+    "def pages(url,key):",
+    " for i in range(1000): yield {'created_at':'2026-12-02T00:00:00Z' if i<999 else '2026-12-01T12:34:00Z','status':'in_progress'}",
+    " raise AssertionError('asked for page eleven')",
+    "f.__globals__['pages']=pages",
+    "f(date(2026,11,1))",
+  ].join("\n");
+  const result = spawnSync(python, ["-c", fixture, script], {
+    encoding: "utf8",
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toMatch(/1,?000/);
+  expect(result.stdout).toContain("2026-12-01");
+});
+
+it("excludes rerun waits from the browser-round duration", () => {
+  const fixture = [
+    "import runpy,sys",
+    "from datetime import date",
+    "f=runpy.run_path(sys.argv[1])['job_measures']",
+    "def gh(*args):",
+    " assert 'attempt' in args[-1].split(',')",
+    " return [{'databaseId':i,'attempt':i,'workflowName':'CI Integration','createdAt':'2026-12-01T00:00:00Z'} for i in (1,2)]",
+    "def pages(url,key):",
+    " return [{'name':'test-e2e','created_at':'2026-12-01T00:00:00Z','started_at':'2026-12-01T00:00:01Z','conclusion':'success','completed_at':'2026-12-01T00:15:00Z' if '/1/' in url else '2026-12-02T04:30:00Z'}]",
+    "f.__globals__.update(gh=gh,pages=pages)",
+    "f(date(2026,12,1),2)",
+  ].join("\n");
+  const result = spawnSync(python, ["-c", fixture, script], {
+    encoding: "utf8",
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("15.0 minutes (1 runs)");
+});

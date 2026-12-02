@@ -236,13 +236,20 @@ const oldRecord = "| `example()` | INVOKER | owner |";
 const oldLedger =
   "## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n" +
   oldRecord;
-function planted(name: string, contents: string) {
+function planted(
+  name: string,
+  contents: string,
+  ledger = oldLedger,
+  other: Record<string, string> = {},
+) {
   const root = mkdtempSync(path.join(tmpdir(), "grant-fragment-"));
   try {
     execFileSync("git", ["init", "-q", root]);
     const directory = path.join(root, folder);
     mkdirSync(directory, { recursive: true });
-    writeFileSync(directory + ".md", oldLedger);
+    writeFileSync(directory + ".md", ledger);
+    for (const [file, content] of Object.entries(other))
+      writeFileSync(path.join(directory, file), content);
     writeFileSync(path.join(directory, "README.md"), "Fragment guide");
     const target = path.join(directory, name);
     if (path.relative(root, target).startsWith(".."))
@@ -280,3 +287,28 @@ it.each([
 );
 it("accepts the ledger's matching standing record", () =>
   expect(planted(goodName, example)).toEqual([]));
+
+it("compares a fragment with Contract even when a historical section records different grants", () => {
+  const ledger =
+    oldLedger + "\n\n## History\n\n" + oldRecord.replace("INVOKER", "DEFINER");
+  expect(planted(goodName, example, ledger)).toEqual([]);
+});
+it("allows an older grant record when another fragment agrees with Contract", () => {
+  const previous = {
+    "al-2681-wp8d-previous.md": example.replace("INVOKER", "DEFINER"),
+  };
+  expect(planted(goodName, example, oldLedger, previous)).toEqual([]);
+  expect(
+    planted(
+      goodName,
+      example,
+      oldLedger.replace("owner |", "extra |"),
+      previous,
+    ),
+  ).not.toEqual([]);
+});
+it("requires the full issue key in the fragment heading", () => {
+  expect(planted(goodName, example.replace("AL-2681", "AL-26810"))).not.toEqual(
+    [],
+  );
+});

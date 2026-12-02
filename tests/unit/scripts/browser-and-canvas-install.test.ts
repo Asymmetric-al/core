@@ -63,7 +63,7 @@ describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
       mkdirSync(join(root, "scripts/github"), { recursive: true });
       writeFileSync(
         join(root, "scripts/github/prepare-apt.sh"),
-        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; apt-get update',
+        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; echo "$(( ${APT_STEP_DEADLINE_SECONDS:-0} - $(cut -d. -f1 /proc/uptime) ))" >> apt.budgets; apt-get update',
       );
       command("sudo", 'exec "$@"');
       command("dpkg", 'echo "dpkg $*" >> apt.calls');
@@ -80,6 +80,15 @@ exit "$2"`,
       expect(
         readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
       ).toHaveLength(attempts);
+      const budgets = readFileSync(join(root, "apt.budgets"), "utf8")
+        .trim()
+        .split("\n")
+        .map(Number);
+      expect(budgets).toHaveLength(attempts);
+      for (const seconds of budgets) {
+        expect(seconds).toBeGreaterThanOrEqual(88);
+        expect(seconds).toBeLessThanOrEqual(90);
+      }
       const calls = readFileSync(join(root, "apt.calls"), "utf8")
         .trim()
         .split("\n");
