@@ -151,6 +151,12 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
+The advisory classifier reads the [protected paths and terms](review-risk.json)
+from the target revision. It checks every path against them and derives workflow
+dependencies from that revision's workflows and package scripts. Every workflow
+edit and every change it cannot classify receives High. Reviewers can raise its
+recommendation when applying the behavior-based rule above.
+
 ### File hygiene
 
 - Keep changes minimal and localized to the task.

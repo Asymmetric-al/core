@@ -49,9 +49,14 @@ function context(
     contexts: {
       github: {
         sha: MERGE,
+        repository: "example/core",
         token: "test-token",
         event_name: pullRequest ? "pull_request" : "push",
-        event: { pull_request: pullRequest ? { head: { sha: HEAD } } : null },
+        event: {
+          pull_request: pullRequest
+            ? { head: { sha: HEAD, repo: { full_name: "example/core" } } }
+            : null,
+        },
       },
       steps: Object.fromEntries(
         Object.entries(outcomes).map(([id, outcome]) => [

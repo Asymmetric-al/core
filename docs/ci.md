@@ -93,10 +93,6 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
 
-### Review class on a pull request
-
-Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. It prints the class and deciding paths from the branch diff, including deleted paths. Record the class and reason in the pull request body. Same-repository PRs display the recommendation in the compilation-plan check annotation and job summary using the classifier from the base commit. Reviewers raise the class when the behavior warrants it under `docs/ai/rules/general.md`.
-
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
@@ -509,6 +505,12 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Permissions and token:_ The job alone has `permissions: pull-requests: write`; the workflow default stays read-only. Its only credential is the run's `GITHUB_TOKEN` (`GH_TOKEN: ${{ github.token }}`). It has no checkout and no actions: one inline step uses the runner's `gh`, with every input passed through step `env`.
 - _Stale guard:_ Before writing, it reads the PR's current head. If the head moved since the run started, it logs a notice and writes nothing.
 - _Failure tolerance:_ Any `gh` or API error (a 403 from a read-only token, a rate limit, a 5xx, or no `gh`) emits a `::warning::` and the job stays green. The step is also `continue-on-error`. `ci-gate` does not depend on this job.
+
+### Review class on a pull request
+
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. The first line gives the class. The following lines identify the deciding paths, including deletions. The classifier reads policy and workflow dependencies from the base revision. Only simple guide prose and recognized product illustrations qualify automatically for Light and Standard. Unknown paths, protected behavior and workflow changes receive High.
+
+Record the review class and reason in the pull request body. Same-repository pull requests also show the class in the advisory Shadscan report job's annotation and summary. It runs the base classifier and displays High if history, policy or the classifier is unavailable. The review rule in `docs/ai/rules/general.md` governs the final class.
 
 ### Unit feedback report
 

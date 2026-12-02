@@ -1,148 +1,158 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import path from "node:path/posix";
+import { parseArgs, TextDecoder } from "node:util";
 
-const { values } = parseArgs({
-  options: {
-    base: { type: "string", default: "origin/develop" },
-    head: { type: "string", default: "HEAD" },
-    github: { type: "boolean", default: false },
-  },
-});
+const policyFile = "docs/ai/rules/review-risk.json";
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 const git = (...args) =>
-  execFileSync("git", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-const commit = (ref) =>
-  git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
-const head = commit(values.head);
-const base = git("merge-base", commit(values.base), head).trim();
-const paths = git("diff", "--name-only", "--no-renames", "-z", base, head)
-  .split("\0")
-  .filter(Boolean);
-const snapshot = (ref, file) => git("show", ref + ":" + file);
-const changedLines = (file) =>
-  git(
-    "diff",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-renames",
-    "--unified=0",
-    base,
-    head,
-    "--",
-    file,
-  );
-
-const sensitive = [
-  [
-    "review policy",
-    /^(?:\.github\/CODEOWNERS|docs\/ai\/rules\/general\.md|scripts\/ci\/review-class\.mjs|tests\/unit\/scripts\/review-class\.test\.ts)$/,
-  ],
-  [
-    "production or local gate",
-    /^(?:scripts\/(?:release\/|git\/pre-push|vercel\/|platform\/|supabase-cli\.mjs|sql\/hosted-default-privileges\.sql|github\/(?:install-postgresql-client|install-canvas-deps|prepare-apt|canvas-prebuild|install-chromium)\.sh|verify\/(?:deployment-discipline|ci-preflight|ci-build-policy|supabase-migrations)\.mjs)|\.husky\/|apps\/[^/]+\/vercel\.json|\.github\/workflows\/(?:release|release-source|mirror-ci-images|configure-resend-production-webhook|sync-vercel-production-env|qa-smoke-preview-deploy)\.ya?ml$)/,
-  ],
-  [
-    "money, identity or permissions",
-    /^(?:docs\/security\/|supabase\/(?:migrations\/|seed\.sql)|apps\/admin\/src\/migrations\/|packages\/(?:auth\/|database\/supabase\/)|apps\/[^/]+\/proxy\.ts|tests\/unit\/acceptance\/issue-2277\/)/,
-  ],
-];
-const guardedTerms =
-  /stripe|payment|webhook|donat|checkout|refund|payout|money|contribution|receipt|projection|guest-giving|(?:^|\W)(?:funds?|gifts?|auth|rls|roles?|permissions?|totp|identity|invitations?|operator|sessions?|cookies?)(?:\W|$)|tenant[-/]|field-polic|release[-/]|pre-push|ci-preflight|ci-build-policy|deployment-discipline|required-ci-checks|workflow-yaml|github-apt|\.(?:realstack|postgrest|localstack)\./i;
-const gateJob =
-  /^(?:ci-gate|integration-gate|e2e-gate|e2e-smoke-gate|migrate|smoke|test-e2e-smoke|release-source-gate)$/;
-const light =
-  /\.md$|^(?:docs\/|openspec\/|\.github\/workflows\/|scripts\/(?:ci|github|verify|e2e)\/|tests\/unit\/(?:workflows|docs|scripts)\/)/;
-
-function workflowScopes(source) {
-  let inJobs = false;
-  let job = "";
-  let permissionIndent;
-  return source.split("\n").map((line) => {
-    const indent = line.search(/\S/);
-    if (indent === 0) {
-      inJobs = /^jobs:\s*(?:#.*)?$/.test(line);
-      job = "";
-    }
-    if (inJobs && indent === 2)
-      job = /^  ([\w-]+):\s*(?:#.*)?$/.exec(line)?.[1] ?? "";
-    if (indent >= 0 && indent <= permissionIndent) permissionIndent = undefined;
-    if (/^\s*permissions\s*:/.test(line)) permissionIndent = indent;
-    return (
-      !inJobs ||
-      !job ||
-      gateJob.test(job) ||
-      permissionIndent !== undefined ||
-      /(?:^\s*(?:-\s*)?uses\s*:|\bsecrets\s*[.\[])/i.test(line)
-    );
+  execFileSync("git", args, {
+    maxBuffer: 32 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
   });
-}
+const text = (...args) => utf8.decode(git(...args));
+const revision = (ref) =>
+  text("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
+const words = (source) => source.match(/[\w@.:/-]+/g) ?? [];
 
-function workflowRisk(file, patch) {
-  if (/^(?:new file mode|deleted file mode|old mode|Binary files)/m.test(patch))
-    return true;
-  const scopes = [
-    workflowScopes(snapshot(base, file)),
-    workflowScopes(snapshot(head, file)),
-  ];
-  for (const hunk of patch.matchAll(
-    /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
-  )) {
-    for (const [i, offset] of [1, 3].entries()) {
-      const start = Number(hunk[offset]) - 1;
-      const count = Number(hunk[offset + 1] ?? 1);
-      if (scopes[i].slice(start, start + count).some(Boolean)) return true;
+function workflowDependencies(base) {
+  const files = text("ls-tree", "-rz", "--name-only", base).split("\0");
+  const scripts = new Map();
+  const tokens = new Set();
+  function add(source, directory) {
+    for (const word of words(source)) {
+      tokens.add(word);
+      if (directory) tokens.add(path.join(directory, word));
     }
   }
-  return false;
-}
-
-function classify(file) {
-  for (const [reason, re] of sensitive)
-    if (re.test(file)) return ["HIGH", reason];
-  if (
-    file.startsWith(".github/workflows/") &&
-    workflowRisk(file, changedLines(file))
-  )
-    return ["HIGH", "workflow trigger, permission, action or gate"];
-  if (
-    /^(?:apps|packages|scripts|tests)\//.test(file) &&
-    guardedTerms.test(file)
-  )
-    return ["HIGH", "protected behavior or its tests"];
-  if (/^(?:tests\/|(?:apps|packages)\/.*(?:\.test\.|\/tests\/))/.test(file)) {
-    if (/\.(?:[cm]?[jt]sx?|py|sh|sql)$/.test(file)) {
-      for (const ref of [base, head]) {
-        if (
-          git("ls-tree", "-z", ref, "--", file) &&
-          guardedTerms.test(snapshot(ref, file))
-        )
-          return ["HIGH", "changed test guards protected behavior"];
+  for (const file of files) {
+    if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
+      add(text("show", base + ":" + file), "");
+    } else if (path.basename(file) === "package.json") {
+      const manifest = JSON.parse(text("show", base + ":" + file));
+      for (const [name, body] of Object.entries(manifest.scripts ?? {})) {
+        if (!scripts.has(name)) scripts.set(name, []);
+        scripts.get(name).push({ body, directory: path.dirname(file) });
       }
     }
   }
-  return light.test(file)
-    ? ["LIGHT", "documentation or CI tooling"]
-    : ["STANDARD", "product or operational change"];
+  for (const name of tokens) {
+    if (!scripts.has(name)) continue;
+    for (const { body, directory } of scripts.get(name)) add(body, directory);
+  }
+  return (file) =>
+    tokens.has(file) ||
+    tokens.has("./" + file) ||
+    tokens.has(path.basename(file));
 }
 
-const byClass = { HIGH: [], STANDARD: [], LIGHT: [] };
-for (const file of paths) {
-  const [level, reason] = classify(file);
-  byClass[level].push({ file, reason });
+function plainProse(body, guarded) {
+  return (
+    body.trim() && /^[\p{L}\p{N}\s.,’'"!?()-]+$/u.test(body) && !guarded(body)
+  );
 }
-const level = byClass.HIGH.length
-  ? "HIGH"
-  : byClass.STANDARD.length
-    ? "STANDARD"
-    : "LIGHT";
-console.log(level);
-for (const { file, reason } of byClass[level])
-  console.log(JSON.stringify(file) + " — " + reason);
-if (values.github) {
-  const message =
-    "Review class: " +
-    level +
-    ". Compare this recommendation with the behavior changed; escalate when needed.";
-  console.log("::notice title=PR review class::" + message);
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### " + message + "\n");
+
+function pngIllustration(id) {
+  const data = git("cat-file", "blob", id);
+  return (
+    data.subarray(0, 16).toString("hex") ===
+      "89504e470d0a1a0a0000000d49484452" &&
+    data.subarray(-12).toString("hex") === "0000000049454e44ae426082"
+  );
+}
+
+function classify(file, modes, blobs, policy, dependency) {
+  if (file.startsWith(".github/workflows/"))
+    return ["HIGH", "workflow definition"];
+  if (dependency(file)) return ["HIGH", "base workflow dependency"];
+  const guarded = (value) =>
+    policy.guardedTerms.some((term) =>
+      value.toLowerCase().includes(term.toLowerCase()),
+    );
+  if (
+    policy.protectedPaths.some((prefix) => file.startsWith(prefix)) ||
+    guarded(file)
+  ) {
+    return ["HIGH", "protected path or term"];
+  }
+  if (modes.every((mode) => ["000000", "100644"].includes(mode))) {
+    if (
+      /^docs\/(?:guide|guides\/(?:[a-z0-9-]+\/)*[a-z0-9-]+)\.md$/.test(file) &&
+      blobs.every((id) => plainProse(text("cat-file", "blob", id), guarded))
+    ) {
+      return ["LIGHT", "plain documentation prose"];
+    }
+    if (
+      /^apps\/(?:donor|missionary)\/public\/illustrations\/[a-z0-9-]+\.png$/.test(
+        file,
+      ) &&
+      blobs.every(pngIllustration)
+    ) {
+      return ["STANDARD", "product illustration"];
+    }
+  }
+  return ["HIGH", "unclassified path or content"];
+}
+
+function decide(base, head) {
+  const ancestor = text("merge-base", base, head).trim();
+  const changes = text(
+    "diff",
+    "--no-ext-diff",
+    "--no-renames",
+    "--raw",
+    "--no-abbrev",
+    "-z",
+    ancestor,
+    head,
+  ).split("\0");
+  const policy = JSON.parse(text("show", base + ":" + policyFile));
+  for (const list of [policy.protectedPaths, policy.guardedTerms]) {
+    if (
+      !Array.isArray(list) ||
+      !list.length ||
+      list.some((entry) => typeof entry !== "string" || !entry)
+    ) {
+      throw new Error("invalid review policy");
+    }
+  }
+  const dependency = workflowDependencies(base);
+  const levels = { HIGH: [], STANDARD: [], LIGHT: [] };
+  for (let i = 0; i < changes.length - 1; i += 2) {
+    const file = changes[i + 1];
+    const [previousMode, nextMode, previous, next] = changes[i]
+      .slice(1)
+      .split(" ");
+    const blobs = [previous, next].filter((id) => !/^0+$/.test(id));
+    const [level, reason] = classify(
+      file,
+      [previousMode, nextMode],
+      blobs,
+      policy,
+      dependency,
+    );
+    levels[level].push(JSON.stringify(file) + " — " + reason);
+  }
+  const level = Object.keys(levels).find((key) => levels[key].length) ?? "HIGH";
+  return { level, reasons: levels[level] };
+}
+
+try {
+  const { values } = parseArgs({
+    options: {
+      base: { type: "string", default: "origin/develop" },
+      head: { type: "string", default: "HEAD" },
+      "class-only": { type: "boolean", default: false },
+    },
+  });
+  const { level, reasons } = decide(
+    revision(values.base),
+    revision(values.head),
+  );
+  console.log(level);
+  if (!values["class-only"]) for (const reason of reasons) console.log(reason);
+} catch {
+  console.log("HIGH");
+  console.error(
+    "Could not verify the diff against its base policy and workflow sources.",
+  );
 }

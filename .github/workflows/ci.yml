@@ -40,20 +40,6 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/verify/ci-build-policy.mjs
-      - name: Report review class on the pull request
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git rev-parse --verify "$BASE_SHA^{commit}" >/dev/null
-          if git cat-file -e "$BASE_SHA:scripts/ci/review-class.mjs"; then
-            git show "$BASE_SHA:scripts/ci/review-class.mjs" > "$RUNNER_TEMP/core-review-class.mjs"
-            node "$RUNNER_TEMP/core-review-class.mjs" --base "$BASE_SHA" --head "$HEAD_SHA" --github
-          else
-            echo "::notice title=PR review class::HIGH. The base revision has no classifier; review the diff manually."
-            echo "### Review class: HIGH (the base revision has no classifier)" >> "$GITHUB_STEP_SUMMARY"
-          fi
 
   format:
     runs-on: ubuntu-latest

@@ -162,7 +162,7 @@ it("includes the removed side of renames and treats mode changes as high", () =>
 });
 
 it("uses STANDARD only for a recognized product asset and HIGH for disguised code", () => {
-  const file = "apps/donor/public/illustrations/tree.png";
+  const file = "apps/missionary/public/illustrations/tree.png";
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=",
     "base64",
