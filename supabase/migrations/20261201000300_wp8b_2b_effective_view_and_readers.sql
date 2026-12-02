@@ -7,7 +7,7 @@
 --   public.crm_donor_posted_summaries, public.crm_donors_list,
 --   public.claim_correction_receipt_snapshot,
 --   public.check_correction_receipt_claim_current,
---   public.release_unstarted_receipt_snapshot_claim,
+--   public.advance_contribution_refund_attempt,
 --   public.claim_contribution_refund_attempt_locked,
 --   public.finalize_contribution_refund_attempt_locked,
 --   public.release_contribution_refund_claim_locked,
@@ -18,7 +18,7 @@
 --   public.search_crm_donors, public.crm_donor_text_page,
 --   public.missionary_workspace_follower_requests, and
 --   tenant_guard.approve_and_post_staged_gift.
---   Metadata-only DDL; no table rewrites; SET LOCAL lock_timeout = '5s'.
+--   ACCESS EXCLUSIVE on contribution_refund_attempts to add nullable recovery_context, without rewriting rows. SET LOCAL lock_timeout = '5s'.
 -- Recovery check (ledger version 20261201000300; returns one boolean, false
 --   before commit and true after; second-run replay stops at CREATE VIEW with
 --   ERROR: 42P07: relation "posted_gift_effective_lines" already exists):
@@ -31,7 +31,7 @@
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
---     AND to_regprocedure('public.release_unstarted_receipt_snapshot_claim(uuid,uuid,uuid)') IS NOT NULL
+--     AND to_regprocedure('public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
 --     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
 --     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
@@ -1217,6 +1217,9 @@ REVOKE ALL ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID,
 GRANT EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
   TO service_role;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(
   p_tenant_id UUID,
   p_staged_gift_id UUID,
@@ -1833,6 +1836,35 @@ GRANT EXECUTE ON FUNCTION tenant_guard.approve_and_post_staged_gift(UUID, UUID, 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+-- NULL identifies pre-upgrade attempts whose original dispatch is unknown.
+ALTER TABLE public.contribution_refund_attempts ADD COLUMN recovery_context JSONB;
+
+CREATE FUNCTION public.advance_contribution_refund_attempt(
+  p_tenant_id UUID, p_attempt_id UUID, p_expected_updated_at TIMESTAMPTZ,
+  p_parameters JSONB DEFAULT NULL
+)
+RETURNS SETOF public.contribution_refund_attempts
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  UPDATE public.contribution_refund_attempts AS a
+     SET updated_at = GREATEST(pg_catalog.clock_timestamp(), a.updated_at + interval '1 microsecond'),
+         recovery_context = CASE WHEN p_parameters IS NULL THEN a.recovery_context
+           ELSE a.recovery_context || pg_catalog.jsonb_build_object('parameters', p_parameters) END
+   WHERE a.tenant_id = p_tenant_id AND a.id = p_attempt_id
+     AND a.updated_at = p_expected_updated_at
+     AND ((p_parameters IS NOT NULL AND a.state = 'claimed' AND a.recovery_context IS NOT NULL
+           AND a.claimed_at > pg_catalog.clock_timestamp() - interval '23 hours'
+           AND NOT (a.recovery_context ? 'parameters'))
+       OR (p_parameters IS NULL AND (
+             (a.state = 'claimed' AND a.updated_at <= pg_catalog.clock_timestamp() - interval '15 minutes')
+          OR (a.state = 'finalized' AND a.provider_outcome->>'status' IN ('pending', 'requires_action')
+              AND a.updated_at <= pg_catalog.clock_timestamp() - interval '5 minutes'))))
+  RETURNING a.*;
+$fn$;
+ALTER FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) TO service_role;
+
 CREATE FUNCTION public.claim_contribution_refund_attempt_locked(
   p_tenant_id UUID,
   p_donation_id UUID,
@@ -1923,33 +1955,8 @@ BEGIN
       RAISE EXCEPTION 'refund_attempt_conflict' USING ERRCODE = '23505';
     END IF;
 
-    IF v_attempt.state = 'claimed' THEN
-      v_now := GREATEST(
-        pg_catalog.clock_timestamp(),
-        v_attempt.updated_at + interval '1 microsecond'
-      );
-      UPDATE public.contribution_refund_attempts AS a
-         SET updated_at = v_now
-       WHERE a.id = v_attempt.id
-      RETURNING * INTO v_attempt;
-    END IF;
-
-    IF p_correction_request_id IS NOT NULL THEN
-      IF v_req.status = 'pending' THEN
-        v_now := pg_catalog.clock_timestamp();
-        UPDATE public.contribution_correction_requests AS r
-           SET status = 'approved',
-               decided_by_profile_id = p_decider_profile_id,
-               decided_at = v_now,
-               decision_reason = p_decision_reason,
-               updated_at = v_now
-         WHERE r.tenant_id = p_tenant_id
-           AND r.id = p_correction_request_id
-           AND r.status = 'pending';
-        v_decision_recorded := FOUND;
-      ELSE
-        v_decision_recorded := true;
-      END IF;
+    IF v_attempt.state = 'finalized' AND p_correction_request_id IS NOT NULL THEN
+      v_decision_recorded := v_req.status = 'approved';
     END IF;
 
     RETURN QUERY SELECT
@@ -1965,7 +1972,7 @@ BEGIN
       v_attempt.claimed_at,
       v_attempt.finalized_at,
       v_attempt.created_at,
-      v_attempt.updated_at,
+      CASE WHEN v_attempt.state = 'finalized' THEN v_attempt.updated_at END,
       true,
       v_decision_recorded;
     RETURN;
@@ -1995,14 +2002,14 @@ BEGIN
     donation_id,
     requested_amount,
     idempotency_key,
-    state
+    state, recovery_context
   )
   VALUES (
     p_tenant_id,
     p_donation_id,
     p_requested_amount,
     p_idempotency_key,
-    'claimed'
+    'claimed', pg_catalog.jsonb_build_object('approvalId', p_correction_request_id)
   )
   RETURNING * INTO v_attempt;
 
@@ -2110,8 +2117,7 @@ BEGIN
     RETURN;
   END IF;
 
-  IF p_provider_reference_id IS NULL
-     AND v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+  IF v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
     RETURN QUERY SELECT
       v_attempt.id,
       v_attempt.tenant_id,
@@ -2228,6 +2234,8 @@ BEGIN
   IF NOT FOUND
      OR v_attempt.state IS DISTINCT FROM 'claimed'
      OR v_attempt.provider_reference_id IS NOT NULL
+     OR v_attempt.recovery_context IS NULL OR v_attempt.recovery_context ? 'parameters'
+     OR (v_attempt.recovery_context->>'approvalId')::uuid IS DISTINCT FROM p_correction_request_id
      OR v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
     RETURN false;
   END IF;

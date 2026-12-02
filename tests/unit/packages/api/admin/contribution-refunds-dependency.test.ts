@@ -245,10 +245,7 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   };
 
   let claimTick = 0;
-  const nextIso = () =>
-    new Date(
-      Date.parse("2026-07-10T17:00:00.000Z") + ++claimTick * 1000,
-    ).toISOString();
+  const nextIso = () => new Date(Date.now() + ++claimTick).toISOString();
 
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
@@ -268,13 +265,13 @@ function createSupabaseStub(options: SupabaseStubOptions): {
               error: { code: "23505", message: "refund_attempt_conflict" },
             };
           }
-          if (existing.state === "claimed") {
-            existing.updated_at = nextIso();
-          }
+
           return {
             data: [
               {
                 ...existing,
+                updated_at:
+                  existing.state === "claimed" ? null : existing.updated_at,
                 reused: true,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
@@ -310,6 +307,20 @@ function createSupabaseStub(options: SupabaseStubOptions): {
           error: null,
         };
       }
+      if (name === "advance_contribution_refund_attempt") {
+        const attempt = refundAttempts.find(
+          (row) =>
+            row.id === args.p_attempt_id &&
+            row.updated_at === args.p_expected_updated_at,
+        );
+        if (!attempt) return { data: [], error: null };
+        attempt.updated_at = nextIso();
+        attempt.recovery_context = {
+          approvalId: null,
+          parameters: args.p_parameters,
+        };
+        return { data: [{ ...attempt }], error: null };
+      }
       if (name === "finalize_contribution_refund_attempt_locked") {
         const existing = refundAttempts.find(
           (row) =>
@@ -333,10 +344,7 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             error: null,
           };
         }
-        if (
-          args.p_provider_reference_id == null &&
-          existing.updated_at !== args.p_expected_updated_at
-        ) {
+        if (existing.updated_at !== args.p_expected_updated_at) {
           return {
             data: [{ ...existing, applied: false, reason: "claim_superseded" }],
             error: null,
@@ -1181,19 +1189,20 @@ describe("contribution refundContribution dependency", () => {
       const newKeyStripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
-      const newKeyOutcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: newKeyStripe.createStripe,
-          expectedRevision: null,
-          idempotencyKey: `${IDEMPOTENCY_KEY}-new`,
-        }),
-      );
-
-      expect(newKeyOutcome).toMatchObject({
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: newKeyStripe.createStripe,
+            expectedRevision: null,
+            idempotencyKey: `${IDEMPOTENCY_KEY}-new`,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$0.00"),
       });
+
       expect(newKeyStripe.chargeRetrieves).toEqual(["ch_1"]);
       expect(newKeyStripe.calls).toHaveLength(0);
     });
@@ -1444,20 +1453,19 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount: 10_000, amount_refunded: 5000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: stripe.createStripe,
-          amount: 6000,
-        }),
-      );
-
-      expect(outcome).toMatchObject({
-        provider: "stripe",
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
-        errorMessage: expect.stringContaining("$50.00"),
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+            amount: 6000,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$50.00"),
       });
+
       expect(stripe.chargeRetrieves).toEqual(["ch_1"]);
       expect(stripe.calls).toHaveLength(0);
       expect(stub.updates).toHaveLength(0);
@@ -1503,23 +1511,24 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount: 5000, amount_refunded: 4000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: stripe.createStripe,
-          amount: 5000,
-        }),
-      );
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+            amount: 5000,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$10.00"),
+      });
 
       expect(stripe.paymentIntentRetrieves).toEqual([
         { id: "pi_1", params: { expand: ["latest_charge"] } },
       ]);
       expect(stripe.chargeRetrieves).toHaveLength(0);
-      expect(outcome).toMatchObject({
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
-        errorMessage: expect.stringContaining("$10.00"),
-      });
+
       expect(stripe.calls).toHaveLength(0);
     });
 

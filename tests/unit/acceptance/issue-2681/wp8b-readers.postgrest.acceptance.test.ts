@@ -32,6 +32,9 @@ import { readMissionaryGiftHistory } from "../../../../packages/api/src/missiona
 import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../packages/api/src/reads/dashboard-stats";
 
+import { claimContributionRefundAttempt } from "../../../../packages/api/src/admin/contribution-operations/store";
+import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
+import { reconcileAgedClaimedContributionRefundAttempt } from "../../../../packages/api/src/stripe/refunds";
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 
 const url = process.env.WP8A_REST_IT_URL;
@@ -40,6 +43,13 @@ const service = process.env.WP8A_REST_IT_SERVICE_KEY;
 const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
+
+vi.mock(
+  "../../../../packages/api/src/admin/contribution-operations/tenant-stripe-key",
+  () => ({
+    loadTenantStripeSecretKey: async () => "test-double",
+  }),
+);
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
@@ -404,6 +414,121 @@ describe.skipIf(!ready)(
       }
     });
 
+    it("T2: a dead pre-dispatch holder releases its approval after an empty provider read and the approval retry refunds once", async () => {
+      const requestId = randomUUID(),
+        tenantId = fx.A.tenant,
+        donationId = ids.inReviewGift!;
+      const idempotencyKey = `correction-request-apply/${tenantId}/${requestId}`;
+      const supabaseAdmin = admin() as never;
+      const correctionRequestApproval = {
+        requestId,
+        deciderProfileId: null,
+        decisionReason: "Approved test refund",
+      };
+      const args = {
+        supabaseAdmin,
+        tenantId,
+        donationId,
+        idempotencyKey,
+        requestedAmount: 100,
+        correctionRequestApproval,
+      };
+      const refunds = {
+        list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
+        retrieve: vi.fn(),
+        create: vi
+          .fn()
+          .mockResolvedValue({ id: "re_recovered_fixture", status: "pending" }),
+      };
+      const stripe = {
+        refunds,
+        charges: {
+          retrieve: vi
+            .fn()
+            .mockResolvedValue({ amount: 7210, amount_refunded: 0 }),
+        },
+        paymentIntents: {
+          retrieve: vi
+            .fn()
+            .mockResolvedValue({
+              latest_charge: { amount: 7210, amount_refunded: 0 },
+            }),
+        },
+      };
+      const holder = new pg.Client({ connectionString: database });
+      await holder.connect();
+      try {
+        await db.query(
+          "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES ($1,$2,$3,'refund','{}','refund fixture','contribution_hub')",
+          [requestId, tenantId, donationId],
+        );
+        const { attempt } = await claimContributionRefundAttempt(args);
+        const aged = await holder.query(
+          "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '20 minutes',claimed_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token,pg_backend_pid() AS pid",
+          [attempt.id],
+        );
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT id FROM public.contribution_refund_attempts WHERE id=$1 FOR UPDATE",
+          [attempt.id],
+        );
+        const sweep = reconcileAgedClaimedContributionRefundAttempt({
+          supabaseAdmin,
+          attempt: { ...attempt, updatedAt: aged.rows[0].token },
+          stripe,
+        });
+        let blocked = false;
+        const deadline = Date.now() + 5000;
+        while (!blocked && Date.now() < deadline) {
+          blocked = (
+            await db.query(
+              "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
+              [aged.rows[0].pid],
+            )
+          ).rows[0].blocked;
+        }
+        await holder.query("COMMIT");
+        expect(await sweep).toMatchObject({
+          action: "refund_claim_expired_uncreated",
+        });
+        expect(blocked).toBe(true);
+        expect(refunds.list).toHaveBeenCalledOnce();
+        expect(
+          (
+            await db.query(
+              "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
+              [requestId],
+            )
+          ).rows[0].status,
+        ).toBe("pending");
+        const retry = () =>
+          refundContributionThroughStripe({
+            ...args,
+            contributionId: donationId,
+            amount: 100,
+            reason: "Refund fixture",
+            confirmationToken: idempotencyKey,
+            createStripe: () => stripe,
+          });
+        await expect(retry()).resolves.toMatchObject({
+          status: "pending",
+          decisionRecorded: true,
+        });
+        await expect(retry()).resolves.toMatchObject({ status: "pending" });
+        expect(refunds.create).toHaveBeenCalledTimes(1);
+      } finally {
+        await holder.end();
+        await db.query(
+          "DELETE FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND idempotency_key=$2",
+          [tenantId, idempotencyKey],
+        );
+        await db.query(
+          "DELETE FROM public.contribution_correction_requests WHERE id=$1",
+          [requestId],
+        );
+      }
+    });
+
     it("1. donor portal snapshot counts legacy and posted fee-covered gift once at charged amount (10300), excludes in-review gift, and isolates Org B", async () => {
       const snapA = await getDonorPortalSnapshot({
         supabaseAdmin: admin() as never,
@@ -574,10 +699,28 @@ describe.skipIf(!ready)(
       });
       expect(
         donorReportA.rows.find((row) => row.id === ids.anonDonor),
-      ).toMatchObject({
+      ).toBeUndefined();
+      const anonymous = donorReportA.rows.find(
+        (row) => row.id === "unassigned",
+      );
+      expect(anonymous).toMatchObject({
+        label: "Anonymous donor",
         amountCents: 5000,
         giftCount: 1,
+        donorCount: 0,
+        metadata: {},
       });
+      const financeReport = await buildAdminCrmReport({
+        sessionClient: asStaffSession("financeA"),
+        tenantId: fx.A.tenant,
+        viewerAudience: "finance",
+        params: parseAdminCrmReportParams(
+          new URLSearchParams({ slice: "donors" }),
+        ),
+      });
+      expect(
+        financeReport.rows.find((row) => row.id === ids.anonDonor),
+      ).toMatchObject({ amountCents: 5000, giftCount: 1 });
 
       const reportB = await buildAdminCrmReport({
         sessionClient: asStaffSession("financeB"),

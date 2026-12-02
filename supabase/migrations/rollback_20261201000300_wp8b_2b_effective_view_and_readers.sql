@@ -42,6 +42,7 @@ DECLARE
 BEGIN
   LOOP
     BEGIN
+      LOCK TABLE public.contribution_refund_attempts IN ACCESS EXCLUSIVE MODE NOWAIT;
       LOCK TABLE public.donors, public.donations, public.donation_intake_contacts,
                  public.donation_intake_lines, public.funds IN ACCESS SHARE MODE NOWAIT;
       IF pg_catalog.to_regclass('public.posted_gift_effective_lines') IS NOT NULL THEN
@@ -86,6 +87,8 @@ BEGIN
 END;
 $refuse$;
 
+DROP FUNCTION IF EXISTS public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB);
+ALTER TABLE public.contribution_refund_attempts DROP COLUMN recovery_context;
 DROP FUNCTION IF EXISTS public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB);
 DROP FUNCTION IF EXISTS public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID);
 DROP FUNCTION IF EXISTS public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID);

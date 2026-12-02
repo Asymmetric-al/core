@@ -27,6 +27,11 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
+    advanceContributionRefundAttempt: async ({
+      attempt,
+    }: {
+      attempt: unknown;
+    }) => attempt,
     listAgedPendingContributionRefundAttempts: state.list,
     listAgedClaimedContributionRefundAttempts: state.listClaimed,
   }),

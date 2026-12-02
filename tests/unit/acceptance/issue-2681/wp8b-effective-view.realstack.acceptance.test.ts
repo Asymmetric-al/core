@@ -3763,6 +3763,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)",
           "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
           "public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)",
+          "public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb)",
           "public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)",
           "public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)",
           "public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)",

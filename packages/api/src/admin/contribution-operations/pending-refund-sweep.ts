@@ -1,4 +1,5 @@
 import {
+  advanceContributionRefundAttempt,
   listAgedClaimedContributionRefundAttempts,
   listAgedPendingContributionRefundAttempts,
 } from "./store";
@@ -52,6 +53,13 @@ export async function sweepAgedPendingContributionRefunds(input: {
   for (const attempt of attempts) {
     if (!attempt.providerReferenceId) continue;
     try {
+      if (
+        !(await advanceContributionRefundAttempt({
+          supabaseAdmin: input.supabaseAdmin,
+          attempt,
+        }))
+      )
+        continue;
       outcomes.push(
         await reconcileStripeRefundByProviderId({
           supabaseAdmin: input.supabaseAdmin,

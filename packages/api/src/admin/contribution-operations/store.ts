@@ -14,6 +14,7 @@ import type {
   CorrectionRequestApprovalContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type Stripe from "stripe";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -31,6 +32,11 @@ const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
   "refund_claim_expired_uncreated",
 ]);
 
+type RefundRecoveryContext = {
+  approvalId: string | null;
+  parameters?: Stripe.RefundCreateParams;
+};
+
 interface ContributionRefundAttemptRow {
   id: string;
   tenant_id: string;
@@ -39,6 +45,7 @@ interface ContributionRefundAttemptRow {
   requested_amount: number;
   state: "claimed" | "finalized";
   provider_outcome: unknown;
+  recovery_context?: RefundRecoveryContext | null;
   provider_reference_id: string | null;
   correction_id: string | null;
   claimed_at: string;
@@ -55,6 +62,7 @@ export interface ContributionRefundAttempt {
   requestedAmount: number;
   state: "claimed" | "finalized";
   providerOutcome: ContributionProviderOutcome | null;
+  recoveryContext?: RefundRecoveryContext | null;
   providerReferenceId: string | null;
   correctionId: string | null;
   claimedAt: string;
@@ -146,6 +154,7 @@ function mapContributionRefundAttempt(
     requestedAmount: row.requested_amount,
     state: row.state,
     providerOutcome: mapStoredProviderOutcome(row.provider_outcome),
+    recoveryContext: row.recovery_context ?? null,
     providerReferenceId: row.provider_reference_id,
     correctionId: row.correction_id ?? null,
     claimedAt: row.claimed_at,
@@ -346,6 +355,7 @@ type FinalizeRefundAttemptLockedRow = ContributionRefundAttemptRow & {
 type RefundAttemptMutationRpcClient = {
   rpc(
     fn:
+      | "advance_contribution_refund_attempt"
       | "finalize_contribution_refund_attempt_locked"
       | "release_contribution_refund_claim_locked"
       | "converge_contribution_refund_attempt_locked",
@@ -355,6 +365,25 @@ type RefundAttemptMutationRpcClient = {
     error: { code?: string; message?: string } | null;
   }>;
 };
+
+export async function advanceContributionRefundAttempt(input: {
+  supabaseAdmin: SupabaseAdmin;
+  attempt: ContributionRefundAttempt;
+  parameters?: Stripe.RefundCreateParams;
+}): Promise<ContributionRefundAttempt | null> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
+  ).rpc("advance_contribution_refund_attempt", {
+    p_tenant_id: input.attempt.tenantId,
+    p_attempt_id: input.attempt.id,
+    p_expected_updated_at: input.attempt.updatedAt,
+    p_parameters: input.parameters ?? null,
+  });
+  if (error) throw new Error(error.message ?? "Refund ownership check failed.");
+  const row = (Array.isArray(data) ? data[0] : data) as
+    ContributionRefundAttemptRow | undefined;
+  return row ? mapContributionRefundAttempt(row) : null;
+}
 
 export async function finalizeContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
@@ -500,8 +529,8 @@ export async function listAgedPendingContributionRefundAttempts(input: {
     .eq("state", "finalized")
     .in("provider_outcome->>status", ["pending", "requires_action"])
     .not("provider_reference_id", "is", null)
-    .lte("finalized_at", cutoff)
-    .order("finalized_at", { ascending: true })
+    .lte("updated_at", cutoff)
+    .order("updated_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(REFUND_RECONCILIATION_BATCH_SIZE);
 
@@ -528,8 +557,8 @@ export async function listAgedClaimedContributionRefundAttempts(input: {
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .select("*")
     .eq("state", "claimed")
-    .lte("claimed_at", cutoff)
-    .order("claimed_at", { ascending: true })
+    .lte("updated_at", cutoff)
+    .order("updated_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(REFUND_RECONCILIATION_BATCH_SIZE);
 
